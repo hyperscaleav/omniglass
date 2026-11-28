@@ -19,7 +19,7 @@ func TestLoadComponentsExpandsIdentityTokensPerRoom(t *testing.T) {
 		spec.Spec{Name: "vbar", State: map[string]any{
 			"status": map[string]any{
 				"app":         map[string]any{"signin": "room-{site}-{building}-{room}@shinra.lan"},
-				"peripherals": map[string]any{"pair": "{room-device:panel}"},
+				"peripherals": map[string]any{"pair": "{room-component:panel}"},
 			},
 		}},
 		spec.Spec{Name: "panel"},
@@ -51,7 +51,7 @@ func TestLoadComponentsExpandsIdentityTokensPerRoom(t *testing.T) {
 	for _, c := range cases {
 		d := byID[c.id]
 		if d == nil {
-			t.Fatalf("device %s not loaded", c.id)
+			t.Fatalf("component %s not loaded", c.id)
 		}
 		if got := digDefault(d, "status", "app", "signin"); got != c.signin {
 			t.Errorf("%s signin = %q, want %q", c.id, got, c.signin)

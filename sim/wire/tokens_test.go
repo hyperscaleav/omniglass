@@ -7,7 +7,7 @@ func TestExpandIdentityTokens(t *testing.T) {
 	in := map[string]any{
 		"status": map[string]any{
 			"app":         map[string]any{"ucc_signin": "room-{site}-{building}-{room}@shinra.lan"},
-			"peripherals": map[string]any{"touch_pair": "{room-device:newtron-panel-7}"},
+			"peripherals": map[string]any{"touch_pair": "{room-component:newtron-panel-7}"},
 			"plain":       "no tokens here",
 			"count":       42,
 		},
