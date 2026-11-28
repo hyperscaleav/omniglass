@@ -12,7 +12,7 @@
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAMERA, cameraTrack, lapseBadges, renderSize } from '../../marketinglib.mjs';
+import { CAMERA, cameraTrack, lapseBadges, pointerTrack, renderSize } from '../../marketinglib.mjs';
 
 // Revideo reports usage to its maintainers unless told not to; a capture run
 // sends nothing anywhere.
@@ -25,9 +25,11 @@ if (!input || !cameraFile || !seconds || !output || !output.endsWith('.mp4')) {
   process.exit(2);
 }
 const duration = Number(seconds);
-const { viewport, events, lapses = [] } = JSON.parse(readFileSync(cameraFile, 'utf8'));
+const { viewport, events, lapses = [], pointer = [] } = JSON.parse(readFileSync(cameraFile, 'utf8'));
 const moves = cameraTrack(events, viewport, duration);
 const badges = lapseBadges(lapses);
+// The pointer, drawn here at the render's frame rate (#2879).
+const { glides, presses } = pointerTrack(pointer, lapses);
 const size = renderSize(viewport);
 
 // The Playwright image's Chromium, unless CHROME names another.
@@ -50,7 +52,7 @@ const made = `${process.pid}-${basename(out)}`;
 mkdirSync('out', { recursive: true });
 const file = await renderVideo({
   projectFile: './src/project.tsx',
-  variables: { src: `/${staged}`, width: viewport.width, height: viewport.height, duration, moves, badges, dim: CAMERA.dim, scale: size.scale },
+  variables: { src: `/${staged}`, width: viewport.width, height: viewport.height, duration, moves, badges, glides, presses, dim: CAMERA.dim, scale: size.scale },
   settings: {
     outFile: /** @type {`${string}.mp4`} */ (made),
     outDir: './out',
@@ -62,4 +64,4 @@ const file = await renderVideo({
 }).finally(() => rmSync(`public/${staged}`, { force: true }));
 copyFileSync(resolve(file), out);
 rmSync(resolve(file), { force: true });
-console.log(`marketing: camera ${basename(out)}: ${moves.length} moves, ${badges.length} sped-up stretches`);
+console.log(`marketing: camera ${basename(out)}: ${moves.length} moves, ${glides.length} glides, ${presses.length} presses, ${badges.length} sped-up stretches`);

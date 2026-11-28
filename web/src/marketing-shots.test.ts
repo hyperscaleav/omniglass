@@ -13,6 +13,7 @@ import {
   budgetProblems,
   loopMaxBytes,
   renderSize,
+  pointerTrack,
   jpegSize,
   frameSizeProblem,
   cameraTail,
@@ -836,6 +837,62 @@ describe("the size a loop's frames are captured at (#2876)", () => {
       "shot teaser: its frames were captured at 1440x900, not the 2880x1800 it renders at",
     );
     expect(frameSizeProblem("teaser", Buffer.from([0x89, 0x50]), vp)).toBe("shot teaser: its first frame is not a JPEG");
+  });
+});
+
+describe("the pointer the camera pass draws (#2879)", () => {
+  it("turns the recorder's log into glides and presses on the clip's clock", () => {
+    const track = pointerTrack(
+      [
+        { t: 0, x: 720, y: 450, glide: 0 },
+        { t: 1, x: 100, y: 200, glide: 0.25 },
+        { t: 1.6, x: 100, y: 200, press: true },
+      ],
+      [],
+    );
+    expect(track).toEqual({
+      glides: [
+        { at: 0, dur: 0, x: 720, y: 450 },
+        { at: 1, dur: 0.25, x: 100, y: 200 },
+      ],
+      presses: [{ at: 1.6, x: 100, y: 200 }],
+    });
+  });
+
+  it("retimes through a lapse, so the pointer moves on the frame it was logged for", () => {
+    // Four seconds played at 4x take one second of clip: what follows moves up three.
+    const lapses = [{ from: 2, to: 6, speed: 4 }];
+    const { glides, presses } = pointerTrack(
+      [
+        { t: 7, x: 10, y: 20, glide: 0.25 },
+        { t: 7.5, x: 10, y: 20, press: true },
+      ],
+      lapses,
+    );
+    expect(glides).toEqual([{ at: 4, dur: 0.25, x: 10, y: 20 }]);
+    expect(presses).toEqual([{ at: 4.5, x: 10, y: 20 }]);
+  });
+
+  it("cuts a glide short when the next starts first, so the pointer never lags behind the page", () => {
+    const { glides } = pointerTrack(
+      [
+        { t: 1, x: 0, y: 0, glide: 0.25 },
+        { t: 1.1, x: 50, y: 50, glide: 0.25 },
+      ],
+      [],
+    );
+    expect(glides.map((g: { dur: number }) => g.dur)).toEqual([0.1, 0.25]);
+  });
+
+  it("orders an unsorted log by time", () => {
+    const { glides } = pointerTrack(
+      [
+        { t: 2, x: 2, y: 2, glide: 0 },
+        { t: 1, x: 1, y: 1, glide: 0 },
+      ],
+      [],
+    );
+    expect(glides.map((g: { x: number }) => g.x)).toEqual([1, 2]);
   });
 });
 

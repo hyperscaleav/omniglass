@@ -543,8 +543,11 @@ its own pans to its target as the pointer glides, all of the frame lit. A hover 
 holds and moves only when its target is out of frame (`followFrame`); a click, a select or a typed field also
 closes in to at least 2.2x (`clickFrame`, `CAMERA.clickZoom`), so what is clicked reads as it is clicked,
 never from a wide frame or off screen, and the step waits for the move to land before it acts (`landWaitMs`), so a click that closes a form is seen before the form goes. The beat it is in runs on through the move; a click shows a
-teal ripple at the pointer. `frameFor`, `cameraTrack`, `spotFor` and `concatList` in `marketinglib.mjs`
-are the framing, the move list, the lit box and the frame timing, unit tested.
+teal ripple at the pointer. The pointer and its ripple are not in the capture: the recorder logs each glide
+and press, and the camera pass draws them inside the zoomed stage at the render's 25 frames a second
+(`pointerTrack`, #2879), so they move smoothly however few frames a second the capture managed under a busy
+lab. `frameFor`, `cameraTrack`, `spotFor`, `pointerTrack` and `concatList` in `marketinglib.mjs` are the
+framing, the move list, the lit box, the pointer and the frame timing, unit tested.
 
 A `wait` may take `lapse: N` (seconds, up to 5): the quiet seconds before something changes play in N
 seconds of the clip, a time-lapse, sped up as much as that run's wait needs, up to 300 times
