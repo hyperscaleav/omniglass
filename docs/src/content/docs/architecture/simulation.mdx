@@ -27,8 +27,8 @@ work against devices they can break on purpose. The operator's walk-through is t
 
 ## The catalog
 
-Everything a simulated device is comes from the families compiled into the binary (`sim/device`), so
-nothing is read from disk. There is one kind of device: a **Go family**, a package under `sim/device/`
+Everything a simulated device is comes from the families compiled into the binary (`sim/component`), so
+nothing is read from disk. There is one kind of device: a **Go family**, a package under `sim/component/`
 that exports `func Spec() spec.Spec`. A family is one wire API implemented once, its models the rows of a
 typed table (`spec.Table`, so five sizes of one display are five rows, not five packages), its HTTP routes
 and line commands Go funcs the engine's servers call, and its responses typed Go values the engine
@@ -70,7 +70,7 @@ A package is its model table, its `Spec`, and what answers on each surface, and 
 - **A web page** is `html/template` over a typed view struct, both embedded in the package. The markup
   names no state path; the script is a static asset spliced in as written, because the template engine would
   otherwise drop its comments.
-- **Behavior** is `spec.Tick`s from `sim/device/internal/bind`, which joins a `sim/behave` primitive to the
+- **Behavior** is `spec.Tick`s from `sim/component/internal/bind`, which joins a `sim/behave` primitive to the
   state paths a family keeps it in: the panel follows its room (`PowerFollowsRoom`), a reading wanders in a
   band (`Drift`), a lamp ages only while lit (`Wear`), a sign follows the building's day (`BuildingDay`) and
   steps its playlist (`PlaylistAdvance`). A tick declares the paths it writes, listed beside the family's
@@ -128,7 +128,7 @@ one JSON route, one control, SNMP uptime and one tick.
    seam (`sim/wire_replay_test.go`, below).
 
 4. **Account for it.** A seeded product on the network that no family serves is listed in
-   `sim/device/coverage.go` with its issue; a product served by a family is dropped from that list.
+   `sim/component/coverage.go` with its issue; a product served by a family is dropped from that list.
 
 What proves a family answers what the shipped drivers read is the **driver contract test**
 (`TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily`, `internal/collection/drivercontract_test.go`). It is
@@ -143,7 +143,7 @@ or is pushed to, a driver that rides a held websocket).
 ### Coverage is accounted, not hoped for
 
 Every seeded product on the network is a model of a family or is listed, with its issue, in the
-coverage accounting (`sim/device/coverage.go`). A product with no network interface (a passive speaker,
+coverage accounting (`sim/component/coverage.go`). A product with no network interface (a passive speaker,
 an analog microphone) is listed as `passive`, with how the fleet watches it instead (an amplifier
 channel's load, a DSP input's level), and a passive product with a driver is refused. Tests hold the catalog
 and the dev seed's own components to that list, so what is left to simulate is always current, and the
@@ -725,7 +725,7 @@ Devices that read the calendar:
 
 The readings above are written once, in Go, as the shared primitives of `sim/behave` (#2830, the first wave of
 [the Go device families](https://github.com/hyperscaleav/omniglass/issues/2826)); a family composes
-them through `sim/device/internal/bind`. Each primitive is a pure
+them through `sim/component/internal/bind`. Each primitive is a pure
 function of the room's state (`calendar.StateAt`, or the engine's memo of it), the device's previous typed state, typed
 parameters and the instant, and returns the device's next typed state. It takes and returns plain values, never a family's
 spec, so any family composes it.

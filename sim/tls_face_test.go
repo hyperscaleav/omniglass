@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/sim/device/newtronpanel"
+	"github.com/hyperscaleav/omniglass/sim/component/newtronpanel"
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 )
 

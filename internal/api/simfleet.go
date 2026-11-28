@@ -17,7 +17,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/simhub"
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -47,7 +47,7 @@ func WithSimHub(h SimHub) Option {
 
 // simCatalog is the simulator's catalog, the same one the simulator embeds:
 // its YAML profiles and its Go families, loaded once.
-var simCatalog = sync.OnceValues(device.Catalog)
+var simCatalog = sync.OnceValues(component.Catalog)
 
 type simOutpostBody struct {
 	Outpost      string                         `json:"outpost"`

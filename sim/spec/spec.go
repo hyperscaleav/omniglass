@@ -1,5 +1,5 @@
 // Package spec is how a simulated device is defined. A Go device family
-// (sim/device/*) presents one Definition, and a Catalog resolves a product to the
+// (sim/component/*) presents one Definition, and a Catalog resolves a product to the
 // family that claims it (#2829, #2826; the YAML profiles it once sat beside are
 // gone, #2837).
 //
@@ -291,7 +291,7 @@ type Handlers struct {
 }
 
 // Spec is a Go device family: one API, its models as a table. A family
-// package exports a func Spec() spec.Spec; the registry (sim/device, whose
+// package exports a func Spec() spec.Spec; the registry (sim/component, whose
 // list make gen writes) collects them.
 type Spec struct {
 	// Name is the family's id: what a fleet snapshot carries as the profile

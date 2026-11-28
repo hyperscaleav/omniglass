@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/sim"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
@@ -19,7 +19,7 @@ import (
 // serves beside them.
 func Catalog(t testing.TB, extra ...spec.Spec) *spec.Catalog {
 	t.Helper()
-	cat, err := device.CatalogWith(extra...)
+	cat, err := component.CatalogWith(extra...)
 	if err != nil {
 		t.Fatalf("the shipped simulator catalog: %v", err)
 	}

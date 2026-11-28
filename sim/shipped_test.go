@@ -3,7 +3,7 @@ package sim
 import (
 	"testing"
 
-	simdevice "github.com/hyperscaleav/omniglass/sim/device"
+	simcomponent "github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
@@ -18,7 +18,7 @@ func shippedEngine(t testing.TB) *Engine {
 // imports this package and so cannot be imported from here.
 func shippedCatalog(t testing.TB, extra ...spec.Spec) *spec.Catalog {
 	t.Helper()
-	cat, err := simdevice.CatalogWith(extra...)
+	cat, err := simcomponent.CatalogWith(extra...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -266,7 +266,7 @@
       ]
     },
     {
-      "package": "genericdevice",
+      "package": "genericcomponent",
       "name": "generic-device",
       "manufacturer": "Generic",
       "deviceType": "generic-device",

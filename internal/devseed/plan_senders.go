@@ -11,7 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
@@ -117,7 +117,7 @@ func shippedSenders(rows planRows) ([]plannedSender, error) {
 	if len(rows.Senders) == 0 {
 		return nil, nil
 	}
-	cat, err := device.Catalog()
+	cat, err := component.Catalog()
 	if err != nil {
 		return nil, fmt.Errorf("devseed: load simulator catalog: %w", err)
 	}

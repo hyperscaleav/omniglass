@@ -6,7 +6,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/template"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
@@ -57,7 +57,7 @@ func ShippedCatalog() (Catalog, error) {
 }
 
 func loadShipped() (Catalog, error) {
-	cat, err := device.Catalog()
+	cat, err := component.Catalog()
 	if err != nil {
 		return Catalog{}, fmt.Errorf("scenario: load the simulator profiles: %w", err)
 	}

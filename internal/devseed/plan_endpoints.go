@@ -8,7 +8,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
@@ -27,7 +27,7 @@ type plannedEndpoint struct {
 // in creation order: the same plan then hands out the same addresses to the same
 // components on every run, which a uuid sort would not.
 func planDevices(ctx context.Context, gw storage.Gateway, rows planRows, portOffset int) ([]plannedEndpoint, error) {
-	cat, err := device.Catalog()
+	cat, err := component.Catalog()
 	if err != nil {
 		return nil, fmt.Errorf("devseed: load simulator catalog: %w", err)
 	}

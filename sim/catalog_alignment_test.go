@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	simdevice "github.com/hyperscaleav/omniglass/sim/device"
+	simcomponent "github.com/hyperscaleav/omniglass/sim/component"
 )
 
 // The simulator serves a component by its product's name, so every family
@@ -34,7 +34,7 @@ func TestEveryDeviceProfileNamesASeededProduct(t *testing.T) {
 		typeOf[p.ID] = p.ComponentType
 		driverOf[p.ID] = p.DriverID
 	}
-	cat, err := simdevice.Catalog()
+	cat, err := simcomponent.Catalog()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestEveryDeviceProfileNamesASeededProduct(t *testing.T) {
 
 	// Coverage: every seeded product with a driver is simulated, or listed as
 	// not yet with its issue.
-	cov := simdevice.Accounted()
+	cov := simcomponent.Accounted()
 	for _, p := range facts.Products {
 		if p.DriverID == "" {
 			continue
@@ -79,9 +79,9 @@ func TestEveryDeviceProfileNamesASeededProduct(t *testing.T) {
 		_, pending := cov.Unsimulated[p.ID]
 		switch {
 		case simulated && pending:
-			t.Errorf("%s is simulated now; drop it from the coverage accounting (sim/device/coverage.go)", p.ID)
+			t.Errorf("%s is simulated now; drop it from the coverage accounting (sim/component/coverage.go)", p.ID)
 		case !simulated && !pending:
-			t.Errorf("%s (driver %s) has no simulator family; add it to a family or list it in the coverage accounting (sim/device/coverage.go) with its issue", p.ID, p.DriverID)
+			t.Errorf("%s (driver %s) has no simulator family; add it to a family or list it in the coverage accounting (sim/component/coverage.go) with its issue", p.ID, p.DriverID)
 		}
 	}
 	for id := range cov.Unsimulated {
@@ -90,7 +90,7 @@ func TestEveryDeviceProfileNamesASeededProduct(t *testing.T) {
 		}
 		// Whatever its driver: a service on the network can have none.
 		if _, simulated := cat.ForProduct(id); simulated {
-			t.Errorf("%s is simulated now; drop it from the coverage accounting (sim/device/coverage.go)", id)
+			t.Errorf("%s is simulated now; drop it from the coverage accounting (sim/component/coverage.go)", id)
 		}
 	}
 	// A passive product has no network interface: no driver, and no family.

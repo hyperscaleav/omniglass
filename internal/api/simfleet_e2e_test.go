@@ -20,7 +20,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
-	simdevice "github.com/hyperscaleav/omniglass/sim/device"
+	simcomponent "github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/simhub"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
@@ -473,7 +473,7 @@ func TestSimulationFleetAPI(t *testing.T) {
 // catalog rename does not break this test.
 func lineProtocolProduct(t *testing.T, ctx context.Context, gw *storage.PG) (string, spec.Definition) {
 	t.Helper()
-	cat, err := simdevice.Catalog()
+	cat, err := simcomponent.Catalog()
 	if err != nil {
 		t.Fatal(err)
 	}

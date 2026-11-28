@@ -18,7 +18,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 	"github.com/hyperscaleav/omniglass/sim"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/world"
@@ -91,7 +91,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	log := slog.Default().With("sim", cfg.Name)
 
-	cat, err := device.Catalog()
+	cat, err := component.Catalog()
 	if err != nil {
 		return fmt.Errorf("sim: load catalog: %w", err)
 	}

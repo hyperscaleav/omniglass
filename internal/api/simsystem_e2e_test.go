@@ -3,7 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
-	simdevice "github.com/hyperscaleav/omniglass/sim/device"
+	simcomponent "github.com/hyperscaleav/omniglass/sim/component"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -153,7 +153,7 @@ func TestSimulatedSystemAPI(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	viewer := setupAllViewer(t, ctx, dsn, "simsystem-viewer")
-	cat, err := simdevice.Catalog()
+	cat, err := simcomponent.Catalog()
 	if err != nil {
 		t.Fatal(err)
 	}
