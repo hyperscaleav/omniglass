@@ -53,8 +53,11 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      reconciliation's `is` and settlement reduce over live instances only; a missing or ended
      instance's series stays readable on its own. Liveness no longer infers the observer from the
      instance: an observed series is live when its `source` names an endpoint the owner still has
-     whose driver still emits the key, and, for a table instance, when its row is live. This amends
-     ADR-0456 point 3.
+     whose driver still emits the key, and, for a table instance, when its row is live. A
+     conduit-fanned value (ADR-1282) has a `source` of `<conduit>/<endpoint>`, an endpoint the
+     conduit holds, not the owner, so it is tested separately: live while that conduit endpoint
+     exists, its driver still emits the key, and the conduit's binding for the owner still exists.
+     This amends ADR-0456 point 3.
   7. **Caps** (current-best). A per-read row cap, 10,000 rows by default and 100,000 at most (the
      figures pagination already holds), and a per-owner cap of 4,096 instances per key, live and
      missing together. Each is a named fault, never a silent truncation: the rows read before the cap

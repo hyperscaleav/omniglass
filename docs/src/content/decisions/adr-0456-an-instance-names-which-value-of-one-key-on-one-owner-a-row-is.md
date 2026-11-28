@@ -51,7 +51,9 @@ refs: [456, 430, 1020]
      probe key stays live on its own endpoint. When driver-named instances land (#430), the liveness rule must cover them too, since
      an instance naming no transport would then no longer mean a series no lane writes.
      **Amended (#2877, design, not built):** an observed series is live when its `source` names an
-     endpoint the owner still has whose driver still emits the key, and a table row's instance when
+     endpoint the owner still has whose driver still emits the key (a conduit-fanned value, whose
+     `source` is the conduit's endpoint, is live while that endpoint exists, its driver still emits
+     the key, and the conduit's binding for the owner exists), and a table row's instance when
      complete reads of its table still see it; one missing from a complete read is missing, and it
      ends after its table's expiry, by an audited operator end, or with its endpoint or table
      ([ADR-2877](#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
