@@ -13,6 +13,8 @@ import {
   budgetProblems,
   loopMaxBytes,
   renderSize,
+  jpegSize,
+  frameSizeProblem,
   cameraTail,
   retime,
   memberRefs,
@@ -812,6 +814,28 @@ describe("a loop's own maximum", () => {
     expect(budgetProblems("teaser", { seconds: 28, bytes: 7_900_000 }, 30)).toEqual([]);
     expect(budgetProblems("teaser", { seconds: 28, bytes: 8_000_001 }, 30)).toEqual(["shot teaser: loop is 8000001 bytes, over the 8000000-byte limit"]);
     expect(budgetProblems("short", { seconds: 8, bytes: 4_000_001 })).toHaveLength(1);
+  });
+});
+
+describe("the size a loop's frames are captured at (#2876)", () => {
+  // A JPEG's size sits in its start-of-frame marker (FFC0, or FFC2 when
+  // progressive), after the markers before it.
+  const jpeg = (width: number, height: number, sof = 0xc0) =>
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, sof, 0x00, 0x11, 0x08, height >> 8, height & 255, width >> 8, width & 255, 0x03]);
+
+  it("reads a JPEG's size from its frame header, baseline or progressive", () => {
+    expect(jpegSize(jpeg(2880, 1800))).toEqual({ width: 2880, height: 1800 });
+    expect(jpegSize(jpeg(1440, 900, 0xc2))).toEqual({ width: 1440, height: 900 });
+    expect(jpegSize(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBeNull();
+  });
+
+  it("refuses a frame not at the render size, naming both, so a 1x capture cannot pass for 2x", () => {
+    const vp = { width: 1440, height: 900 };
+    expect(frameSizeProblem("teaser", jpeg(2880, 1800), vp)).toBeNull();
+    expect(frameSizeProblem("teaser", jpeg(1440, 900), vp)).toBe(
+      "shot teaser: its frames were captured at 1440x900, not the 2880x1800 it renders at",
+    );
+    expect(frameSizeProblem("teaser", Buffer.from([0x89, 0x50]), vp)).toBe("shot teaser: its first frame is not a JPEG");
   });
 });
 

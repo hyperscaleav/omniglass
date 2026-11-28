@@ -25,7 +25,7 @@
 import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { load } from 'js-yaml';
 import { dirname, join } from 'node:path';
-import { CAPTURE_CSS, LOOP_MAX_SECONDS, PACE, beatEnds, beatStill, budgetProblems, buildManifest, cameraTail, FRAME_FALLBACK_SECONDS, concatList, conditionMet, destProblem, clickFrame, expandAddress, followFrame, frameFor, landWaitMs, frameRect, lapseSpeed, loopMaxBytes, memberRefs, missingText, overrunReport, parseShots, pick, pointerX, referencedResources, replayProblems, retime, shotFiles, stepAuthoredSeconds, substituteRefs, thinFrames } from './marketinglib.mjs';
+import { CAPTURE_CSS, RENDER_SCALE, frameSizeProblem, LOOP_MAX_SECONDS, PACE, beatEnds, beatStill, budgetProblems, buildManifest, cameraTail, FRAME_FALLBACK_SECONDS, concatList, conditionMet, destProblem, clickFrame, expandAddress, followFrame, frameFor, landWaitMs, frameRect, lapseSpeed, loopMaxBytes, memberRefs, missingText, overrunReport, parseShots, pick, pointerX, referencedResources, replayProblems, retime, shotFiles, stepAuthoredSeconds, substituteRefs, thinFrames } from './marketinglib.mjs';
 import { describeTarget, locate } from './walkthroughlib.mjs';
 
 const ACT_TIMEOUT = 15_000;
@@ -353,7 +353,7 @@ async function record(browser, base, storageState, shot, out, api) {
   const loop = shot.kind === 'loop';
   const ctx = await browser.newContext({
     viewport: { width, height },
-    deviceScaleFactor: 2,
+    deviceScaleFactor: RENDER_SCALE,
     colorScheme: 'dark',
     storageState,
   });
@@ -405,6 +405,8 @@ async function record(browser, base, storageState, shot, out, api) {
       // whole frame and loops without a jump.
       await page.waitForTimeout(cameraTail(cam.events) * 1000);
       const taken = await frames.stop();
+      const bad = taken.length ? frameSizeProblem(shot.id, Buffer.from(taken[0].data, 'base64'), shot.viewport) : `shot ${shot.id}: no frames were captured`;
+      if (bad) throw new Error(bad);
       // Waits played faster are shortened in the frames and in the camera's times
       // alike, so a focus lands on the frame it was logged for.
       const events = cam.events.map((e) => ({ ...e, t: retime(e.t, cam.lapses) }));
@@ -454,7 +456,26 @@ async function record(browser, base, storageState, shot, out, api) {
  * @param {number} origin Date.now() at the clip's start
  */
 async function startFrames(ctx, page, origin) {
-  let cdp = await ctx.newCDPSession(page);
+  // Playwright applies the context's scale on its own session only, so a
+  // session of our own screenshots at CSS pixels (#2876). Each frame asks for
+  // the viewport at RENDER_SCALE through a clip instead. A clip is measured
+  // from the document, so it starts at the viewport's scroll offset. Setting
+  // the session's device metrics would also scale it, but it moves where
+  // Playwright's pointer lands. frameSizeProblem refuses a capture at any
+  // other size.
+  const vp = page.viewportSize() ?? { width: 0, height: 0 };
+  const open = () => ctx.newCDPSession(page);
+  /** @param {import('@playwright/test').CDPSession} s */
+  const shoot = async (s) => {
+    const { cssVisualViewport: v } = await s.send('Page.getLayoutMetrics');
+    return s.send('Page.captureScreenshot', {
+      format: 'jpeg',
+      quality: 92,
+      optimizeForSpeed: true,
+      clip: { x: v.pageX, y: v.pageY, width: vp.width, height: vp.height, scale: RENDER_SCALE },
+    });
+  };
+  let cdp = await open();
   /** @type {{ t: number, data: string }[]} */
   const frames = [];
   // When the newest frame's screenshot was asked for: what it shows is the
@@ -474,7 +495,7 @@ async function startFrames(ctx, page, origin) {
       const a = Date.now();
       /** @type {{ data: string } | Error} */
       const r = await Promise.race([
-        cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92, optimizeForSpeed: true }).catch((e) => /** @type {Error} */ (e)),
+        shoot(cdp).catch((e) => /** @type {Error} */ (e)),
         new Promise((res) => setTimeout(() => res(new Error(`no screenshot within ${FRAME_CAPTURE_MS}ms`)), FRAME_CAPTURE_MS)),
       ]);
       if (!running) break;
@@ -487,7 +508,7 @@ async function startFrames(ctx, page, origin) {
           refusedSince = 0;
           console.error('marketing: frames: opening the capture session again');
           await cdp.detach().catch(() => {});
-          cdp = await ctx.newCDPSession(page);
+          cdp = await open();
           continue;
         }
         await new Promise((res) => setTimeout(res, 50));
