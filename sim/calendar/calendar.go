@@ -8,8 +8,8 @@
 // A room's day is generated whole from (seed, room key, UTC day), so a day is
 // the same however it is asked for: through a one-day window, a month, or a
 // pinned instant. The seed identity is the room key (site, building, room);
-// #1749's stable device key has not landed in the code, and a room is the unit
-// meetings are about, not a device.
+// #1749's stable component key has not landed in the code, and a room is the unit
+// meetings are about, not a component.
 //
 // An Entry is a sum type: its Kind and exactly one payload of that kind, a
 // Meeting or a scripted Problem (#2769, which comes from the scenario's script
@@ -30,7 +30,7 @@ import (
 	"time"
 )
 
-// Room is a room's key: the engine's grouping of devices that share a place.
+// Room is a room's key: the engine's grouping of components that share a place.
 type Room struct{ Site, Building, Room string }
 
 // Key is the room as one string, the identity its day is seeded from.
@@ -218,7 +218,7 @@ type Knobs struct {
 	RecordingRate float64 `yaml:"recording_rate" json:"recording_rate"`
 	// WakeLead, CooldownTail and RecordingTail (seconds) and Sharing are how
 	// a room around its meetings behaves (the room phase, phase.go, #2797):
-	// declared once per standard here, never in a device profile. Unset reads
+	// declared once per standard here, never in a component profile. Unset reads
 	// the defaults (Timing).
 	WakeLead      *int     `yaml:"wake_lead_seconds,omitempty" json:"wake_lead_seconds,omitempty"`
 	CooldownTail  *int     `yaml:"cooldown_seconds,omitempty" json:"cooldown_seconds,omitempty"`

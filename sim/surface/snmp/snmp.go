@@ -18,12 +18,12 @@ const (
 	OIDSysUpTime = "1.3.6.1.2.1.1.3.0"
 )
 
-// System is the system group: what the device is and how long it has run.
+// System is the system group: what the component is and how long it has run.
 type System struct {
 	Descr         func() string
 	UptimeSeconds func() int64
 	// DescrPath and UptimePath are the state paths the two read, for the
-	// console's listing of the OIDs a device serves.
+	// console's listing of the OIDs a component serves.
 	DescrPath, UptimePath string
 }
 
@@ -37,7 +37,7 @@ func (s System) OIDs() []surface.OID {
 
 // Identity is a vendor's identity arc: the firmware version and serial
 // number, under the vendor's private enterprise number. A nil accessor is a
-// scalar the device does not answer (the Boreal Edge maps no firmware).
+// scalar the component does not answer (the Boreal Edge maps no firmware).
 type Identity struct {
 	Enterprise int
 	Firmware   func() string

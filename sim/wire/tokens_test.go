@@ -28,7 +28,7 @@ func TestExpandIdentityTokens(t *testing.T) {
 		t.Errorf("non-string not preserved: %v", got)
 	}
 
-	// A {room-device:...} with no matching peer resolves to empty.
+	// A {room-component:...} with no matching peer resolves to empty.
 	out2 := ExpandIdentityTokens(in, "BOI", "17C", "301", map[string]string{})
 	if got := digStr(t, out2, "status", "peripherals", "touch_pair"); got != "" {
 		t.Errorf("missing peer touch_pair = %q, want empty", got)

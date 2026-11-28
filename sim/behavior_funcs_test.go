@@ -157,7 +157,7 @@ func TestSigfig(t *testing.T) {
 	}
 }
 
-// TestDeviceRand_Deterministic verifies two components with the same id
+// TestComponentRand_Deterministic verifies two components with the same id
 // produce the same random sequence. This is the guarantee behaviors
 // rely on for repeatable random walks across runs.
 func TestComponentRand_Deterministic(t *testing.T) {
@@ -170,8 +170,8 @@ func TestComponentRand_Deterministic(t *testing.T) {
 	}
 }
 
-// TestDeviceRand_DifferentIDsDiffer verifies different component ids
-// produce different sequences. Otherwise a 1000-device fleet running
+// TestComponentRand_DifferentIDsDiffer verifies different component ids
+// produce different sequences. Otherwise a 1000-component fleet running
 // the same drift behavior would all step in unison, defeating the
 // "individually phased" property the issue calls out.
 func TestComponentRand_DifferentIDsDiffer(t *testing.T) {
@@ -234,7 +234,7 @@ func TestBehaviorPhaseOffset_DeterministicAndBounded(t *testing.T) {
 
 	// Two different component ids should produce different offsets at
 	// least once across a small sample; if they all matched, the hash
-	// isn't actually device-keyed.
+	// isn't actually component-keyed.
 	differing := 0
 	for i := 0; i < 5; i++ {
 		nameA := "behavior-" + string(rune('a'+i))

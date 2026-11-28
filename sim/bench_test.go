@@ -36,7 +36,7 @@ func thousandComponents(b *testing.B, cat *spec.Catalog, n int) []ComponentSnaps
 }
 
 // BenchmarkServeThousandComponents measures one simulator process serving a
-// 1,000-device fleet: how long it takes to start, the goroutines and heap
+// 1,000-component fleet: how long it takes to start, the goroutines and heap
 // it holds while serving, and the goroutines left behind once it stops.
 func BenchmarkServeThousandComponents(b *testing.B) {
 	snaps := thousandComponents(b, shippedCatalog(b), 1000)

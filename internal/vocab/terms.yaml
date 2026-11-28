@@ -111,6 +111,19 @@ terms:
     schema: ComponentTypeBody
     permission: component_type
     nav: /component-types
+  - word: simulated component
+    plural: simulated components
+    definition: A fictional component the lab simulator serves on a loopback address, speaking its product's real protocols from one live state so collection, alarms and the console run against it.
+    audience: admin
+    retired:
+      - word: simulated device
+        pattern: '(?i)\bsimulated devices?\b'
+        origin: "#2860"
+        replacement: simulated component (the simulator says component everywhere, as the fleet does)
+  - word: family
+    plural: families
+    definition: The Go package that simulates one wire API, its models the rows of a table, so every product it answers for is one row.
+    audience: admin
   - word: product
     plural: products
     definition: A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under.

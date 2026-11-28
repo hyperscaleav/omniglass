@@ -2,7 +2,7 @@
 // collector reaches it: a loopback address from the simulated block, and an
 // endpoint (a driver attach where the seed knows the driver's inputs, else a
 // reachability probe on a port the component serves). The dev seed plans the
-// seeded fleet with it, and the console's add-a-device route plans one more.
+// seeded fleet with it, and the console's add-a-component route plans one more.
 // Pure: the catalog and the addresses in use come in, the plan goes out.
 package simfleet
 

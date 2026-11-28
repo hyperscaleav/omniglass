@@ -49,7 +49,7 @@ func TestTheFamilyOfOneIsItsOwnProduct(t *testing.T) {
 }
 
 // The family's identity and shape are what the profile declared: a generic
-// manufacturer and model, a generic-device kind, an SNMP face and a read-derived
+// manufacturer and model, a generic-component kind, an SNMP face and a read-derived
 // uptime, with defaults to start from.
 func TestTheFamilyDeclaresTheGenericIdentity(t *testing.T) {
 	s := Spec()

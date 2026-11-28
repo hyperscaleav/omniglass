@@ -168,7 +168,7 @@ Write it the way an operator would work:
   lab the walkthrough already ran on works. Keep it to the scene: the flow itself stays on camera.
 - **Stage a moment, not only a thing.** A scene that needs something to have happened (an alarm
   raised and cleared, as read-what-happened-on-the-timeline needs) puts a state with `put` (a
-  simulated device's impairment), waits with `until: { get, contains, timeout }` until a read
+  simulated component's impairment), waits with `until: { get, contains, timeout }` until a read
   holds a text (the alarm list holding `raised_at`), and lets time pass with `pause: <seconds>`
   (1 to 300), all off camera before the title card. Leave the lab as you found it (unplug, then
   replug), since the probe replays every walkthrough on one stack. The lab facts list only the

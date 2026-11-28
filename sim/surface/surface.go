@@ -1,4 +1,4 @@
-// Package surface is what a Go device family declares a protocol surface
+// Package surface is what a Go component family declares a protocol surface
 // with (#2831): the commands a line protocol answers, the subjects it pushes,
 // the OIDs an SNMP agent serves and the routes an HTTP API answers, each a Go
 // function of typed state rather than a template string. The sub-packages
@@ -125,7 +125,7 @@ type OID struct {
 	OID  string
 	Kind Kind
 	// Path is the state path the OID reads, for the console's listing of what
-	// a device serves; empty when it reads none.
+	// a component serves; empty when it reads none.
 	Path string
 	Get  func() any
 }

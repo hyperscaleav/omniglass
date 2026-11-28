@@ -896,7 +896,7 @@ carried one (the sample's push lane has pushed no log line).
   line names the tail without counting it; #1733 counts it on the outpost row.
 
 A refusal can be shown on purpose. The hidden `--induce-unregistered` brings a scale lab up with one
-simulated device answering a property key no driver registers: the seed registers the key, writes a
+simulated component answering a property key no driver registers: the seed registers the key, writes a
 copy of that device's driver whose extra poll emits it, attaches the copy, and unregisters the key
 again, so the device's tasks keep collecting a name the catalog no longer has. The property row then
 reads a loss above 0 with cause `refused-unregistered`, the metric rows still read 0, and the seed's
@@ -1079,7 +1079,7 @@ It brings up a throwaway lab with no fleet and no outpost of its own, then measu
 in turn on an outpost that runs only the outpost:
 
 - **An outpost of its own.** The driver's outpost runs in one container and the simulator beside it in
-  another, sharing the outpost's network namespace, so the outpost polls the simulated devices on its own
+  another, sharing the outpost's network namespace, so the outpost polls the simulated components on its own
   loopback while the simulator's work lands in a different cgroup. The outpost runs the product's own
   cadence (the heartbeat, probe and worklist pull a deployed outpost runs, not the lab's quicker clock),
   so its background work weighs on the figures as it would in the field.

@@ -78,7 +78,7 @@ func TestPlan(t *testing.T) {
 		t.Errorf("sensor endpoints = %+v, want an tessellate-census-http attach at the shifted 80", sensor)
 	}
 	// Drivers with no spec yet get a reachability probe: plain HTTP where the
-	// device serves it, a TCP port check on a TLS-only device.
+	// component serves it, a TCP port check on a TLS-only component.
 	if cam := got[4].Endpoints; len(cam) != 1 || cam[0].Transport != "tcp" || cam[0].Target != "127.60.0.5:10443" {
 		t.Errorf("TLS-only device endpoints = %+v, want a tcp probe at the shifted port", cam)
 	}
@@ -153,7 +153,7 @@ func TestFreeAddressIsTheLowestUnused(t *testing.T) {
 	}
 }
 
-// A component asked to take commands gets its device's control face beside
+// A component asked to take commands gets its component's control face beside
 // the driver that reads it, at the same address behind its login (#2649); one
 // not asked, or whose control face cannot be attached, keeps the one endpoint.
 func TestPlanAddsTheControlFaceOnlyWhereAsked(t *testing.T) {

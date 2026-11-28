@@ -6,12 +6,12 @@ import (
 )
 
 // Elapsed is a read-derived uptime: the whole seconds between an anchor
-// (a Unix-epoch seconds value held at the Since state path) and the device's
+// (a Unix-epoch seconds value held at the Since state path) and the component's
 // clock, read fresh at Path whenever anything looks. Nothing is stored at
 // Path, no timer runs and no event is emitted, so an uptime never floods the
 // diff stream; a reboot resets it by writing the anchor. A family declares
 // its Elapsed values in Spec.Elapsed (#2845); the engine seeds an unset anchor
-// to the device's start so a fresh device reads about zero.
+// to the component's start so a fresh component reads about zero.
 type Elapsed struct {
 	// Path is where every read surface (SNMP, HTTP, a session, the console's
 	// snapshot) sees the value, e.g. status.device.uptime.

@@ -16,7 +16,7 @@ type ComponentSnapshot struct {
 	State   map[string]any `json:"state"`
 	// SiteCode, Room and Building locate the component for per-room identity
 	// token expansion in a profile's defaults ({site}, {building}, {room},
-	// {room-device:<product or profile>}). Empty where the source carries none.
+	// {room-component:<product or profile>}). Empty where the source carries none.
 	SiteCode string `json:"site_code,omitempty"`
 	Room     string `json:"room,omitempty"`
 	Building string `json:"building,omitempty"`

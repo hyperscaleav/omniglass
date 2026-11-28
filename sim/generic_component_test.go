@@ -9,7 +9,7 @@ import (
 )
 
 // The unclassified component answers what snmp-generic reads (#1372): MIB-II
-// sysDescr and sysUpTime, resolved from the generic-device product.
+// sysDescr and sysUpTime, resolved from the generic-component product.
 
 func TestGenericComponentServesSysDescrAndSysUpTime(t *testing.T) {
 	ip := simtest.ClaimLoopback(t)

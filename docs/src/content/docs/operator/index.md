@@ -47,7 +47,7 @@ one you can do in the other.
   and reading why a device does or does not answer.
 - **[Platform health](/operator/platform-health/)**: whether Omniglass itself is well, and where work
   is lost.
-- **[Simulate a fleet](/operator/simulation/)**: simulated devices behind a real outpost, to exercise
+- **[Simulate a fleet](/operator/simulation/)**: simulated components behind a real outpost, to exercise
   and break on purpose.
 
 ## Getting around

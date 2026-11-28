@@ -397,7 +397,7 @@ func TestPersistentSession_ExitClosesSession(t *testing.T) {
 }
 
 // TestSessionRegistry_SetBusLateBinding pins the regression where
-// engine.SetSessionPublisher was called AFTER engine.LoadDevices
+// engine.SetSessionPublisher was called AFTER engine.LoadComponents
 // (the order a run-mode caller may use), so registries captured a nil
 // bus at construction time and silently dropped every SessionEvent
 // for the process lifetime, meaning the dashboard tile and chip

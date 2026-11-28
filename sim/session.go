@@ -277,7 +277,7 @@ func (r *SessionRegistry) SetBus(bus SessionEventPublisher) {
 }
 
 // Open creates and registers a new session. Returns an error when the
-// per-device cap is exceeded; the caller should reject the connection.
+// per-component cap is exceeded; the caller should reject the connection.
 func (r *SessionRegistry) Open(remote string) (*Session, error) {
 	r.mu.Lock()
 	if len(r.sessions) >= r.cfg.Limits.MaxSessionsPerComponent {

@@ -57,7 +57,7 @@ func at(hms string) time.Time {
 // roomAt is the room's state at hh:mm:ss on the pinned day.
 func roomAt(hms string) calendar.RoomState { return pinnedCalendar().StateAt(room, at(hms)) }
 
-// noCalendar is what a device whose room holds no calendar reads.
+// noCalendar is what a component whose room holds no calendar reads.
 var noCalendar = calendar.RoomState{Phase: calendar.PhaseIdle, Occupancy: calendar.PhaseIdle}
 
 // stub is a Source that answers every draw the same way, so a table row can

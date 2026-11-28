@@ -10,7 +10,7 @@ import (
 )
 
 // The replay seam works (#2837): a small transcript, written the way a capture
-// from a real device would be, replays clean against a real family
+// from a real component would be, replays clean against a real family
 // (borealedge), and an expectation altered by one byte is reported by step.
 // This is the one proof the seam keeps; a family's own behavior is tested in
 // its own package and the driver contract test.

@@ -7,10 +7,10 @@ import (
 )
 
 // TestLoadComponentsExpandsIdentityTokensPerRoom verifies the simulator expands
-// {site}/{building}/{room} and {room-device:<profile>} tokens in a family's
+// {site}/{building}/{room} and {room-component:<profile>} tokens in a family's
 // default state per component. Reset-to-defaults reads {{ .Defaults.* }}, so without
 // this the raw template ("room-{site}-...") would be written back on a
-// factory reset. The two rooms also prove cross-device resolution picks the
+// factory reset. The two rooms also prove cross-component resolution picks the
 // paired panel in the SAME room even when the panel's hostname suffix differs
 // per system (TP1 vs touch-panel1), the case a fixed-suffix template can't
 // handle.
@@ -36,7 +36,7 @@ func TestLoadComponentsExpandsIdentityTokensPerRoom(t *testing.T) {
 		{ComponentID: "tp-301", Hostname: "BOI-17C-301-touch-panel1", LoopbackIP: "127.0.0.4", ProfileName: "panel", SiteCode: "BOI", Building: "17C", Room: "301", State: map[string]any{}},
 	}
 	if err := e.LoadComponents(snaps); err != nil {
-		t.Fatalf("LoadDevices: %v", err)
+		t.Fatalf("LoadComponents: %v", err)
 	}
 
 	byID := make(map[string]*Component)

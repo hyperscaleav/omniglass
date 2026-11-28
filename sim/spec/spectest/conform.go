@@ -15,7 +15,7 @@ import (
 // first, then tests what is its own. It checks that
 
 //   - the family is one the catalog accepts, and each model resolves to an
-//     identity of its own that the device reports back through its state;
+//     identity of its own that the component reports back through its state;
 //   - every quick set a route lists is accepted by that route's handler,
 //     writes the listed path, and a value outside the list is refused 400 with
 //     nothing written;
@@ -77,7 +77,7 @@ func conformIdentity(t *testing.T, s spec.Spec, f *Fake) {
 	}
 }
 
-// String is the device's reported model name.
+// String is the component's reported model name.
 func String(f *Fake) string {
 	v, _ := f.Read("configuration.device.model").(string)
 	return v
@@ -167,7 +167,7 @@ func printable(line string) bool {
 	return true
 }
 
-// IdleRoom is the room of a device with no calendar, as the engine reads it.
+// IdleRoom is the room of a component with no calendar, as the engine reads it.
 func IdleRoom() calendar.RoomState {
 	return calendar.RoomState{Phase: calendar.PhaseIdle, Occupancy: calendar.PhaseIdle}
 }

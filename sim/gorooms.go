@@ -12,7 +12,7 @@ import (
 
 // What a Go family reads of the rooms it speaks for, and the webhooks and events
 // it sends (#2836): the component as a handler sees it answers spec.Rooms,
-// spec.Post beside spec.Device, from the same world, calendar,
+// spec.Post beside spec.Component, from the same world, calendar,
 // memo and sender a YAML profile's template functions read.
 
 // Rooms is the rooms the component speaks for, as spec.RoomsOf reads them.

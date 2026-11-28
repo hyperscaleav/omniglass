@@ -52,7 +52,7 @@ func TestApplyMutations_FailedMutationNotInDiffs(t *testing.T) {
 	}
 }
 
-// An expression reaches the device's declared defaults, so a pin can put a
+// An expression reaches the component's declared defaults, so a pin can put a
 // path back to what the family declared without restating the literal.
 func TestApplyMutations_DefaultsScopeRendersDeclaredDefault(t *testing.T) {
 	muts := compileAll(t,

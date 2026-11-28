@@ -98,7 +98,7 @@ omniglass component simulation fire panel-1 --surface nvp --command "GET INPUT" 
 
 To add a device you will monitor the way you would add real hardware (its product, its system and
 slot, its driver, its credential, a test), use **Add and monitor a device**, which opens
-[the add-a-component flow](/operator/add-a-component/) with a new simulated device as its address.
+[the add-a-component flow](/operator/add-a-component/) with a new simulated component as its address.
 The button below is the quick path: it creates the component and its endpoint in one go.
 
 **Add simulated component** on the Simulation page (with `simulation:update`, `component:create` and
@@ -118,7 +118,7 @@ display line in its sizes, say), which keeps its endpoint valid (with `component
 **Remove** deletes the component and its endpoints after one confirmation that lists them, which
 removes it from the simulation (with `component:delete`).
 
-A component you build by hand and aim at a simulated device's address (an endpoint on the simulator's
+A component you build by hand and aim at a simulated component's address (an endpoint on the simulator's
 outpost targeting that host) is not a second simulation. The simulation list keeps the one device, with
 its own profile and status, and the component's Simulation card says which simulated component serves
 it (`served_by` on the component's simulation read) and shows that device's state. The earlier
@@ -257,7 +257,7 @@ and cleared by its rule. The lab's readiness line counts an impaired device's en
 purpose, so it never waits for them.
 
 Loss shows from the far end too. [Platform health](/operator/platform-health/#with-a-simulator)
-sets what each simulated device saw beside what the outpost sent and the server collected: drop an snmp
+sets what each simulated component saw beside what the outpost sent and the server collected: drop an snmp
 device's packets and the outpost's **sent, not received** gap for snmp opens, read as impaired rather than
 lost, while the device's received count falls; repair it and the attribution clears once the window
 slides past the change.

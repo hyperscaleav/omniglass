@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The simulator serves one SSH and one Telnet listener per device, so a
+// The simulator serves one SSH and one Telnet listener per component, so a
 // profile declaring a second of either fails to load instead of serving
 // only one of them. Several tcp interfaces are fine: each gets its own.
 func TestValidateInterfaces(t *testing.T) {

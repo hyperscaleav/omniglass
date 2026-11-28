@@ -2,7 +2,7 @@ package httpapi
 
 import "bytes"
 
-// Member is one key of an annotated document: the document a device answered
+// Member is one key of an annotated document: the document a component answered
 // from a template that carried a documentation comment ahead of some keys
 // (`{{/* @field status.device.cpu_load ... */}}`). A comment renders as nothing
 // but leaves its own line, the key's indent and a newline, in the answer, and a
@@ -19,7 +19,7 @@ type Member struct {
 // Object is the keys of a JSON object, in the order they are written.
 type Object []Member
 
-// Annotated renders an object as the document a device answers: two-space
+// Annotated renders an object as the document a component answers: two-space
 // indented, one key to a line, a nested Object spread over lines, a Noted key
 // preceded by its comment's whitespace-only line, ending in a newline. With no
 // Noted key it is Document's layout, in a key order that is the slice's.

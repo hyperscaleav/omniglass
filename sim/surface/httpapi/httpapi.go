@@ -1,4 +1,4 @@
-// Package httpapi is the HTTP status document the simulated devices repeat,
+// Package httpapi is the HTTP status document the simulated components repeat,
 // in Go (#2831): GET /api/status answers a "device" identity block (model,
 // serial, firmware, uptime) and then the family's own sections. Ten
 // profiles' status templates open with that block, in one of two key orders.

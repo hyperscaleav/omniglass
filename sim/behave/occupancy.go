@@ -24,7 +24,7 @@ type OccupancyParams struct {
 	MissChance float64
 	Gate       OccupancyGate
 	// Walk is the walk a counter with no calendar takes; nil counts the
-	// device's own call instead.
+	// component's own call instead.
 	Walk *WalkParams
 }
 
@@ -33,7 +33,7 @@ type OccupancyParams struct {
 // CallCount is the same with a nil Walk and GateCalendar.
 var DefaultOccupancy = OccupancyParams{MissChance: 0.15, Gate: GateScheduled, Walk: &WalkParams{Step: 2, Max: 14}}
 
-// CallCount is the people counter of a device that counts the call it is in
+// CallCount is the people counter of a component that counts the call it is in
 // when its room has no calendar.
 var CallCount = OccupancyParams{MissChance: 0.15, Gate: GateCalendar}
 
@@ -47,7 +47,7 @@ type OccupancyState struct {
 
 // PeopleCount is the next reading of a people counter: the calendar's actual
 // attendees (zero in a no-show and in an empty room), less the one who stepped
-// out on MissChance of ticks, and with no calendar the walk or the device's
+// out on MissChance of ticks, and with no calendar the walk or the component's
 // own call (callPeers). It draws once at most, and only in a meeting of two or
 // more.
 func PeopleCount(prev OccupancyState, room calendar.RoomState, callPeers int, p OccupancyParams, rng Source) OccupancyState {

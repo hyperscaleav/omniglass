@@ -12,7 +12,7 @@ import (
 // The Ferrite PDU's outlets follow the room's day (#2777): what a rack draws
 // is a pure function of which of the room's components the lab calendar says are
 // awake, read through the component's clock, never from the components themselves.
-// The levels below are the profile's fixed outlet-to-device map, in mA.
+// The levels below are the profile's fixed outlet-to-component map, in mA.
 const (
 	videoStandby, videoAwake, videoCall = 150, 700, 950 // outlet 1: displays, video bar, codec
 	procStandby, procAwake              = 180, 300      // outlet 2: DSP and the control processor
