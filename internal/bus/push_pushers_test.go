@@ -94,7 +94,7 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 	defer apiSrv.Close()
 
 	engine := shipped.Engine(t)
-	var snaps []sim.DeviceSnapshot
+	var snaps []sim.ComponentSnapshot
 	tokens := map[string]string{}
 	pushes := 0
 	for _, site := range plan.Sites {
@@ -110,25 +110,25 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 				t.Fatalf("set %s's token: %v %v", p.Name, ok, err)
 			}
 			tokens[p.Name] = tok
-			snaps = append(snaps, sim.DeviceSnapshot{DeviceID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1})
+			snaps = append(snaps, sim.ComponentSnapshot{ComponentID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1})
 			pushes += len(p.Systems)
 		}
 	}
-	if err := engine.LoadDevices(snaps); err != nil {
+	if err := engine.LoadComponents(snaps); err != nil {
 		t.Fatalf("load the pushers: %v", err)
 	}
-	devices := engine.Devices()
+	devices := engine.Components()
 	if len(devices) != res.Pushers {
 		t.Fatalf("the engine runs %d pushers, the seed granted %d", len(devices), res.Pushers)
 	}
 	for _, d := range devices {
-		d.SetPushCredential(apiSrv.URL, tokens[d.DeviceID])
+		d.SetPushCredential(apiSrv.URL, tokens[d.ComponentID])
 	}
 
 	from := time.Now().UTC().Add(-time.Millisecond)
 	for _, d := range devices {
 		if err := d.PushOnce(f.ctx); err != nil {
-			t.Fatalf("%s pushed: %v", d.DeviceID, err)
+			t.Fatalf("%s pushed: %v", d.ComponentID, err)
 		}
 	}
 	f.waitPushReceipts(t, srv, pushes)
@@ -152,18 +152,18 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 			platformProfile = ps.Profile
 		}
 	}
-	var platforms []sim.DeviceSnapshot
+	var platforms []sim.ComponentSnapshot
 	for comp := range hooks {
-		platforms = append(platforms, sim.DeviceSnapshot{DeviceID: comp, Hostname: comp, LoopbackIP: "127.0.0.1", ProfileName: platformProfile, Version: 1})
+		platforms = append(platforms, sim.ComponentSnapshot{ComponentID: comp, Hostname: comp, LoopbackIP: "127.0.0.1", ProfileName: platformProfile, Version: 1})
 	}
 	senders := shipped.Engine(t)
-	if err := senders.LoadDevices(platforms); err != nil {
+	if err := senders.LoadComponents(platforms); err != nil {
 		t.Fatalf("load the platforms: %v", err)
 	}
 	hookFrom := time.Now().UTC()
 	rooms := 0
-	for _, d := range senders.Devices() {
-		h := hooks[d.DeviceID]
+	for _, d := range senders.Components() {
+		h := hooks[d.ComponentID]
 		sub, _ := json.Marshal(map[string]string{"url": apiSrv.URL + h.Path, "scheme": h.Scheme, "secret": h.Secret})
 		operate(t, d, "/api/webhooks", string(sub))
 		for _, id := range h.Identities {
@@ -222,7 +222,7 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 }
 
 // operate calls one of a simulated service's routes, as its admin would.
-func operate(t *testing.T, d *sim.Device, path, body string) {
+func operate(t *testing.T, d *sim.Component, path, body string) {
 	t.Helper()
 	res := d.Operate(sim.Operation{Kind: "http", Method: http.MethodPost, Path: path, Body: body})
 	if res.Error != "" || res.Status >= 300 {

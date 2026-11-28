@@ -27,8 +27,8 @@ func TestTheBookingServiceHasAPushFaceAndNoOther(t *testing.T) {
 		t.Fatal("the catalog lacks the booking service")
 	}
 	p := r.Definition.PushFace()
-	if p == nil || p.Every != 30*time.Second || r.Definition.WebhookFace() != nil || r.Identity.DeviceType != "cloud-service" {
-		t.Errorf("push %+v webhook %+v type %s, want a cloud service with a push face and no webhook", p, r.Definition.WebhookFace(), r.Identity.DeviceType)
+	if p == nil || p.Every != 30*time.Second || r.Definition.WebhookFace() != nil || r.Identity.ComponentType != "cloud-service" {
+		t.Errorf("push %+v webhook %+v type %s, want a cloud service with a push face and no webhook", p, r.Definition.WebhookFace(), r.Identity.ComponentType)
 	}
 	if len(s.Interfaces) != 0 || len(s.HTTP) != 0 || len(s.Ticks) != 0 {
 		t.Errorf("the service has %d interfaces, %d routes and %d ticks: nothing polls it, it reports", len(s.Interfaces), len(s.HTTP), len(s.Ticks))
@@ -49,7 +49,7 @@ func render(t *testing.T, f *spectest.Fake, owner string) (map[string]any, strin
 }
 
 // A system the world does not place keeps the fixed meeting day, read on the
-// device's clock: booked inside a window, free between, and the windows left
+// component's clock: booked inside a window, free between, and the windows left
 // counted.
 func TestASystemNobodyPlacesKeepsTheFixedDay(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)

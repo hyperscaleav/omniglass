@@ -13,7 +13,7 @@ import (
 // Fake is a spec.Device with no engine behind it, for a family's unit tests:
 // the state of one product of a family (its state tree with the model's
 // overlay), a clock the test sets, and the writes a handler made. A handler
-// or a tick under test reads and writes it as it would the engine's device.
+// or a tick under test reads and writes it as it would the engine's component.
 type Fake struct {
 	Spec     spec.Spec
 	Row      spec.Model
@@ -22,11 +22,11 @@ type Fake struct {
 	Clock time.Time
 	// Writes lists every WriteMany, Write counting as one of one.
 	Writes [][]surface.Change
-	// Posts lists every webhook the device was asked to send, Reports every
+	// Posts lists every webhook the component was asked to send, Reports every
 	// event it was asked to name on its stream (name, data).
 	Posts   []spec.Post
 	Reports [][2]string
-	// RoomsRead is what the device reads of its rooms, none when nil.
+	// RoomsRead is what the component reads of its rooms, none when nil.
 	RoomsRead spec.Rooms
 	// Events lists every event published, in order.
 	Events []spec.Event
@@ -34,7 +34,7 @@ type Fake struct {
 	state, defaults map[string]any
 }
 
-// NewFake is a device of the family's product (the family's own name for its
+// NewFake is a component of the family's product (the family's own name for its
 // base state), its state and defaults as the engine would build them bar the
 // per-device identity.
 func NewFake(s spec.Spec, product string) *Fake {
@@ -50,7 +50,7 @@ func NewFake(s spec.Spec, product string) *Fake {
 	return f
 }
 
-func (f *Fake) DeviceID() string      { return f.ID }
+func (f *Fake) ComponentID() string   { return f.ID }
 func (f *Fake) Hostname() string      { return f.Host }
 func (f *Fake) IP() string            { return "127.0.0.1" }
 func (f *Fake) Model() spec.Model     { return f.Row }
@@ -59,7 +59,7 @@ func (f *Fake) Read(p string) any     { return look(f.state, p) }
 func (f *Fake) Default(p string) any  { return look(f.defaults, p) }
 func (f *Fake) State() map[string]any { return clone(f.state) }
 
-// Post records the webhook, as the engine's device would send it.
+// Post records the webhook, as the engine's component would send it.
 func (f *Fake) Post(p spec.Post) {
 	if p.URL != "" {
 		f.Posts = append(f.Posts, p)
@@ -74,7 +74,7 @@ func (f *Fake) Rooms() spec.Rooms {
 	if f.RoomsRead != nil {
 		return f.RoomsRead
 	}
-	return spec.RoomsOf(struct{ spec.Device }{f})
+	return spec.RoomsOf(struct{ spec.Component }{f})
 }
 func (f *Fake) Publish(e spec.Event) { f.Events = append(f.Events, e) }
 

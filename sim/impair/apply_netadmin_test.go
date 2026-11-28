@@ -62,7 +62,7 @@ func pings(t *testing.T, target string) bool {
 	return p.Statistics().PacketsRecv > 0
 }
 
-func TestNetlinkApplierBreaksAndRestoresDevices(t *testing.T) {
+func TestNetlinkApplierBreaksAndRestoresComponents(t *testing.T) {
 	if os.Getenv("OMNIGLASS_NETADMIN") != "1" {
 		t.Fatal("this test rewrites the network it runs in; run it through make test-netadmin")
 	}
@@ -72,12 +72,12 @@ func TestNetlinkApplierBreaksAndRestoresDevices(t *testing.T) {
 	ap := NewNetlink()
 	t.Cleanup(func() { _ = ap.Clear() })
 
-	// Before: everything answers, including an address with no device.
+	// Before: everything answers, including an address with no component.
 	if !pings(t, "127.61.0.99") {
 		t.Fatal("precondition: loopback answers ping for any address")
 	}
 
-	if err := ap.Apply(PlanFor([]Device{
+	if err := ap.Apply(PlanFor([]Component{
 		{Addr: a, Impairment: Impairment{LatencyMs: 200}},
 		{Addr: b, Impairment: Impairment{Unplugged: true}},
 	})); err != nil {
@@ -90,20 +90,20 @@ func TestNetlinkApplierBreaksAndRestoresDevices(t *testing.T) {
 	if pings(t, "127.61.0.2") {
 		t.Error("an unplugged device answered ping")
 	}
-	// Ping tells the truth: a device answers, an empty address does not.
+	// Ping tells the truth: a component answers, an empty address does not.
 	if !pings(t, "127.61.0.1") {
 		t.Error("a served device stopped answering ping")
 	}
 	if pings(t, "127.61.0.99") {
 		t.Error("an address with no device answered ping")
 	}
-	// Latency: the connect pays the device's delay.
+	// Latency: the connect pays the component's delay.
 	if took, err := dial("127.61.0.1:8080"); err != nil || took < 180*time.Millisecond {
 		t.Errorf("delayed device: connect took %v (%v), want at least the 200ms delay", took, err)
 	}
 
-	// Total loss cuts the device off; a re-apply replaces the old state.
-	if err := ap.Apply(PlanFor([]Device{{Addr: a, Impairment: Impairment{LossPct: 100}}, {Addr: b}})); err != nil {
+	// Total loss cuts the component off; a re-apply replaces the old state.
+	if err := ap.Apply(PlanFor([]Component{{Addr: a, Impairment: Impairment{LossPct: 100}}, {Addr: b}})); err != nil {
 		t.Fatalf("re-apply: %v", err)
 	}
 	if _, err := dial("127.61.0.1:8080"); err == nil {
@@ -131,7 +131,7 @@ func isTimeout(err error) bool {
 }
 
 // serveBulk answers each connection by reading what the client sends, then
-// writing n bytes back: a device a collector downloads from and uploads to.
+// writing n bytes back: a component a collector downloads from and uploads to.
 func serveBulk(t *testing.T, addr string, n int) {
 	t.Helper()
 	l, err := net.Listen("tcp", addr)
@@ -154,8 +154,8 @@ func serveBulk(t *testing.T, addr string, n int) {
 	}()
 }
 
-// transfer sends up bytes, then reads until the device closes, and reports
-// how long the whole exchange took: the device answers only after it has
+// transfer sends up bytes, then reads until the component closes, and reports
+// how long the whole exchange took: the component answers only after it has
 // read everything sent.
 func transfer(t *testing.T, addr string, up int) time.Duration {
 	t.Helper()
@@ -183,11 +183,11 @@ func TestNetlinkRateLimitsBothDirections(t *testing.T) {
 		t.Fatal("this test rewrites the network it runs in; run it through make test-netadmin")
 	}
 	const dev = "127.63.0.5"
-	serveBulk(t, dev+":9090", 64<<10) // the device sends 64 KiB
-	serveBulk(t, dev+":9091", 0)      // the device only takes
+	serveBulk(t, dev+":9090", 64<<10) // the component sends 64 KiB
+	serveBulk(t, dev+":9091", 0)      // the component only takes
 	ap := NewNetlink()
 	t.Cleanup(func() { _ = ap.Clear() })
-	if err := ap.Apply(PlanFor([]Device{{Addr: netip.MustParseAddr(dev), Impairment: Impairment{LatencyMs: 200, RateKbit: 256}}})); err != nil {
+	if err := ap.Apply(PlanFor([]Component{{Addr: netip.MustParseAddr(dev), Impairment: Impairment{LatencyMs: 200, RateKbit: 256}}})); err != nil {
 		t.Fatal(err)
 	}
 	// 64 KiB at 256 kbit/s is about two seconds each way.

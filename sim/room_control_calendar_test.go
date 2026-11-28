@@ -13,7 +13,7 @@ import (
 // processor starts the room for a meeting and shuts it down after, the touch
 // panel wakes and changes page, the switcher routes the source the meeting
 // uses and the extender carries it. Every reading is derived from the
-// calendar through the device's clock; none consults Omniglass.
+// calendar through the component's clock; none consults Omniglass.
 
 const (
 	routeConferencing = "hdmi2" // the codec's feed, selected for a call
@@ -21,23 +21,23 @@ const (
 	routeIdle         = "dp1"   // the input nothing is plugged into, between meetings
 )
 
-// roomEngine is an engine over the shipped catalog holding one device of
+// roomEngine is an engine over the shipped catalog holding one component of
 // each named profile in roomHQ, all on one pinned clock and one calendar.
-func roomEngine(t *testing.T, seed int64, k calendar.Knobs, at *time.Time, profileNames ...string) map[string]*Device {
+func roomEngine(t *testing.T, seed int64, k calendar.Knobs, at *time.Time, profileNames ...string) map[string]*Component {
 	t.Helper()
 	e := shippedEngine(t)
 	e.SetCalendar(calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true }))
-	var snaps []DeviceSnapshot
+	var snaps []ComponentSnapshot
 	for i, name := range profileNames {
 		id := fmt.Sprintf("d-%d", i)
-		snaps = append(snaps, DeviceSnapshot{DeviceID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, name), Product: name, Version: 1,
+		snaps = append(snaps, ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, name), Product: name, Version: 1,
 			SiteCode: roomHQ.Site, Building: roomHQ.Building, Room: roomHQ.Room})
 	}
-	if err := e.LoadDevices(snaps); err != nil {
+	if err := e.LoadComponents(snaps); err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]*Device{}
-	for _, d := range e.Devices() {
+	out := map[string]*Component{}
+	for _, d := range e.Components() {
 		d.SetClock(pinned(at))
 		out[d.Product] = d
 	}
@@ -75,7 +75,7 @@ func pinnedDay(t *testing.T) (calendar.Knobs, int64, time.Time, *calendar.Calend
 // heldAt is the meeting a room is in at t that somebody attends, or none.
 func heldAt(cal *calendar.Calendar, t time.Time) (calendar.Entry, bool) { return held(cal, roomHQ, t) }
 
-// wantShare is the calendar's own answer, computed with no device: a held
+// wantShare is the calendar's own answer, computed with no component: a held
 // meeting of half an hour or more shares through its middle third.
 func wantShare(e calendar.Entry, t time.Time) bool {
 	dur := e.End.Sub(e.Start)
@@ -286,7 +286,7 @@ func TestExtenderCarriesASignalWhileTheSourceIsInUse(t *testing.T) {
 	}
 }
 
-// A device whose room holds no calendar keeps the state it had before it read
+// A component whose room holds no calendar keeps the state it had before it read
 // one: nothing moves on a tick.
 func TestRoomControlWithNoCalendarKeepsItsState(t *testing.T) {
 	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)

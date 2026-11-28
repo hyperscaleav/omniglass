@@ -19,24 +19,24 @@ type Source interface {
 	Chance(p float64) bool
 }
 
-// DeviceSource is the Source of one device, seeded from its id the way the
-// engine seeds the source its profile behaviors draw from, so a device
+// ComponentSource is the Source of one component, seeded from its id the way the
+// engine seeds the source its profile behaviors draw from, so a component
 // replayed through Go draws the stream it drew through its profile. Safe for
 // concurrent callers.
-type DeviceSource struct {
+type ComponentSource struct {
 	mu  sync.Mutex
 	rng *rand.Rand
 }
 
-// NewSource is the source of the device with the id.
-func NewSource(deviceID string) *DeviceSource {
-	sum := sha256.Sum256([]byte(deviceID))
+// NewSource is the source of the component with the id.
+func NewSource(componentID string) *ComponentSource {
+	sum := sha256.Sum256([]byte(componentID))
 	seed := int64(binary.BigEndian.Uint64(sum[:8]))
-	return &DeviceSource{rng: rand.New(rand.NewSource(seed))}
+	return &ComponentSource{rng: rand.New(rand.NewSource(seed))}
 }
 
 // Uniform implements Source.
-func (d *DeviceSource) Uniform(lo, hi float64) float64 {
+func (d *ComponentSource) Uniform(lo, hi float64) float64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if hi < lo {
@@ -46,7 +46,7 @@ func (d *DeviceSource) Uniform(lo, hi float64) float64 {
 }
 
 // IntN implements Source.
-func (d *DeviceSource) IntN(lo, hi int64) int64 {
+func (d *ComponentSource) IntN(lo, hi int64) int64 {
 	if hi < lo {
 		lo, hi = hi, lo
 	}
@@ -56,7 +56,7 @@ func (d *DeviceSource) IntN(lo, hi int64) int64 {
 }
 
 // Chance implements Source.
-func (d *DeviceSource) Chance(p float64) bool { return d.Uniform(0, 1) < p }
+func (d *ComponentSource) Chance(p float64) bool { return d.Uniform(0, 1) < p }
 
 // Step is v moved by a uniform draw within plus or minus step.
 func Step(rng Source, step, v float64) float64 { return v + rng.Uniform(-step, step) }

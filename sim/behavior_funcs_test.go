@@ -157,12 +157,12 @@ func TestSigfig(t *testing.T) {
 	}
 }
 
-// TestDeviceRand_Deterministic verifies two devices with the same id
+// TestDeviceRand_Deterministic verifies two components with the same id
 // produce the same random sequence. This is the guarantee behaviors
 // rely on for repeatable random walks across runs.
-func TestDeviceRand_Deterministic(t *testing.T) {
-	a := newDeviceRand("kestrel-001")
-	b := newDeviceRand("kestrel-001")
+func TestComponentRand_Deterministic(t *testing.T) {
+	a := newComponentRand("kestrel-001")
+	b := newComponentRand("kestrel-001")
 	for i := 0; i < 20; i++ {
 		if x, y := a.uniform(-1, 1), b.uniform(-1, 1); x != y {
 			t.Fatalf("draw %d: device-a=%v device-b=%v (same id should produce same stream)", i, x, y)
@@ -170,13 +170,13 @@ func TestDeviceRand_Deterministic(t *testing.T) {
 	}
 }
 
-// TestDeviceRand_DifferentIDsDiffer verifies different device ids
+// TestDeviceRand_DifferentIDsDiffer verifies different component ids
 // produce different sequences. Otherwise a 1000-device fleet running
 // the same drift behavior would all step in unison, defeating the
 // "individually phased" property the issue calls out.
-func TestDeviceRand_DifferentIDsDiffer(t *testing.T) {
-	a := newDeviceRand("kestrel-001")
-	b := newDeviceRand("kestrel-002")
+func TestComponentRand_DifferentIDsDiffer(t *testing.T) {
+	a := newComponentRand("kestrel-001")
+	b := newComponentRand("kestrel-002")
 	// At least one of the first 5 draws must differ; if all five match
 	// across SHA-256 seeds, something's gone catastrophically wrong.
 	matches := 0
@@ -195,7 +195,7 @@ func TestDeviceRand_DifferentIDsDiffer(t *testing.T) {
 // draws the mean approaches v). Bounds-only test; the deterministic
 // rand test above covers replayability.
 func TestRandStep_StaysCenteredAroundCurrent(t *testing.T) {
-	rng := newDeviceRand("test-device")
+	rng := newComponentRand("test-device")
 	const step = 0.5
 	const center = 10.0
 	const draws = 1000
@@ -219,7 +219,7 @@ func TestRandStep_StaysCenteredAroundCurrent(t *testing.T) {
 // TestBehaviorPhaseOffset_DeterministicAndBounded pins the phase-offset
 // contract: same triple → same offset, offset always in [0, interval).
 // Different triples should produce different offsets often enough that
-// behaviors don't synchronize across devices.
+// behaviors don't synchronize across components.
 func TestBehaviorPhaseOffset_DeterministicAndBounded(t *testing.T) {
 	const interval int64 = 10000
 
@@ -232,7 +232,7 @@ func TestBehaviorPhaseOffset_DeterministicAndBounded(t *testing.T) {
 		t.Fatalf("offset %d outside [0, %d)", off1, interval)
 	}
 
-	// Two different device ids should produce different offsets at
+	// Two different component ids should produce different offsets at
 	// least once across a small sample; if they all matched, the hash
 	// isn't actually device-keyed.
 	differing := 0

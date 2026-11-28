@@ -1,5 +1,5 @@
 // Package meridianswitcher is the Meridian MX 84 presentation switcher (#2833),
-// a Go device family of one model: four video inputs (three HDMI, one
+// a Go component family of one model: four video inputs (three HDMI, one
 // DisplayPort) routed to one output, the box a lectern's laptop, a wall plate
 // and a wireless gateway plug into and the display hangs off. An operator wants
 // two answers from it: which input is routed, and whether that input has a
@@ -31,7 +31,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "meridian-switcher"
 
 // Row is one model of the switcher line.
@@ -115,7 +115,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Meridian", Model: "MX", DeviceType: "presentation-switcher",
+			Manufacturer: "Meridian", Model: "MX", ComponentType: "presentation-switcher",
 			Summary: "Meridian MX presentation switcher",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -144,7 +144,7 @@ func Spec() spec.Spec {
 }
 
 // signals is the signal on each input, by input.
-func signals(d spec.Device) map[string]string {
+func signals(d spec.Component) map[string]string {
 	out := make(map[string]string, len(inputs))
 	for _, in := range inputs {
 		out[in] = spec.String(d, inputSignal(in))
@@ -159,7 +159,7 @@ func roomMeeting() spec.Tick {
 	return spec.Tick{
 		Name: "room_meeting", Interval: bind.Seconds(30), OnStart: true,
 		Writes: []string{pathPrev, pathWant, pathInput, pathSignal},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			next := behave.RouteFollowsRoom(behave.RouteState{
 				Input: spec.String(d, pathInput), Signal: spec.String(d, pathSignal), Want: spec.String(d, pathWant), Prev: spec.String(d, pathPrev),
 			}, c.Room, signals(d), behave.DefaultRoute)
@@ -178,7 +178,7 @@ func roomMeeting() spec.Tick {
 func signalFollow() spec.Tick {
 	return spec.Tick{
 		Name: "signal_follow", Interval: bind.Seconds(10), Writes: []string{pathSignal},
-		Run: func(d spec.Device, _ spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, _ spec.TickContext) []surface.Change {
 			return []surface.Change{{Path: pathSignal, Value: behave.SignalOnInput(spec.String(d, pathSignal), spec.String(d, pathInput), signals(d))}}
 		},
 	}
@@ -196,7 +196,7 @@ type inputDoc struct {
 	Signal string `json:"signal"`
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	id := httpapi.Identity{Model: spec.String(d, pathModel), Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware), Uptime: spec.Int64(d, pathUptime)}
 	doc := statusDoc{Input: spec.String(d, pathInput), Inputs: map[string]inputDoc{}, Signal: spec.String(d, pathSignal)}
 	for in, s := range signals(d) {
@@ -225,16 +225,16 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/route", Summary: "Route an input to the output (hdmi1, hdmi2, hdmi3, dp1)", Example: "{\"input\": \"hdmi2\"}\n",
 			Fields: []httpapi.Field{{Path: pathInput, Name: "input", Kind: httpapi.Choice, Values: inputs}},
-			Also: func(d spec.Device, set map[string]any) []surface.Change {
+			Also: func(d spec.Component, set map[string]any) []surface.Change {
 				return []surface.Change{{Path: pathSignal, Value: spec.String(d, inputSignal(set[pathInput].(string)))}}
 			},
-			Ack: func(d spec.Device) any {
+			Ack: func(d spec.Component) any {
 				return routeAck{true, spec.String(d, pathInput), spec.String(d, pathSignal)}
 			},
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot switcher (clears uptime, routes the first input)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}, httpapi.Reset(d, pathInput, pathSignal)...)
 			},
 			Ack: actionAck{true, "reboot"},
@@ -247,7 +247,7 @@ func routes() []spec.HTTPRoute {
 // .1.2.0 and a table of the signal on each input at .1.10.1.<column>.<input>
 // (inputs 1 to 4, column 2 the signal). The extender's branch .2 is not served
 // here, and identity is at .5.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

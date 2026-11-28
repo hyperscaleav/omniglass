@@ -15,8 +15,8 @@ import (
 // it was first proven against are gone, #2837). Each test drives a family
 // through the engine on a pinned clock, one
 // tick at a time over the pinned room day (the calendar package's hand-checked
-// day), and before every tick reads the typed state the device holds, runs the
-// matching primitive from it with a twin of the device's own random source,
+// day), and before every tick reads the typed state the component holds, runs the
+// matching primitive from it with a twin of the component's own random source,
 // and compares what the primitive owns with what the family wrote. A tick
 // that drew a different number of times than the primitive desyncs the twin
 // and fails the very next comparison.
@@ -51,26 +51,26 @@ func parityAt(hms string) time.Time {
 	return parityDay.Add(time.Duration(tm.Hour())*time.Hour + time.Duration(tm.Minute())*time.Minute + time.Duration(tm.Second())*time.Second)
 }
 
-// parityRun is one device of a profile on the pinned clock beside the twin
+// parityRun is one component of a profile on the pinned clock beside the twin
 // source the primitive draws from.
 type parityRun struct {
 	t   *testing.T
-	d   *Device
+	d   *Component
 	cal *calendar.Calendar
 	at  *time.Time
-	rng *behave.DeviceSource
-	// off says the device's room has no calendar.
+	rng *behave.ComponentSource
+	// off says the component's room has no calendar.
 	off bool
 }
 
 func newParity(t *testing.T, profileName, id string, cal *calendar.Calendar, w *world.World, room calendar.Room) *parityRun {
 	t.Helper()
 	at := parityAt("07:00:00")
-	d := calDevice(t, profileName, id, room, cal, w, &at)
+	d := calComponent(t, profileName, id, room, cal, w, &at)
 	return &parityRun{t: t, d: d, cal: cal, at: &at, rng: behave.NewSource(id)}
 }
 
-// noCalendar is the same device with its calendar taken away: the fallback
+// noCalendar is the same component with its calendar taken away: the fallback
 // each primitive carries.
 func (p *parityRun) noCalendar() *parityRun {
 	p.d.calSrc = func() *calendar.Calendar { return nil }
@@ -78,7 +78,7 @@ func (p *parityRun) noCalendar() *parityRun {
 	return p
 }
 
-// room is the room's state as the device reads it.
+// room is the room's state as the component reads it.
 func (p *parityRun) room() calendar.RoomState {
 	if p.off {
 		return calendar.RoomState{Phase: calendar.PhaseIdle, Occupancy: calendar.PhaseIdle}
@@ -194,10 +194,10 @@ func (p *parityRun) same(hms, path string, want any) {
 	}
 }
 
-// The engine and sim/behave seed a device's source from its id the same way.
+// The engine and sim/behave seed a component's source from its id the same way.
 func TestBehaveSourceDrawsTheEnginesStream(t *testing.T) {
 	for _, id := range []string{"d-1", "cam-7", "rec-1"} {
-		eng, mine := newDeviceRand(id), behave.NewSource(id)
+		eng, mine := newComponentRand(id), behave.NewSource(id)
 		for i := 0; i < 200; i++ {
 			if a, b := eng.uniform(-3, 5), mine.Uniform(-3, 5); a != b {
 				t.Fatalf("%s uniform %d: engine %v, behave %v", id, i, a, b)
@@ -279,7 +279,7 @@ func TestBehaveParityPowerAndInputFollowTheRoom(t *testing.T) {
 
 // ---- follows the call, content sharing ----
 
-// callOf reads the typed call state a conferencing device holds. The bar keeps
+// callOf reads the typed call state a conferencing component holds. The bar keeps
 // the call's id in status.call.id and its bookkeeping in status.sim; the relay
 // keeps the id in status.sim.call.
 func callOf(p *parityRun, relay bool) behave.CallState {
@@ -847,7 +847,7 @@ func TestBehaveParityBuildingDayAndSpan(t *testing.T) {
 	}
 }
 
-// calOrNil is the calendar the device reads.
+// calOrNil is the calendar the component reads.
 func (p *parityRun) calOrNil() *calendar.Calendar {
 	if p.off {
 		return nil

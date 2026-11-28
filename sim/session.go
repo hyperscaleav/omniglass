@@ -206,15 +206,15 @@ func (s *sessionSubject) resolvePath(subject string) string {
 // sim run mode's hit reporter to consume.
 // Kind is one of "open", "close", "push".
 type SessionEvent struct {
-	Kind      string
-	SessionID string
-	Protocol  string
-	Port      int
-	Remote    string
-	DeviceID  string
-	Hostname  string
-	Subject   string
-	Value     any
+	Kind        string
+	SessionID   string
+	Protocol    string
+	Port        int
+	Remote      string
+	ComponentID string
+	Hostname    string
+	Subject     string
+	Value       any
 }
 
 // SessionEventPublisher receives session lifecycle and push events.
@@ -222,17 +222,17 @@ type SessionEvent struct {
 // suppressed; sessions still work).
 type SessionEventPublisher func(SessionEvent)
 
-// SessionRegistry holds all open sessions for a device's Persistent
+// SessionRegistry holds all open sessions for a component's Persistent
 // interface and fans out state-change diffs to subscribed sessions.
 //
 // Concurrency: Open / Close / Subscribe / Unsubscribe each take their
-// own mutexes. Fanout is called from the device's mutate path while
-// the device's write lock is already held, so it must not call back
-// into device methods that take the lock.
+// own mutexes. Fanout is called from the component's mutate path while
+// the component's write lock is already held, so it must not call back
+// into component methods that take the lock.
 type SessionRegistry struct {
-	device *Device
-	cfg    *SessionConfig
-	bus    SessionEventPublisher
+	component *Component
+	cfg       *SessionConfig
+	bus       SessionEventPublisher
 	// port is the port the listener hosting these sessions bound, set
 	// before it accepts; zero until a listener binds (a registry driven
 	// without one reports cfg's declared port).
@@ -254,14 +254,14 @@ func (r *SessionRegistry) eventPort() int {
 	return r.cfg.Port
 }
 
-// NewSessionRegistry returns a registry bound to a device + cfg. cfg
+// NewSessionRegistry returns a registry bound to a component + cfg. cfg
 // must be non-nil; bus may be nil.
-func NewSessionRegistry(d *Device, cfg *SessionConfig, bus SessionEventPublisher) *SessionRegistry {
+func NewSessionRegistry(d *Component, cfg *SessionConfig, bus SessionEventPublisher) *SessionRegistry {
 	return &SessionRegistry{
-		device:   d,
-		cfg:      cfg,
-		bus:      bus,
-		sessions: make(map[string]*Session),
+		component: d,
+		cfg:       cfg,
+		bus:       bus,
+		sessions:  make(map[string]*Session),
 	}
 }
 
@@ -280,9 +280,9 @@ func (r *SessionRegistry) SetBus(bus SessionEventPublisher) {
 // per-device cap is exceeded; the caller should reject the connection.
 func (r *SessionRegistry) Open(remote string) (*Session, error) {
 	r.mu.Lock()
-	if len(r.sessions) >= r.cfg.Limits.MaxSessionsPerDevice {
+	if len(r.sessions) >= r.cfg.Limits.MaxSessionsPerComponent {
 		r.mu.Unlock()
-		return nil, fmt.Errorf("session cap reached (%d)", r.cfg.Limits.MaxSessionsPerDevice)
+		return nil, fmt.Errorf("session cap reached (%d)", r.cfg.Limits.MaxSessionsPerComponent)
 	}
 	id := newSessionID()
 	s := &Session{
@@ -298,13 +298,13 @@ func (r *SessionRegistry) Open(remote string) (*Session, error) {
 
 	if r.bus != nil {
 		r.bus(SessionEvent{
-			Kind:      "open",
-			SessionID: id,
-			Protocol:  r.cfg.Protocol,
-			Port:      r.eventPort(),
-			Remote:    remote,
-			DeviceID:  r.device.DeviceID,
-			Hostname:  r.device.Hostname,
+			Kind:        "open",
+			SessionID:   id,
+			Protocol:    r.cfg.Protocol,
+			Port:        r.eventPort(),
+			Remote:      remote,
+			ComponentID: r.component.ComponentID,
+			Hostname:    r.component.Hostname,
 		})
 	}
 	return s, nil
@@ -328,13 +328,13 @@ func (r *SessionRegistry) Close(s *Session) {
 
 	if r.bus != nil {
 		r.bus(SessionEvent{
-			Kind:      "close",
-			SessionID: s.ID,
-			Protocol:  r.cfg.Protocol,
-			Port:      r.eventPort(),
-			Remote:    s.Remote,
-			DeviceID:  r.device.DeviceID,
-			Hostname:  r.device.Hostname,
+			Kind:        "close",
+			SessionID:   s.ID,
+			Protocol:    r.cfg.Protocol,
+			Port:        r.eventPort(),
+			Remote:      s.Remote,
+			ComponentID: r.component.ComponentID,
+			Hostname:    r.component.Hostname,
 		})
 	}
 }
@@ -361,7 +361,7 @@ func (r *SessionRegistry) SessionIDs() []string {
 }
 
 // Fanout publishes push lines for every active subscription whose
-// state path is touched by `diffs`. Caller MUST hold the device's
+// state path is touched by `diffs`. Caller MUST hold the component's
 // write lock; Fanout reads state via diffs and does not re-acquire
 // the lock.
 func (r *SessionRegistry) Fanout(diffs map[string]any) {
@@ -528,7 +528,7 @@ func (s *Session) cancelAllSubs() {
 // channel the session is closed: subscriptions care about every line
 // and silent loss would mask the failure. Closing happens in a
 // goroutine to avoid re-entering registry.Close from a Fanout caller
-// that is already holding the device's write lock.
+// that is already holding the component's write lock.
 func (s *Session) publish(sub *Subscription, value any) {
 	line, err := s.renderPush(sub, value)
 	if err != nil {
@@ -568,15 +568,15 @@ func (s *Session) emit(line []byte, sub *Subscription, value any) {
 	case s.Out <- line:
 		if pub := s.registry.bus; pub != nil {
 			pub(SessionEvent{
-				Kind:      "push",
-				SessionID: s.ID,
-				Protocol:  s.registry.cfg.Protocol,
-				Port:      s.registry.eventPort(),
-				Remote:    s.Remote,
-				DeviceID:  s.registry.device.DeviceID,
-				Hostname:  s.registry.device.Hostname,
-				Subject:   sub.subject,
-				Value:     value,
+				Kind:        "push",
+				SessionID:   s.ID,
+				Protocol:    s.registry.cfg.Protocol,
+				Port:        s.registry.eventPort(),
+				Remote:      s.Remote,
+				ComponentID: s.registry.component.ComponentID,
+				Hostname:    s.registry.component.Hostname,
+				Subject:     sub.subject,
+				Value:       value,
 			})
 		}
 	default:
@@ -592,7 +592,7 @@ func (s *Session) renderPush(sub *Subscription, value any) ([]byte, error) {
 }
 
 // intervalPump emits one push per tick. Ticker is stopped on session
-// close or Unsubscribe. State reads briefly take the device's read
+// close or Unsubscribe. State reads briefly take the component's read
 // lock, fine because the mutator only takes the write lock for the
 // brief duration of an applyMutations call, and the read lock is
 // released between ticks.
@@ -606,7 +606,7 @@ func (s *Session) intervalPump(ctx context.Context, sub *Subscription) {
 		case <-s.closed:
 			return
 		case <-t.C:
-			value := s.registry.device.ReadPath(sub.path)
+			value := s.registry.component.ReadPath(sub.path)
 			s.publish(sub, value)
 		}
 	}

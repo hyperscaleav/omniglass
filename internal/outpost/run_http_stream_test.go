@@ -80,7 +80,7 @@ func (s *httpStack) sessionStates(comp, instance string) []string {
 }
 
 // setVolume changes the bar's volume the way its web admin would.
-func setVolume(t *testing.T, bar *sim.Device, v int) {
+func setVolume(t *testing.T, bar *sim.Component, v int) {
 	t.Helper()
 	if res := bar.Operate(sim.Operation{Kind: "http", Method: "POST", Path: "/api/audio/volume", Body: fmt.Sprintf(`{"volume": %d}`, v)}); res.Status != 200 {
 		t.Fatalf("set volume %d = %+v", v, res)

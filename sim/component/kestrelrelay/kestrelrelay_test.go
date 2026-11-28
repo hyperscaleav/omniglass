@@ -34,7 +34,7 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 	}
 	for _, r := range Rows {
 		res, ok := cat.ForProduct(r.Product)
-		if !ok || res.Definition.ID() != Name || res.Identity.Model != r.Model || res.Identity.DeviceType != "video-codec" {
+		if !ok || res.Definition.ID() != Name || res.Identity.Model != r.Model || res.Identity.ComponentType != "video-codec" {
 			t.Fatalf("%s resolves to %+v %+v", r.Product, res.Definition, res.Identity)
 		}
 		f := spectest.NewFake(Spec(), r.Product)

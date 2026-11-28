@@ -11,12 +11,12 @@ import (
 )
 
 // observationWire folds an engine's observation into its bounded wire form
-// (#1639): each protocol summed over its devices, the served devices that saw
+// (#1639): each protocol summed over its components, the served components that saw
 // nothing on it counted with a capped sample of their ids, and a capped list
 // of the faces that saw an overlap. Pure.
 func observationWire(outpost string, snap sim.ObservationSnapshot, impaired int) collection.SimObservation {
 	w := collection.SimObservation{Outpost: outpost, At: snap.At, Started: snap.Started,
-		FleetGeneration: snap.FleetGeneration, FleetChanging: snap.FleetChanging, Devices: len(snap.Devices), Impaired: impaired}
+		FleetGeneration: snap.FleetGeneration, FleetChanging: snap.FleetChanging, Components: len(snap.Components), Impaired: impaired}
 	if len(snap.ServedIDs) > collection.SimObservationServedCap {
 		w.ServedTruncated = true
 	} else {
@@ -27,7 +27,7 @@ func observationWire(outpost string, snap sim.ObservationSnapshot, impaired int)
 		index[p.Protocol] = len(w.Protocols)
 		w.Protocols = append(w.Protocols, collection.SimProtocolObservation{Protocol: p.Protocol, Latency: p.Latency, InFlightHigh: p.InFlightHigh})
 	}
-	for _, d := range snap.Devices {
+	for _, d := range snap.Components {
 		for _, r := range d.Rows {
 			i, ok := index[r.Protocol]
 			if !ok {
@@ -53,14 +53,14 @@ func observationWire(outpost string, snap sim.ObservationSnapshot, impaired int)
 			if c.Accepted == 0 && c.Received == 0 && c.StreamsOpened == 0 {
 				p.Unhit++
 				if len(p.UnhitSample) < collection.SimObservationSampleCap {
-					p.UnhitSample = append(p.UnhitSample, d.DeviceID)
+					p.UnhitSample = append(p.UnhitSample, d.ComponentID)
 				}
 			}
 		}
 	}
 	w.FacesOverlapped = len(snap.Faces)
 	for _, f := range snap.Faces[:min(len(snap.Faces), collection.SimObservationSampleCap)] {
-		w.Faces = append(w.Faces, collection.SimFaceOverlap{ComponentID: f.DeviceID, Component: f.Hostname,
+		w.Faces = append(w.Faces, collection.SimFaceOverlap{ComponentID: f.ComponentID, Component: f.Hostname,
 			Face: f.Face, Protocol: f.Protocol, Received: f.Received, Overlapped: f.Overlapped})
 	}
 	return w
@@ -68,7 +68,7 @@ func observationWire(outpost string, snap sim.ObservationSnapshot, impaired int)
 
 // subscribeObservation answers the server's observation requests for this
 // outpost's simulator with a fresh read of the engine. impaired reports how many
-// devices carry an applied impairment.
+// components carry an applied impairment.
 func subscribeObservation(nc *nats.Conn, name string, engine *sim.Engine, impaired func() int) (*nats.Subscription, error) {
 	return nc.Subscribe(collection.SimobsSubject(name), func(m *nats.Msg) {
 		snap := engine.Observation()

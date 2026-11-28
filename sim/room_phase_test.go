@@ -9,9 +9,9 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// The room phase (#2797): every device in a room reads one derived state, the
+// The room phase (#2797): every component in a room reads one derived state, the
 // wake lead, cooldown tail and sharing stretch come from the standard's knobs,
-// and a room's state is computed once per second however many devices read it.
+// and a room's state is computed once per second however many components read it.
 // The phase timeline itself is hand-checked in sim/calendar (phase_test.go);
 // these tests hold the engine side: the template funcs, the memo, the knobs
 // reaching the readers, the impairment, and the no-calendar fallback.
@@ -31,28 +31,28 @@ var phaseRoom = calendar.Room{Site: "hq", Building: "tower", Room: "tower-1-01"}
 
 func phaseAt(h, m, s int) time.Time { return time.Date(2026, 11, 3, h, m, s, 0, time.UTC) }
 
-func phaseRoomEngine(t *testing.T, k calendar.Knobs, at *time.Time, profileNames ...string) (*Engine, map[string]*Device) {
+func phaseRoomEngine(t *testing.T, k calendar.Knobs, at *time.Time, profileNames ...string) (*Engine, map[string]*Component) {
 	t.Helper()
 	e := shippedEngine(t)
 	e.SetCalendar(calendar.New(phaseDaySeed, func(calendar.Room) (calendar.Knobs, bool) { return k, true }))
-	var snaps []DeviceSnapshot
+	var snaps []ComponentSnapshot
 	for i, name := range profileNames {
 		id := fmt.Sprintf("d-%d", i)
-		snaps = append(snaps, DeviceSnapshot{DeviceID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, name), Product: name, Version: 1,
+		snaps = append(snaps, ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, name), Product: name, Version: 1,
 			SiteCode: phaseRoom.Site, Building: phaseRoom.Building, Room: phaseRoom.Room})
 	}
-	if err := e.LoadDevices(snaps); err != nil {
+	if err := e.LoadComponents(snaps); err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]*Device{}
-	for _, d := range e.Devices() {
+	out := map[string]*Component{}
+	for _, d := range e.Components() {
 		d.SetClock(pinned(at))
 		out[d.Product] = d
 	}
 	return e, out
 }
 
-func TestEveryDeviceInARoomReadsTheSameRoomPhase(t *testing.T) {
+func TestEveryComponentInARoomReadsTheSameRoomPhase(t *testing.T) {
 	at := phaseAt(8, 40, 0)
 	_, ds := phaseRoomEngine(t, phaseDayKnobs(), &at, "newtron-core-3", "newtron-panel-7", "meridian-mx-84", "meridian-xl-1", "boreal-edge-86")
 	for _, tc := range []struct {
@@ -78,7 +78,7 @@ func TestEveryDeviceInARoomReadsTheSameRoomPhase(t *testing.T) {
 	}
 }
 
-// Every key of the map is always present, and a device with no calendar reads
+// Every key of the map is always present, and a component with no calendar reads
 // an idle room that says so: the fallback each profile keys on.
 func TestRoomPhaseFuncsReadEveryKeyAndTheNoCalendarFallback(t *testing.T) {
 	at := phaseAt(8, 30, 0)
@@ -101,10 +101,10 @@ func TestRoomPhaseFuncsReadEveryKeyAndTheNoCalendarFallback(t *testing.T) {
 	}
 }
 
-// A room's state is computed once a second, however many devices read it and
+// A room's state is computed once a second, however many components read it and
 // however often each reads: the engine-level memo, which also holds the
 // booked-meetings reading the scheduling surfaces make.
-func TestARoomsPhaseIsComputedOncePerSecondHoweverManyDevicesRead(t *testing.T) {
+func TestARoomsPhaseIsComputedOncePerSecondHoweverManyComponentsRead(t *testing.T) {
 	at := phaseAt(8, 40, 0)
 	e, ds := phaseRoomEngine(t, phaseDayKnobs(), &at, "newtron-core-3", "newtron-panel-7", "meridian-mx-84", "meridian-xl-1", "boreal-edge-86", "ferrite-pdu-4c")
 	read := func() {
@@ -127,7 +127,7 @@ func TestARoomsPhaseIsComputedOncePerSecondHoweverManyDevicesRead(t *testing.T) 
 	if s := e.rooms.states.Load(); s != 2 {
 		t.Fatalf("a second read of the same second recomputes: %d", s)
 	}
-	// a device reading another room asks for that one only
+	// a component reading another room asks for that one only
 	stampBehavior(t, ds["boreal-edge-86"], `{{ (roomPhaseOf "hq" "tower" "tower-1-02").phase }}`)
 	if s := e.rooms.states.Load(); s != 3 {
 		t.Fatalf("a second room: %d state readings, want 3", s)
@@ -140,9 +140,9 @@ func TestARoomsPhaseIsComputedOncePerSecondHoweverManyDevicesRead(t *testing.T) 
 	}
 }
 
-// BenchmarkRoomPhaseManyDevicesOneRoom is the cost of a room's devices all
+// BenchmarkRoomPhaseManyComponentsOneRoom is the cost of a room's components all
 // reading its phase in one second: one derivation, then lookups.
-func BenchmarkRoomPhaseManyDevicesOneRoom(b *testing.B) {
+func BenchmarkRoomPhaseManyComponentsOneRoom(b *testing.B) {
 	at := phaseAt(8, 40, 0)
 	t := &testing.T{}
 	_, ds := phaseRoomEngine(t, phaseDayKnobs(), &at, "newtron-core-3", "newtron-panel-7", "meridian-mx-84", "boreal-edge-86")

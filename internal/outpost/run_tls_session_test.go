@@ -23,7 +23,7 @@ import (
 
 // panelKey is the public key fingerprint of the certificate the panel's tls
 // face serves now, computed independently of the code under test.
-func panelKey(t *testing.T, panel *sim.Device) string {
+func panelKey(t *testing.T, panel *sim.Component) string {
 	t.Helper()
 	c := panel.TLSCertificate()
 	if c == nil {

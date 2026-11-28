@@ -114,10 +114,10 @@ func TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily(t *testing.T) {
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
 	addrs := map[string]string{}
-	var snaps []sim.DeviceSnapshot
+	var snaps []sim.ComponentSnapshot
 	for _, name := range sortedKeys(products) {
 		addrs[name] = simtest.ClaimLoopback(t)
-		snaps = append(snaps, sim.DeviceSnapshot{DeviceID: name, Hostname: name, LoopbackIP: addrs[name],
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: name, Hostname: name, LoopbackIP: addrs[name],
 			ProfileName: products[name], Product: name, Version: 1,
 			// Every device sits in a room: a service that speaks for rooms
 			// (booking, recording) lists the room it sits in.
@@ -126,9 +126,9 @@ func TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily(t *testing.T) {
 	if err := engine.Sync(snaps); err != nil {
 		t.Fatalf("serve the shipped products: %v", err)
 	}
-	served := map[string]*sim.Device{}
-	for _, d := range engine.Devices() {
-		served[d.DeviceID] = d
+	served := map[string]*sim.Component{}
+	for _, d := range engine.Components() {
+		served[d.ComponentID] = d
 	}
 
 	runner := &collection.Runner{
@@ -327,7 +327,7 @@ func contractBake(drv string, p driver.Poll, lanes map[string]string) (*driver.B
 // simulated fleet's inputs for the driver (the ports the profiles declare) with
 // the spec's defaults beneath them, and the address the kernel bound the
 // declared port to.
-func contractTarget(sp *driver.Spec, drv, addr string, dev *sim.Device) (string, map[string]string, error) {
+func contractTarget(sp *driver.Spec, drv, addr string, dev *sim.Component) (string, map[string]string, error) {
 	inputs := map[string]string{}
 	for _, in := range sp.Inputs {
 		if in.Default != "" {

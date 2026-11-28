@@ -21,17 +21,17 @@ import (
 
 // The Newtron control processor and scheduling panel (#896) speak the NVP
 // line protocol the touch panel does, each with the surface of the kind of
-// device it is: a processor answers everything a touch panel does and its
+// component it is: a processor answers everything a touch panel does and its
 // program, ports and panels besides; a scheduling panel answers its room's
 // booking and nothing of the touch panel's room control.
 
-func startNVP(t *testing.T, name string) (target string, d *Device) {
+func startNVP(t *testing.T, name string) (target string, d *Component) {
 	t.Helper()
 	e := newCatalogEngine(t)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: name + "-1", Hostname: name + "-1", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: profileOf(t, e, name), Product: name, Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: name + "-1", Hostname: name + "-1", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: profileOf(t, e, name), Product: name, Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d = deviceByProfile(t, e, profileOf(t, e, name))
+	d = componentByProfile(t, e, profileOf(t, e, name))
 	d.StopBehaviors()
 	return faceAddr(t, d, "nvp"), d
 }
@@ -115,7 +115,7 @@ func TestSchedulingPanelSpeaksItsRoomsBooking(t *testing.T) {
 
 // A processor pushes the program it runs to a subscriber, and a scheduling
 // panel the booking it takes, each after the reply to the verb that caused it.
-func TestNVPDevicesPushTheirClassState(t *testing.T) {
+func TestNVPComponentsPushTheirClassState(t *testing.T) {
 	for _, tc := range []struct{ profile, subscribe, change, reply, push string }{
 		{"newtron-core-3", "SUBSCRIBE PROGRAM", "SET PROGRAM stopped", "PROGRAM stopped", "EVT PROGRAM stopped"},
 		{"newtron-slate-5", "SUBSCRIBE BOOKING", "BOOK", "BOOKING booked", "EVT BOOKING booked"},

@@ -16,7 +16,7 @@ func TestObservedSNMPDatagramsSettleByCommunity(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev := NewDevice("dev-1", "h", net.ParseIP("127.0.0.1"), "p", 1,
+	dev := NewComponent("dev-1", "h", net.ParseIP("127.0.0.1"), "p", 1,
 		map[string]any{"status": map[string]any{"device": map[string]any{"uptime": 1234}}})
 	dev.OIDMap = map[string]string{"1.3.6.1.2.1.1.3.0": "status.device.uptime"}
 	dev.SetSNMPRefusedCommunity("revoked")

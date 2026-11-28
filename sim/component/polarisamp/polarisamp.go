@@ -1,7 +1,7 @@
 // Package polarisamp is the Polaris Amp 4-100 (#2835), a rack-mounted
 // four-channel power amplifier, 100 W a channel, the stage after the DSP in a
 // room's audio rack: each channel drives a passive loudspeaker zone. It is a Go
-// device family of one model.
+// component family of one model.
 //
 // Its monitoring face is SNMP under the Polaris enterprise arc, the
 // amplifier's branch at .3: the chassis power state, the protect state (an
@@ -33,7 +33,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "polaris-amp"
 
 // Row is one model of the line: the typed row the model table is written in.
@@ -71,7 +71,7 @@ var Rows = []Row{{
 	},
 }}
 
-// base is the row a device of the family's own name (no product chosen) reads as.
+// base is the row a component of the family's own name (no product chosen) reads as.
 func base() Row { return Rows[0] }
 
 // The state paths of the amplifier.
@@ -134,7 +134,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Polaris", Model: base().Model, DeviceType: "amplifier", Summary: base().Summary(),
+			Manufacturer: "Polaris", Model: base().Model, ComponentType: "amplifier", Summary: base().Summary(),
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{Product: r.Product, Model: r.Model, Summary: r.Summary(), State: map[string]any{
@@ -183,7 +183,7 @@ type ampDoc struct {
 	FanRPM        float64 `json:"fan_rpm"`
 }
 
-func channels(d spec.Device) []channelDoc {
+func channels(d spec.Component) []channelDoc {
 	list, _ := d.Read("status.channels").([]any)
 	out := make([]channelDoc, len(list))
 	for i := range list {
@@ -195,7 +195,7 @@ func channels(d spec.Device) []channelDoc {
 	return out
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	id := httpapi.Identity{
 		Model: spec.String(d, pathModel), Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware), Uptime: spec.Int64(d, pathUptime),
 	}
@@ -229,19 +229,21 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/power", Summary: "Enter standby or wake (on, standby)", Example: "{\"power\": \"standby\"}\n",
 			Fields: []httpapi.Field{{Path: pathPower, Name: "power", Kind: httpapi.Choice, Values: powers}},
-			Ack:    func(d spec.Device) any { return powerAck{true, spec.String(d, pathPower)} },
+			Ack:    func(d spec.Component) any { return powerAck{true, spec.String(d, pathPower)} },
 		}.Route(),
 		// Protect latches: an amplifier stays muted after the fault clears until
 		// an operator resets it. A scenario trips it (status.amp.protect to
 		// "protect"); this is the way back.
 		httpapi.Action{
 			Match: "POST /api/protect/reset", Summary: "Clear a latched protect state", Example: "{}",
-			Writes: func(spec.Device) []surface.Change { return []surface.Change{{Path: pathProtect, Value: protectNormal}} },
-			Ack:    protectAck{true, protectNormal},
+			Writes: func(spec.Component) []surface.Change {
+				return []surface.Change{{Path: pathProtect, Value: protectNormal}}
+			},
+			Ack: protectAck{true, protectNormal},
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot amplifier (clears uptime and a latched protect)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}, httpapi.Reset(d, pathProtect, pathTemperature)...)
 			},
 			Ack: actionAck{true, "reboot"},
@@ -250,7 +252,7 @@ func routes() []spec.HTTPRoute {
 }
 
 // poweredOn says the amplifier is on, as the primitives read it.
-func poweredOn(d spec.Device) bool { return spec.String(d, pathPower) == powerOn }
+func poweredOn(d spec.Component) bool { return spec.String(d, pathPower) == powerOn }
 
 // ticks are the amplifier's behaviors, each a shared primitive bound to the
 // state it reads.
@@ -263,7 +265,7 @@ func ticks() []spec.Tick {
 	return []spec.Tick{
 		{
 			Name: "temperature_drift", Interval: time.Minute, Writes: []string{pathTemperature},
-			Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+			Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 				t := behave.AmpTemperature(spec.Float(d, pathTemperature), c.Room, poweredOn(d), behave.DefaultAmp, c.Rand)
 				return []surface.Change{{Path: pathTemperature, Value: t}}
 			},
@@ -271,7 +273,7 @@ func ticks() []spec.Tick {
 		bind.Drift("fan_drift", bind.Seconds(60), pathFan, behave.Band{Lo: 2200, Hi: 3600, Step: 80}, behave.Places(0)),
 		{
 			Name: "output_drift", Interval: 30 * time.Second, Writes: outputs,
-			Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+			Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 				on := poweredOn(d)
 				out := []surface.Change{{Path: pathSignal, Value: behave.AmpSignalPresent(spec.Bool(d, pathSignal), c.Room, on)}}
 				for i, z := range zones {
@@ -287,7 +289,7 @@ func ticks() []spec.Tick {
 // surfaceOf is the SNMP agent: the MIB-II system group, then the Polaris arc.
 // Temperature is a whole number of degrees and the fan a counter; the rest read
 // as text, as the agent has always answered them.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

@@ -1,6 +1,6 @@
 // Package polarisdsp is the Polaris DSP 16 (#2835), a rack-mounted 16-channel
 // audio processor for conference rooms that mixes the microphones, cancels echo
-// and routes the speakers, a Go device family of one model. It answers on five
+// and routes the speakers, a Go component family of one model. It answers on five
 // faces from one live state: an HTTP JSON API behind the Polaris header token
 // (with a public dashboard page), an SNMP agent on the Polaris enterprise arc,
 // a CLI over SSH and Telnet, a JSON-RPC control plane over raw TCP, and a UDP
@@ -30,7 +30,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "polaris-dsp"
 
 // Row is one model of the line: the typed row the model table is written in,
@@ -83,7 +83,7 @@ var Rows = []Row{{
 	},
 }}
 
-// base is the row a device of the family's own name (no product chosen) reads as.
+// base is the row a component of the family's own name (no product chosen) reads as.
 func base() Row { return Rows[0] }
 
 // The state paths of the processor.
@@ -131,7 +131,7 @@ func stateFor(r Row) map[string]any {
 	return map[string]any{
 		"status": map[string]any{
 			// The anchor of the uptime a read computes; 0 is unset, and the
-			// engine seeds it to the device's start.
+			// engine seeds it to the component's start.
 			"device": map[string]any{"boot_epoch": 0},
 			"dsp":    map[string]any{"cpu_load": 22, "active_channels": 8, "temperature": 42, "fan_rpm": 3800},
 			// The program output: unmuted, at a level a room is run at.
@@ -155,7 +155,7 @@ func session(name, protocol string, port int, summary string) wire.Interface {
 		Auth:       wire.Auth{Type: "password", DefaultUser: cliUser, DefaultPassword: cliPassword},
 		Persistent: true, LineEnding: "\r\n", Commands: listed(protocol == "telnet"),
 		Welcome:  "Polaris DSP CLI ready. 'subscribe <path>' for live updates.",
-		Limits:   wire.SessionLimits{MaxSubsPerSession: 64, PublishMinIntervalMs: 50, MaxSessionsPerDevice: 16, OutBuffer: 256},
+		Limits:   wire.SessionLimits{MaxSubsPerSession: 64, PublishMinIntervalMs: 50, MaxSessionsPerComponent: 16, OutBuffer: 256},
 		Subjects: cliSubjects(),
 	}
 }
@@ -166,7 +166,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Polaris", Model: r.Model, DeviceType: "audio-dsp", Summary: r.Summary(),
+			Manufacturer: "Polaris", Model: r.Model, ComponentType: "audio-dsp", Summary: r.Summary(),
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{Product: r.Product, Model: r.Model, Summary: r.Summary(), State: map[string]any{
@@ -236,11 +236,11 @@ type (
 	}
 )
 
-func dsp(d spec.Device) dspDoc {
+func dsp(d spec.Component) dspDoc {
 	return dspDoc{CPULoad: spec.Float(d, pathCPU), ActiveChannels: spec.Float(d, pathActive), Temperature: spec.Float(d, pathTemperature), FanRPM: spec.Float(d, pathFan)}
 }
 
-func channels(d spec.Device) []channelDoc {
+func channels(d spec.Component) []channelDoc {
 	list, _ := d.Read(listChannels).([]any)
 	out := make([]channelDoc, len(list))
 	for i := range list {
@@ -257,7 +257,7 @@ func channels(d spec.Device) []channelDoc {
 	return out
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	id := httpapi.Identity{
 		Model: spec.String(d, pathModel), Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware), Uptime: spec.Int64(d, pathUptime),
 	}
@@ -265,7 +265,7 @@ func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Status(id, httpapi.UptimeFirst, httpapi.Block("dsp", dsp(d)), httpapi.Block("output", out))}
 }
 
-func channelsRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func channelsRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Sections(
 		httpapi.Inline("active_channels", spec.Float(d, pathActive)), httpapi.Inline("channels", channels(d)))}
 }
@@ -273,7 +273,7 @@ func channelsRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
 // statusXML is the same status as a namespaced document (#902): the DSP's own
 // namespace by default and its system facts under a second prefix, the shape an
 // XPath extraction declares its prefixes for.
-func statusXML(d spec.Device) string {
+func statusXML(d spec.Component) string {
 	esc := func(s string) string { return html.EscapeString(s) }
 	var b strings.Builder
 	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
@@ -312,9 +312,9 @@ var (
 )
 
 // restart is what a reboot or a factory reset writes: the uptime restarts and
-// each path in reset goes back to the value the device was built with. The HTTP
+// each path in reset goes back to the value the component was built with. The HTTP
 // routes and the CLI verbs of the same name are the one list.
-func restart(d spec.Device, reset []string) []surface.Change {
+func restart(d spec.Component, reset []string) []surface.Change {
 	return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}, httpapi.Reset(d, reset...)...)
 }
 
@@ -322,7 +322,7 @@ func routes() []spec.HTTPRoute {
 	return []spec.HTTPRoute{
 		{Match: "GET /", Summary: "DSP dashboard", Handle: dashboardRoute},
 		{Match: "GET /api/status", Summary: "DSP status snapshot", Handle: statusRoute},
-		{Match: "GET /api/status.xml", Summary: "DSP status snapshot as namespaced XML", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/status.xml", Summary: "DSP status snapshot as namespaced XML", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return spec.HTTPResponse{ContentType: "application/xml", Body: statusXML(d)}
 		}},
 		{Match: "GET /api/channels", Summary: "Per-channel state (gain, mute, peak)", Handle: channelsRoute},
@@ -330,13 +330,13 @@ func routes() []spec.HTTPRoute {
 			Match: "POST /api/channels/mute", Summary: "Mute a channel by index", Example: "{\"index\": 0, \"mute\": true}\n",
 			IndexField: "index", List: listChannels,
 			Fields: []httpapi.Field{{Path: "mute", Name: "mute", Kind: httpapi.Flag}},
-			Ack:    func(spec.Device) any { return channelAck{true} },
+			Ack:    func(spec.Component) any { return channelAck{true} },
 		}.Route(),
 		httpapi.Element{
 			Match: "POST /api/channels/gain", Summary: "Set channel gain (-60 to +12 dB)", Example: "{\"index\": 0, \"gain\": -6}\n",
 			IndexField: "index", List: listChannels,
 			Fields: []httpapi.Field{{Path: "gain", Name: "gain", Kind: httpapi.Number}},
-			Ack:    func(spec.Device) any { return channelAck{true} },
+			Ack:    func(spec.Component) any { return channelAck{true} },
 		}.Route(),
 		// The program output (#1493): the bus that feeds the room, whose mute and
 		// level the DSP reports over SNMP. The per-channel strips above are a
@@ -344,16 +344,16 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/output/mute", Summary: "Mute or unmute the program output", Example: "{\"mute\": true}\n",
 			Fields: []httpapi.Field{{Path: pathOutMute, Name: "mute", Kind: httpapi.Switch}},
-			Ack:    func(d spec.Device) any { return outputAck{true, spec.Bool(d, pathOutMute)} },
+			Ack:    func(d spec.Component) any { return outputAck{true, spec.Bool(d, pathOutMute)} },
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot DSP (clears uptime, resets cpu/temp drift)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change { return restart(d, rebootPaths) },
+			Writes: func(d spec.Component) []surface.Change { return restart(d, rebootPaths) },
 			Ack:    actionAck{true, "reboot"},
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/factory-reset", Summary: "Factory reset (resets every DSP status path to defaults)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change { return restart(d, factoryResetPaths) },
+			Writes: func(d spec.Component) []surface.Change { return restart(d, factoryResetPaths) },
 			Ack:    actionAck{true, "factory-reset"},
 		}.Route(),
 	}
@@ -375,14 +375,14 @@ func ticks() []spec.Tick {
 		// Program audio rides speech: the output level moves every few seconds
 		// within the band a room is run at, a behavior a scenario can drive.
 		bind.Drift("output_level_drift", bind.Seconds(15), pathOutLevel, behave.Band{Lo: -40, Hi: -6, Step: 3}, behave.Places(1)),
-		// The room's talkers, off the lab calendar through the device clock: each
+		// The room's talkers, off the lab calendar through the component clock: each
 		// gated strip opens a gate for every two attendees actually in the room
 		// (a no-show opens none), and active_channels is the count of open
 		// gates. A strip an operator muted stays shut. A room with no calendar
 		// leaves the strips as declared.
 		{
 			Name: "room_signal", Interval: bind.Seconds(15), OnStart: true, Writes: writes,
-			Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+			Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 				prev := behave.GateState{Active: spec.Int(d, pathActive), Strips: make([]behave.Strip, len(gated))}
 				for i := range gated {
 					prev.Strips[i] = behave.Strip{Muted: spec.Bool(d, channelPath(i, "mute")), Gate: spec.Bool(d, channelPath(i, "gate")), PeakDB: spec.Float(d, channelPath(i, "peak_db"))}
@@ -415,7 +415,7 @@ func gatedStrips(r Row) []int {
 // hostname), then the Polaris arc. The load, active channels and temperature are
 // whole numbers, the fan a counter; the rest read as text, as the agent has
 // always answered them.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

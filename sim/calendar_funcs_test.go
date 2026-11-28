@@ -20,27 +20,27 @@ func calTestKnobs() calendar.Knobs {
 
 // calEngine is an engine over the shipped catalog holding one display in the
 // given room, its clock pinned, and the lab calendar of the seed.
-func calEngine(t *testing.T, seed int64, room calendar.Room, at *time.Time) (*Engine, *Device) {
+func calEngine(t *testing.T, seed int64, room calendar.Room, at *time.Time) (*Engine, *Component) {
 	t.Helper()
 	e := shippedEngine(t)
 	k := calTestKnobs()
 	e.SetCalendar(calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true }))
-	snap := DeviceSnapshot{DeviceID: "d-" + room.Room, Hostname: "d-" + room.Room, LoopbackIP: "127.0.0.1",
+	snap := ComponentSnapshot{ComponentID: "d-" + room.Room, Hostname: "d-" + room.Room, LoopbackIP: "127.0.0.1",
 		ProfileName: "boreal-edge", Product: "boreal-edge-86", Version: 1, SiteCode: room.Site, Building: room.Building, Room: room.Room}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.SetClock(pinned(at))
 	return e, d
 }
 
 var probeSeq int
 
-// A device's template reads its own room's meeting through its clock, two
-// engines of one seed read the same day, and a device in another room reads
+// A component's template reads its own room's meeting through its clock, two
+// engines of one seed read the same day, and a component in another room reads
 // its own.
-func TestMeetingFuncsReadTheDevicesRoomThroughItsClock(t *testing.T) {
+func TestMeetingFuncsReadTheComponentsRoomThroughItsClock(t *testing.T) {
 	room := calendar.Room{Site: "hq", Building: "tower", Room: "r101"}
 	other := calendar.Room{Site: "hq", Building: "tower", Room: "r102"}
 	day := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)

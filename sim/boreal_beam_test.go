@@ -32,21 +32,21 @@ const (
 
 var beamNC int
 
-func startBeam(t *testing.T) *Device {
+func startBeam(t *testing.T) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "projector-1", Hostname: "projector-1", LoopbackIP: ip, ProfileName: "boreal-beam", Product: "boreal-beam-340", Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "projector-1", Hostname: "projector-1", LoopbackIP: ip, ProfileName: "boreal-beam", Product: "boreal-beam-340", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	return deviceByProfile(t, e, "boreal-beam")
+	return componentByProfile(t, e, "boreal-beam")
 }
 
 // beamDo sends one request to the web admin, answering its digest
 // challenge; with no credentials it stops at the challenge.
-func beamDo(t *testing.T, d *Device, method, path, body string, login bool) *http.Response {
+func beamDo(t *testing.T, d *Component, method, path, body string, login bool) *http.Response {
 	t.Helper()
 	send := func(auth string) *http.Response {
 		req, _ := http.NewRequest(method, "http://"+faceAddr(t, d, "web-admin")+path, bytes.NewBufferString(body))
@@ -82,7 +82,7 @@ func beamDo(t *testing.T, d *Device, method, path, body string, login bool) *htt
 	return send(digestAnswer(challenge, method, path, "admin", "boreal", fmt.Sprintf("%08x", beamNC)))
 }
 
-func beamJSON(t *testing.T, d *Device, method, path, body string) map[string]any {
+func beamJSON(t *testing.T, d *Component, method, path, body string) map[string]any {
 	t.Helper()
 	resp := beamDo(t, d, method, path, body, true)
 	defer resp.Body.Close()
@@ -96,7 +96,7 @@ func beamJSON(t *testing.T, d *Device, method, path, body string) map[string]any
 	return out
 }
 
-func beamSNMP(t *testing.T, d *Device, oids ...string) map[string]string {
+func beamSNMP(t *testing.T, d *Component, oids ...string) map[string]string {
 	t.Helper()
 	g := &gosnmp.GoSNMP{
 		Target: d.LoopbackIP.String(), Port: uint16(facePort(t, d, "snmp")), Community: "public",

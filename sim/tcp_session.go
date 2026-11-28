@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// StartTCPSession binds a raw-TCP persistent shell on the device's
+// StartTCPSession binds a raw-TCP persistent shell on the component's
 // loopback IP for its first attached registry. The engine starts each
 // persistent tcp interface with its own registry (startTCPSession).
-func (d *Device) StartTCPSession(port int) error {
+func (d *Component) StartTCPSession(port int) error {
 	_, err := d.startTCPSession(port, d.TCPSession(), nil)
 	return err
 }
@@ -21,7 +21,7 @@ func (d *Device) StartTCPSession(port int) error {
 // sessions and returns the address it bound; with a tls config the line
 // protocol runs behind a TLS handshake (#1035). A nil registry is a
 // misconfiguration: every connect is closed.
-func (d *Device) startTCPSession(port int, reg *SessionRegistry, tlsConfig *tls.Config) (net.Addr, error) {
+func (d *Component) startTCPSession(port int, reg *SessionRegistry, tlsConfig *tls.Config) (net.Addr, error) {
 	addr := fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port)
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -59,7 +59,7 @@ func (d *Device) startTCPSession(port int, reg *SessionRegistry, tlsConfig *tls.
 
 // StopTCPSession closes every raw-TCP listener and every connection they
 // accepted.
-func (d *Device) StopTCPSession() {
+func (d *Component) StopTCPSession() {
 	d.tcpMu.Lock()
 	ls := d.tcpListeners
 	d.tcpListeners = nil
@@ -71,7 +71,7 @@ func (d *Device) StopTCPSession() {
 
 // TCPSessionAddrs returns the bound address of each raw-TCP listener, in
 // start order.
-func (d *Device) TCPSessionAddrs() []net.Addr {
+func (d *Component) TCPSessionAddrs() []net.Addr {
 	d.tcpMu.Lock()
 	defer d.tcpMu.Unlock()
 	out := make([]net.Addr, 0, len(d.tcpListeners))
@@ -82,10 +82,10 @@ func (d *Device) TCPSessionAddrs() []net.Addr {
 }
 
 // serveTCPSession is the per-connection handler. Opens a session
-// against the device's TCP SessionRegistry and runs the shared shell
+// against the component's TCP SessionRegistry and runs the shared shell
 // loop. No deadline is set on the conn, persistent sessions hold
 // open across many commands and welcome banners arrive immediately.
-func (d *Device) serveTCPSession(conn net.Conn, port int, reg *SessionRegistry) {
+func (d *Component) serveTCPSession(conn net.Conn, port int, reg *SessionRegistry) {
 	defer conn.Close()
 
 	if reg == nil {

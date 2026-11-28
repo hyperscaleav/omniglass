@@ -25,7 +25,7 @@ func TestComputedElapsedReadPath(t *testing.T) {
 			"device": map[string]any{"boot_epoch": int64(9_000)},
 		},
 	}
-	d := newTestDevice(t, "d-1", state)
+	d := newTestComponent(t, "d-1", state)
 	d.SetClock(fixedClock(&now))
 	if err := d.AddElapsed(spec.Elapsed{Path: "status.device.uptime", Since: "status.device.boot_epoch"}); err != nil {
 		t.Fatalf("AddElapsed: %v", err)
@@ -55,7 +55,7 @@ func TestComputedElapsedClampsAndUnsetAnchor(t *testing.T) {
 	state := map[string]any{
 		"status": map[string]any{"device": map[string]any{"boot_epoch": int64(1_000)}},
 	}
-	d := newTestDevice(t, "d-1", state)
+	d := newTestComponent(t, "d-1", state)
 	d.SetClock(fixedClock(&now))
 	d.computed = []spec.Elapsed{{Path: "status.device.uptime", Since: "status.device.boot_epoch"}}
 
@@ -72,14 +72,14 @@ func TestComputedElapsedClampsAndUnsetAnchor(t *testing.T) {
 }
 
 // TestComputedSeedsAnchorOnInstall verifies AddElapsed seeds
-// an absent/zero anchor to "now" so a freshly-booted device reads ~0 and
+// an absent/zero anchor to "now" so a freshly-booted component reads ~0 and
 // counts up.
 func TestComputedSeedsAnchorOnInstall(t *testing.T) {
 	now := time.Unix(42_000, 0)
 	state := map[string]any{
 		"status": map[string]any{"device": map[string]any{"boot_epoch": int64(0)}},
 	}
-	d := newTestDevice(t, "d-1", state)
+	d := newTestComponent(t, "d-1", state)
 	d.SetClock(fixedClock(&now))
 	if err := d.AddElapsed(spec.Elapsed{Path: "status.device.uptime", Since: "status.device.boot_epoch"}); err != nil {
 		t.Fatalf("AddElapsed: %v", err)
@@ -106,7 +106,7 @@ func TestComputedSnapshotOverlay(t *testing.T) {
 	state := map[string]any{
 		"status": map[string]any{"device": map[string]any{"boot_epoch": int64(1_500)}},
 	}
-	d := newTestDevice(t, "d-1", state)
+	d := newTestComponent(t, "d-1", state)
 	d.SetClock(fixedClock(&now))
 	d.computed = []spec.Elapsed{{Path: "status.device.uptime", Since: "status.device.boot_epoch"}}
 
@@ -129,7 +129,7 @@ func TestComputedSNMPUptime(t *testing.T) {
 	state := map[string]any{
 		"status": map[string]any{"device": map[string]any{"boot_epoch": int64(4_877)}},
 	}
-	d := newTestDevice(t, "d-1", state)
+	d := newTestComponent(t, "d-1", state)
 	d.SetClock(fixedClock(&now))
 	d.computed = []spec.Elapsed{{Path: "status.device.uptime", Since: "status.device.boot_epoch"}}
 
@@ -152,7 +152,7 @@ func TestComputedReadsEmitNoEvents(t *testing.T) {
 	state := map[string]any{
 		"status": map[string]any{"device": map[string]any{"boot_epoch": int64(0)}},
 	}
-	d := newTestDevice(t, "d-1", state)
+	d := newTestComponent(t, "d-1", state)
 	d.SetClock(fixedClock(&now))
 
 	var published int

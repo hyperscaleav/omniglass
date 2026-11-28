@@ -23,19 +23,19 @@ const (
 	dspOIDLevel = "1.3.6.1.4.1.55540.2.6.0"
 )
 
-func startDSP(t *testing.T) *Device {
+func startDSP(t *testing.T) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "dsp-1", Hostname: "dsp-1", LoopbackIP: ip, ProfileName: "polaris-dsp", Product: "polaris-dsp-16", Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "dsp-1", Hostname: "dsp-1", LoopbackIP: ip, ProfileName: "polaris-dsp", Product: "polaris-dsp-16", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	return deviceByProfile(t, e, "polaris-dsp")
+	return componentByProfile(t, e, "polaris-dsp")
 }
 
-func dspPostRaw(t *testing.T, d *Device, path, body string) int {
+func dspPostRaw(t *testing.T, d *Component, path, body string) int {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, "http://"+faceAddr(t, d, "http-api")+path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")

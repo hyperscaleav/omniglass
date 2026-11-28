@@ -1,6 +1,6 @@
-// Package bookingservice is the booking service (#2836), a Go device family of
+// Package bookingservice is the booking service (#2836), a Go component family of
 // one: a room-booking platform's first-party integration. It is an outside actor,
-// not a device on the network: a scheduling platform that reports the bookings of
+// not a component on the network: a scheduling platform that reports the bookings of
 // the places it manages by pushing them to Omniglass, as a first-party integration
 // does. It has no interface to poll. Its push face holds a bearer token for a user
 // granted telemetry:push alone on the systems it books, reads those systems off its
@@ -14,7 +14,7 @@
 //	booking-state  (property)  booked while a booked meeting holds the room, free between
 //
 // Every reading is the lab calendar's booked entries for the room the system sits
-// in, resolved through the world the simulator holds, on the device's clock. A
+// in, resolved through the world the simulator holds, on the component's clock. A
 // walk-in is no booking, and a no-show is: its slot reads booked. A system the world
 // does not place has no calendar and keeps the service's earlier behavior exactly:
 // the meeting day in configuration.calendar.bookings, windows in UTC that repeat
@@ -33,7 +33,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
-// Name is the family's id, the profile name its devices carry: the product it is
+// Name is the family's id, the profile name its components carry: the product it is
 // a family of one for.
 const Name = "booking-service"
 
@@ -68,7 +68,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Shinra Cloud", Model: "Booking Service (integration)", DeviceType: "cloud-service",
+			Manufacturer: "Shinra Cloud", Model: "Booking Service (integration)", ComponentType: "cloud-service",
 			Summary: "Room-booking platform's integration: pushes each booked location's day, read off the lab calendar, through /telemetry:push",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -93,8 +93,8 @@ type reading struct {
 
 // readingOf is the system's booked day. A system the world places reads off the
 // lab calendar's booked entries for its room; any other keeps the fixed meeting
-// day the device holds, an error when that day is not a list of HH:MM-HH:MM windows.
-func readingOf(d spec.Device, owner string) (reading, error) {
+// day the component holds, an error when that day is not a list of HH:MM-HH:MM windows.
+func readingOf(d spec.Component, owner string) (reading, error) {
 	rooms := spec.RoomsOf(d)
 	if room, placed := rooms.Place(owner); placed {
 		b := rooms.Bookings(room)
@@ -128,7 +128,7 @@ func quote(s string) string {
 // batch is what the service pushes for one system: its booking count as a metric
 // and its booking state as a property, the owner a system by id. The document is
 // laid out a line a section, as the profile's body template wrote it.
-func batch(d spec.Device, owner string) ([]byte, error) {
+func batch(d spec.Component, owner string) ([]byte, error) {
 	r, err := readingOf(d, owner)
 	if err != nil {
 		return nil, err

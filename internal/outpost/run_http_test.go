@@ -59,10 +59,10 @@ func catalogOf(t testing.TB, shape *fleetShape) *spec.Catalog {
 type httpStack struct {
 	*gateStack
 	dsn     string
-	devices map[string]*sim.Device // by profile
-	ips     map[string]string      // by profile
+	devices map[string]*sim.Component // by profile
+	ips     map[string]string         // by profile
 	engine  *sim.Engine
-	snaps   []sim.DeviceSnapshot
+	snaps   []sim.ComponentSnapshot
 }
 
 // newHTTPStack serves each profile pick names on a claimed loopback
@@ -91,11 +91,11 @@ func newHTTPStack(t *testing.T, outpostName string, shape func(*fleetShape), pic
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
 	ips := map[string]string{}
-	var snaps []sim.DeviceSnapshot
+	var snaps []sim.ComponentSnapshot
 	for _, name := range names {
 		ip := simtest.ClaimLoopback(t)
 		ips[name] = ip
-		snaps = append(snaps, sim.DeviceSnapshot{DeviceID: name, Hostname: name, LoopbackIP: ip, ProfileName: name, Version: 1})
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: name, Hostname: name, LoopbackIP: ip, ProfileName: name, Version: 1})
 	}
 	if err := engine.Sync(snaps); err != nil {
 		t.Fatal(err)
@@ -115,10 +115,10 @@ func newHTTPStack(t *testing.T, outpostName string, shape func(*fleetShape), pic
 	t.Cleanup(srv.Shutdown)
 	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithOutpostRunner(srv)))
 	t.Cleanup(apiSrv.Close)
-	s := &httpStack{gateStack: &gateStack{t: t, ctx: ctx, gw: gw, all: all, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Device{}},
-		dsn: dsn, devices: map[string]*sim.Device{}, ips: ips, engine: engine, snaps: snaps}
-	for _, d := range engine.Devices() {
-		s.devices[d.DeviceID] = d
+	s := &httpStack{gateStack: &gateStack{t: t, ctx: ctx, gw: gw, all: all, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Component{}},
+		dsn: dsn, devices: map[string]*sim.Component{}, ips: ips, engine: engine, snaps: snaps}
+	for _, d := range engine.Components() {
+		s.devices[d.ComponentID] = d
 	}
 	t.Cleanup(func() {
 		if s.stop != nil {

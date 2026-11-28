@@ -18,19 +18,19 @@ import (
 
 const castKey = "boreal-cast-key"
 
-func startCast(t *testing.T) *Device {
+func startCast(t *testing.T) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "player-1", Hostname: "player-1", LoopbackIP: ip, ProfileName: "boreal-cast", Product: "boreal-cast-m1", Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "player-1", Hostname: "player-1", LoopbackIP: ip, ProfileName: "boreal-cast", Product: "boreal-cast-m1", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	return deviceByProfile(t, e, "boreal-cast")
+	return componentByProfile(t, e, "boreal-cast")
 }
 
-func castDo(t *testing.T, d *Device, method, path, body, key string) (int, map[string]any) {
+func castDo(t *testing.T, d *Component, method, path, body, key string) (int, map[string]any) {
 	t.Helper()
 	req, _ := http.NewRequest(method, "http://"+faceAddr(t, d, "http-api")+path, bytes.NewBufferString(body))
 	if body != "" {

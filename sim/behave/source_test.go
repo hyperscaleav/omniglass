@@ -6,9 +6,9 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/behave"
 )
 
-// A device's source is a function of its id: the same id draws the same run,
+// A component's source is a function of its id: the same id draws the same run,
 // another id another one.
-func TestSourceIsDeterministicPerDevice(t *testing.T) {
+func TestSourceIsDeterministicPerComponent(t *testing.T) {
 	a, b, c := behave.NewSource("d-1"), behave.NewSource("d-1"), behave.NewSource("d-2")
 	same, differ := true, false
 	for range 50 {

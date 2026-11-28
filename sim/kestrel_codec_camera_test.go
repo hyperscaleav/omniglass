@@ -19,23 +19,23 @@ import (
 // it is sharing and the peripherals plugged into it; the camera its pan,
 // tilt, zoom, the preset it sits on and whether it tracks.
 
-func startKestrel(t *testing.T, name string) *Device {
+func startKestrel(t *testing.T, name string) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: name + "-1", Hostname: name + "-1", LoopbackIP: ip, ProfileName: name, Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: name + "-1", Hostname: name + "-1", LoopbackIP: ip, ProfileName: name, Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceByProfile(t, e, name)
+	d := componentByProfile(t, e, name)
 	d.StopBehaviors() // hold the readings still between reads
 	return d
 }
 
 // kestrelDo calls the https face as the lab's login does; pass user "" for no
 // credentials at all.
-func kestrelDo(t *testing.T, d *Device, user, method, path, body string) (int, map[string]any) {
+func kestrelDo(t *testing.T, d *Component, user, method, path, body string) (int, map[string]any) {
 	t.Helper()
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // the sim's self-signed identity
 	req, _ := http.NewRequest(method, "https://"+faceAddr(t, d, "http-api")+path, bytes.NewBufferString(body))

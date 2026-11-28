@@ -51,14 +51,14 @@ func authRejected(line string) (string, bool) {
 	return "", false
 }
 
-func servePanel(t *testing.T, ip string) *Device {
+func servePanel(t *testing.T, ip string) *Component {
 	t.Helper()
 	e := newCatalogEngine(t)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: ip,
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: ip,
 		ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	return e.Devices()[0]
+	return e.Components()[0]
 }
 
 func awaitSessionState(t *testing.T, states <-chan collection.SessionTransition, want collection.SessionState) collection.SessionTransition {

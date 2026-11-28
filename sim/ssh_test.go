@@ -12,7 +12,7 @@ import (
 )
 
 func TestSSHExec_DeclaredCommand(t *testing.T) {
-	dev := NewDevice("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
+	dev := NewComponent("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
 		map[string]any{
 			"status": map[string]any{
 				"device": map[string]any{"power": "on"},
@@ -21,7 +21,7 @@ func TestSSHExec_DeclaredCommand(t *testing.T) {
 
 	// A family's command: answers a one-line output read from state.
 	const cmd = "xstatus systemunit"
-	dev.commands = append(dev.commands, commandEntry{Match: cmd, Go: func(d spec.Device) string {
+	dev.commands = append(dev.commands, commandEntry{Match: cmd, Go: func(d spec.Component) string {
 		return "power=" + spec.String(d, "status.device.power") + "\n"
 	}})
 
@@ -46,7 +46,7 @@ func TestSSHExec_DeclaredCommand(t *testing.T) {
 }
 
 func TestSSHExec_UnknownCommandExits127(t *testing.T) {
-	dev := NewDevice("dev-2", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-2", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartSSH(0, "admin", "admin", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestSSHExec_UnknownCommandExits127(t *testing.T) {
 // is false, a client that presents the wrong password is rejected at
 // the handshake.
 func TestSSHAuth_StrictRejectsWrongPassword(t *testing.T) {
-	dev := NewDevice("dev-auth-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-auth-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartSSH(0, "admin", "kestrel", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestSSHAuth_StrictRejectsWrongPassword(t *testing.T) {
 // test: the same listener accepts a client that presents the matching
 // user and password.
 func TestSSHAuth_StrictAcceptsCorrectPassword(t *testing.T) {
-	dev := NewDevice("dev-auth-2", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-auth-2", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartSSH(0, "admin", "kestrel", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -115,9 +115,9 @@ func TestSSHAuth_StrictAcceptsCorrectPassword(t *testing.T) {
 // TestSSHAuth_PermissiveAcceptsAnything pins the opt-in escape hatch:
 // when the listener is started with permissive=true, any password is
 // accepted. This preserves the legacy demo posture for fixture
-// profiles or tests that want to model an open device.
+// profiles or tests that want to model an open component.
 func TestSSHAuth_PermissiveAcceptsAnything(t *testing.T) {
-	dev := NewDevice("dev-auth-3", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-auth-3", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartSSH(0, "admin", "kestrel", true); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestSSHAuth_PermissiveAcceptsAnything(t *testing.T) {
 // logs a warning. This keeps older fixture profiles working until they
 // are updated to either declare a password or opt into permissive.
 func TestSSHAuth_EmptyPasswordFallsBackPermissive(t *testing.T) {
-	dev := NewDevice("dev-auth-4", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-auth-4", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartSSH(0, "admin", "", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}

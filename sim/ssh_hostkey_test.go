@@ -8,10 +8,10 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// A simulated device's ssh host key is derived from its id (#1370), as its
+// A simulated component's ssh host key is derived from its id (#1370), as its
 // https key is: an outpost that pinned it on first use finds the same key after
 // the simulator restarts, so a healthy ssh endpoint in a kept lab stays up.
-// Another device presents another key, and a rotation (a reimaged device)
+// Another component presents another key, and a rotation (a reimaged component)
 // still moves it.
 func TestSSHHostKeyIsTheSameAcrossASimulatorRestart(t *testing.T) {
 	if testing.Short() {
@@ -20,10 +20,10 @@ func TestSSHHostKeyIsTheSameAcrossASimulatorRestart(t *testing.T) {
 	key := func(id, ip string) string {
 		t.Helper()
 		e := newCatalogEngine(t)
-		if err := e.Sync([]DeviceSnapshot{{DeviceID: id, Hostname: id, LoopbackIP: ip, ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
+		if err := e.Sync([]ComponentSnapshot{{ComponentID: id, Hostname: id, LoopbackIP: ip, ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
 			t.Fatal(err)
 		}
-		d := e.Devices()[0]
+		d := e.Components()[0]
 		if d.SSHHostKey() == nil {
 			t.Fatal("the panel serves no ssh host key")
 		}
@@ -40,10 +40,10 @@ func TestSSHHostKeyIsTheSameAcrossASimulatorRestart(t *testing.T) {
 	}
 
 	e := newCatalogEngine(t)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "panel-1", Hostname: "panel-1", LoopbackIP: "127.88.9.21", ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "panel-1", Hostname: "panel-1", LoopbackIP: "127.88.9.21", ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	if err := d.RotateSSHHostKey(); err != nil {
 		t.Fatal(err)
 	}

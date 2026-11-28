@@ -11,17 +11,17 @@ import (
 
 // loadRelayIn loads the shipped kestrel-relay-c1 placed in room over the lab
 // calendar, its behaviors compiled but not running, so a test ticks them.
-func loadRelayIn(t *testing.T, id string, room calendar.Room, seed int64) *Device {
+func loadRelayIn(t *testing.T, id string, room calendar.Room, seed int64) *Component {
 	t.Helper()
 	k := calTestKnobs()
 	e := shippedEngine(t)
 	e.SetCalendar(calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true }))
-	snap := DeviceSnapshot{DeviceID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: "kestrel-relay", Version: 1,
+	snap := ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: "kestrel-relay", Version: 1,
 		SiteCode: room.Site, Building: room.Building, Room: room.Room}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	return e.Devices()[0]
+	return e.Components()[0]
 }
 
 // The Relay C1 codec follows the room's meetings off the lab calendar
@@ -145,10 +145,10 @@ func TestTheRelaysOwnCallsYieldTheCalendar(t *testing.T) {
 // With no calendar the codec never takes a call by itself.
 func TestTheRelayWithNoCalendarStaysIdle(t *testing.T) {
 	e := shippedEngine(t)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "c", Hostname: "c", LoopbackIP: "127.0.0.1", ProfileName: "kestrel-relay", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "c", Hostname: "c", LoopbackIP: "127.0.0.1", ProfileName: "kestrel-relay", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	at := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
 	d.SetClock(func() time.Time { return at })
 	for i := range 60 {

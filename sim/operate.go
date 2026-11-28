@@ -18,7 +18,7 @@ var methodToken = regexp.MustCompile(`^[A-Z]+$`)
 // status document, small enough to cross the bus and render in a drawer.
 const operateBodyCap = 64 << 10
 
-// Operation is one request an operator fires at a simulated device from the
+// Operation is one request an operator fires at a simulated component from the
 // console: an HTTP call, a command line, or an SNMP get.
 type Operation struct {
 	Kind     string `json:"kind"` // http, command, snmp
@@ -30,7 +30,7 @@ type Operation struct {
 	OID      string `json:"oid,omitempty"`
 }
 
-// OperationResult is the device's answer.
+// OperationResult is the component's answer.
 type OperationResult struct {
 	Status    int    `json:"status,omitempty"` // HTTP only
 	Body      string `json:"body"`
@@ -39,14 +39,14 @@ type OperationResult struct {
 	TookMs    int64  `json:"took_ms"`
 }
 
-// Operate answers op from the device itself, in process: the same routes,
+// Operate answers op from the component itself, in process: the same routes,
 // commands and OID map its listeners serve, against its live state. A
-// command's mutations apply, so firing one changes the device the collector
+// command's mutations apply, so firing one changes the component the collector
 // polls. It runs beside the listeners rather than through them, so an
-// impairment on the device's address does not stop it: the console can
-// inspect a device that is unplugged. Each operation counts as a request to
-// the device, so the console's fire blinks it.
-func (d *Device) Operate(op Operation) OperationResult {
+// impairment on the component's address does not stop it: the console can
+// inspect a component that is unplugged. Each operation counts as a request to
+// the component, so the console's fire blinks it.
+func (d *Component) Operate(op Operation) OperationResult {
 	start := time.Now()
 	var res OperationResult
 	switch op.Kind {
@@ -66,7 +66,7 @@ func (d *Device) Operate(op Operation) OperationResult {
 	return res
 }
 
-func (d *Device) operateHTTP(op Operation) OperationResult {
+func (d *Component) operateHTTP(op Operation) OperationResult {
 	method := strings.ToUpper(op.Method)
 	if method == "" {
 		method = http.MethodGet
@@ -114,7 +114,7 @@ func (d *Device) operateHTTP(op Operation) OperationResult {
 	return OperationResult{Status: w.Code, Body: w.Body.String()}
 }
 
-func (d *Device) operateCommand(op Operation) OperationResult {
+func (d *Component) operateCommand(op Operation) OperationResult {
 	line := strings.TrimSpace(op.Command)
 	// A command matched by its bytes is listed, and fired, as "hex" and its
 	// pairs.
@@ -142,7 +142,7 @@ func (d *Device) operateCommand(op Operation) OperationResult {
 	return out
 }
 
-func (d *Device) operateSNMP(op Operation) OperationResult {
+func (d *Component) operateSNMP(op Operation) OperationResult {
 	oid := strings.TrimPrefix(strings.TrimSpace(op.OID), ".")
 	path, ok := d.OIDMap[oid]
 	if g, found := d.goOID(oid); !ok && found {
@@ -162,10 +162,10 @@ func (d *Device) operateSNMP(op Operation) OperationResult {
 	return OperationResult{Body: fmt.Sprint(v)}
 }
 
-func (d *Device) publishOperation(proto, method, path string, status int) {
+func (d *Component) publishOperation(proto, method, path string, status int) {
 	if d.RequestPublisher == nil {
 		return
 	}
-	d.RequestPublisher(RequestEvent{DeviceID: d.DeviceID, Hostname: d.Hostname, Protocol: proto,
+	d.RequestPublisher(RequestEvent{ComponentID: d.ComponentID, Hostname: d.Hostname, Protocol: proto,
 		Method: method, Path: path, Status: status, Remote: "console"})
 }

@@ -29,7 +29,7 @@ func TestImpairerAppliesWhatTheServerAsksOnChange(t *testing.T) {
 		t.Fatalf("applied %d times for one state, want once", len(ap.applied))
 	}
 	p := ap.applied[0]
-	if len(p.Devices) != 2 || len(p.Unplugged) != 1 || p.Unplugged[0] != served["c2"] {
+	if len(p.Components) != 2 || len(p.Unplugged) != 1 || p.Unplugged[0] != served["c2"] {
 		t.Fatalf("plan = %+v", p)
 	}
 	if st := m.status(); !st.Available || len(st.Impaired) != 1 || st.Impaired[0] != "c2" {
@@ -41,7 +41,7 @@ func TestImpairerAppliesWhatTheServerAsksOnChange(t *testing.T) {
 		t.Fatalf("replug not applied: %+v", ap.applied)
 	}
 
-	// An impairment the server asks for on a device this simulator does not
+	// An impairment the server asks for on a component this simulator does not
 	// serve is not applied (it has no address here).
 	m.Reconcile(served, map[string]impair.Impairment{"c9": {Unplugged: true}})
 	if last := ap.applied[len(ap.applied)-1]; len(last.Unplugged) != 0 {

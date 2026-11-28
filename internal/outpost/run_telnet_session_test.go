@@ -54,11 +54,11 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: panelIP,
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: panelIP,
 		ProfileName: nvpProfile(t, store), Version: 1}}); err != nil {
 		t.Fatalf("serve the panel: %v", err)
 	}
-	telnetPort := panelPort(t, engine.Devices()[0], "telnet")
+	telnetPort := panelPort(t, engine.Components()[0], "telnet")
 
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-t"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)

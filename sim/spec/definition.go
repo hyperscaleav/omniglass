@@ -109,13 +109,13 @@ func (f *Family) Surfaces() []wire.Interface {
 
 // surfaceCommands is the lines the family's surface answers, as the console
 // lists them under the interface the surface names: each command with the
-// subscription verb it carries. The surface is built against a device that
+// subscription verb it carries. The surface is built against a component that
 // holds nothing, so asking it to answer a line writes nowhere.
 func (f *Family) surfaceCommands(iface string) []wire.Command {
 	if f.s.Surface == nil {
 		return nil
 	}
-	sf := f.s.Surface(listingDevice{})
+	sf := f.s.Surface(listingComponent{})
 	if sf.ListedOn != iface {
 		return nil
 	}
@@ -153,14 +153,14 @@ func typed(line string) bool {
 
 // nativeOIDs is the OIDs the family's surface serves, as the console lists
 // them: each state path it reads with its OID. The surface is built against a
-// device that holds nothing, so a SurfaceFunc reads state only when an OID is
+// component that holds nothing, so a SurfaceFunc reads state only when an OID is
 // read, never as it is built; an OID that reads no one path is not listed.
 func (f *Family) nativeOIDs() map[string]string {
 	if f.s.Surface == nil {
 		return nil
 	}
 	out := map[string]string{}
-	for _, o := range f.s.Surface(listingDevice{}).OIDs {
+	for _, o := range f.s.Surface(listingComponent{}).OIDs {
 		if o.Path != "" {
 			out[o.Path] = o.OID
 		}
@@ -223,8 +223,8 @@ func NewCatalog(families ...Spec) (*Catalog, error) {
 			if m.Model != "" {
 				id.Model = m.Model
 			}
-			if m.DeviceType != "" {
-				id.DeviceType = m.DeviceType
+			if m.ComponentType != "" {
+				id.ComponentType = m.ComponentType
 			}
 			if m.Summary != "" {
 				id.Summary = m.Summary

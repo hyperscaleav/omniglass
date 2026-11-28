@@ -1,4 +1,4 @@
-// Package recordingservice is the Shinra recording service (#2836), a Go device
+// Package recordingservice is the Shinra recording service (#2836), a Go component
 // family of one: the central service behind every room's recordings. It takes a
 // stream in, writes it to storage and queues what is waiting to be written. It is
 // not a box in a room; an operator watches it for whether it is up and healthy by
@@ -37,7 +37,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry: the product it is
+// Name is the family's id, the profile name its components carry: the product it is
 // a family of one for.
 const Name = "recording-service"
 
@@ -85,7 +85,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Shinra Cloud", Model: "Recording Service", DeviceType: "cloud-service",
+			Manufacturer: "Shinra Cloud", Model: "Recording Service", ComponentType: "cloud-service",
 			Summary: "Shinra recording service: health, work counters and a failure feed over https",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model { return spec.Model{Product: r.Product, Model: "Recording Service"} }),
@@ -120,7 +120,7 @@ func jsonRoute(doc any) spec.HTTPResponse {
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Document(doc)}
 }
 
-func healthRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func healthRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	return jsonRoute(struct {
 		Status  string `json:"status"`
 		Version string `json:"version"`
@@ -128,7 +128,7 @@ func healthRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
 	}{spec.String(d, pathHealth), spec.String(d, pathVersion), spec.Int64(d, pathUptime)})
 }
 
-func workRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func workRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	type failure struct {
 		ID     string `json:"id"`
 		Reason string `json:"reason"`
@@ -143,7 +143,7 @@ func workRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
 
 // recordingsRoute lists the covered rooms as a paged list, one record each: the
 // room's id (the system's name) with its own recordings in progress and queue depth.
-func recordingsRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func recordingsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	rooms, _ := d.Read(pathRooms).(map[string]any)
 	ids := make([]string, 0, len(rooms))
 	for id := range rooms {
@@ -180,7 +180,7 @@ const (
 // caller's to choose, so a test or a demo names the recording it fails. Each is
 // checked against its pattern first and a refused request changes nothing, so a
 // refused reason never leaves a failure's id written beside the one before it.
-func failRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func failRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if r.Body == nil && len(bytes.TrimSpace(r.Raw)) > 0 {
 		return httpapi.Unreadable()
 	}
@@ -220,7 +220,7 @@ func recordingsTick() spec.Tick {
 	return spec.Tick{
 		Name: "room_recordings", Interval: bind.Seconds(60), OnStart: true,
 		Writes: []string{pathInProg, pathQueue, pathRooms},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			world := spec.RoomsOf(d)
 			var covered []behave.RecordingRoom
 			for _, r := range world.Covered() {

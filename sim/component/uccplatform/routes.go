@@ -46,7 +46,7 @@ func routes() []spec.HTTPRoute {
 	return []spec.HTTPRoute{
 		{Match: "GET /", Summary: "UCC platform dashboard: every room on the account", Handle: dashboardRoute},
 		{Match: "GET /api/rooms", Summary: "Every room on the account with its meeting state, a page at a time", Handle: roomsRoute},
-		{Match: "GET /api/devices", Summary: "Every device on the account with its status and firmware, a page at a time", Handle: devicesRoute},
+		{Match: "GET /api/devices", Summary: "Every device on the account with its status and firmware, a page at a time", Handle: componentsRoute},
 		// The webhook subscription (#1024): where the platform posts its room events
 		// and how each post is signed.
 		{Match: "POST /api/webhooks", Summary: "Subscribe a webhook receiver to every room's meeting events", Handle: webhooksRoute,
@@ -70,15 +70,15 @@ func routes() []spec.HTTPRoute {
 			Handle: participantRoute(eventJoined, 1)},
 		{Match: "POST /api/rooms/participants/leave", Summary: "A participant leaves a room's meeting (posts room.participant.left)", Example: "{\"room\": \"zr-huddle-north\", \"participants\": 2}\n",
 			Handle: participantRoute(eventLeft, 0)},
-		// A device's status on the platform changes: the platform keeps what it last
-		// heard for a device the world does not name, and posts device.status.changed
-		// naming the room and the device by id.
-		{Match: "POST /api/devices/status", Summary: "A device's status changes (posts device.status.changed)", Handle: deviceStatusRoute,
+		// A component's status on the platform changes: the platform keeps what it last
+		// heard for a component the world does not name, and posts device.status.changed
+		// naming the room and the component by id.
+		{Match: "POST /api/devices/status", Summary: "A device's status changes (posts device.status.changed)", Handle: componentStatusRoute,
 			Example: "{\"device\": \"zd-spare-bar\", \"room\": \"zr-boardroom-b\", \"status\": \"offline\"}\n"},
 		// The batched report: one post naming every room on the account and its
 		// state, as a platform's periodic digest does (read as records).
 		{Match: "POST /api/rooms/report", Summary: "Post one batched state report naming every room (posts rooms.state)", Example: "{}\n",
-			Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+			Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 				post(d, eventReport, reportBody(d, d.Now().Unix()))
 				return ack()
 			}},
@@ -149,7 +149,7 @@ func textField(body map[string]any, field string) (string, bool) {
 // webhooksRoute subscribes a receiver: the url it posts to, how each post is signed,
 // the secret, and a fault that makes the sender go wrong. Every field is checked
 // before any is written.
-func webhooksRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func webhooksRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if unreadable(r) {
 		return httpapi.Unreadable()
 	}
@@ -191,7 +191,7 @@ func contains(list []string, s string) bool {
 
 // addRoomRoute adds a room to the account. A room the account already knows keeps
 // its state, which must be one a room is added in (a room that reads offline is not).
-func addRoomRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func addRoomRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if unreadable(r) {
 		return httpapi.Unreadable()
 	}
@@ -228,7 +228,7 @@ func count(v any, def int64) (int64, bool) {
 // startRoute starts a meeting in a room: its id, its headcount, its topic and its
 // start, and the room reads in a call. Each field is checked before any is written, so
 // a refused id or count never leaves a room reading in a call.
-func startRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func startRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if unreadable(r) {
 		return httpapi.Unreadable()
 	}
@@ -271,7 +271,7 @@ func startRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
 }
 
 // endRoute ends the meeting in a room and clears what it held.
-func endRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func endRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if unreadable(r) {
 		return httpapi.Unreadable()
 	}
@@ -293,7 +293,7 @@ func endRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
 // participantRoute is a participant joining (the headcount after defaulting to one)
 // or leaving (to none): the headcount is the room's, and the platform posts it.
 func participantRoute(event string, def int64) spec.HTTPHandler {
-	return func(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+	return func(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 		if unreadable(r) {
 			return httpapi.Unreadable()
 		}
@@ -313,24 +313,24 @@ func participantRoute(event string, def int64) spec.HTTPHandler {
 	}
 }
 
-// deviceStatusRoute changes a device's status on the platform: the status and the
-// time it was last seen, and the platform posts it naming the room and the device.
-func deviceStatusRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+// componentStatusRoute changes a component's status on the platform: the status and the
+// time it was last seen, and the platform posts it naming the room and the component.
+func componentStatusRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if unreadable(r) {
 		return httpapi.Unreadable()
 	}
-	device, ok := roomOf(r.Body, "device")
+	component, ok := roomOf(r.Body, "device")
 	if !ok {
 		return badSegment("device")
 	}
 	status := text(r.Body["status"])
 	if !contains(online, status) {
-		return httpapi.Reject(httpapi.Invalid{Path: devicePath(device, "status"), Value: status, Enum: online})
+		return httpapi.Reject(httpapi.Invalid{Path: componentPath(component, "status"), Value: status, Enum: online})
 	}
 	now := d.Now().Unix()
-	if err := d.WriteMany(surface.Change{Path: devicePath(device, "status"), Value: status}, surface.Change{Path: devicePath(device, "last_seen"), Value: now}); err != nil {
+	if err := d.WriteMany(surface.Change{Path: componentPath(component, "status"), Value: status}, surface.Change{Path: componentPath(component, "last_seen"), Value: now}); err != nil {
 		return spec.Failure(500, err.Error())
 	}
-	post(d, eventDevice, deviceBody(r.Body["room"], device, status, now))
+	post(d, eventComponent, componentBody(r.Body["room"], component, status, now))
 	return ack()
 }

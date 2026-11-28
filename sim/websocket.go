@@ -48,10 +48,10 @@ const wsReadLimit = 64 << 10
 // that falls further behind is dropped, and its client reconnects.
 const wsQueue = 64
 
-// wsFace is a device's websocket face: its protocol, its auth, the sockets
+// wsFace is a component's websocket face: its protocol, its auth, the sockets
 // connected now, and what it was sent.
 type wsFace struct {
-	d    *Device
+	d    *Component
 	cfg  wire.WebSocket
 	auth HTTPAuth
 	up   websocket.Upgrader
@@ -108,9 +108,9 @@ func (s *wsSock) watching(path string) bool {
 	return false
 }
 
-// SetWebSocket gives the device a websocket face, its auth the profile's.
+// SetWebSocket gives the component a websocket face, its auth the profile's.
 // Call before the face starts.
-func (d *Device) SetWebSocket(cfg wire.WebSocket, auth HTTPAuth) {
+func (d *Component) SetWebSocket(cfg wire.WebSocket, auth HTTPAuth) {
 	if cfg.Path == "" {
 		d.ws = nil
 		return
@@ -134,7 +134,7 @@ func (f *wsFace) watches(path string) bool {
 }
 
 // fanout pushes a batch's changes, in path order, to every socket watching
-// them. Called under the device's write lock; never blocks.
+// them. Called under the component's write lock; never blocks.
 func (f *wsFace) fanout(diffs map[string]any) {
 	paths := make([]string, 0, len(diffs))
 	for p := range diffs {
@@ -330,7 +330,7 @@ func (f *wsFace) reply(s *wsSock, id *string, body map[string]any) {
 	s.enqueue(frame)
 }
 
-// read is a get: a watched path the device holds a value at.
+// read is a get: a watched path the component holds a value at.
 func (f *wsFace) read(path string) (any, bool) {
 	if path == "" || !f.watches(path) {
 		return nil, false
@@ -346,7 +346,7 @@ func (f *wsFace) read(path string) (any, bool) {
 }
 
 // set writes a settable path and pushes the change, as any mutation does:
-// the device's version moves, the diff publishes, and every subscriber
+// the component's version moves, the diff publishes, and every subscriber
 // (the asking socket among them) is handed the change before the answer.
 func (f *wsFace) set(path string, raw json.RawMessage) (any, error) {
 	if !slices.Contains(f.cfg.Settable, path) {
@@ -368,7 +368,7 @@ func (f *wsFace) set(path string, raw json.RawMessage) (any, error) {
 	diffs := map[string]any{path: v}
 	d.Version++
 	if d.DiffPublisher != nil {
-		d.DiffPublisher(StateChange{DeviceID: d.DeviceID, Version: d.Version, Diffs: diffs, Cause: "websocket:set " + path})
+		d.DiffPublisher(StateChange{ComponentID: d.ComponentID, Version: d.Version, Diffs: diffs, Cause: "websocket:set " + path})
 	}
 	d.fanoutToSessions(diffs)
 	return v, nil
@@ -406,7 +406,7 @@ func (f *wsFace) log(r *http.Request, status int) {
 	if d.Logger == nil {
 		return
 	}
-	d.Logger(RequestLog{DeviceID: d.DeviceID, Hostname: d.Hostname, Protocol: "websocket", Port: f.port(),
+	d.Logger(RequestLog{ComponentID: d.ComponentID, Hostname: d.Hostname, Protocol: "websocket", Port: f.port(),
 		Method: r.Method, Path: r.URL.Path, Remote: r.RemoteAddr, Status: status, ReqHeaders: redactAuth(r.Header)})
 }
 
@@ -417,7 +417,7 @@ func (f *wsFace) publish(s *wsSock, method, path string, status int) {
 	if d.RequestPublisher == nil {
 		return
 	}
-	d.RequestPublisher(RequestEvent{DeviceID: d.DeviceID, Hostname: d.Hostname, Protocol: "websocket",
+	d.RequestPublisher(RequestEvent{ComponentID: d.ComponentID, Hostname: d.Hostname, Protocol: "websocket",
 		Method: method, Port: f.port(), Path: path, Status: status, Remote: s.remote})
 }
 
@@ -439,7 +439,7 @@ func (f *wsFace) port() int {
 
 // startWebSocket binds the face's listener, behind TLS when cfg is set,
 // and returns the address it bound.
-func (d *Device) startWebSocket(port int, tlsCfg *tls.Config) (net.Addr, error) {
+func (d *Component) startWebSocket(port int, tlsCfg *tls.Config) (net.Addr, error) {
 	f := d.ws
 	if f == nil {
 		return nil, fmt.Errorf("the device has no websocket face")
@@ -472,9 +472,9 @@ func (d *Device) startWebSocket(port int, tlsCfg *tls.Config) (net.Addr, error) 
 	return lis.Addr(), nil
 }
 
-// StartWebSocket starts the device's websocket face on port, plain or (with
-// tls) under the device's https identity: a test's way in, and a restart's.
-func (d *Device) StartWebSocket(port int, withTLS bool) (net.Addr, error) {
+// StartWebSocket starts the component's websocket face on port, plain or (with
+// tls) under the component's https identity: a test's way in, and a restart's.
+func (d *Component) StartWebSocket(port int, withTLS bool) (net.Addr, error) {
 	if !withTLS {
 		return d.startWebSocket(port, nil)
 	}
@@ -487,7 +487,7 @@ func (d *Device) StartWebSocket(port int, withTLS bool) (net.Addr, error) {
 
 // StopWebSocket closes the face's listener and every socket, as a component
 // going down would.
-func (d *Device) StopWebSocket() {
+func (d *Component) StopWebSocket() {
 	f := d.ws
 	if f == nil || f.srv == nil {
 		return
@@ -500,7 +500,7 @@ func (d *Device) StopWebSocket() {
 }
 
 // WebSocketAttempts counts the upgrades the face was sent, refused or not.
-func (d *Device) WebSocketAttempts() int64 {
+func (d *Component) WebSocketAttempts() int64 {
 	if d.ws == nil {
 		return 0
 	}
@@ -508,7 +508,7 @@ func (d *Device) WebSocketAttempts() int64 {
 }
 
 // WebSocketUpgrades counts the sockets the face opened.
-func (d *Device) WebSocketUpgrades() int64 {
+func (d *Component) WebSocketUpgrades() int64 {
 	if d.ws == nil {
 		return 0
 	}
@@ -516,7 +516,7 @@ func (d *Device) WebSocketUpgrades() int64 {
 }
 
 // WebSocketRefusals counts the upgrades the face's auth refused.
-func (d *Device) WebSocketRefusals() int64 {
+func (d *Component) WebSocketRefusals() int64 {
 	if d.ws == nil {
 		return 0
 	}
@@ -524,7 +524,7 @@ func (d *Device) WebSocketRefusals() int64 {
 }
 
 // WebSocketSubscribes counts the subscriptions the face acknowledged.
-func (d *Device) WebSocketSubscribes() int64 {
+func (d *Component) WebSocketSubscribes() int64 {
 	if d.ws == nil {
 		return 0
 	}
@@ -533,7 +533,7 @@ func (d *Device) WebSocketSubscribes() int64 {
 
 // DropWebSockets closes every connected socket, as a restart would, and
 // reports how many.
-func (d *Device) DropWebSockets() int {
+func (d *Component) DropWebSockets() int {
 	if d.ws == nil {
 		return 0
 	}
@@ -541,7 +541,7 @@ func (d *Device) DropWebSockets() int {
 }
 
 // operateSocketsDrop answers the console's drop of every socket.
-func (d *Device) operateSocketsDrop() OperationResult {
+func (d *Component) operateSocketsDrop() OperationResult {
 	n := d.DropWebSockets()
 	d.publishOperation("websocket", http.MethodPost, d.ws.cfg.DropPath, http.StatusOK)
 	return OperationResult{Status: http.StatusOK, Body: fmt.Sprintf(`{"dropped":%d}`, n) + "\n"}

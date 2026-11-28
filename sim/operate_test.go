@@ -8,17 +8,17 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
-func operateDevice(t *testing.T) (*Device, *[]RequestEvent) {
+func operateComponent(t *testing.T) (*Component, *[]RequestEvent) {
 	t.Helper()
-	dev := NewDevice("c1", "host", net.ParseIP("127.60.0.1"), "test", 1, map[string]any{
+	dev := NewComponent("c1", "host", net.ParseIP("127.60.0.1"), "test", 1, map[string]any{
 		"power":  "off",
 		"sys":    map[string]any{"name": "lobby-display"},
 		"volume": 30,
 	})
-	serveRoute(t, dev, "GET /api/power", func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+	serveRoute(t, dev, "GET /api/power", func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 		return spec.HTTPResponse{ContentType: "application/json", Body: `{"power":"` + spec.String(d, "power") + `"}`}
 	})
-	dev.commands = append(dev.commands, commandEntry{Match: "power on", Go: func(d spec.Device) string {
+	dev.commands = append(dev.commands, commandEntry{Match: "power on", Go: func(d spec.Component) string {
 		_ = d.Write("power", "on")
 		return "OK " + spec.String(d, "power")
 	}})
@@ -28,10 +28,10 @@ func operateDevice(t *testing.T) (*Device, *[]RequestEvent) {
 	return dev, &events
 }
 
-// An HTTP operation answers from the device's own routes, as a client would
-// see it, and counts as a request to the device.
+// An HTTP operation answers from the component's own routes, as a client would
+// see it, and counts as a request to the component.
 func TestOperateHTTPAnswersFromTheRoutes(t *testing.T) {
-	dev, _ := operateDevice(t)
+	dev, _ := operateComponent(t)
 	var logs []RequestLog
 	dev.Logger = func(l RequestLog) { logs = append(logs, l) }
 	res := dev.Operate(Operation{Kind: "http", Method: "GET", Path: "/api/power"})
@@ -43,18 +43,18 @@ func TestOperateHTTPAnswersFromTheRoutes(t *testing.T) {
 	}
 }
 
-// A route the device has no answer for reads as its 404, not an error.
+// A route the component has no answer for reads as its 404, not an error.
 func TestOperateHTTPUnknownRouteIs404(t *testing.T) {
-	dev, _ := operateDevice(t)
+	dev, _ := operateComponent(t)
 	if res := dev.Operate(Operation{Kind: "http", Method: "GET", Path: "/nope"}); res.Status != 404 || res.Error != "" {
 		t.Fatalf("result = %+v, want the device's 404", res)
 	}
 }
 
-// An enforcing device's credentials are supplied: the console operates as
+// An enforcing component's credentials are supplied: the console operates as
 // an authorized client.
-func TestOperateHTTPSuppliesTheDeviceCredentials(t *testing.T) {
-	dev, _ := operateDevice(t)
+func TestOperateHTTPSuppliesTheComponentCredentials(t *testing.T) {
+	dev, _ := operateComponent(t)
 	dev.HTTPAuth = HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "secret"}
 	if res := dev.Operate(Operation{Kind: "http", Method: "GET", Path: "/api/power"}); res.Status != 200 {
 		t.Fatalf("basic: result = %+v, want 200", res)
@@ -65,10 +65,10 @@ func TestOperateHTTPSuppliesTheDeviceCredentials(t *testing.T) {
 	}
 }
 
-// A command changes the device's state and answers with the change, and is
+// A command changes the component's state and answers with the change, and is
 // counted as a request on the command protocol.
 func TestOperateCommandMutatesAndAnswers(t *testing.T) {
-	dev, events := operateDevice(t)
+	dev, events := operateComponent(t)
 	res := dev.Operate(Operation{Kind: "command", Command: "power on", Protocol: "telnet"})
 	if res.Error != "" || res.Body != "OK on" {
 		t.Fatalf("result = %+v, want the post-mutation answer", res)
@@ -82,7 +82,7 @@ func TestOperateCommandMutatesAndAnswers(t *testing.T) {
 }
 
 func TestOperateUnknownCommandSaysSo(t *testing.T) {
-	dev, _ := operateDevice(t)
+	dev, _ := operateComponent(t)
 	if res := dev.Operate(Operation{Kind: "command", Command: "reboot"}); res.Error == "" {
 		t.Fatalf("result = %+v, want an unknown-command error", res)
 	}
@@ -90,7 +90,7 @@ func TestOperateUnknownCommandSaysSo(t *testing.T) {
 
 // An SNMP get reads the live value at the OID's state path.
 func TestOperateSNMPGetReadsLiveState(t *testing.T) {
-	dev, events := operateDevice(t)
+	dev, events := operateComponent(t)
 	res := dev.Operate(Operation{Kind: "snmp", OID: ".1.3.6.1.2.1.1.5.0"})
 	if res.Error != "" || res.Body != "lobby-display" {
 		t.Fatalf("result = %+v, want sysName", res)
@@ -107,7 +107,7 @@ func TestOperateSNMPGetReadsLiveState(t *testing.T) {
 }
 
 func TestOperateRejectsAnUnknownKind(t *testing.T) {
-	dev, _ := operateDevice(t)
+	dev, _ := operateComponent(t)
 	if res := dev.Operate(Operation{Kind: "ftp"}); res.Error == "" {
 		t.Fatal("an unknown operation kind succeeded")
 	}
@@ -115,7 +115,7 @@ func TestOperateRejectsAnUnknownKind(t *testing.T) {
 
 // A large answer is cut, and says it was.
 func TestOperateCapsTheBody(t *testing.T) {
-	dev, _ := operateDevice(t)
+	dev, _ := operateComponent(t)
 	big := strings.Repeat("x", operateBodyCap+10)
 	serveText(t, dev, "GET /big", "text/plain", big)
 	res := dev.Operate(Operation{Kind: "http", Method: "GET", Path: "/big"})
@@ -127,7 +127,7 @@ func TestOperateCapsTheBody(t *testing.T) {
 // A malformed request is the operator's typo, answered as an error, never a
 // panic: a panic here would take the whole simulator down.
 func TestOperateRefusesAMalformedRequest(t *testing.T) {
-	dev, _ := operateDevice(t)
+	dev, _ := operateComponent(t)
 	for _, op := range []Operation{
 		{Kind: "http", Method: "GET", Path: "/a b"},
 		{Kind: "http", Method: "GET", Path: "/a\nb"},
@@ -144,7 +144,7 @@ func TestOperateRefusesAMalformedRequest(t *testing.T) {
 // A command a profile matches by its bytes (match_hex) is fired the way the
 // surface lists it: "hex" and the pairs.
 func TestOperateFiresAHexCommand(t *testing.T) {
-	dev, _ := operateDevice(t)
+	dev, _ := operateComponent(t)
 	serveLine(dev, "\x02S\x03", "ACK")
 	if res := dev.Operate(Operation{Kind: "command", Command: "hex 02 53 03"}); res.Error != "" || res.Body != "ACK" {
 		t.Fatalf("hex command answered %+v, want ACK", res)

@@ -31,7 +31,7 @@ func apply(f *spectest.Fake, t spec.Tick, c spec.TickContext) {
 
 var room = calendar.Room{Site: "hq", Building: "tower", Room: "tower-1-01"}
 
-// The bound tick is the primitive over the state paths: the device wakes on the
+// The bound tick is the primitive over the state paths: the component wakes on the
 // edge of the room going busy with the conferencing input, and the bookkeeping
 // it keeps is what the primitive returns, step for step.
 func TestPowerFollowsRoomIsThePrimitiveOverTheStatePaths(t *testing.T) {
@@ -76,7 +76,7 @@ func TestPowerFollowsRoomWithNoCalendarLeavesWhatTheOperatorSet(t *testing.T) {
 	}
 }
 
-func TestDriftWritesOnePathWithinItsBandFromTheDevicesSource(t *testing.T) {
+func TestDriftWritesOnePathWithinItsBandFromTheComponentsSource(t *testing.T) {
 	tick := bind.Drift("temperature_drift", bind.Seconds(60), "status.display.temperature", behave.Band{Lo: 34, Hi: 54, Step: 1}, behave.SigFigs(3))
 	if len(tick.Writes) != 1 || tick.Writes[0] != "status.display.temperature" || tick.Interval != time.Minute {
 		t.Fatalf("tick = %+v", tick)
@@ -108,7 +108,7 @@ func TestWearAddsOnlyWhileThePowerReadsOn(t *testing.T) {
 }
 
 // A whole-number drift is the primitive over the path, written as the integer it
-// rounds to, held in the band and drawn from the device's own source.
+// rounds to, held in the band and drawn from the component's own source.
 func TestDriftWholeWritesTheIntegerTheBandKeeps(t *testing.T) {
 	const path = "status.mains.voltage_mv"
 	band := behave.Band{Lo: 226000, Hi: 234000, Step: 600}
@@ -130,10 +130,10 @@ func TestDriftWholeWritesTheIntegerTheBandKeeps(t *testing.T) {
 	}
 }
 
-// The NVP room surface reads the device's own input and scene, and a command
+// The NVP room surface reads the component's own input and scene, and a command
 // reports the change it made for the engine to apply: the surface writes
 // nothing itself.
-func TestNVPRoomReadsTheDevicesStateAndReportsItsChanges(t *testing.T) {
+func TestNVPRoomReadsTheComponentsStateAndReportsItsChanges(t *testing.T) {
 	f := spectest.NewFake(spec.Spec{Name: "room", State: map[string]any{"status": map[string]any{
 		"video": map[string]any{"input": "dp1"}, "room": map[string]any{"scene": "vc"},
 	}}}, "")

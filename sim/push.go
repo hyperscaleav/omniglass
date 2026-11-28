@@ -16,12 +16,12 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
-// The push face (#1743): a device that is an outside actor, not a device on
+// The push face (#1743): a component that is an outside actor, not a component on
 // the network, reporting by pushing. It holds a bearer token for a user
 // granted telemetry:push on the systems it reports for, reads those systems
 // off its own grant (GET /auth/me), and posts each one's batch through
 // POST /telemetry:push on its family's cadence. The batch is the family's Go
-// func over the device's state and clock: the booking service is the first,
+// func over the component's state and clock: the booking service is the first,
 // and reads the lab calendar for what it reports.
 
 // pushTimeout bounds one call to the server, so a server that accepts and
@@ -30,12 +30,12 @@ const pushTimeout = 10 * time.Second
 
 var pushClient = &http.Client{Timeout: pushTimeout}
 
-// pushFace is a device's compiled push face and its live credential.
+// pushFace is a component's compiled push face and its live credential.
 type pushFace struct {
 	every time.Duration
 	// goBody is the batch the family renders for one system, read from the
-	// device and its clock.
-	goBody func(d spec.Device, owner string) ([]byte, error)
+	// component and its clock.
+	goBody func(d spec.Component, owner string) ([]byte, error)
 
 	mu     sync.Mutex
 	server string
@@ -52,7 +52,7 @@ type pushFace struct {
 	done   chan struct{}
 }
 
-// compilePush is the device's push face from its family's declaration. Nil
+// compilePush is the component's push face from its family's declaration. Nil
 // when the family declares none.
 func compilePush(p *spec.PushFace) *pushFace {
 	if p == nil {
@@ -63,12 +63,12 @@ func compilePush(p *spec.PushFace) *pushFace {
 
 var errNoPushFace = errors.New("the device's profile declares no push face")
 
-// RenderPush renders the batch the device pushes for one system now.
-func (d *Device) RenderPush(owner string) ([]byte, error) {
+// RenderPush renders the batch the component pushes for one system now.
+func (d *Component) RenderPush(owner string) ([]byte, error) {
 	if d.push == nil {
 		return nil, errNoPushFace
 	}
-	b, err := d.push.goBody(goDevice{d}, owner)
+	b, err := d.push.goBody(goComponent{d}, owner)
 	if err != nil {
 		return nil, fmt.Errorf("rendering the push for %s: %w", owner, err)
 	}
@@ -78,8 +78,8 @@ func (d *Device) RenderPush(owner string) ([]byte, error) {
 	return b, nil
 }
 
-// PushEvery is the device's push cadence, zero when it has no push face.
-func (d *Device) PushEvery() time.Duration {
+// PushEvery is the component's push cadence, zero when it has no push face.
+func (d *Component) PushEvery() time.Duration {
 	if d.push == nil {
 		return 0
 	}
@@ -88,8 +88,8 @@ func (d *Device) PushEvery() time.Duration {
 
 // SetPushCredential hands the push face the server it pushes to and its
 // bearer token, and wakes a running loop to push now. The token is held
-// for the calls and never logged. A device with no push face ignores it.
-func (d *Device) SetPushCredential(server, token string) {
+// for the calls and never logged. A component with no push face ignores it.
+func (d *Component) SetPushCredential(server, token string) {
 	if d.push == nil {
 		return
 	}
@@ -102,11 +102,11 @@ func (d *Device) SetPushCredential(server, token string) {
 	}
 }
 
-// PushOnce pushes every system the device's grant names its batch now. It
+// PushOnce pushes every system the component's grant names its batch now. It
 // reads the grant first when it holds none, and drops what it read on any
 // failure, so the next push reads it again (a server still coming up, a
 // grant that changed).
-func (d *Device) PushOnce(ctx context.Context) error {
+func (d *Component) PushOnce(ctx context.Context) error {
 	if d.push == nil {
 		return errNoPushFace
 	}
@@ -125,7 +125,7 @@ func (d *Device) PushOnce(ctx context.Context) error {
 	return err
 }
 
-func (d *Device) pushOwners(ctx context.Context, server, token string, owners []string) error {
+func (d *Component) pushOwners(ctx context.Context, server, token string, owners []string) error {
 	if owners == nil {
 		read := d.worldSystems()
 		if len(read) == 0 {
@@ -162,13 +162,13 @@ func (d *Device) pushOwners(ctx context.Context, server, token string, owners []
 	}
 }
 
-// worldSystems is the systems the world says this device speaks for, by name.
+// worldSystems is the systems the world says this component speaks for, by name.
 // A grant names a system by its uuid, which the simulator does not hold (the
 // sim is; Omniglass learns), so a pusher the world covers pushes for the
 // names the world gives and lets the server resolve each inside its grant, and
 // a body can resolve its owner to a room (ownerBookings). With no world, or
-// one that does not name the device, it is empty and the grant says.
-func (d *Device) worldSystems() []string {
+// one that does not name the component, it is empty and the grant says.
+func (d *Component) worldSystems() []string {
 	w := d.world()
 	if w == nil {
 		return nil
@@ -186,7 +186,7 @@ func (d *Device) worldSystems() []string {
 }
 
 // pushOwner renders and pushes one system's batch.
-func (d *Device) pushOwner(ctx context.Context, server, token, owner string) error {
+func (d *Component) pushOwner(ctx context.Context, server, token, owner string) error {
 	body, err := d.RenderPush(owner)
 	if err != nil {
 		return fmt.Errorf("render for %s: %w", owner, err)
@@ -255,10 +255,10 @@ func pushCall(ctx context.Context, server, token, method, path string, in []byte
 
 // StartPush runs the push face's loop: a push on every tick of its cadence,
 // and one as soon as a credential arrives. A tick with no credential yet
-// pushes nothing. A failed push is logged with the device and the error,
-// never the token. A no-op for a device with no push face, or one already
+// pushes nothing. A failed push is logged with the component and the error,
+// never the token. A no-op for a component with no push face, or one already
 // running.
-func (d *Device) StartPush() {
+func (d *Component) StartPush() {
 	if d.push == nil {
 		return
 	}
@@ -272,7 +272,7 @@ func (d *Device) StartPush() {
 	go d.pushLoop(stop, done)
 }
 
-func (d *Device) pushLoop(stop, done chan struct{}) {
+func (d *Component) pushLoop(stop, done chan struct{}) {
 	defer close(done)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -293,7 +293,7 @@ func (d *Device) pushLoop(stop, done chan struct{}) {
 			return
 		}
 		if err := d.PushOnce(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("sim: push failed", "device", d.DeviceID, "error", err)
+			slog.Warn("sim: push failed", "device", d.ComponentID, "error", err)
 		}
 	}
 	// A credential set before the loop started left a wake the first tick
@@ -316,7 +316,7 @@ func (d *Device) pushLoop(stop, done chan struct{}) {
 }
 
 // StopPush stops the push loop and waits for it. Idempotent.
-func (d *Device) StopPush() {
+func (d *Component) StopPush() {
 	if d.push == nil {
 		return
 	}

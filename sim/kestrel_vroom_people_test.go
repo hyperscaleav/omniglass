@@ -15,7 +15,7 @@ import (
 // misses), zero in a no-show and outside any meeting. With no calendar it
 // counts the call it is in and nothing else, a steady 0 when idle.
 
-func readPeople(t *testing.T, d *Device) int {
+func readPeople(t *testing.T, d *Component) int {
 	t.Helper()
 	n, err := strconv.Atoi(fmt.Sprint(d.ReadPath("status.video.people_count")))
 	if err != nil {
@@ -76,10 +76,10 @@ func TestVideoBarCountsNobodyInANoShow(t *testing.T) {
 
 func TestVideoBarWithNoCalendarCountsOnlyItsCall(t *testing.T) {
 	e := shippedEngine(t)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "d", Hostname: "d", LoopbackIP: "127.0.0.1", ProfileName: "kestrel-bar", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "d", Hostname: "d", LoopbackIP: "127.0.0.1", ProfileName: "kestrel-bar", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	d.SetClock(pinned(&at))
 	for i := 0; i < 20; i++ {

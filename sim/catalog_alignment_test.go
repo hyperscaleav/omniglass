@@ -12,7 +12,7 @@ import (
 // must name products the boot seed ships, or no seeded component could ever
 // be simulated by it. Cloud services are simulated fleet-wide
 // rather than as a product, and are exempt.
-func TestEveryDeviceProfileNamesASeededProduct(t *testing.T) {
+func TestEveryComponentProfileNamesASeededProduct(t *testing.T) {
 	raw, err := seed.FactsJSON()
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestEveryDeviceProfileNamesASeededProduct(t *testing.T) {
 	}
 	checked := 0
 	for _, def := range cat.Definitions() {
-		if def.Identity().DeviceType == "cloud-service" {
+		if def.Identity().ComponentType == "cloud-service" {
 			continue
 		}
 		checked++
@@ -52,8 +52,8 @@ func TestEveryDeviceProfileNamesASeededProduct(t *testing.T) {
 			if !seeded[name] {
 				t.Errorf("family %q lists %q, which the seed does not ship; name the product it simulates", def.ID(), name)
 			}
-			// A shared definition is one device in variants (a display line in
-			// sizes), never a different device: a touch panel's surface is a
+			// A shared definition is one component in variants (a display line in
+			// sizes), never a different component: a touch panel's surface is a
 			// subset of a control processor's, so one cannot stand in for
 			// the other.
 			if driverOf[name] != driverOf[lead] {

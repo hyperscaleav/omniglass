@@ -15,10 +15,10 @@ func routeControl() Control {
 	return Control{
 		Match:  "POST /route",
 		Fields: []Field{{Path: "p", Name: "input", Kind: Choice, Values: []string{"a", "b"}}},
-		Also: func(d spec.Device, set map[string]any) []surface.Change {
+		Also: func(d spec.Component, set map[string]any) []surface.Change {
 			return []surface.Change{{Path: "m", Value: "signal on " + set["p"].(string)}}
 		},
-		Ack: func(d spec.Device) any { return ack{true, spec.String(d, "m")} },
+		Ack: func(d spec.Component) any { return ack{true, spec.String(d, "m")} },
 	}
 }
 

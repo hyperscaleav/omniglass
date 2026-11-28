@@ -11,7 +11,7 @@ func TestObservedWebSocketFramesUpgradeAndRefusal(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, addr := newWSDevice(t, HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "kestrel"}, false)
+	dev, addr := newWSComponent(t, HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "kestrel"}, false)
 	if _, _, err := dialWS(t, "ws://"+addr+"/api/ws", basicHeader("admin", "wrong")); err == nil {
 		t.Fatal("a wrong credential upgraded")
 	}
@@ -49,7 +49,7 @@ func TestObservedWebSocketFramesUpgradeAndRefusal(t *testing.T) {
 // A reader racing stream opens never sees the open gauge above the opened
 // total: openStream writes the total first and counters reads it last.
 func TestObservationNeverShowsMoreOpenStreamsThanOpened(t *testing.T) {
-	d := &deviceObservation{}
+	d := &componentObservation{}
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {

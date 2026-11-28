@@ -12,11 +12,11 @@ import (
 // processor polls a room sensor: it warms with the people in a held meeting
 // toward the setpoint plus their load, and settles back after. With no
 // calendar it reads the setpoint with only noise. Every reading derives from
-// the calendar through the device's clock.
+// the calendar through the component's clock.
 
 const climateSetpoint = 21.5
 
-func readTemp(t *testing.T, d *Device) float64 {
+func readTemp(t *testing.T, d *Component) float64 {
 	t.Helper()
 	v, err := strconv.ParseFloat(fmt.Sprint(d.ReadPath("status.room.temperature_c")), 64)
 	if err != nil {
@@ -86,10 +86,10 @@ func TestControlProcessorRoomTemperatureIsDeterministicForACalendarAndClock(t *t
 
 func TestControlProcessorRoomTemperatureIsSteadyWithNoCalendar(t *testing.T) {
 	e := shippedEngine(t)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "d", Hostname: "d", LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, "newtron-core-3"), Product: "newtron-core-3", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "d", Hostname: "d", LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, "newtron-core-3"), Product: "newtron-core-3", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	d.SetClock(pinned(&at))
 	for i := 0; i < 240; i++ {

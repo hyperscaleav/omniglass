@@ -57,9 +57,9 @@ type Control struct {
 	// Also derives writes from the values the request set, keyed by state path:
 	// they are made in the same change, after the fields, and only once every
 	// field has been accepted.
-	Also func(d spec.Device, set map[string]any) []surface.Change
-	// Ack is the document answered, read from the device after the writes.
-	Ack func(d spec.Device) any
+	Also func(d spec.Component, set map[string]any) []surface.Change
+	// Ack is the document answered, read from the component after the writes.
+	Ack func(d spec.Component) any
 	// Indented answers Ack as an indented document, as a GET of the same
 	// thing does, instead of the one-line acknowledgment.
 	Indented bool
@@ -87,7 +87,7 @@ func (c Control) Route() spec.HTTPRoute {
 	return spec.HTTPRoute{Match: c.Match, Summary: c.Summary, Example: c.Example, Sets: sets, Handle: c.handle}
 }
 
-func (c Control) handle(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func (c Control) handle(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	// A body that was sent but is not a JSON object cannot be read as fields:
 	// it is refused as such, not as a field that is missing, and nothing is
 	// written. An empty body is a request with every field missing.
@@ -160,15 +160,15 @@ func (c Control) handle(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
 // acknowledgment: a reboot, a factory reset.
 type Action struct {
 	Match, Summary, Example string
-	// Writes are the state changes the action makes, read from the device (its
+	// Writes are the state changes the action makes, read from the component (its
 	// clock, its defaults) as it runs.
-	Writes func(d spec.Device) []surface.Change
+	Writes func(d spec.Component) []surface.Change
 	Ack    any
 }
 
 // Route is the action as a family route.
 func (a Action) Route() spec.HTTPRoute {
-	return spec.HTTPRoute{Match: a.Match, Summary: a.Summary, Example: a.Example, Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+	return spec.HTTPRoute{Match: a.Match, Summary: a.Summary, Example: a.Example, Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 		if a.Writes != nil {
 			if err := d.WriteMany(a.Writes(d)...); err != nil {
 				return spec.Failure(500, err.Error())
@@ -178,9 +178,9 @@ func (a Action) Route() spec.HTTPRoute {
 	}}
 }
 
-// Reset is a change that restores each path to the value the device was built
+// Reset is a change that restores each path to the value the component was built
 // with.
-func Reset(d spec.Device, paths ...string) []surface.Change {
+func Reset(d spec.Component, paths ...string) []surface.Change {
 	out := make([]surface.Change, len(paths))
 	for i, p := range paths {
 		out[i] = surface.Change{Path: p, Value: d.Default(p)}
@@ -202,7 +202,7 @@ type Invalid struct {
 	Pattern string   `json:"pattern,omitempty"`
 }
 
-// Reject is the 400 a simulated device answers a value outside what a route
+// Reject is the 400 a simulated component answers a value outside what a route
 // takes with: the engine's validation body, naming each path, the value it was
 // given and the list or pattern it was held to. Nothing is written.
 func Reject(fields ...Invalid) spec.HTTPResponse { return refusal(fields) }

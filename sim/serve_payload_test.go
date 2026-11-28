@@ -20,7 +20,7 @@ import (
 // this, HTTP probes show as the existing summary line only, no
 // forensic detail.
 func TestServeHTTP_LoggerCapturesPayload(t *testing.T) {
-	dev := NewDevice("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
+	dev := NewComponent("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
 		map[string]any{"status": map[string]any{"power": "on"}})
 	dev.Port = 8080
 
@@ -95,7 +95,7 @@ func TestServeHTTP_LoggerCapturesPayload(t *testing.T) {
 // runaway upload can't pin RAM. Sends 2× the cap; expects the
 // capture to clamp at httpBodyCaptureCap and BodiesTrunc to be set.
 func TestServeHTTP_LoggerTruncatesLargeBodies(t *testing.T) {
-	dev := NewDevice("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	dev.Port = 8080
 	serveText(t, dev, "POST /api/big", "text/plain", `ok`)
 

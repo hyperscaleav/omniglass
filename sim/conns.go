@@ -7,12 +7,12 @@ import (
 
 // trackedListener remembers every connection it accepts so Close can end
 // them along with the accept loop. Closing a plain listener leaves accepted
-// connections serving, so a stopped (or darkened) device would keep
+// connections serving, so a stopped (or darkened) component would keep
 // answering clients that were already connected.
 type trackedListener struct {
 	net.Listener
-	onAccept func(net.Conn)     // nil: accept silently
-	observe  *deviceObservation // nil: connections are not observed
+	onAccept func(net.Conn)        // nil: accept silently
+	observe  *componentObservation // nil: connections are not observed
 	protocol obsProtocol
 	mu       sync.Mutex
 	conns    map[net.Conn]struct{}
@@ -20,8 +20,8 @@ type trackedListener struct {
 }
 
 // observedAs counts each accepted connection, and its end, on a protocol of
-// the device's observation.
-func (l *trackedListener) observedAs(d *deviceObservation, p obsProtocol) *trackedListener {
+// the component's observation.
+func (l *trackedListener) observedAs(d *componentObservation, p obsProtocol) *trackedListener {
 	l.observe, l.protocol = d, p
 	return l
 }
@@ -89,9 +89,9 @@ func (c *trackedConn) release() {
 }
 
 // logConnect reports an accepted connection as a hit: a reachability probe
-// connects and closes without a request, and it reached the device as much
+// connects and closes without a request, and it reached the component as much
 // as any request did.
-func (d *Device) logConnect(c net.Conn) {
+func (d *Component) logConnect(c net.Conn) {
 	if d.Logger == nil {
 		return
 	}
@@ -100,7 +100,7 @@ func (d *Device) logConnect(c net.Conn) {
 		port = a.Port
 	}
 	d.Logger(RequestLog{
-		DeviceID: d.DeviceID, Hostname: d.Hostname, Protocol: "tcp", Method: "CONNECT",
+		ComponentID: d.ComponentID, Hostname: d.Hostname, Protocol: "tcp", Method: "CONNECT",
 		Port: port, Remote: c.RemoteAddr().String(), LocalAddr: c.LocalAddr().String(),
 	})
 }

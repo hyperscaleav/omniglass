@@ -18,7 +18,7 @@ func muteStrip() Element {
 	return Element{
 		Match: "POST /api/strips/mute", IndexField: "index", List: "l",
 		Fields: []Field{{Path: "mute", Name: "mute", Kind: Flag}},
-		Ack:    func(spec.Device) any { return struct{}{} },
+		Ack:    func(spec.Component) any { return struct{}{} },
 	}
 }
 
@@ -97,7 +97,7 @@ func TestElementRefusesWhatItCannotReadAndWritesNothing(t *testing.T) {
 func TestSwitchIsABooleanRefusedAsAChoiceIs(t *testing.T) {
 	c := Control{
 		Match: "POST /m", Fields: []Field{{Path: "m", Name: "mute", Kind: Switch}},
-		Ack: func(spec.Device) any { return struct{}{} },
+		Ack: func(spec.Component) any { return struct{}{} },
 	}
 	for in, want := range map[string]bool{`{"mute": true}`: true, `{"mute": "false"}`: false, `{"mute": "true"}`: true} {
 		f := newFake()

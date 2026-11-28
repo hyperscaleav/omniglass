@@ -7,14 +7,14 @@ import (
 	"time"
 )
 
-// Each protocol's observation is proven on a real loopback device: a request
+// Each protocol's observation is proven on a real loopback component: a request
 // the face answers moves accepted, received and answered once; a refusal
 // moves refused; a client gone before the answer moves dropped; a stream is
 // opened, never in flight.
 
-// observedEventually waits for a device's counters on one protocol to
+// observedEventually waits for a component's counters on one protocol to
 // satisfy ok, failing with the last read.
-func observedEventually(t *testing.T, d *Device, protocol string, ok func(ObservationCounters) bool) ObservationCounters {
+func observedEventually(t *testing.T, d *Component, protocol string, ok func(ObservationCounters) bool) ObservationCounters {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
@@ -37,7 +37,7 @@ func TestObservedHTTPAnsweredRequest(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev := newAuthDevice(t, HTTPAuth{})
+	dev := newAuthComponent(t, HTTPAuth{})
 	if err := dev.StartHTTP(0, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestObservedHTTPRefusedRequest(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev := newAuthDevice(t, HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "kestrel"})
+	dev := newAuthComponent(t, HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "kestrel"})
 	if err := dev.StartHTTP(0, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestObservedHTTPClientHangUpIsDropped(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev := newAuthDevice(t, HTTPAuth{})
+	dev := newAuthComponent(t, HTTPAuth{})
 	held, release := make(chan struct{}), make(chan struct{})
 	dev.beforeRoute = func(r *http.Request) {
 		close(held)
@@ -116,7 +116,7 @@ func TestObservedHTTPEventStreamIsOpenedNotInFlight(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, addr := newEventsDevice(t, HTTPAuth{})
+	dev, addr := newEventsComponent(t, HTTPAuth{})
 	ctx, cancel := context.WithCancel(context.Background())
 	req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+addr+"/api/events", nil)
 	resp, err := http.DefaultClient.Do(req)
@@ -143,7 +143,7 @@ func TestObservedHTTPOverlapNamesTheFace(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev := newAuthDevice(t, HTTPAuth{})
+	dev := newAuthComponent(t, HTTPAuth{})
 	held, release := make(chan struct{}, 2), make(chan struct{})
 	dev.beforeRoute = func(*http.Request) { held <- struct{}{}; <-release }
 	if err := dev.StartHTTP(0, nil); err != nil {

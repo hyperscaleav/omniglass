@@ -32,7 +32,7 @@ const dashboardNote = `<!-- WEB-DRIVER-ONLY teaching surface: room config versio
 
 var dashboard = template.Must(template.New("dashboard").Parse(dashboardTemplate))
 
-// dashboardView is everything the page shows, read from the device when the
+// dashboardView is everything the page shows, read from the component when the
 // page is asked for. The template names no state path.
 type dashboardView struct {
 	Hostname, IP, Model, Firmware, Serial string
@@ -42,12 +42,12 @@ type dashboardView struct {
 	// ConfigBlob is the room's config version as the page carries it: base64,
 	// decoded only by the page's script, so a plain fetch never sees the value.
 	ConfigBlob string
-	// Note and Script are the page's own markup and script, never device data.
+	// Note and Script are the page's own markup and script, never component data.
 	Note   template.HTML
 	Script template.JS
 }
 
-func viewOf(d spec.Device) dashboardView {
+func viewOf(d spec.Component) dashboardView {
 	return dashboardView{
 		Hostname: d.Hostname(), IP: d.IP(), Model: spec.String(d, pathModel), Firmware: spec.String(d, pathFirmware), Serial: spec.String(d, pathSerial),
 		Scene: spec.String(d, pathScene), Source: spec.String(d, pathSource),
@@ -67,7 +67,7 @@ func renderDashboard(v dashboardView) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func dashboardRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func dashboardRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	page, err := renderDashboard(viewOf(d))
 	if err != nil {
 		return spec.Failure(500, "template error")

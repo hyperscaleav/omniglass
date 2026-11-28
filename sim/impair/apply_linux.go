@@ -75,11 +75,11 @@ func queueDropTable(c *nftables.Conn) error {
 	return nil
 }
 
-// applyFirewall builds the simulator's table: traffic to an unplugged device
-// is dropped (a dark device: connects time out, datagrams vanish, pings go
-// unanswered), and an ICMP echo to a loopback address that is no device is
-// dropped, so ping answers only for devices. The old table goes and the new
-// one arrives in one batch, so an unplugged device never answers in between.
+// applyFirewall builds the simulator's table: traffic to an unplugged component
+// is dropped (a dark component: connects time out, datagrams vanish, pings go
+// unanswered), and an ICMP echo to a loopback address that is no component is
+// dropped, so ping answers only for components. The old table goes and the new
+// one arrives in one batch, so an unplugged component never answers in between.
 func applyFirewall(p Plan) error {
 	c, err := nftables.New()
 	if err != nil {
@@ -89,9 +89,9 @@ func applyFirewall(p Plan) error {
 		return err
 	}
 	t := c.AddTable(&nftables.Table{Family: nftables.TableFamilyINet, Name: tableName})
-	devices := &nftables.Set{Table: t, Name: "devices", KeyType: nftables.TypeIPAddr}
+	components := &nftables.Set{Table: t, Name: "devices", KeyType: nftables.TypeIPAddr}
 	unplugged := &nftables.Set{Table: t, Name: "unplugged", KeyType: nftables.TypeIPAddr}
-	if err := c.AddSet(devices, elements(p.Devices)); err != nil {
+	if err := c.AddSet(components, elements(p.Components)); err != nil {
 		return err
 	}
 	if err := c.AddSet(unplugged, elements(p.Unplugged)); err != nil {
@@ -114,7 +114,7 @@ func applyFirewall(p Plan) error {
 		&expr.Lookup{SourceRegister: 1, SetName: unplugged.Name, SetID: unplugged.ID},
 		drop,
 	)})
-	// icmp echo-request to 127.0.0.0/8, not 127.0.0.1, not @devices: drop
+	// icmp echo-request to 127.0.0.0/8, not 127.0.0.1, not @components: drop
 	c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: append(append([]expr.Any{}, ipv4...),
 		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 9, Len: 1},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.IPPROTO_ICMP}},
@@ -125,7 +125,7 @@ func applyFirewall(p Plan) error {
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{127, 0, 0, 0}},
 		daddr,
 		&expr.Cmp{Op: expr.CmpOpNeq, Register: 1, Data: []byte{127, 0, 0, 1}},
-		&expr.Lookup{SourceRegister: 1, SetName: devices.Name, SetID: devices.ID, Invert: true},
+		&expr.Lookup{SourceRegister: 1, SetName: components.Name, SetID: components.ID, Invert: true},
 		drop,
 	)})
 	return c.Flush()
@@ -163,19 +163,19 @@ func dropShaping() error {
 	return nil
 }
 
-// maxShaped bounds how many devices can be degraded at once: each takes two
+// maxShaped bounds how many components can be degraded at once: each takes two
 // htb classes and a netem handle, numbered from fixed bases.
 const maxShaped = 16_000
 
 // directQlen is the htb root's queue for unclassified traffic (everything on
-// loopback that is not a degraded device's). Loopback normally queues
+// loopback that is not a degraded component's). Loopback normally queues
 // nothing, so the root is given room enough never to drop it.
 var directQlen uint32 = 1 << 16
 
 // applyShaping hangs classes off a root htb on loopback for each degraded
-// device. Traffic toward the device takes a class carrying its rate limit
+// component. Traffic toward the component takes a class carrying its rate limit
 // with a netem under it for the delay, jitter and loss, so a latency of N
-// adds N to a round trip. Traffic from the device takes a second class with
+// adds N to a round trip. Traffic from the component takes a second class with
 // only the rate limit, so the limit holds both ways (a collector's download
 // as well as its request) without counting the latency twice.
 func applyShaping(shaped []Shape) error {

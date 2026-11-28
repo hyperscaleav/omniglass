@@ -151,10 +151,10 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 			uccProfile = def.ID()
 		}
 	}
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "ucc", Hostname: "ucc", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: uccProfile, Version: 1}}); err != nil {
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "ucc", Hostname: "ucc", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: uccProfile, Version: 1}}); err != nil {
 		t.Fatalf("serve the ucc service: %v", err)
 	}
-	ucc := engine.Devices()[0]
+	ucc := engine.Components()[0]
 	operate := func(path string, body any) {
 		t.Helper()
 		b, _ := json.Marshal(body)

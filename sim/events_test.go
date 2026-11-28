@@ -17,9 +17,9 @@ import (
 // do), sits behind the face's auth, and lets the console drop every stream
 // as a restart would.
 
-func newEventsDevice(t *testing.T, auth HTTPAuth) (*Device, string) {
+func newEventsComponent(t *testing.T, auth HTTPAuth) (*Component, string) {
 	t.Helper()
-	dev := newAuthDevice(t, auth)
+	dev := newAuthComponent(t, auth)
 	dev.SetEvents(wire.Events{Path: "/api/events", RetryMS: 1500, Paths: []string{"power"}, DropPath: "/api/admin/streams/drop"})
 	if err := dev.StartHTTP(0, nil); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestEventsFaceStreamsEveryChangeAndReplays(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, addr := newEventsDevice(t, HTTPAuth{})
+	dev, addr := newEventsComponent(t, HTTPAuth{})
 	resp, lines := openEvents(t, addr, "")
 	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
 		t.Fatalf("content type = %q", ct)
@@ -149,7 +149,7 @@ func TestEventsFaceSitsBehindTheAuthGate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, addr := newEventsDevice(t, HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "kestrel"})
+	dev, addr := newEventsComponent(t, HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "kestrel"})
 	resp, _ := openEvents(t, addr, "", "admin", "wrong")
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("a wrong password = %d, want 401", resp.StatusCode)

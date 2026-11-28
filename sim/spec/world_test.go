@@ -8,9 +8,9 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec/spectest"
 )
 
-// A device with no world behind it (a unit test's) reads no rooms: nothing
-// served or covered, every room idle and free, no device listed, none offline.
-func TestADeviceWithNoWorldReadsNoRooms(t *testing.T) {
+// A component with no world behind it (a unit test's) reads no rooms: nothing
+// served or covered, every room idle and free, no component listed, none offline.
+func TestAComponentWithNoWorldReadsNoRooms(t *testing.T) {
 	d := spectest.NewFake(spectest.Spec(), "")
 	r := spec.RoomsOf(d)
 	if len(r.Served()) != 0 || len(r.Covered()) != 0 || len(r.Listed()) != 0 || r.Offline("sys") {
@@ -31,10 +31,10 @@ func TestADeviceWithNoWorldReadsNoRooms(t *testing.T) {
 	}
 }
 
-// A device that cannot send a webhook drops it, so a handler is written once;
+// A component that cannot send a webhook drops it, so a handler is written once;
 // the fake records it for a test to read.
-func TestWebhooksAreDroppedByADeviceThatCannotSendThem(t *testing.T) {
-	bare := struct{ spec.Device }{spectest.NewFake(spectest.Spec(), "")}
+func TestWebhooksAreDroppedByAComponentThatCannotSendThem(t *testing.T) {
+	bare := struct{ spec.Component }{spectest.NewFake(spectest.Spec(), "")}
 	spec.Send(bare, spec.Post{URL: "http://x", Body: []byte("{}")})
 
 	f := spectest.NewFake(spectest.Spec(), "")

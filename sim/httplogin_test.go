@@ -19,10 +19,10 @@ import (
 
 // The http login faces (#1114): a form login answering a session cookie, a
 // JSON login answering a token with its lifetime, and RFC 7616 digest with
-// a nonce that goes stale. Each session lives in the device's memory, and
+// a nonce that goes stale. Each session lives in the component's memory, and
 // the console can expire them all, as a component's reboot would.
 
-func serve(dev *Device, r *http.Request) *httptest.ResponseRecorder {
+func serve(dev *Component, r *http.Request) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	dev.ServeHTTP(w, r)
 	return w
@@ -35,7 +35,7 @@ func formPost(path, user, pass string) *http.Request {
 }
 
 func TestHTTPFormLoginOpensASessionCookie(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{Mode: HTTPAuthForm, User: "admin", Password: "newtron", LoginPath: "/login"})
+	dev := newAuthComponent(t, HTTPAuth{Mode: HTTPAuthForm, User: "admin", Password: "newtron", LoginPath: "/login"})
 
 	w := serve(dev, httptest.NewRequest("GET", "/api/status", nil))
 	if w.Code != http.StatusFound || w.Header().Get("Location") != "/login" {
@@ -73,7 +73,7 @@ func TestHTTPFormLoginOpensASessionCookie(t *testing.T) {
 }
 
 func TestHTTPTokenLoginAnswersATokenAndItsLifetime(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{Mode: HTTPAuthToken, User: "admin", Password: "newtron", LoginPath: "/api/login", SessionTTL: 600})
+	dev := newAuthComponent(t, HTTPAuth{Mode: HTTPAuthToken, User: "admin", Password: "newtron", LoginPath: "/api/login", SessionTTL: 600})
 	now := time.Unix(1_700_000_000, 0)
 	dev.SetClock(func() time.Time { return now })
 
@@ -143,7 +143,7 @@ func digestChallengeOf(w *httptest.ResponseRecorder) string {
 func TestHTTPDigestChallengesAndGoesStale(t *testing.T) {
 	for _, alg := range []string{"MD5", "SHA-256"} {
 		t.Run(alg, func(t *testing.T) {
-			dev := newAuthDevice(t, HTTPAuth{Mode: HTTPAuthDigest, User: "admin", Password: "boreal", Realm: "Boreal Edge Admin", Algorithm: alg})
+			dev := newAuthComponent(t, HTTPAuth{Mode: HTTPAuthDigest, User: "admin", Password: "boreal", Realm: "Boreal Edge Admin", Algorithm: alg})
 			w := serve(dev, httptest.NewRequest("GET", "/api/status", nil))
 			ch := digestChallengeOf(w)
 			if w.Code != http.StatusUnauthorized || !strings.Contains(ch, `realm="Boreal Edge Admin"`) || !strings.Contains(ch, "algorithm="+alg) || !strings.Contains(ch, `qop="auth"`) {
@@ -194,7 +194,7 @@ func TestHTTPDigestChallengesAndGoesStale(t *testing.T) {
 func TestHTTPLoginFacesTrustTheConsoleAndLetItExpireSessions(t *testing.T) {
 	for _, mode := range []HTTPAuthMode{HTTPAuthForm, HTTPAuthToken, HTTPAuthDigest} {
 		t.Run(string(mode), func(t *testing.T) {
-			dev := newAuthDevice(t, HTTPAuth{Mode: mode, User: "admin", Password: "pw", LoginPath: "/login", ExpirePath: "/api/admin/sessions/expire"})
+			dev := newAuthComponent(t, HTTPAuth{Mode: mode, User: "admin", Password: "pw", LoginPath: "/login", ExpirePath: "/api/admin/sessions/expire"})
 			if res := dev.Operate(Operation{Kind: "http", Path: "/api/status"}); res.Status != 200 {
 				t.Fatalf("the console's read = %+v, want it answered in process", res)
 			}

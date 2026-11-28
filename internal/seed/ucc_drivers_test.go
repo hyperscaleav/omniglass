@@ -41,13 +41,13 @@ func bake(fn string, records string, id *driver.IdentitySpec, emits []driver.Emi
 // batched-report listener reads every room of a report the same way.
 func TestTheShippedUCCDriversReadThePlatform(t *testing.T) {
 	e := shipped.Engine(t)
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/rooms", bytes.NewBuffer(nil))
 	req.Header.Set("X-UCC-Token", "ucc-lab-token")
-	e.Devices()[0].ServeHTTP(rec, req)
+	e.Components()[0].ServeHTTP(rec, req)
 	body := rec.Body.Bytes()
 
 	check := func(what string, fn *driver.BakedFunction, p driver.Payload) {
@@ -115,7 +115,7 @@ func TestTheShippedRoomListDeclaresTokenPaging(t *testing.T) {
 		t.Fatalf("ucc-rooms paginate = %+v", pg)
 	}
 	e := shipped.Engine(t)
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	var ids []string
@@ -128,7 +128,7 @@ func TestTheShippedRoomListDeclaresTokenPaging(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, target, nil)
 		req.Header.Set("X-UCC-Token", "ucc-lab-token")
-		e.Devices()[0].ServeHTTP(rec, req)
+		e.Components()[0].ServeHTTP(rec, req)
 		var page struct {
 			Rooms []struct {
 				ID string `json:"id"`
@@ -165,13 +165,13 @@ func TestTheShippedDriverReadsThePlatformsDevices(t *testing.T) {
 		t.Fatalf("the devices poll paginate = %+v", pg)
 	}
 	e := shipped.Engine(t)
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/devices", nil)
 	req.Header.Set("X-UCC-Token", "ucc-lab-token")
-	e.Devices()[0].ServeHTTP(rec, req)
+	e.Components()[0].ServeHTTP(rec, req)
 	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
 	got, faults := fn.Interpret(driver.HTTPPayload(rec.Body.Bytes(), &poll.Request), time.Now())
 	if len(faults) > 0 {

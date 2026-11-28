@@ -10,11 +10,11 @@ import (
 
 // TestSetBehaviorOverrides_ValidationRejects pins the rejection surface
 // on the apply path. A bad expression / missing path / non-positive
-// interval must leave the device's existing override set untouched,
+// interval must leave the component's existing override set untouched,
 // otherwise a malformed scenario edit would silently wipe the working
 // overrides the operator already applied.
 func TestSetBehaviorOverrides_ValidationRejects(t *testing.T) {
-	d := newTestDevice(t, "d-1", map[string]any{"x": int64(0)})
+	d := newTestComponent(t, "d-1", map[string]any{"x": int64(0)})
 	// Install a good override first.
 	if err := d.SetBehaviorOverrides([]BehaviorOverrideSpec{{
 		OverrideID: "good",
@@ -56,7 +56,7 @@ func TestSetBehaviorOverrides_ValidationRejects(t *testing.T) {
 // SetBehaviorOverrides with [B, C] when [A, B] is currently running
 // must result in exactly [B, C] active.
 func TestSetBehaviorOverrides_FullReplace(t *testing.T) {
-	d := newTestDevice(t, "d-1", map[string]any{
+	d := newTestComponent(t, "d-1", map[string]any{
 		"a": int64(0), "b": int64(0), "c": int64(0),
 	})
 	defer d.StopBehaviorOverrides()
@@ -97,7 +97,7 @@ func TestSetBehaviorOverrides_FullReplace(t *testing.T) {
 // the override pipeline is wired the same way the profile-behavior
 // pipeline is.
 func TestOverrideTickWritesState(t *testing.T) {
-	d := newTestDevice(t, "d-1", map[string]any{
+	d := newTestComponent(t, "d-1", map[string]any{
 		"status": map[string]any{
 			"dsp": map[string]any{
 				"cpu_load": float64(20),
@@ -131,7 +131,7 @@ func TestOverrideTickWritesState(t *testing.T) {
 // changes. Without this, operators can't tell scenario-driven state
 // changes apart from anything else in the event log.
 func TestOverridePublishesCauseAttribution(t *testing.T) {
-	d := newTestDevice(t, "d-1", map[string]any{
+	d := newTestComponent(t, "d-1", map[string]any{
 		"status": map[string]any{
 			"device": map[string]any{
 				"counter": int64(0),
@@ -165,7 +165,7 @@ func TestOverridePublishesCauseAttribution(t *testing.T) {
 // tick that would otherwise write the same path skips that write. The rest of
 // the tick continues, only the overlapping change is dropped, not the whole tick.
 func TestTickSkipsOverriddenPath(t *testing.T) {
-	d := newTestDevice(t, "d-1", map[string]any{
+	d := newTestComponent(t, "d-1", map[string]any{
 		"status": map[string]any{
 			"device": map[string]any{
 				"uptime":   int64(0),
@@ -181,7 +181,7 @@ func TestTickSkipsOverriddenPath(t *testing.T) {
 		Name:     "uptime_and_cpu",
 		Interval: time.Second,
 		Writes:   []string{"status.device.uptime", "status.device.cpu_load"},
-		Run: func(_ spec.Device, _ spec.TickContext) []surface.Change {
+		Run: func(_ spec.Component, _ spec.TickContext) []surface.Change {
 			count++
 			return []surface.Change{
 				{Path: "status.device.uptime", Value: 5 * count},

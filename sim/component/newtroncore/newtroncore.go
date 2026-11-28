@@ -1,6 +1,6 @@
-// Package newtroncore is the Newtron control processor (#2833), a Go device
+// Package newtroncore is the Newtron control processor (#2833), a Go component
 // family of one model. A room's control program runs on it: it starts and ends
-// the room's meetings, drives the devices wired to its control ports and serves
+// the room's meetings, drives the components wired to its control ports and serves
 // the touch panels connected to it. Its one face is the NVP line protocol
 // (TCP, CRLF lines): everything a touch panel answers of the room (the input
 // and the scene, the shared sim/surface/nvp surface) and the processor's own
@@ -26,7 +26,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "newtron-core"
 
 // Row is one model of the processor line.
@@ -108,7 +108,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Newtron", Model: "Core", DeviceType: "control-processor",
+			Manufacturer: "Newtron", Model: "Core", ComponentType: "control-processor",
 			Summary: "Newtron Core control processor",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -143,7 +143,7 @@ func roomMeeting() spec.Tick {
 	return spec.Tick{
 		Name: "room_meeting", Interval: bind.Seconds(30), OnStart: true,
 		Writes: []string{pathMacro, pathMacroAt, pathRoomPower},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			next := behave.RoomPower(behave.ControlState{
 				RoomPower: spec.String(d, pathRoomPower), Macro: spec.String(d, pathMacro), MacroAt: spec.Int64(d, pathMacroAt),
 			}, c.Room, c.Now, behave.DefaultMacros)
@@ -163,7 +163,7 @@ func roomClimate() spec.Tick {
 	return spec.Tick{
 		Name: "room_climate", Interval: bind.Seconds(30), OnStart: true,
 		Writes: []string{pathTemperature, pathClimate},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			next := behave.Climate(behave.ClimateState{
 				TemperatureC: spec.Float(d, pathTemperature), ClimateC: spec.Float(d, pathClimate),
 				SetpointC: spec.Float(d, pathSetpoint), LoadCPerPerson: spec.Float(d, pathLoad),
@@ -178,7 +178,7 @@ func roomClimate() spec.Tick {
 
 // program is the processor's own half of the line protocol: its control
 // program, the ports, the panels, the room's power, temperature and macro.
-type program struct{ d spec.Device }
+type program struct{ d spec.Component }
 
 var _ surface.Commander = program{}
 
@@ -230,7 +230,7 @@ func programSubject() surface.Subject {
 // surfaceOf is the line protocol: the touch panel's room (the shared NVP room
 // surface) and the processor's own lines, with the subjects a session may
 // subscribe to.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	return spec.Surface{
 		Commanders: []surface.Commander{bind.NVPRoom(d), program{d}},
 		Subjects:   map[string][]surface.Subject{nvpFace: append([]surface.Subject{programSubject()}, nvp.Subjects()...)},

@@ -11,14 +11,14 @@ import (
 )
 
 // What a Go family reads of the rooms it speaks for, and the webhooks and events
-// it sends (#2836): the device as a handler sees it answers spec.Rooms,
+// it sends (#2836): the component as a handler sees it answers spec.Rooms,
 // spec.Post beside spec.Device, from the same world, calendar,
 // memo and sender a YAML profile's template functions read.
 
-// Rooms is the rooms the device speaks for, as spec.RoomsOf reads them.
-func (g goDevice) Rooms() spec.Rooms { return goRooms{g.d} }
+// Rooms is the rooms the component speaks for, as spec.RoomsOf reads them.
+func (g goComponent) Rooms() spec.Rooms { return goRooms{g.d} }
 
-type goRooms struct{ d *Device }
+type goRooms struct{ d *Component }
 
 func (r goRooms) Served() []spec.ServedRoom {
 	var out []spec.ServedRoom
@@ -65,7 +65,7 @@ func (r goRooms) MeetingNow(room calendar.Room) (calendar.Entry, bool) {
 }
 
 // Bookings is the booked meetings of a room, read once a second however many
-// devices ask (the memo the template functions share).
+// components ask (the memo the template functions share).
 func (r goRooms) Bookings(room calendar.Room) behave.Bookings {
 	c, at := r.d.calendarSrc(), r.d.clock().UTC().Truncate(time.Second)
 	if room == (calendar.Room{}) {
@@ -82,11 +82,11 @@ func (r goRooms) Bookings(room calendar.Room) behave.Bookings {
 
 func (r goRooms) Offline(system string) bool { return r.d.roomOffline(system) }
 
-func (r goRooms) Listed() []spec.ListedDevice {
+func (r goRooms) Listed() []spec.ListedComponent {
 	listed := r.d.world().Listed(r.d.Hostname)
-	out := make([]spec.ListedDevice, 0, len(listed))
+	out := make([]spec.ListedComponent, 0, len(listed))
 	for _, l := range listed {
-		item := spec.ListedDevice{ID: l.ID, Name: l.Name, System: l.System, Type: l.Type, Firmware: l.Firmware}
+		item := spec.ListedComponent{ID: l.ID, Name: l.Name, System: l.System, Type: l.Type, Firmware: l.Firmware}
 		item.Since, item.Offline = r.d.unpluggedSince(l)
 		out = append(out, item)
 	}
@@ -94,9 +94,9 @@ func (r goRooms) Listed() []spec.ListedDevice {
 	return out
 }
 
-// Post sends a webhook as the device: signed as its Signing says, from its own
+// Post sends a webhook as the component: signed as its Signing says, from its own
 // goroutine, best effort, as a YAML behavior's emit is.
-func (g goDevice) Post(p spec.Post) {
+func (g goComponent) Post(p spec.Post) {
 	if p.URL == "" {
 		return
 	}
@@ -107,7 +107,7 @@ func (g goDevice) Post(p spec.Post) {
 	}
 	go func() {
 		if err := dispatchEmit(r); err != nil {
-			slog.Warn("webhook post failed", "device_id", g.d.DeviceID, "error", err)
+			slog.Warn("webhook post failed", "device_id", g.d.ComponentID, "error", err)
 		}
 	}()
 }

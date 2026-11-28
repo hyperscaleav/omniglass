@@ -11,7 +11,7 @@ import (
 
 // realBrand matches real AV and UC companies and their best-known product
 // names. A family's identity, responses and web pages are what an operator sees
-// of a simulated device, so like the boot seed it names only the fictional
+// of a simulated component, so like the boot seed it names only the fictional
 // catalog; internal/seed/brands_test.go is the seed's sibling guard.
 var realBrand = regexp.MustCompile(`(?i)\b(crestron|biamp|qsc|q-sys|shure|cisco|extron|sony|samsung|zoom|polycom|roomos|webex|tesira)\b`)
 
@@ -61,14 +61,14 @@ func TestRealBrandMatcher(t *testing.T) {
 	}
 }
 
-// TestDevicePagesKeepTheirAPICallsRelative guards the device admin pages'
+// TestComponentPagesKeepTheirAPICallsRelative guards the component admin pages'
 // apiURL() convention (originally omniglass-lab#51). Each page is served by the
-// simulated device's own HTTP listener, and its apiURL() helper prepends
+// simulated component's own HTTP listener, and its apiURL() helper prepends
 // location.pathname so absolute "/api/..." paths stay relative to wherever the
 // page is served instead of resolving against the bare origin. Every family
 // page's script wraps its calls in apiURL(), and no call bypasses it with a
 // bare fetch('/api/...').
-func TestDevicePagesKeepTheirAPICallsRelative(t *testing.T) {
+func TestComponentPagesKeepTheirAPICallsRelative(t *testing.T) {
 	bareAbsolute := regexp.MustCompile(`fetch\(\s*['"]/api/`)
 	pages, err := filepath.Glob("*/dashboard.js")
 	if err != nil {

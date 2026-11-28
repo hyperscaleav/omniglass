@@ -12,7 +12,7 @@ import (
 // posture: a telnet listener with credentials and permissive=false
 // rejects a session that supplies the wrong password.
 func TestTelnetAuth_StrictRejectsWrongPassword(t *testing.T) {
-	dev := NewDevice("dev-tel-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-tel-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartTelnet(0, "admin", "polaris", false); err != nil {
 		t.Fatalf("StartTelnet: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestTelnetAuth_StrictRejectsWrongPassword(t *testing.T) {
 // TestTelnetAuth_StrictAcceptsCorrectPassword complements the
 // rejection case: the matching user and password reach the prompt.
 func TestTelnetAuth_StrictAcceptsCorrectPassword(t *testing.T) {
-	dev := NewDevice("dev-tel-2", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-tel-2", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartTelnet(0, "admin", "polaris", false); err != nil {
 		t.Fatalf("StartTelnet: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestTelnetAuth_StrictAcceptsCorrectPassword(t *testing.T) {
 // TestTelnetAuth_PermissiveAcceptsAnything pins the opt-in escape
 // hatch: a permissive listener accepts any user/password.
 func TestTelnetAuth_PermissiveAcceptsAnything(t *testing.T) {
-	dev := NewDevice("dev-tel-3", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-tel-3", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartTelnet(0, "admin", "polaris", true); err != nil {
 		t.Fatalf("StartTelnet: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestTelnetAuth_PermissiveAcceptsAnything(t *testing.T) {
 // compatibility fallback: an empty default_password without an
 // explicit permissive flag still accepts anything (with a warning).
 func TestTelnetAuth_EmptyPasswordFallsBackPermissive(t *testing.T) {
-	dev := NewDevice("dev-tel-4", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
+	dev := NewComponent("dev-tel-4", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1, map[string]any{})
 	if err := dev.StartTelnet(0, "admin", "", false); err != nil {
 		t.Fatalf("StartTelnet: %v", err)
 	}

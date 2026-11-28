@@ -12,8 +12,8 @@ import (
 
 // A room's audio chain shows its meeting (#2774): the ceiling and wireless
 // microphones, the DSP and the amplifier each read the room's entry off the
-// lab calendar through the device clock, so a reading is a function of the
-// calendar and the time, never of a draw the device kept. The tests below
+// lab calendar through the component clock, so a reading is a function of the
+// calendar and the time, never of a draw the component kept. The tests below
 // run a simulated day, and a week, on a pinned clock and hold every sampled
 // instant to the calendar.
 
@@ -29,12 +29,12 @@ func audioKnobs() calendar.Knobs {
 	}
 }
 
-// audioRig is an engine of one room's calendar holding one device of the
+// audioRig is an engine of one room's calendar holding one component of the
 // profile, its clock the rig's own.
 type audioRig struct {
 	eng *Engine
 	cal *calendar.Calendar
-	dev *Device
+	dev *Component
 	at  time.Time
 }
 
@@ -44,12 +44,12 @@ func newAudioRig(t *testing.T, product string, seed int64, k calendar.Knobs) *au
 	cal := calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true })
 	e.SetCalendar(cal)
 	id := product + "-1"
-	snap := DeviceSnapshot{DeviceID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, product), Product: product, Version: 1,
+	snap := ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, product), Product: product, Version: 1,
 		SiteCode: audioRoom.Site, Building: audioRoom.Building, Room: audioRoom.Room}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	r := &audioRig{eng: e, cal: cal, dev: e.Devices()[0]}
+	r := &audioRig{eng: e, cal: cal, dev: e.Components()[0]}
 	r.dev.SetClock(func() time.Time { return r.at })
 	return r
 }
@@ -181,7 +181,7 @@ func TestTheWirelessMicTransmitsInMeetingsAndItsBatteryFollowsTheCalendar(t *tes
 		if got := r.f(t, "status.mic.battery_percent"); math.Abs(got-want) > 0.06 {
 			t.Fatalf("%s: battery %v, the calendar's charge is %v", at.Format("15:04"), got, want)
 		}
-		// A second device, fresh, at the same instant reads the same charge:
+		// A second component, fresh, at the same instant reads the same charge:
 		// nothing accumulated in the first.
 		if m%120 == 0 {
 			r2 := newAudioRig(t, "lyra-hx-1", seed, k)
@@ -423,7 +423,7 @@ func TestAStandbyAmplifierCarriesNoSignalInAMeeting(t *testing.T) {
 	}
 }
 
-// A device whose room holds no calendar, the dev fleet's with no world file,
+// A component whose room holds no calendar, the dev fleet's with no world file,
 // or one whose scenario declares no meetings for it, keeps the drift it had
 // before it read one: the mics walk their level inside -70 to -20 and the
 // pack loses a tenth of a percent a minute, the DSP's strips stay as

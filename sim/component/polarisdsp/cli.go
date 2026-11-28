@@ -12,7 +12,7 @@ import (
 
 // The DSP's line protocols (#2835): a CLI over SSH and Telnet, and a JSON-RPC
 // control plane over raw TCP. Every persistent face serves every command (a
-// device has one command set, whichever face a line arrives on), so the shell
+// component has one command set, whichever face a line arrives on), so the shell
 // is one Commander and the faces differ only in framing, welcome and the line a
 // subscription pushes.
 
@@ -35,7 +35,7 @@ var cliVerbs = []verb{
 // reads answers the verbs that read, and restarts the ones that write: a
 // reboot or a factory reset is the one list the HTTP route of the same name
 // writes, acknowledged as the CLI acknowledges any verb that changed something.
-func reads(d spec.Device, line string) surface.Reply {
+func reads(d spec.Component, line string) surface.Reply {
 	switch line {
 	case "show dsp":
 		return surface.Reply{Text: showDSP(d)}
@@ -48,7 +48,7 @@ func reads(d spec.Device, line string) surface.Reply {
 	}
 }
 
-func showDSP(d spec.Device) string {
+func showDSP(d spec.Component) string {
 	var b strings.Builder
 	row := func(label string, v any) { fmt.Fprintf(&b, "%-16s : %v\n", label, v) }
 	row("model", d.Read(pathModel))
@@ -61,7 +61,7 @@ func showDSP(d spec.Device) string {
 	return b.String()
 }
 
-func showChannels(d spec.Device) string {
+func showChannels(d spec.Component) string {
 	var b strings.Builder
 	b.WriteString("idx  name             gain    mute   peak\n---  ---------------  ------  -----  ------\n")
 	list, _ := d.Read(listChannels).([]any)
@@ -116,7 +116,7 @@ func cliSubjects() []wire.Subject {
 }
 
 // listed is what the console lists of a face's commands: the lines it was
-// documented with. The shell answers every line on every face, as the device's
+// documented with. The shell answers every line on every face, as the component's
 // one command set; these are the documentation of what each face is for.
 func listed(telnet bool) []wire.Command {
 	var out []wire.Command
@@ -246,7 +246,7 @@ func qrcFace() wire.Interface {
 		Doc:        wire.Doc{Summary: "JSON-RPC control over raw TCP (NUL-terminated)", Tags: []string{"control", "persistent-session", "raw-tcp"}},
 		Persistent: true, LineEnding: "\x00", Commands: qrcListing(),
 		Welcome: text(notice{JSONRPC: "2.0", Method: "EngineStatus", Params: activeEngine()}),
-		Limits:  wire.SessionLimits{MaxSubsPerSession: 64, PublishMinIntervalMs: 50, MaxSessionsPerDevice: 16, OutBuffer: 256},
+		Limits:  wire.SessionLimits{MaxSubsPerSession: 64, PublishMinIntervalMs: 50, MaxSessionsPerComponent: 16, OutBuffer: 256},
 		Subjects: []wire.Subject{{
 			Match: "status.channels.*.gain", PublishToken: component + ".gain",
 			PushLine: func(_, token string, value any) string {
@@ -278,14 +278,14 @@ func qrcListing() []wire.Command {
 // ---- the shell ----
 
 // shell answers the subscription verbs and the control plane's calls for one
-// device.
+// component.
 type shell struct {
-	d     spec.Device
+	d     spec.Component
 	lines []string
 	by    map[string]func() surface.Reply
 }
 
-func newShell(d spec.Device) *shell {
+func newShell(d spec.Component) *shell {
 	s := &shell{d: d, by: map[string]func() surface.Reply{}}
 	add := func(line string, answer func() surface.Reply) {
 		s.lines = append(s.lines, line)

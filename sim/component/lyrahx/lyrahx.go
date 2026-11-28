@@ -1,5 +1,5 @@
 // Package lyrahx is the Lyra HX-1 wireless microphone system (#2835), a Go
-// device family: a wireless handheld microphone and its networked receiver,
+// component family: a wireless handheld microphone and its networked receiver,
 // which is what is on the network, reporting the transmitter it hears. Beside
 // mute and level, an operator watches its battery: a wireless mic that dies mid
 // lecture is the call the help desk gets. It answers an HTTP JSON status and
@@ -11,7 +11,7 @@
 // draining in use and recharging between meetings, so the charge reads the same
 // at any instant on any run.
 //
-// The ceiling Arc A2 speaks the same API with no pack but is another kind of device with its own
+// The ceiling Arc A2 speaks the same API with no pack but is another kind of component with its own
 // collector, so it is its own family (lyraarc); the body they share is sim/component/internal/lyra.
 // The family replaced the lyra-hx-1 YAML profile; its wire matched the profile's before the profile
 // was deleted (#2826); the driver contract test now holds it.
@@ -22,12 +22,12 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "lyra-hx"
 
 // Rows is the model table: the HX line, one model.
 var Rows = []lyra.Row{
-	{Product: "lyra-hx-1", Model: "HX-1", Firmware: "1.4.2", DeviceType: "wireless-mic", Kind: "wireless microphone system", Wireless: true},
+	{Product: "lyra-hx-1", Model: "HX-1", Firmware: "1.4.2", ComponentType: "wireless-mic", Kind: "wireless microphone system", Wireless: true},
 }
 
 // Spec is the family.

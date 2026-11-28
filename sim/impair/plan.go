@@ -1,8 +1,8 @@
-// Package impair breaks simulated devices on purpose: unplugged (dark on
+// Package impair breaks simulated components on purpose: unplugged (dark on
 // every protocol), slow, lossy or rate-limited, applied in the network the
 // simulator shares with its outpost, so a collector sees exactly what a failing
-// device would show. It also makes ping truthful: every loopback address
-// answers ICMP, so the addresses that are not devices are told to stay
+// component would show. It also makes ping truthful: every loopback address
+// answers ICMP, so the addresses that are not components are told to stay
 // silent. Applying needs NET_ADMIN.
 package impair
 
@@ -13,8 +13,8 @@ import (
 	"slices"
 )
 
-// Impairment is what is wrong with one simulated device. The zero value is a
-// healthy device.
+// Impairment is what is wrong with one simulated component. The zero value is a
+// healthy component.
 type Impairment struct {
 	Unplugged bool    `json:"unplugged"`
 	LatencyMs int     `json:"latency_ms"`
@@ -28,7 +28,7 @@ type Impairment struct {
 const maxLatencyMs = 10_000
 
 // maxRateKbit bounds a rate limit at 10 Gbit/s, past any link a simulated
-// device stands for (and inside the column that stores it).
+// component stands for (and inside the column that stores it).
 const maxRateKbit = 10_000_000
 
 // Validate refuses an impairment the network cannot apply.
@@ -59,33 +59,33 @@ func (i Impairment) Shaped() bool {
 	return i.LatencyMs > 0 || i.JitterMs > 0 || i.LossPct > 0 || i.RateKbit > 0
 }
 
-// Device is one served device and what is wrong with it.
-type Device struct {
+// Component is one served component and what is wrong with it.
+type Component struct {
 	Addr       netip.Addr
 	Impairment Impairment
 }
 
-// Shape is one device whose link is degraded.
+// Shape is one component whose link is degraded.
 type Shape struct {
 	Addr netip.Addr
 	Impairment
 }
 
 // Plan is the network state that realizes a fleet's impairments: the
-// devices (so ping answers only for them), the unplugged ones (dark), and
+// components (so ping answers only for them), the unplugged ones (dark), and
 // the shaped ones.
 type Plan struct {
-	Devices   []netip.Addr
-	Unplugged []netip.Addr
-	Shaped    []Shape
+	Components []netip.Addr
+	Unplugged  []netip.Addr
+	Shaped     []Shape
 }
 
-// PlanFor turns the served devices into a plan, sorted so equal fleets plan
-// equally. An unplugged device is not shaped: it is dark either way.
-func PlanFor(devs []Device) Plan {
+// PlanFor turns the served components into a plan, sorted so equal fleets plan
+// equally. An unplugged component is not shaped: it is dark either way.
+func PlanFor(devs []Component) Plan {
 	var p Plan
 	for _, d := range devs {
-		p.Devices = append(p.Devices, d.Addr)
+		p.Components = append(p.Components, d.Addr)
 		switch {
 		case d.Impairment.Unplugged:
 			p.Unplugged = append(p.Unplugged, d.Addr)
@@ -93,7 +93,7 @@ func PlanFor(devs []Device) Plan {
 			p.Shaped = append(p.Shaped, Shape{Addr: d.Addr, Impairment: d.Impairment})
 		}
 	}
-	slices.SortFunc(p.Devices, func(a, b netip.Addr) int { return a.Compare(b) })
+	slices.SortFunc(p.Components, func(a, b netip.Addr) int { return a.Compare(b) })
 	slices.SortFunc(p.Unplugged, func(a, b netip.Addr) int { return a.Compare(b) })
 	slices.SortFunc(p.Shaped, func(a, b Shape) int { return a.Addr.Compare(b.Addr) })
 	return p
@@ -101,5 +101,5 @@ func PlanFor(devs []Device) Plan {
 
 // Equal reports whether two plans realize the same network state.
 func (p Plan) Equal(q Plan) bool {
-	return slices.Equal(p.Devices, q.Devices) && slices.Equal(p.Unplugged, q.Unplugged) && slices.Equal(p.Shaped, q.Shaped)
+	return slices.Equal(p.Components, q.Components) && slices.Equal(p.Unplugged, q.Unplugged) && slices.Equal(p.Shaped, q.Shaped)
 }

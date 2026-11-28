@@ -8,10 +8,10 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 )
 
-// The unclassified device answers what snmp-generic reads (#1372): MIB-II
+// The unclassified component answers what snmp-generic reads (#1372): MIB-II
 // sysDescr and sysUpTime, resolved from the generic-device product.
 
-func TestGenericDeviceServesSysDescrAndSysUpTime(t *testing.T) {
+func TestGenericComponentServesSysDescrAndSysUpTime(t *testing.T) {
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	r, ok := e.cat.ForProduct("generic-device")
@@ -21,10 +21,10 @@ func TestGenericDeviceServesSysDescrAndSysUpTime(t *testing.T) {
 	name := r.Definition.ID()
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "generic-1", Hostname: "generic-1", LoopbackIP: ip, ProfileName: name, Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "generic-1", Hostname: "generic-1", LoopbackIP: ip, ProfileName: name, Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	got := beamSNMP(t, deviceByProfile(t, e, name), "1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.3.0")
+	got := beamSNMP(t, componentByProfile(t, e, name), "1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.3.0")
 	if got["1.3.6.1.2.1.1.1.0"] != "Generic SNMP Device" {
 		t.Errorf("sysDescr = %q, want Generic SNMP Device", got["1.3.6.1.2.1.1.1.0"])
 	}

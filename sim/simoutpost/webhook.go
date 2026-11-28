@@ -13,54 +13,54 @@ import (
 )
 
 // subscriber points the simulated services at their webhook endpoints
-// (ADR-1370). The server hands the simulator a device's subscription (the
-// endpoint's path and how posts are signed) on the device list; the
-// simulator calls the device's own subscribe route with the server URL it
-// reaches plus that path, as the service's admin would. A device is
+// (ADR-1370). The server hands the simulator a component's subscription (the
+// endpoint's path and how posts are signed) on the component list; the
+// simulator calls the component's own subscribe route with the server URL it
+// reaches plus that path, as the service's admin would. A component is
 // subscribed once per instance and subscription: a re-pull with nothing
-// changed sends nothing, and a restarted device, whose state began again
+// changed sends nothing, and a restarted component, whose state began again
 // from its profile's defaults, is subscribed afresh.
 //
 // A platform account (#1747) also learns the rooms bound on its endpoint:
 // the simulator adds each identity the list hands it through the profile's
 // provision route, once per instance, so a newly bound room is added on the
-// next pull and a restarted device has every room added again.
+// next pull and a restarted component has every room added again.
 type subscriber struct {
 	server  string
 	cat     *spec.Catalog
-	held    map[*sim.Device]subscription
-	rooms   map[*sim.Device]map[string]bool
-	operate func(*sim.Device, sim.Operation) sim.OperationResult
+	held    map[*sim.Component]subscription
+	rooms   map[*sim.Component]map[string]bool
+	operate func(*sim.Component, sim.Operation) sim.OperationResult
 }
 
-// subscription is what a subscribe call set on a device: a changed one is
+// subscription is what a subscribe call set on a component: a changed one is
 // sent again.
 type subscription struct{ path, scheme, secret string }
 
 func newSubscriber(server string, cat *spec.Catalog) *subscriber {
 	return &subscriber{
 		server: strings.TrimRight(server, "/"), cat: cat,
-		held:    map[*sim.Device]subscription{},
-		rooms:   map[*sim.Device]map[string]bool{},
-		operate: func(d *sim.Device, op sim.Operation) sim.OperationResult { return d.Operate(op) },
+		held:    map[*sim.Component]subscription{},
+		rooms:   map[*sim.Component]map[string]bool{},
+		operate: func(d *sim.Component, op sim.Operation) sim.OperationResult { return d.Operate(op) },
 	}
 }
 
-// reconcile subscribes each served device the list hands a subscription to,
-// and forgets the devices no longer served. It returns what failed, so the
+// reconcile subscribes each served component the list hands a subscription to,
+// and forgets the components no longer served. It returns what failed, so the
 // caller logs it; a failed subscribe is retried on the next pull.
-func (s *subscriber) reconcile(listed []collection.SimDevice, served []*sim.Device) []error {
+func (s *subscriber) reconcile(listed []collection.SimComponent, served []*sim.Component) []error {
 	want := map[string]collection.SimWebhook{}
 	for _, d := range listed {
 		if d.Webhook != nil {
 			want[d.ComponentID] = *d.Webhook
 		}
 	}
-	live := map[*sim.Device]bool{}
+	live := map[*sim.Component]bool{}
 	var errs []error
 	for _, d := range served {
 		live[d] = true
-		hook, ok := want[d.DeviceID]
+		hook, ok := want[d.ComponentID]
 		if !ok {
 			continue
 		}
@@ -96,9 +96,9 @@ func (s *subscriber) reconcile(listed []collection.SimDevice, served []*sim.Devi
 	return errs
 }
 
-// subscribe calls the device's subscribe route with the endpoint's URL and
+// subscribe calls the component's subscribe route with the endpoint's URL and
 // signing.
-func (s *subscriber) subscribe(d *sim.Device, route string, hook collection.SimWebhook) error {
+func (s *subscriber) subscribe(d *sim.Component, route string, hook collection.SimWebhook) error {
 	body, err := json.Marshal(map[string]string{"url": s.server + hook.Path, "scheme": hook.Scheme, "secret": hook.Secret})
 	if err != nil {
 		return err
@@ -110,10 +110,10 @@ func (s *subscriber) subscribe(d *sim.Device, route string, hook collection.SimW
 	return nil
 }
 
-// provision adds each bound identity the device has not been given yet
+// provision adds each bound identity the component has not been given yet
 // through its profile's provision route. A failed one is retried on the
 // next pull.
-func (s *subscriber) provision(d *sim.Device, route string, ids []string) []error {
+func (s *subscriber) provision(d *sim.Component, route string, ids []string) []error {
 	if len(ids) == 0 {
 		return nil
 	}

@@ -1,5 +1,5 @@
 // Package world is the world a simulator holds (#2773): the sites, rooms,
-// devices and services it simulates, as the scenario planned them. The sim
+// components and services it simulates, as the scenario planned them. The sim
 // is; Omniglass learns. A simulator never reads its world from Omniglass's
 // server or database: the lab writes a world file from the scenario, the
 // simulator loads it, and Omniglass learns that world only by collecting from
@@ -39,29 +39,29 @@ type World struct {
 	// with the scope it lands in; the calendar derives them per room.
 	Problems []calendar.ProblemSpec `json:"problems,omitempty"`
 	Sites    []Site                 `json:"sites"`
-	// Services are the devices that speak for rooms and are no room's own: a
+	// Services are the components that speak for rooms and are no room's own: a
 	// pusher or a webhook sender, each with the systems it covers.
 	Services []Service `json:"services,omitempty"`
 
-	once    sync.Once
-	devices map[string]Placement
-	slots   map[string]string
-	systems map[string]Placement
-	covers  map[string][]Placement
-	listed  sync.Map // service name -> []Listing
+	once       sync.Once
+	components map[string]Placement
+	slots      map[string]string
+	systems    map[string]Placement
+	covers     map[string][]Placement
+	listed     sync.Map // service name -> []Listing
 }
 
 // index builds the lookups once; a World is read-only after it is loaded.
 func (w *World) index() {
 	w.once.Do(func() {
-		w.devices, w.systems, w.covers = map[string]Placement{}, map[string]Placement{}, map[string][]Placement{}
+		w.components, w.systems, w.covers = map[string]Placement{}, map[string]Placement{}, map[string][]Placement{}
 		w.slots = map[string]string{}
 		for _, s := range w.Sites {
 			for _, r := range s.Rooms {
 				p := Placement{Site: s.Name, Building: r.Building, Room: r.Name}
 				w.systems[r.System] = p
-				for _, d := range r.Devices {
-					w.devices[d.Name] = p
+				for _, d := range r.Components {
+					w.components[d.Name] = p
 					w.slots[d.Name] = d.Slot
 				}
 			}
@@ -85,33 +85,33 @@ type Site struct {
 	Rooms     []Room `json:"rooms"`
 }
 
-// Room is a place with a system built to a standard, and the devices planned
+// Room is a place with a system built to a standard, and the components planned
 // in it. Capacity is the most a meeting there may invite (the largest
 // attendance its standard's meeting knobs declare, zero with none).
 type Room struct {
 	// Name is the room's address (the location it sits at); Label is the name a
 	// company gives it ("Curie", "Huddle 3"), which a calendar or a meeting
 	// platform lists the room by, the address beside it (#2757).
-	Name     string   `json:"name"`
-	Label    string   `json:"label,omitempty"`
-	Building string   `json:"building"`
-	Standard string   `json:"standard"`
-	System   string   `json:"system"`
-	Capacity int      `json:"capacity"`
-	Devices  []Device `json:"devices,omitempty"`
+	Name       string      `json:"name"`
+	Label      string      `json:"label,omitempty"`
+	Building   string      `json:"building"`
+	Standard   string      `json:"standard"`
+	System     string      `json:"system"`
+	Capacity   int         `json:"capacity"`
+	Components []Component `json:"devices,omitempty"`
 }
 
-// Device is one planned component: the name the world gives it (unique across
+// Component is one planned component: the name the world gives it (unique across
 // the plan, and the name the lab's seed onboards the component under, so a
-// simulator joins a pulled device by an exact name), the product it is, and
+// simulator joins a pulled component by an exact name), the product it is, and
 // the simulator profile that serves it ("" when none does). The world owns its
 // id as it owns its name (#2790): a stable, deterministic id a cloud platform
-// that lists devices names it by. Platform is the kind of device a meeting
+// that lists components names it by. Platform is the kind of component a meeting
 // platform lists it as ("" when it lists none: a display or an amplifier is
-// no part of its account) and Firmware the version the device itself reports.
-type Device struct {
+// no part of its account) and Firmware the version the component itself reports.
+type Component struct {
 	Name string `json:"name"`
-	// Slot is the role the device plays in its room (main-display,
+	// Slot is the role the component plays in its room (main-display,
 	// wireless-mic), which a scripted problem lands on (#2769).
 	Slot     string `json:"slot,omitempty"`
 	ID       string `json:"id,omitempty"`
@@ -121,13 +121,13 @@ type Device struct {
 	Firmware string `json:"firmware,omitempty"`
 }
 
-// Service is a device that speaks for systems rather than sitting in one
+// Service is a component that speaks for systems rather than sitting in one
 // room: a webhook sender (a pulled component) or a token pusher (apart from
 // the fleet). Covers is the systems it speaks for, each with its room.
 type Service struct {
 	Name string `json:"name"`
 	// Address is the loopback address a pulled service (a webhook sender)
-	// is planned at; a token pusher is no pulled device and has none.
+	// is planned at; a token pusher is no pulled component and has none.
 	Address string `json:"address,omitempty"`
 	Profile string `json:"profile"`
 	Webhook bool   `json:"webhook,omitempty"`
@@ -148,7 +148,7 @@ type Cover struct {
 	Label string `json:"label,omitempty"`
 }
 
-// Placement is where a device sits: the three fields a device snapshot's
+// Placement is where a component sits: the three fields a component snapshot's
 // room fields take.
 type Placement struct{ Site, Building, Room string }
 
@@ -181,7 +181,7 @@ func (w *World) Validate() error {
 	seen, ids := map[string]bool{}, map[string]string{}
 	for _, s := range w.Sites {
 		for _, r := range s.Rooms {
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				if seen[d.Name] {
 					return fmt.Errorf("world: device %q is placed twice", d.Name)
 				}
@@ -237,19 +237,19 @@ func Load(path string) (*World, error) {
 	return w, nil
 }
 
-// PlaceDevice is where the world places the device of that component name. A
-// device the world does not name is not placed.
-func (w *World) PlaceDevice(name string) (Placement, bool) {
+// PlaceComponent is where the world places the component of that component name. A
+// component the world does not name is not placed.
+func (w *World) PlaceComponent(name string) (Placement, bool) {
 	if w == nil {
 		return Placement{}, false
 	}
 	w.index()
-	p, ok := w.devices[name]
+	p, ok := w.components[name]
 	return p, ok
 }
 
-// SlotOf is the role the world gives the device of that component name
-// ("" for a device it does not name, or one with no slot).
+// SlotOf is the role the world gives the component of that component name
+// ("" for a component it does not name, or one with no slot).
 func (w *World) SlotOf(name string) string {
 	if w == nil {
 		return ""
@@ -329,18 +329,18 @@ func (w *World) Standards() []string {
 	return out
 }
 
-// Listing is one device a platform lists (#2790): the world's id for it, its
+// Listing is one component a platform lists (#2790): the world's id for it, its
 // name, the kind the platform lists it as, the version it reports, the product
 // and profile, and the system and room it sits in.
 type Listing struct {
 	ID, Name, Type, Firmware, Product, Profile string
-	// Slot is the role the device plays in its room.
+	// Slot is the role the component plays in its room.
 	Slot                 string
 	System               string
 	Site, Building, Room string
 }
 
-// Listed is the devices the named service lists, in id order: every device
+// Listed is the components the named service lists, in id order: every component
 // with a platform kind in a room the service covers. A world is read-only once
 // loaded, so the list is built once per service. None for a name that is no
 // service.
@@ -365,7 +365,7 @@ func (w *World) Listed(service string) []Listing {
 			if !covered[r.System] {
 				continue
 			}
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				if d.Platform == "" || d.ID == "" {
 					continue
 				}

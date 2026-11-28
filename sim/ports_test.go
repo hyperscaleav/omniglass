@@ -13,15 +13,15 @@ import (
 	"github.com/gosnmp/gosnmp"
 )
 
-// servingSide is one simulator serving one device, with the hits and session
+// servingSide is one simulator serving one component, with the hits and session
 // events its engine reported.
 type servingSide struct {
-	dev      *Device
+	dev      *Component
 	hits     chan Hit
 	sessions chan SessionEvent
 }
 
-// Two simulators serve the same device address at once (#1066), the shape of
+// Two simulators serve the same component address at once (#1066), the shape of
 // two `go test` runs side by side on one host. Under EphemeralPorts every
 // face of both binds with no collision and reports the address it got, and
 // each answers there on its own engine, reporting the port it bound.
@@ -44,13 +44,13 @@ func TestTwoEnginesServeOneAddressSideBySide(t *testing.T) {
 			default:
 			}
 		})
-		if err := e.Sync([]DeviceSnapshot{dspSnapshot(id, ip)}); err != nil {
+		if err := e.Sync([]ComponentSnapshot{dspSnapshot(id, ip)}); err != nil {
 			return s, err
 		}
-		if n := len(e.Devices()); n != 1 {
+		if n := len(e.Components()); n != 1 {
 			return s, fmt.Errorf("%s: engine serves %d devices, want 1", id, n)
 		}
-		s.dev = e.Devices()[0]
+		s.dev = e.Components()[0]
 		return s, nil
 	}
 
@@ -76,14 +76,14 @@ func TestTwoEnginesServeOneAddressSideBySide(t *testing.T) {
 	for _, s := range sides {
 		faces := s.dev.Faces()
 		if len(faces) != len(want) {
-			t.Fatalf("%s reports faces %+v, want the six its profile declares", s.dev.DeviceID, faces)
+			t.Fatalf("%s reports faces %+v, want the six its profile declares", s.dev.ComponentID, faces)
 		}
 		for _, f := range faces {
 			if declared, ok := want[f.Name]; !ok || f.Declared != declared {
-				t.Errorf("%s face %+v, want one of %v at its declared port", s.dev.DeviceID, f, want)
+				t.Errorf("%s face %+v, want one of %v at its declared port", s.dev.ComponentID, f, want)
 			}
 			if f.Addr.Addr().String() != ip || f.Addr.Port() == 0 {
-				t.Errorf("%s face %s bound %s, want a port of its own on %s", s.dev.DeviceID, f.Name, f.Addr, ip)
+				t.Errorf("%s face %s bound %s, want a port of its own on %s", s.dev.ComponentID, f.Name, f.Addr, ip)
 			}
 		}
 	}
@@ -103,7 +103,7 @@ func TestTwoEnginesServeOneAddressSideBySide(t *testing.T) {
 			f := face(name)
 			c, err := net.DialTimeout("tcp", f.Addr.String(), time.Second)
 			if err != nil {
-				t.Fatalf("%s %s at %s: %v", s.dev.DeviceID, name, f.Addr, err)
+				t.Fatalf("%s %s at %s: %v", s.dev.ComponentID, name, f.Addr, err)
 			}
 			c.Close()
 			awaitHit(t, s, fmt.Sprintf("a connect on %s", name), func(h Hit) bool {
@@ -130,7 +130,7 @@ func TestTwoEnginesServeOneAddressSideBySide(t *testing.T) {
 		rd := bufio.NewReader(telnetReader{r: tc})
 		for _, step := range []struct{ prompt, send string }{{"login:", "admin"}, {"Password:", "polaris"}, {"ready", "show dsp"}} {
 			if err := readUntil(rd, step.prompt); err != nil {
-				t.Fatalf("%s telnet at %s, awaiting %q: %v", s.dev.DeviceID, telnet.Addr, step.prompt, err)
+				t.Fatalf("%s telnet at %s, awaiting %q: %v", s.dev.ComponentID, telnet.Addr, step.prompt, err)
 			}
 			if _, err := tc.Write([]byte(step.send + "\r\n")); err != nil {
 				t.Fatal(err)
@@ -148,7 +148,7 @@ func TestTwoEnginesServeOneAddressSideBySide(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := g.Get([]string{"1.3.6.1.4.1.55540.5.2.0"}); err != nil {
-			t.Fatalf("%s snmp at %s: %v", s.dev.DeviceID, snmp.Addr, err)
+			t.Fatalf("%s snmp at %s: %v", s.dev.ComponentID, snmp.Addr, err)
 		}
 		g.Conn.Close()
 		awaitHit(t, s, "an snmp get", func(h Hit) bool { return h.Protocol == "snmp" && h.Port == int(snmp.Addr.Port()) })
@@ -164,7 +164,7 @@ func TestTwoEnginesServeOneAddressSideBySide(t *testing.T) {
 		}
 		buf := make([]byte, 16)
 		if n, err := u.Read(buf); err != nil || string(buf[:n]) != "ping" {
-			t.Fatalf("%s udp echo at %s = %q, %v", s.dev.DeviceID, echo.Addr, buf[:n], err)
+			t.Fatalf("%s udp echo at %s = %q, %v", s.dev.ComponentID, echo.Addr, buf[:n], err)
 		}
 		u.Close()
 		awaitHit(t, s, "a udp echo", func(h Hit) bool { return h.Protocol == "udp" && h.Port == int(echo.Addr.Port()) })
@@ -178,14 +178,14 @@ func awaitHit(t *testing.T, s servingSide, what string, match func(Hit) bool) {
 	for {
 		select {
 		case h := <-s.hits:
-			if h.DeviceID != s.dev.DeviceID {
-				t.Fatalf("%s's engine reported a hit for %s", s.dev.DeviceID, h.DeviceID)
+			if h.ComponentID != s.dev.ComponentID {
+				t.Fatalf("%s's engine reported a hit for %s", s.dev.ComponentID, h.ComponentID)
 			}
 			if match(h) {
 				return
 			}
 		case <-deadline:
-			t.Fatalf("%s's engine never reported %s", s.dev.DeviceID, what)
+			t.Fatalf("%s's engine never reported %s", s.dev.ComponentID, what)
 		}
 	}
 }
@@ -201,30 +201,30 @@ func awaitSession(t *testing.T, s servingSide, match func(SessionEvent) bool) {
 				return
 			}
 		case <-deadline:
-			t.Fatalf("%s's engine never reported the session event", s.dev.DeviceID)
+			t.Fatalf("%s's engine never reported the session event", s.dev.ComponentID)
 		}
 	}
 }
 
-// faceOf returns the named face a device's engine started, failing the test
+// faceOf returns the named face a component's engine started, failing the test
 // when it has none.
-func faceOf(t testing.TB, d *Device, name string) Face {
+func faceOf(t testing.TB, d *Component, name string) Face {
 	t.Helper()
 	f, ok := d.Face(name)
 	if !ok {
-		t.Fatalf("%s serves no %s face; it serves %+v", d.DeviceID, name, d.Faces())
+		t.Fatalf("%s serves no %s face; it serves %+v", d.ComponentID, name, d.Faces())
 	}
 	return f
 }
 
 // faceAddr is the host:port the named face bound.
-func faceAddr(t testing.TB, d *Device, name string) string {
+func faceAddr(t testing.TB, d *Component, name string) string {
 	t.Helper()
 	return faceOf(t, d, name).Addr.String()
 }
 
 // facePort is the port the named face bound.
-func facePort(t testing.TB, d *Device, name string) int {
+func facePort(t testing.TB, d *Component, name string) int {
 	t.Helper()
 	return int(faceOf(t, d, name).Addr.Port())
 }

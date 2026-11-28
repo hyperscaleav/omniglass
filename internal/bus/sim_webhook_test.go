@@ -120,7 +120,7 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := map[string]*collection.SimWebhook{}
-		for _, d := range reply.Devices {
+		for _, d := range reply.Components {
 			got[d.Name] = d.Webhook
 		}
 		return msg.Data, got

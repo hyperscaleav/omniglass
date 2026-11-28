@@ -15,8 +15,8 @@ import (
 // A session holds its connection (#816), proven against the simulator's line
 // protocol (the capability carve-out: the state machine's fakes are
 // necessary, this real wire closes the increment). The panel's NVP listener
-// is the device; the collector's real held line session is the client. Polls
-// over the held session reuse its one connection, and when the device's
+// is the component; the collector's real held line session is the client. Polls
+// over the held session reuse its one connection, and when the component's
 // listener dies mid-session the session reads recovering, then up again once
 // the listener returns.
 func TestPanelHeldSessionSurvivesItsListenerDying(t *testing.T) {
@@ -25,13 +25,13 @@ func TestPanelHeldSessionSurvivesItsListenerDying(t *testing.T) {
 	}
 	e := newCatalogEngine(t)
 	ip := simtest.ClaimLoopback(t)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: ip,
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: ip,
 		ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	var panel *Device
-	for _, d := range e.Devices() {
-		if d.DeviceID == "panel" {
+	var panel *Component
+	for _, d := range e.Components() {
+		if d.ComponentID == "panel" {
 			panel = d
 		}
 	}
@@ -91,7 +91,7 @@ func TestPanelHeldSessionSurvivesItsListenerDying(t *testing.T) {
 		t.Fatalf("the panel opened %d sessions for three polls, want the one held", n)
 	}
 
-	// Kill the device's listener mid-session: its accepted connections go
+	// Kill the component's listener mid-session: its accepted connections go
 	// with it, and the session notices without a poll.
 	panel.StopTCPSession()
 	lost := await(collection.SessionRecovering)
@@ -115,7 +115,7 @@ func TestPanelHeldSessionSurvivesItsListenerDying(t *testing.T) {
 		t.Fatalf("the panel opened %d sessions, want two (the first, and the recovery)", n)
 	}
 
-	// Teardown closes the held connection on the device's side too.
+	// Teardown closes the held connection on the component's side too.
 	s.Close()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

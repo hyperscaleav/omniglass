@@ -1,6 +1,7 @@
 package world
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,9 +23,9 @@ func testWorld() *World {
 		Meetings: map[string]calendar.Knobs{"huddle": testKnobs()},
 		Sites: []Site{{Name: "hq", Rooms: []Room{
 			{Name: "r1", Building: "tower", Standard: "huddle", System: "s1", Capacity: 6,
-				Devices: []Device{{Name: "r1-display-1", Product: "p", Profile: "pp"}}},
+				Components: []Component{{Name: "r1-display-1", Product: "p", Profile: "pp"}}},
 			{Name: "r2", Building: "tower", Standard: "sign", System: "s2",
-				Devices: []Device{{Name: "r2-display-1", Product: "p", Profile: "pp"}}},
+				Components: []Component{{Name: "r2-display-1", Product: "p", Profile: "pp"}}},
 		}}},
 		Services: []Service{{Name: "svc", Profile: "b", Covers: []Cover{{System: "s2", Site: "hq", Building: "tower", Room: "r2"}}}},
 	}
@@ -70,21 +71,21 @@ func TestAWorldIsRefusedWhenItCannotBeTrusted(t *testing.T) {
 	}
 }
 
-func TestADeviceIsPlacedByItsName(t *testing.T) {
+func TestAComponentIsPlacedByItsName(t *testing.T) {
 	w := testWorld()
-	if p, ok := w.PlaceDevice("r2-display-1"); !ok || p != (Placement{Site: "hq", Building: "tower", Room: "r2"}) {
+	if p, ok := w.PlaceComponent("r2-display-1"); !ok || p != (Placement{Site: "hq", Building: "tower", Room: "r2"}) {
 		t.Fatalf("second display placed at %+v, %v", p, ok)
 	}
-	if p, ok := w.PlaceDevice("r1-display-1"); !ok || p.Room != "r1" {
+	if p, ok := w.PlaceComponent("r1-display-1"); !ok || p.Room != "r1" {
 		t.Fatalf("first display placed at %+v, %v", p, ok)
 	}
 	for _, n := range []string{"display-1", "r1-display-2", ""} {
-		if p, ok := w.PlaceDevice(n); ok {
+		if p, ok := w.PlaceComponent(n); ok {
 			t.Errorf("%q placed at %+v, the world names no such device", n, p)
 		}
 	}
 	var none *World
-	if _, ok := none.PlaceDevice("r1-display-1"); ok {
+	if _, ok := none.PlaceComponent("r1-display-1"); ok {
 		t.Error("a nil world placed a device")
 	}
 }
@@ -127,7 +128,7 @@ func TestTheCalendarFollowsEachRoomsStandard(t *testing.T) {
 func problemWorld() *World {
 	w := testWorld()
 	w.Sites[0].Archetype = "hq"
-	w.Sites[0].Rooms[0].Devices[0].Slot = "main-display"
+	w.Sites[0].Rooms[0].Components[0].Slot = "main-display"
 	w.Problems = []calendar.ProblemSpec{
 		{Name: "dark", Cadence: "daily", At: "09:00", For: time.Hour,
 			Scope:      calendar.Scope{Standard: "huddle", Role: "main-display"},
@@ -243,5 +244,18 @@ func TestAWorldCarriesTheRoomPhaseTimingKnobs(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "wake_lead_seconds") {
 		t.Fatalf("a negative lead loads: %v", err)
+	}
+}
+
+// The rename of the simulator's own words to component moved no key of the
+// world file or of the lists the outpost and server exchange: a room still
+// carries "devices" (#2860).
+func TestARoomKeepsItsDevicesWireKey(t *testing.T) {
+	b, err := json.Marshal(Room{Components: []Component{{Name: "a"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"devices":[`) || strings.Contains(string(b), "omponents") {
+		t.Errorf("a room marshals as %s, want the devices key", b)
 	}
 }

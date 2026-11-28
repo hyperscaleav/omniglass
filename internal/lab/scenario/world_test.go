@@ -61,8 +61,8 @@ func TestSiteWorldsCoverTheWholePlan(t *testing.T) {
 				for _, f := range sys.Slots {
 					want += f.Count
 				}
-				if len(r.Devices) != want {
-					t.Fatalf("size %d: %s holds %d devices, plan has %d", size, r.Name, len(r.Devices), want)
+				if len(r.Components) != want {
+					t.Fatalf("size %d: %s holds %d devices, plan has %d", size, r.Name, len(r.Components), want)
 				}
 				devices += want
 				if k, ok := m.MeetingKnobs(sys.Standard); ok && r.Capacity != k.Attendance.Max {
@@ -74,7 +74,7 @@ func TestSiteWorldsCoverTheWholePlan(t *testing.T) {
 			}
 			names := map[string]bool{}
 			for _, r := range w.Sites[0].Rooms {
-				for _, d := range r.Devices {
+				for _, d := range r.Components {
 					if names[d.Name] {
 						t.Fatalf("size %d: the world names %s twice", size, d.Name)
 					}

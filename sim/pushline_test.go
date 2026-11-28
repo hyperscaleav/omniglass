@@ -13,7 +13,7 @@ import (
 // the token the subscription carries and the new value (#2835): one wildcard
 // subject covers many paths, and a command may name its own token.
 func TestAGoSubjectPushesTheSubjectAndTokenItWasSubscribedWith(t *testing.T) {
-	dev := NewDevice("d", "d", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{
+	dev := NewComponent("d", "d", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{
 		"status": map[string]any{"channels": []any{map[string]any{"gain": -6}, map[string]any{"gain": -3}}},
 	})
 	cfg, err := CompileSessionConfig(&wire.Interface{

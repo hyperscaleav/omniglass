@@ -16,17 +16,17 @@ import (
 
 // Event names the platform posts.
 const (
-	eventStarted = "room.meeting.started"
-	eventEnded   = "room.meeting.ended"
-	eventJoined  = "room.participant.joined"
-	eventLeft    = "room.participant.left"
-	eventDevice  = "device.status.changed"
-	eventReport  = "rooms.state"
+	eventStarted   = "room.meeting.started"
+	eventEnded     = "room.meeting.ended"
+	eventJoined    = "room.participant.joined"
+	eventLeft      = "room.participant.left"
+	eventComponent = "device.status.changed"
+	eventReport    = "rooms.state"
 )
 
 // post sends one event to the subscribed receiver, signed as the subscription says,
 // and sends nothing before the account is subscribed (its target is empty).
-func post(d spec.Device, event, body string) {
+func post(d spec.Component, event, body string) {
 	target := strings.TrimSpace(spec.String(d, pathTarget))
 	if target == "" {
 		return
@@ -60,14 +60,14 @@ func participantBody(event, room string, participants int64, ts int64) string {
 	return fmt.Sprintf(`{"event":"%s","room_id":%s,"participants":%d,"ts":%d}`, event, quote(room), participants, ts)
 }
 
-// deviceBody is the post of a device's status changing.
-func deviceBody(room any, device, status string, ts int64) string {
-	return fmt.Sprintf(`{"event":"%s","room_id":%s,"device_id":%s,"status":%s,"ts":%d}`, eventDevice, quote(room), quote(device), quote(status), ts)
+// componentBody is the post of a component's status changing.
+func componentBody(room any, component, status string, ts int64) string {
+	return fmt.Sprintf(`{"event":"%s","room_id":%s,"device_id":%s,"status":%s,"ts":%d}`, eventComponent, quote(room), quote(component), quote(status), ts)
 }
 
 // reportBody is the batched report: one post naming every room on the account and
 // its state, as a platform's periodic digest does, in id order.
-func reportBody(d spec.Device, ts int64) string {
+func reportBody(d spec.Component, ts int64) string {
 	rooms, _ := d.Read(pathRooms).(map[string]any)
 	ids := make([]string, 0, len(rooms))
 	for id := range rooms {
@@ -92,7 +92,7 @@ func reportBody(d spec.Device, ts int64) string {
 }
 
 // reportTick is the periodic digest.
-func reportTick(d spec.Device, c spec.TickContext) []surface.Change {
+func reportTick(d spec.Component, c spec.TickContext) []surface.Change {
 	post(d, eventReport, reportBody(d, c.Now.Unix()))
 	return nil
 }

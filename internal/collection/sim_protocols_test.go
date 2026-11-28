@@ -1,7 +1,9 @@
 package collection
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/transport"
@@ -67,5 +69,22 @@ func TestSimProtocolOfPlacesEveryDialedTransport(t *testing.T) {
 	}
 	if _, ok := SimProtocolOf("made-up"); ok {
 		t.Error("an unknown transport maps to a protocol")
+	}
+}
+
+// The rename of the simulator's own words to component moved no key of the
+// lists the outpost and server exchange: both still say "devices" (#2860).
+func TestSimListAndObservationKeepTheirDevicesKey(t *testing.T) {
+	for name, v := range map[string]any{
+		"the simlist reply": SimlistReply{Components: []SimComponent{{}}},
+		"an observation":    SimObservation{Components: 1},
+	} {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), `"devices":`) || strings.Contains(string(b), `"components"`) {
+			t.Errorf("%s marshals as %s, want the devices key", name, b)
+		}
 	}
 }

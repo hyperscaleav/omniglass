@@ -9,7 +9,7 @@ import (
 
 func TestFamilyConforms(t *testing.T) { spectest.Conform(t, Spec()) }
 
-// The device answers the two objects every agent does and nothing else: no
+// The component answers the two objects every agent does and nothing else: no
 // vendor arc, no route, no command, no tick.
 func TestItAnswersSysDescrAndSysUpTimeAndNothingElse(t *testing.T) {
 	s := Spec()
@@ -54,7 +54,7 @@ func TestTheFamilyOfOneIsItsOwnProduct(t *testing.T) {
 func TestTheFamilyDeclaresTheGenericIdentity(t *testing.T) {
 	s := Spec()
 	id := s.Identity
-	if id.Manufacturer != "Generic" || id.Model != "Generic SNMP Device" || id.DeviceType != "generic-device" {
+	if id.Manufacturer != "Generic" || id.Model != "Generic SNMP Device" || id.ComponentType != "generic-device" {
 		t.Errorf("identity = %+v", id)
 	}
 	if len(s.Interfaces) == 0 || s.Interfaces[0].Protocol != "snmp" {

@@ -1,5 +1,5 @@
 // Package borealcast is the Boreal Cast digital signage media player (#2832),
-// a Go device family of one model. The player holds a playlist on local storage
+// a Go component family of one model. The player holds a playlist on local storage
 // and plays it to the display it drives through the building's day; an operator
 // watches whether it is playing, what it is playing, and whether its storage
 // is filling up. Its one face is an HTTP JSON API behind an api key header
@@ -22,7 +22,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "boreal-cast"
 
 // Row is one model of the player line.
@@ -83,7 +83,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Boreal", Model: "Cast", DeviceType: "media-player",
+			Manufacturer: "Boreal", Model: "Cast", ComponentType: "media-player",
 			Summary: "Boreal Cast digital signage media player",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -109,7 +109,7 @@ func Spec() spec.Spec {
 }
 
 // signOf is the player's playback as the primitives read it.
-func signOf(d spec.Device) behave.SignState {
+func signOf(d spec.Component) behave.SignState {
 	return behave.SignState{Open: spec.Bool(d, pathOpen), Playback: spec.String(d, pathState), Index: spec.Int(d, pathIndex), Content: spec.String(d, pathContent)}
 }
 
@@ -122,7 +122,7 @@ func buildingDay() spec.Tick {
 	return spec.Tick{
 		Name: "building_day", Interval: bind.Seconds(60), OnStart: true,
 		Writes: []string{pathState, pathIndex, pathContent, pathOpen},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			next := behave.BuildingDay(signOf(d), c.Hours, behave.DefaultSign)
 			return []surface.Change{
 				{Path: pathState, Value: next.Playback},
@@ -140,7 +140,7 @@ func playlistAdvance() spec.Tick {
 	return spec.Tick{
 		Name: "playlist_advance", Interval: 90 * time.Second,
 		Writes: []string{pathIndex, pathContent},
-		Run: func(d spec.Device, _ spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, _ spec.TickContext) []surface.Change {
 			next := behave.PlaylistAdvance(signOf(d), behave.DefaultSign)
 			return []surface.Change{{Path: pathIndex, Value: int64(next.Index)}, {Path: pathContent, Value: next.Content}}
 		},
@@ -160,7 +160,7 @@ type playbackDoc struct {
 	Content string `json:"content"`
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	id := httpapi.Identity{
 		Model: spec.String(d, pathModel), Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware), Uptime: spec.Int64(d, pathUptime),
 	}
@@ -168,11 +168,11 @@ func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
 	return spec.HTTPResponse{ContentType: "application/json", Body: body}
 }
 
-func playback(d spec.Device) playbackDoc {
+func playback(d spec.Component) playbackDoc {
 	return playbackDoc{State: spec.String(d, pathState), Index: spec.Int64(d, pathIndex), Content: spec.String(d, pathContent)}
 }
 
-func playbackRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func playbackRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Document(playback(d))}
 }
 
@@ -189,12 +189,12 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/playback", Summary: "Play, pause or stop the playlist", Example: "{\"state\": \"paused\"}\n",
 			Fields:   []httpapi.Field{{Path: pathState, Name: "state", Kind: httpapi.Choice, Values: states}},
-			Ack:      func(d spec.Device) any { return playback(d) },
+			Ack:      func(d spec.Component) any { return playback(d) },
 			Indented: true,
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot player (clears uptime, restarts the playlist)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}, httpapi.Reset(d, pathState, pathIndex, pathContent)...)
 			},
 			Ack: actionAck{true, "reboot"},

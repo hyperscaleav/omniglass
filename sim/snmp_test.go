@@ -10,7 +10,7 @@ import (
 )
 
 func TestSNMPGet_ReturnsDeclaredOID(t *testing.T) {
-	dev := NewDevice("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
+	dev := NewComponent("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
 		map[string]any{
 			"status": map[string]any{
 				"device": map[string]any{"power": "on"},
@@ -66,7 +66,7 @@ func TestSNMPGet_ReturnsDeclaredOID(t *testing.T) {
 // click-to-expand log entry, without this, SNMP probes would have no
 // payload visibility.
 func TestSNMPGet_PublishesRequestEvent(t *testing.T) {
-	dev := NewDevice("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
+	dev := NewComponent("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
 		map[string]any{
 			"status": map[string]any{
 				"device": map[string]any{"power": "on"},
@@ -104,8 +104,8 @@ func TestSNMPGet_PublishesRequestEvent(t *testing.T) {
 		t.Fatalf("captured %d events, want 1", len(captured))
 	}
 	got := captured[0]
-	if got.DeviceID != "dev-1" || got.Hostname != "test-host" {
-		t.Errorf("scope = %s/%s, want dev-1/test-host", got.DeviceID, got.Hostname)
+	if got.ComponentID != "dev-1" || got.Hostname != "test-host" {
+		t.Errorf("scope = %s/%s, want dev-1/test-host", got.ComponentID, got.Hostname)
 	}
 	if got.Protocol != "snmp" || got.Method != "GET" {
 		t.Errorf("protocol/method = %s/%s, want snmp/GET", got.Protocol, got.Method)

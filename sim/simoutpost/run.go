@@ -34,7 +34,7 @@ type Config struct {
 	// simulator without the privilege to bind them can still serve (the
 	// outpost's endpoints must target the lifted ports); the rest stay put.
 	PortOffset int
-	// Poll is how often the simulator re-pulls its device list; FlushEvery
+	// Poll is how often the simulator re-pulls its component list; FlushEvery
 	// how often it publishes the hits it saw. Zero takes the defaults.
 	Poll       time.Duration
 	FlushEvery time.Duration
@@ -46,14 +46,14 @@ type Config struct {
 	// Applier realizes impairments; nil is the kernel's (impair.Netlink).
 	Applier applier
 	// Pushers are the outside actors the lab's scenario declared on this
-	// outpost (#1743): each runs as an emulator device of its profile with a
+	// outpost (#1743): each runs as an emulator component of its profile with a
 	// push face, holding the token minted for its user, and pushes the
 	// systems its grant names through POST /telemetry:push. None pushes
 	// nothing.
 	Pushers []Pusher
 	// World is the world this simulator simulates (#2773): the rooms and
-	// devices the scenario planned, loaded from the world file the lab wrote.
-	// With one, the engine holds the lab calendar and the pulled devices are
+	// components the scenario planned, loaded from the world file the lab wrote.
+	// With one, the engine holds the lab calendar and the pulled components are
 	// placed in rooms; with none there is no calendar and no room, as before.
 	World *world.World
 	// ClockOffset is how far the simulated world's clock runs ahead of real
@@ -78,9 +78,9 @@ const (
 	defaultFlushEvery = time.Second
 )
 
-// Run serves the outpost's simulated devices until ctx is cancelled: it pulls
+// Run serves the outpost's simulated components until ctx is cancelled: it pulls
 // the list, serves what it can, follows changes on every pull without a
-// restart, and publishes hits. A device it cannot serve is logged, not
+// restart, and publishes hits. A component it cannot serve is logged, not
 // fatal.
 func Run(ctx context.Context, cfg Config) error {
 	if cfg.Poll <= 0 {
@@ -198,7 +198,7 @@ func Run(ctx context.Context, cfg Config) error {
 	arb.SetNet(impairs)
 	problems := newProblemExecutor(cfg.World, engine.Calendar(), arb, engine.Now, log)
 	settle := func() {
-		devs := engine.Devices()
+		devs := engine.Components()
 		if problems != nil {
 			problems.reconcile(devs, impairs.netAdmin)
 		}
@@ -208,14 +208,14 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		impairedCount.Store(int64(len(impairs.status().Impaired)))
 	}
-	defer func() { arb.Shutdown(engine.Devices()) }()
+	defer func() { arb.Shutdown(engine.Components()) }()
 	pull := func() {
-		devices, err := pullList(nc, cfg.Name, caps)
+		components, err := pullList(nc, cfg.Name, caps)
 		if err != nil {
 			log.Warn("device list pull failed", "error", err)
 			return
 		}
-		snaps, skips := plan(devices, profileFor, cfg.World)
+		snaps, skips := plan(components, profileFor, cfg.World)
 		for _, s := range skips {
 			log.Debug("not simulating", "component", s.Name, "reason", s.Reason)
 		}
@@ -223,7 +223,7 @@ func Run(ctx context.Context, cfg Config) error {
 			log.Warn("some devices did not start", "error", err)
 		}
 		wants := map[string]sim.Want{}
-		for _, d := range devices {
+		for _, d := range components {
 			if d.Impairment != nil {
 				wants[d.ComponentID] = sim.Want{Impairment: impair.Impairment(*d.Impairment)}
 			}
@@ -233,7 +233,7 @@ func Run(ctx context.Context, cfg Config) error {
 		if st := impairs.status(); st.Error != "" {
 			log.Warn("impairments did not apply", "error", st.Error)
 		}
-		for _, err := range subs.reconcile(devices, engine.Devices()) {
+		for _, err := range subs.reconcile(components, engine.Components()) {
 			log.Warn("a webhook subscription did not apply", "error", err)
 		}
 	}
@@ -261,7 +261,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 }
 
-func pullList(nc *nats.Conn, name string, caps collection.SimCapabilities) ([]collection.SimDevice, error) {
+func pullList(nc *nats.Conn, name string, caps collection.SimCapabilities) ([]collection.SimComponent, error) {
 	req, err := json.Marshal(collection.SimlistRequest{Capabilities: caps})
 	if err != nil {
 		return nil, err
@@ -274,10 +274,10 @@ func pullList(nc *nats.Conn, name string, caps collection.SimCapabilities) ([]co
 	if err := json.Unmarshal(msg.Data, &reply); err != nil {
 		return nil, err
 	}
-	return reply.Devices, nil
+	return reply.Components, nil
 }
 
-// flush publishes the hits seen since the last flush with the devices being
+// flush publishes the hits seen since the last flush with the components being
 // served now. It publishes even with no hits, so the server's view of what
 // is serving stays current.
 func flush(nc *nats.Conn, name string, engine *sim.Engine, hits *hitBuffer, impairs *impairer) {
@@ -287,11 +287,11 @@ func flush(nc *nats.Conn, name string, engine *sim.Engine, hits *hitBuffer, impa
 	}
 	st := impairs.status()
 	batch := collection.SimHitBatch{Hits: drained, Impairments: &st}
-	devices := engine.Devices()
-	for _, d := range devices {
-		batch.Serving = append(batch.Serving, d.DeviceID)
+	components := engine.Components()
+	for _, d := range components {
+		batch.Serving = append(batch.Serving, d.ComponentID)
 	}
-	batch.Faults = faultsOf(devices)
+	batch.Faults = faultsOf(components)
 	b, err := json.Marshal(batch)
 	if err != nil {
 		return
@@ -299,11 +299,11 @@ func flush(nc *nats.Conn, name string, engine *sim.Engine, hits *hitBuffer, impa
 	_ = nc.Publish(collection.SimHitSubject(name), b)
 }
 
-// faultsOf is each device's settable state paths held off their defaults, by
-// component id; a healthy device is left out (#2462).
-func faultsOf(devices []*sim.Device) map[string][]collection.SimFault {
+// faultsOf is each component's settable state paths held off their defaults, by
+// component id; a healthy component is left out (#2462).
+func faultsOf(components []*sim.Component) map[string][]collection.SimFault {
 	var out map[string][]collection.SimFault
-	for _, d := range devices {
+	for _, d := range components {
 		fs := d.Faults()
 		if len(fs) == 0 {
 			continue
@@ -312,7 +312,7 @@ func faultsOf(devices []*sim.Device) map[string][]collection.SimFault {
 			out = map[string][]collection.SimFault{}
 		}
 		for _, f := range fs {
-			out[d.DeviceID] = append(out[d.DeviceID], collection.SimFault{Path: f.Path, Value: f.Value, Default: f.Default})
+			out[d.ComponentID] = append(out[d.ComponentID], collection.SimFault{Path: f.Path, Value: f.Value, Default: f.Default})
 		}
 	}
 	return out
@@ -324,7 +324,7 @@ func faultsOf(devices []*sim.Device) map[string][]collection.SimFault {
 const maxBufferedHits = 2_000
 
 // hitBuffer collects engine hits between flushes, mapped to the wire shape
-// (a device's id is its component id). Beyond maxBufferedHits it counts
+// (a component's id is its component id). Beyond maxBufferedHits it counts
 // rather than keeps.
 type hitBuffer struct {
 	mu      sync.Mutex
@@ -340,7 +340,7 @@ func (b *hitBuffer) add(h sim.Hit) {
 		return
 	}
 	b.hits = append(b.hits, collection.SimHit{
-		ComponentID: h.DeviceID, Protocol: h.Protocol, Method: h.Method,
+		ComponentID: h.ComponentID, Protocol: h.Protocol, Method: h.Method,
 		Path: h.Path, Port: h.Port, Status: h.Status, At: h.At,
 	})
 }

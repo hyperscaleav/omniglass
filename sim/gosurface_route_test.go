@@ -12,7 +12,7 @@ import (
 // A Go route that leaves its status unset answers 200, as a handler that
 // writes a body does; net/http panics on a zero status.
 func TestGoRouteWithNoStatusAnswersOK(t *testing.T) {
-	dev := NewDevice("g", "g", net.ParseIP("127.0.0.1"), "p", 1, nil)
+	dev := NewComponent("g", "g", net.ParseIP("127.0.0.1"), "p", 1, nil)
 	dev.AttachRoute(surface.Route{Method: "GET", Path: "/x", Serve: func() surface.Response {
 		return surface.Response{Body: []byte("hi")}
 	}})

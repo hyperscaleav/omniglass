@@ -2,13 +2,13 @@ package sim
 
 import "testing"
 
-// A device names a room peer by the product it is, so the peer must resolve
+// A component names a room peer by the product it is, so the peer must resolve
 // whether its profile is the family (one package, several models) or the
 // product itself. Regression for the family rename (#2826): a video bar's
 // {room-device:newtron-panel-7} resolved empty once the panel's profile
 // became the newtron-panel family.
 func TestRoomPeersResolveByProductAndProfile(t *testing.T) {
-	snaps := []DeviceSnapshot{
+	snaps := []ComponentSnapshot{
 		{Hostname: "hq-1-touch-control-1", ProfileName: "newtron-panel", Product: "newtron-panel-7", SiteCode: "hq", Room: "1"},
 		{Hostname: "hq-1-video-bar", ProfileName: "kestrel-vroom", SiteCode: "hq", Room: "1"},
 		{Hostname: "hq-2-touch-control-1", ProfileName: "newtron-panel", Product: "newtron-panel-10", SiteCode: "hq", Room: "2"},

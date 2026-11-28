@@ -23,7 +23,7 @@ func (f *fakeSink) Reconcile(served map[string]netip.Addr, wants map[string]impa
 
 type arbRig struct {
 	a    *Arbiter
-	d    *Device
+	d    *Component
 	sink *fakeSink
 	now  time.Time
 }
@@ -33,14 +33,14 @@ func newArbRig(t *testing.T) *arbRig {
 	r := &arbRig{sink: &fakeSink{}, now: time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)}
 	r.a = NewArbiter(func() time.Time { return r.now })
 	r.a.SetNet(r.sink)
-	r.d = newTestDevice(t, "d-1", map[string]any{"power": "on", "level": int64(7)})
+	r.d = newTestComponent(t, "d-1", map[string]any{"power": "on", "level": int64(7)})
 	t.Cleanup(r.d.StopBehaviorOverrides)
 	return r
 }
 
 func (r *arbRig) settle(t *testing.T) map[string]impair.Impairment {
 	t.Helper()
-	net, errs := r.a.Settle([]*Device{r.d})
+	net, errs := r.a.Settle([]*Component{r.d})
 	if len(errs) != 0 {
 		t.Fatalf("settle: %v", errs)
 	}
@@ -49,7 +49,7 @@ func (r *arbRig) settle(t *testing.T) map[string]impair.Impairment {
 
 func (r *arbRig) read(path string) string { return fmt.Sprint(r.d.ReadPath(path)) }
 
-// #2799: an operator's unplug and a scripted pin on one device both hold, and
+// #2799: an operator's unplug and a scripted pin on one component both hold, and
 // releasing either leaves the other.
 func TestAnOperatorUnplugAndAScriptedPinBothHoldAndReleaseIndependently(t *testing.T) {
 	r := newArbRig(t)
@@ -168,7 +168,7 @@ func TestNetworkWantsResolveByTheirKind(t *testing.T) {
 	}
 }
 
-// Set replaces a source's wants wholesale: a device left out is released, and
+// Set replaces a source's wants wholesale: a component left out is released, and
 // an empty want is no want.
 func TestSetReplacesASourcesWants(t *testing.T) {
 	r := newArbRig(t)
@@ -185,7 +185,7 @@ func TestSetReplacesASourcesWants(t *testing.T) {
 
 // The meeting platform's offline listing asks the arbiter: an operator's unplug
 // reads as a scripted one does, since when the earliest source had it, and a
-// derivation answers for devices this simulator does not serve.
+// derivation answers for components this simulator does not serve.
 func TestOfflineReadsEverySourceAndDerivation(t *testing.T) {
 	r := newArbRig(t)
 	l := world.Listing{Name: r.d.Hostname}
@@ -226,7 +226,7 @@ func TestShutdownPutsEveryPinBack(t *testing.T) {
 	r := newArbRig(t)
 	r.a.Set("a", map[string]Want{"d-1": {Pins: []Pin{{Path: "level", Value: "1"}}}})
 	r.settle(t)
-	if errs := r.a.Shutdown([]*Device{r.d}); len(errs) != 0 {
+	if errs := r.a.Shutdown([]*Component{r.d}); len(errs) != 0 {
 		t.Fatal(errs)
 	}
 	if r.read("level") != "7" || len(r.a.Sources()) != 0 {
@@ -234,9 +234,9 @@ func TestShutdownPutsEveryPinBack(t *testing.T) {
 	}
 }
 
-// A device reads the arbiter (Offline) while holding its own lock, and Settle
-// writes to devices, so the arbiter must never hold its state lock across a
-// device call. Run under -race, with a pin on the reading device itself.
+// A component reads the arbiter (Offline) while holding its own lock, and Settle
+// writes to components, so the arbiter must never hold its state lock across a
+// component call. Run under -race, with a pin on the reading component itself.
 func TestSettleAndOfflineDoNotDeadlockOrRace(t *testing.T) {
 	r := newArbRig(t)
 	l := world.Listing{Name: r.d.Hostname}
@@ -244,7 +244,7 @@ func TestSettleAndOfflineDoNotDeadlockOrRace(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := 0; i < 200; i++ {
-			r.d.mu.Lock() // as a platform device's template does while it reads
+			r.d.mu.Lock() // as a platform component's template does while it reads
 			r.a.Offline(l, r.now)
 			r.d.mu.Unlock()
 		}

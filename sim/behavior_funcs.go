@@ -14,7 +14,7 @@ import (
 // behaviorFuncs returns the FuncMap behaviors get parsed against. It
 // extends the package-wide templateFuncs (used by route mutations) with
 // math and pseudo-random helpers that close over a per-device, mutex-
-// protected *rand.Rand seeded from the device id, so behaviors fire
+// protected *rand.Rand seeded from the component id, so behaviors fire
 // deterministically across runs and don't tick in unison across the
 // fleet.
 //
@@ -28,15 +28,15 @@ import (
 //	randStep step v -> v + uniform(-step, +step), float64
 //	round n v    -> v rounded to n decimal places (negative n rounds to tens, hundreds, ...)
 //	sigfig n v   -> v rounded to n significant digits (n <= 0 returns v unchanged)
-//	now          -> the device clock's unix seconds (#2754)
+//	now          -> the component clock's unix seconds (#2754)
 //	nextSlot t m -> the next wall-clock boundary of an m-minute slot strictly after unix t
-//	randInt lo hi-> a uniform integer in [lo, hi], from the device's source
-//	chance p     -> true with probability p, from the device's source
+//	randInt lo hi-> a uniform integer in [lo, hi], from the component's source
+//	chance p     -> true with probability p, from the component's source
 //
-// clock is the device's wall clock (time.Now unless a test pins it): the
+// clock is the component's wall clock (time.Now unless a test pins it): the
 // one place a behavior reads the time, so a schedule a test drives through a
 // simulated day is the schedule a lab runs.
-func behaviorFuncs(rng *deviceRand, clock func() time.Time) template.FuncMap {
+func behaviorFuncs(rng *componentRand, clock func() time.Time) template.FuncMap {
 	funcs := template.FuncMap{}
 	for name, fn := range templateFuncs {
 		funcs[name] = fn
@@ -92,7 +92,7 @@ func nextSlot(t, minutes any) (int64, error) {
 }
 
 // intn returns a uniform integer in [lo, hi]. Safe for concurrent callers.
-func (d *deviceRand) intn(lo, hi int64) int64 {
+func (d *componentRand) intn(lo, hi int64) int64 {
 	if hi < lo {
 		lo, hi = hi, lo
 	}
@@ -101,25 +101,25 @@ func (d *deviceRand) intn(lo, hi int64) int64 {
 	return lo + d.rng.Int63n(hi-lo+1)
 }
 
-// deviceRand wraps math/rand.Rand with a mutex so multiple behavior
-// goroutines on the same device can share one source. Drawing from a
-// single source per device keeps the random walk replayable: starting
+// componentRand wraps math/rand.Rand with a mutex so multiple behavior
+// goroutines on the same component can share one source. Drawing from a
+// single source per component keeps the random walk replayable: starting
 // from the same seed produces the same sequence even when several
 // behaviors interleave.
-type deviceRand struct {
+type componentRand struct {
 	mu  sync.Mutex
 	rng *rand.Rand
 }
 
-func newDeviceRand(deviceID string) *deviceRand {
-	sum := sha256.Sum256([]byte(deviceID))
+func newComponentRand(componentID string) *componentRand {
+	sum := sha256.Sum256([]byte(componentID))
 	seed := int64(binary.BigEndian.Uint64(sum[:8]))
-	return &deviceRand{rng: rand.New(rand.NewSource(seed))}
+	return &componentRand{rng: rand.New(rand.NewSource(seed))}
 }
 
 // uniform returns a value uniformly distributed in [lo, hi]. Safe for
 // concurrent callers because the underlying rng read is mu-protected.
-func (d *deviceRand) uniform(lo, hi float64) float64 {
+func (d *componentRand) uniform(lo, hi float64) float64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if hi < lo {
@@ -261,14 +261,14 @@ func sigfigN(n int, v any) (float64, error) {
 }
 
 // behaviorPhaseOffset returns the deterministic startup delay for a
-// given (deviceID, behaviorName, interval) triple. Phase offsets are
+// given (componentID, behaviorName, interval) triple. Phase offsets are
 // in [0, interval); the same triple always produces the same offset so
 // runs replay identically. Returns 0 when interval is non-positive.
-func behaviorPhaseOffset(deviceID, behaviorName string, interval int64) int64 {
+func behaviorPhaseOffset(componentID, behaviorName string, interval int64) int64 {
 	if interval <= 0 {
 		return 0
 	}
-	h := sha256.Sum256([]byte(deviceID + "\x00" + behaviorName))
+	h := sha256.Sum256([]byte(componentID + "\x00" + behaviorName))
 	u := binary.BigEndian.Uint64(h[:8])
 	return int64(u % uint64(interval))
 }

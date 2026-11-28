@@ -19,7 +19,7 @@ func TestAWebSocketFacesHitsNameAProtocolTheHubCounts(t *testing.T) {
 	// The hooks are set before the listener starts, and the hits are guarded:
 	// the face reports from the accept loop, the handler and the socket's own
 	// goroutines, none of them the test's.
-	dev := NewDevice("d", "ws-host", net.ParseIP("127.0.0.1"), "p", 1,
+	dev := NewComponent("d", "ws-host", net.ParseIP("127.0.0.1"), "p", 1,
 		map[string]any{"power": "on", "audio": map[string]any{"volume": 30}, "secret": "x"})
 	var mu sync.Mutex
 	var hits []Hit

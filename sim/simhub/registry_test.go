@@ -13,7 +13,7 @@ import (
 
 func at(s int) time.Time { return time.Unix(1_800_000_000+int64(s), 0).UTC() }
 
-func TestRegistryCountsHitsOnListedDevices(t *testing.T) {
+func TestRegistryCountsHitsOnListedComponents(t *testing.T) {
 	r := New()
 	r.now = func() time.Time { return at(0) }
 	r.Pulled("edge-a", collection.SimCapabilities{LowPorts: true}, []string{"c1", "c2"})
@@ -37,14 +37,14 @@ func TestRegistryCountsHitsOnListedDevices(t *testing.T) {
 	if !st.Capabilities.LowPorts || !st.LastSeen.Equal(at(0)) {
 		t.Fatalf("status = %+v", st)
 	}
-	c1 := st.Devices["c1"]
+	c1 := st.Components["c1"]
 	if c1.Count != 3 || c1.ByProtocol["http"] != 2 || c1.ByProtocol["snmp"] != 1 {
 		t.Fatalf("c1 = %+v", c1)
 	}
 	if !c1.LastAt.Equal(at(0)) || c1.LastProtocol != "http" {
 		t.Fatalf("c1 last = %v %s, want the batch's last hit at the server's time", c1.LastAt, c1.LastProtocol)
 	}
-	if _, ok := st.Devices["c9"]; ok {
+	if _, ok := st.Components["c9"]; ok {
 		t.Fatal("a hit on an unlisted component was recorded")
 	}
 	if !st.Serving["c1"] || !st.Serving["c2"] || st.Serving["c9"] {
@@ -52,7 +52,7 @@ func TestRegistryCountsHitsOnListedDevices(t *testing.T) {
 	}
 }
 
-// A simulated device's websocket face reports its hits by "websocket" (#1366),
+// A simulated component's websocket face reports its hits by "websocket" (#1366),
 // and the hub counts them as it does every other protocol's: it used to
 // reject each one, so a websocket-driven component showed no hits at all.
 func TestRegistryCountsAWebsocketHit(t *testing.T) {
@@ -67,7 +67,7 @@ func TestRegistryCountsAWebsocketHit(t *testing.T) {
 		t.Fatalf("accepted %d rejected %d, want the websocket hit counted", acc, rej)
 	}
 	st, _ := r.Status("edge-a")
-	c1 := st.Devices["c1"]
+	c1 := st.Components["c1"]
 	if c1.Count != 1 || c1.ByProtocol["websocket"] != 1 || c1.LastProtocol != "websocket" {
 		t.Fatalf("c1 = %+v, want one websocket hit", c1)
 	}
@@ -127,13 +127,13 @@ func TestRegistryRejectsReportsBeforeAPull(t *testing.T) {
 	}
 }
 
-func TestRegistryForgetsDevicesDroppedFromTheList(t *testing.T) {
+func TestRegistryForgetsComponentsDroppedFromTheList(t *testing.T) {
 	r := New()
 	r.Pulled("edge-a", collection.SimCapabilities{}, []string{"c1", "c2"})
 	r.Report("edge-a", collection.SimHitBatch{Hits: []collection.SimHit{{ComponentID: "c2", Protocol: "http", At: at(1)}}})
 	r.Pulled("edge-a", collection.SimCapabilities{}, []string{"c1"})
 	st, _ := r.Status("edge-a")
-	if _, ok := st.Devices["c2"]; ok {
+	if _, ok := st.Components["c2"]; ok {
 		t.Fatal("c2 kept after the outpost stopped listing it")
 	}
 	if acc, _ := r.Report("edge-a", collection.SimHitBatch{Hits: []collection.SimHit{{ComponentID: "c2", Protocol: "http"}}}); acc != 0 {
@@ -146,9 +146,9 @@ func TestRegistryStatusIsACopy(t *testing.T) {
 	r.Pulled("edge-a", collection.SimCapabilities{}, []string{"c1"})
 	r.Report("edge-a", collection.SimHitBatch{Hits: []collection.SimHit{{ComponentID: "c1", Protocol: "http", At: at(1)}}})
 	st, _ := r.Status("edge-a")
-	st.Devices["c1"].ByProtocol["http"] = 99
+	st.Components["c1"].ByProtocol["http"] = 99
 	again, _ := r.Status("edge-a")
-	if again.Devices["c1"].ByProtocol["http"] != 1 {
+	if again.Components["c1"].ByProtocol["http"] != 1 {
 		t.Fatal("mutating a status reached the registry")
 	}
 }
@@ -170,11 +170,11 @@ func TestRegistryBoundsWhatAReportCanDo(t *testing.T) {
 		t.Fatalf("accepted %d rejected %d, want only the http hit", acc, rej)
 	}
 	st, _ := r.Status("edge-a")
-	if len(st.Devices["c1"].ByProtocol) != 1 {
-		t.Fatalf("by protocol = %v, want http alone", st.Devices["c1"].ByProtocol)
+	if len(st.Components["c1"].ByProtocol) != 1 {
+		t.Fatalf("by protocol = %v, want http alone", st.Components["c1"].ByProtocol)
 	}
-	if !st.Devices["c1"].LastAt.Equal(at(100)) {
-		t.Fatalf("last hit at %v, want the server's time", st.Devices["c1"].LastAt)
+	if !st.Components["c1"].LastAt.Equal(at(100)) {
+		t.Fatalf("last hit at %v, want the server's time", st.Components["c1"].LastAt)
 	}
 
 	big := collection.SimHitBatch{}
@@ -274,7 +274,7 @@ func TestRegistryTakesAOutpostBackAfterEviction(t *testing.T) {
 	if !ok || !st.Capabilities.LowPorts || !st.LastSeen.Equal(now) {
 		t.Fatalf("after re-pull: %+v %v", st, ok)
 	}
-	if len(st.Devices) != 0 || len(st.Serving) != 0 {
+	if len(st.Components) != 0 || len(st.Serving) != 0 {
 		t.Fatalf("the re-pulled outpost carries old state: %+v", st)
 	}
 	if got := r.Outposts(); len(got) != 1 {
@@ -282,10 +282,10 @@ func TestRegistryTakesAOutpostBackAfterEviction(t *testing.T) {
 	}
 }
 
-// The simulator reports each device's faults with every batch, as a whole
+// The simulator reports each component's faults with every batch, as a whole
 // account: the hub keeps what is held off its default, since when (the time
 // the hub first heard it, kept while the same value holds), and drops it the
-// batch the simulator stops reporting it. A device the outpost was not handed
+// batch the simulator stops reporting it. A component the outpost was not handed
 // cannot report one.
 func TestRegistryKeepsFaultsAndWhenTheyBegan(t *testing.T) {
 	r := New()

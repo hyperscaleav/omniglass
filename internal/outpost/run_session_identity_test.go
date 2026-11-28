@@ -39,8 +39,8 @@ type gateStack struct {
 	ctx    context.Context
 	gw     *storage.PG
 	all    scope.Set
-	panel  *sim.Device
-	panels map[string]*sim.Device // by loopback address
+	panel  *sim.Component
+	panels map[string]*sim.Component // by loopback address
 	ip     string
 	apiURL string
 	token  string
@@ -82,9 +82,9 @@ func newGateStackWith(t *testing.T, ip, outpostName string, shape func(*spec.Spe
 	engine := shipped.Engine(t, shaped...)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	snaps := []sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: ip, ProfileName: panelProfile, Version: 1}}
+	snaps := []sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: ip, ProfileName: panelProfile, Version: 1}}
 	for i, extra := range extraIPs {
-		snaps = append(snaps, sim.DeviceSnapshot{DeviceID: fmt.Sprintf("panel-%d", i+2), Hostname: fmt.Sprintf("panel-%d", i+2),
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: fmt.Sprintf("panel-%d", i+2), Hostname: fmt.Sprintf("panel-%d", i+2),
 			LoopbackIP: extra, ProfileName: panelProfile, Version: 1})
 	}
 	if err := engine.Sync(snaps); err != nil {
@@ -105,8 +105,8 @@ func newGateStackWith(t *testing.T, ip, outpostName string, shape func(*spec.Spe
 	t.Cleanup(srv.Shutdown)
 	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithOutpostRunner(srv)))
 	t.Cleanup(apiSrv.Close)
-	s := &gateStack{t: t, ctx: ctx, gw: gw, all: all, ip: ip, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Device{}}
-	for _, d := range engine.Devices() {
+	s := &gateStack{t: t, ctx: ctx, gw: gw, all: all, ip: ip, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Component{}}
+	for _, d := range engine.Components() {
 		s.panels[d.LoopbackIP.String()] = d
 	}
 	s.panel = s.panels[ip]

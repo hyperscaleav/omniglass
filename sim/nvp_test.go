@@ -21,11 +21,11 @@ import (
 func TestPanelSpeaksTheNVPLineProtocol(t *testing.T) {
 	e := newCatalogEngine(t)
 	ip := "127.88.9.1"
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: ip,
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: ip,
 		ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	target := faceAddr(t, e.Devices()[0], "nvp")
+	target := faceAddr(t, e.Components()[0], "nvp")
 	lx := collection.NewLineExchanger()
 	ask := func(line string) string {
 		t.Helper()
@@ -64,11 +64,11 @@ func TestPanelSpeaksTheNVPLineProtocol(t *testing.T) {
 func TestPanelPushesInputChangesAfterTheReply(t *testing.T) {
 	e := newCatalogEngine(t)
 	ip := "127.88.9.2"
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: ip,
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: ip,
 		ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	target := faceAddr(t, e.Devices()[0], "nvp")
+	target := faceAddr(t, e.Components()[0], "nvp")
 	dial := func() (net.Conn, *bufio.Reader) {
 		t.Helper()
 		c, err := net.DialTimeout("tcp", target, time.Second)

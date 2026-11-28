@@ -15,7 +15,7 @@ import (
 // uccWorld is a meeting platform account over a world of three rooms, each a
 // system the account covers, and the lab calendar of the seed, its clock pinned
 // to *at.
-func uccWorld(t *testing.T, at *time.Time) (*Device, *calendar.Calendar, map[string]calendar.Room) {
+func uccWorld(t *testing.T, at *time.Time) (*Component, *calendar.Calendar, map[string]calendar.Room) {
 	t.Helper()
 	k := calTestKnobs()
 	cal := calendar.New(7, func(calendar.Room) (calendar.Knobs, bool) { return k, true })
@@ -35,10 +35,10 @@ func uccWorld(t *testing.T, at *time.Time) (*Device, *calendar.Calendar, map[str
 	w.Sites = []world.Site{site}
 	w.Services = []world.Service{svc}
 	e.SetWorld(w)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "ucc-hq", Hostname: "ucc-hq", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "ucc-hq", Hostname: "ucc-hq", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.SetClock(func() time.Time { return *at })
 	tickByName(t, d, "rooms_calendar") // the account learns its rooms from the world
 	return d, cal, rooms
@@ -61,7 +61,7 @@ type uccRoom struct {
 	}
 }
 
-func readRoomDocs(t *testing.T, d *Device) map[string]uccRoom {
+func readRoomDocs(t *testing.T, d *Component) map[string]uccRoom {
 	t.Helper()
 	out := map[string]uccRoom{}
 	token := ""

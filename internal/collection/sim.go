@@ -71,10 +71,10 @@ type SimlistRequest struct {
 	Capabilities SimCapabilities `json:"capabilities"`
 }
 
-// SimDevice is one component the simulator may serve: a component with an
+// SimComponent is one component the simulator may serve: a component with an
 // endpoint placed on the outpost, its product (whose name selects the
 // simulator profile), and the host its endpoints target.
-type SimDevice struct {
+type SimComponent struct {
 	ComponentID string `json:"component_id"`
 	Name        string `json:"name"`
 	Product     string `json:"product"`
@@ -129,7 +129,7 @@ type SimImpairmentStatus struct {
 // SimlistReply is the server's answer: every candidate device on the outpost.
 // The simulator serves those it has a profile and a local address for.
 type SimlistReply struct {
-	Devices []SimDevice `json:"devices"`
+	Components []SimComponent `json:"devices"`
 }
 
 // simProtocols are the protocols a simulated device reports a hit by: the

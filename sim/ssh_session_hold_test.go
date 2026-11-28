@@ -24,7 +24,7 @@ import (
 // after the budget, and reads rejected for a wrong password (auth) or a
 // changed host key (host-key).
 
-func panelSSH(t *testing.T, panel *Device, password string, pin *collection.HostKeyPin, dialer collection.SessionDialer, in collection.Inbound, arm []string) (*collection.Session, chan collection.SessionTransition) {
+func panelSSH(t *testing.T, panel *Component, password string, pin *collection.HostKeyPin, dialer collection.SessionDialer, in collection.Inbound, arm []string) (*collection.Session, chan collection.SessionTransition) {
 	t.Helper()
 	states := make(chan collection.SessionTransition, 64)
 	s := collection.StartSession(collection.SessionConfig{

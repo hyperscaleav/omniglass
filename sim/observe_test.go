@@ -6,15 +6,15 @@ import (
 	"time"
 )
 
-func newObservedDevice(id string) (*endpointObservation, *deviceObservation) {
+func newObservedComponent(id string) (*endpointObservation, *componentObservation) {
 	obs := newEndpointObservation()
-	return obs, obs.device(id, id)
+	return obs, obs.component(id, id)
 }
 
 func TestObservationEachOutcomeMovesOneCounter(t *testing.T) {
 	for _, out := range []Outcome{OutcomeAnswered, OutcomeRefused, OutcomeError, OutcomeDropped, OutcomeWithheld} {
 		t.Run(out.String(), func(t *testing.T) {
-			_, dev := newObservedDevice("d1")
+			_, dev := newObservedComponent("d1")
 			tok := dev.begin(obsHTTP, nil)
 			if got := dev.counters(obsHTTP).InFlight; got != 1 {
 				t.Fatalf("in flight after begin = %d, want 1", got)
@@ -38,7 +38,7 @@ func TestObservationEachOutcomeMovesOneCounter(t *testing.T) {
 }
 
 func TestObservationBeginWithoutEndStaysInFlight(t *testing.T) {
-	_, dev := newObservedDevice("d1")
+	_, dev := newObservedComponent("d1")
 	dev.begin(obsSNMP, nil)
 	c := dev.counters(obsSNMP)
 	if c.Received != 1 || c.InFlight != 1 || c.Settled() != 0 {
@@ -47,7 +47,7 @@ func TestObservationBeginWithoutEndStaysInFlight(t *testing.T) {
 }
 
 func TestObservationHighWaterHoldsPeakOfConcurrentBegins(t *testing.T) {
-	obs, dev := newObservedDevice("d1")
+	obs, dev := newObservedComponent("d1")
 	var begun, release sync.WaitGroup
 	begun.Add(50)
 	release.Add(1)
@@ -79,7 +79,7 @@ func TestObservationHighWaterHoldsPeakOfConcurrentBegins(t *testing.T) {
 // before lowering in flight) together mean no snapshot can show more received
 // than in flight plus settled, whatever interleaving the writers take.
 func TestObservationReadOrderNeverShowsAFalseGap(t *testing.T) {
-	_, dev := newObservedDevice("d1")
+	_, dev := newObservedComponent("d1")
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for g := range 16 {
@@ -109,7 +109,7 @@ func TestObservationReadOrderNeverShowsAFalseGap(t *testing.T) {
 }
 
 func TestObservationBeginEndAllocatesNothing(t *testing.T) {
-	_, dev := newObservedDevice("d1")
+	_, dev := newObservedComponent("d1")
 	face := dev.face("api", obsHTTP)
 	if n := testing.AllocsPerRun(1000, func() {
 		dev.begin(obsHTTP, face).end(OutcomeAnswered)
@@ -118,15 +118,15 @@ func TestObservationBeginEndAllocatesNothing(t *testing.T) {
 	}
 }
 
-func TestObservationNilDeviceIsANoOp(t *testing.T) {
-	var dev *deviceObservation
+func TestObservationNilComponentIsANoOp(t *testing.T) {
+	var dev *componentObservation
 	dev.begin(obsHTTP, nil).end(OutcomeAnswered)
 	dev.accept(obsTCP)
 	dev.openStream(obsHTTP)()
 }
 
 func TestObservationConnectionsAndStreams(t *testing.T) {
-	_, dev := newObservedDevice("d1")
+	_, dev := newObservedComponent("d1")
 	closeConn := dev.accept(obsSSH)
 	if c := dev.counters(obsSSH); c.Accepted != 1 || c.OpenConnections != 1 {
 		t.Fatalf("after accept: %+v", c)
@@ -148,12 +148,12 @@ func TestObservationConnectionsAndStreams(t *testing.T) {
 
 func TestObservationOverlapCountsOnlyTheSameFace(t *testing.T) {
 	obs := newEndpointObservation()
-	a, b := obs.device("a", "a"), obs.device("b", "b")
+	a, b := obs.component("a", "a"), obs.component("b", "b")
 	aAPI, aCtl, bAPI := a.face("api", obsHTTP), a.face("control", obsHTTP), b.face("api", obsHTTP)
 
 	t1 := a.begin(obsHTTP, aAPI)
-	t2 := a.begin(obsHTTP, aCtl) // another face of the same device
-	t3 := b.begin(obsHTTP, bAPI) // another device
+	t2 := a.begin(obsHTTP, aCtl) // another face of the same component
+	t3 := b.begin(obsHTTP, bAPI) // another component
 	stream := a.openStream(obsHTTP)
 	if a.counters(obsHTTP).Overlapped != 0 || b.counters(obsHTTP).Overlapped != 0 {
 		t.Fatalf("different faces, devices and a stream counted an overlap")
@@ -171,7 +171,7 @@ func TestObservationOverlapCountsOnlyTheSameFace(t *testing.T) {
 		t.Fatalf("a sequential request counted an overlap: %d", got)
 	}
 	snap := obs.snapshot(time.Now())
-	if len(snap.Faces) != 1 || snap.Faces[0].DeviceID != "a" || snap.Faces[0].Face != "api" || snap.Faces[0].Overlapped != 1 || snap.Faces[0].Received != 3 {
+	if len(snap.Faces) != 1 || snap.Faces[0].ComponentID != "a" || snap.Faces[0].Face != "api" || snap.Faces[0].Overlapped != 1 || snap.Faces[0].Received != 3 {
 		t.Fatalf("faces = %+v, want only a/api with one overlap of three received", snap.Faces)
 	}
 }

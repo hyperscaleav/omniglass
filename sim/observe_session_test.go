@@ -33,7 +33,7 @@ func TestObservedTelnetLinesAndRefusal(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev := NewDevice("d", "tel-host", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{})
+	dev := NewComponent("d", "tel-host", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{})
 	serveLine(dev, "show version", "1.0\n")
 	if err := dev.StartTelnet(0, "admin", "polaris", false); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestObservedTCPSessionLines(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, _ := newQRCDevice(t, "qrc-observed")
+	dev, _ := newQRCComponent(t, "qrc-observed")
 	if err := dev.StartTCPSession(0); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-// Package ferritepdu is the Ferrite PDU 4C (#2836), a Go device family of one:
+// Package ferritepdu is the Ferrite PDU 4C (#2836), a Go component family of one:
 // a networked rack power conditioner with four switched, metered outlets, the box
 // a room's AV rack plugs into. An operator watches it for the mains it is fed,
 // what the rack draws, and which outlets are on.
@@ -10,7 +10,7 @@
 // and the currents in milliamps. It also answers a read-only JSON document, the
 // same state in the shape a networked PDU publishes it (an agent block, a global
 // measure, an array of outputs), and its HTTP face switches an outlet by its id.
-// Switching an outlet off models only the outlet: no simulated device is wired to
+// Switching an outlet off models only the outlet: no simulated component is wired to
 // it, so what it feeds keeps answering.
 //
 // In a room whose scenario declares a lab calendar the load follows the room's
@@ -36,7 +36,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry: the product it is
+// Name is the family's id, the profile name its components carry: the product it is
 // a family of one for.
 const Name = "ferrite-pdu-4c"
 
@@ -131,7 +131,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Ferrite", Model: "PDU 4C", DeviceType: "power-device",
+			Manufacturer: "Ferrite", Model: "PDU 4C", ComponentType: "power-device",
 			Summary: "Ferrite PDU 4C, networked rack power conditioner",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -166,7 +166,7 @@ func Spec() spec.Spec {
 }
 
 // outletsOf is the outlets as state holds them.
-func outletsOf(d spec.Device) []map[string]any {
+func outletsOf(d spec.Component) []map[string]any {
 	list, _ := d.Read(pathOutlets).([]any)
 	out := make([]map[string]any, 0, len(list))
 	for _, o := range list {
@@ -196,7 +196,7 @@ func plain(s string) string {
 
 // statusRoute is the JSON document a networked PDU publishes: an agent block, the
 // global measure and an array of outputs, one outlet to a line.
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	var b strings.Builder
 	fmt.Fprintf(&b, "{\n  \"Agent\": {\n    \"Model\": %s,\n    \"SerialNumber\": %s,\n    \"Version\": %s,\n    \"Uptime\": %d\n  },\n",
 		plain(spec.String(d, pathModel)), plain(spec.String(d, pathSerial)), plain(spec.String(d, pathFirmware)), spec.Int64(d, pathUptime))
@@ -232,7 +232,7 @@ var states = []string{"on", "off"}
 // id prints as the request's outlet: an id the PDU does not have names no outlet
 // and the write is refused, as is a state other than on or off. A refused request
 // changes nothing, and a body that is not a JSON object is refused as one.
-func switchRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if r.Body == nil && len(bytes.TrimSpace(r.Raw)) > 0 {
 		return httpapi.Unreadable()
 	}
@@ -270,7 +270,7 @@ func loadTick() spec.Tick {
 	}
 	return spec.Tick{
 		Name: "load_drift", Interval: bind.Seconds(30), Writes: writes,
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			var out []surface.Change
 			var total int64
 			for i, o := range outletsOf(d) {
@@ -289,7 +289,7 @@ func loadTick() spec.Tick {
 // surfaceOf is the SNMP agent: the MIB-II system group, then the Ferrite arc.
 // Every scalar past the system group reads as text, as the agent has always
 // reported them.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

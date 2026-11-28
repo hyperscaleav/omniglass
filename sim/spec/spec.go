@@ -1,4 +1,4 @@
-// Package spec is how a simulated device is defined. A Go device family
+// Package spec is how a simulated component is defined. A Go component family
 // (sim/component/*) presents one Definition, and a Catalog resolves a product to the
 // family that claims it (#2829, #2826; the YAML profiles it once sat beside are
 // gone, #2837).
@@ -26,10 +26,10 @@ import (
 
 // Identity is what a definition says about the product it simulates.
 type Identity struct {
-	Manufacturer string
-	Model        string
-	DeviceType   string
-	Summary      string
+	Manufacturer  string
+	Model         string
+	ComponentType string
+	Summary       string
 }
 
 // Model is one row of a family's model table: one product the family serves.
@@ -39,10 +39,10 @@ type Identity struct {
 type Model struct {
 	// Product is the catalog product the row simulates: the name a seeded
 	// product, a component and a fleet snapshot carry.
-	Product      string
-	Manufacturer string
-	Model        string
-	DeviceType   string
+	Product       string
+	Manufacturer  string
+	Model         string
+	ComponentType string
 	// Summary describes this product where the console lists it; the family's
 	// own summary stands when empty.
 	Summary string
@@ -72,42 +72,42 @@ func Row[T any](m Model) (T, bool) {
 	return r, ok
 }
 
-// Device is the handle a protocol handler is given: the device it answers
-// for, and its live state. It is the engine's device seen from a family; a
+// Component is the handle a protocol handler is given: the component it answers
+// for, and its live state. It is the engine's component seen from a family; a
 // family never imports the engine.
-type Device interface {
-	DeviceID() string
+type Component interface {
+	ComponentID() string
 	Hostname() string
-	// IP is the device's address as text.
+	// IP is the component's address as text.
 	IP() string
-	// Model is the table row of the product this device simulates; the zero
-	// Model for a device of the family itself.
+	// Model is the table row of the product this component simulates; the zero
+	// Model for a component of the family itself.
 	Model() Model
 	// Read is the value at a dotted state path, nil when none.
 	Read(path string) any
-	// Default is the value a state path holds in the device's defaults: what a
-	// reset restores, with the device's own identity in it.
+	// Default is the value a state path holds in the component's defaults: what a
+	// reset restores, with the component's own identity in it.
 	Default(path string) any
-	// State is a deep copy of the device's state.
+	// State is a deep copy of the component's state.
 	State() map[string]any
-	// Write sets a state path as a request would: the device's version
+	// Write sets a state path as a request would: the component's version
 	// advances and the change reaches everything that watches state (the diff
 	// stream, a subscribed session, an event stream).
 	Write(path string, value any) error
 	// WriteMany sets several state paths as one change: one version, one diff, and either every path is
 	// written or none.
 	WriteMany(changes ...surface.Change) error
-	// Now is the time the device reads: the simulated world's clock, which a
+	// Now is the time the component reads: the simulated world's clock, which a
 	// handler stamps a reboot's anchor with.
 	Now() time.Time
 	// Publish reports a named occurrence (a call started, a log line) on the
-	// device's live feed, numbered with the state changes the feed streams and
-	// kept for a reconnect's replay as they are. A device whose face declares
+	// component's live feed, numbered with the state changes the feed streams and
+	// kept for a reconnect's replay as they are. A component whose face declares
 	// no feed drops it. Call it after the writes the occurrence follows.
 	Publish(e Event)
 }
 
-// Event is a named occurrence on a device's live feed (event: <Name>, its data
+// Event is a named occurrence on a component's live feed (event: <Name>, its data
 // the text Data): what a driver maps to one event of its own.
 type Event struct {
 	Name, Data string
@@ -147,14 +147,14 @@ func Failure(status int, msg string) HTTPResponse {
 }
 
 // HTTPHandler answers one HTTP route.
-type HTTPHandler func(d Device, r HTTPRequest) HTTPResponse
+type HTTPHandler func(d Component, r HTTPRequest) HTTPResponse
 
 // HTTPRoute is one route a family serves on its http interfaces. Match is
 // "METHOD /path".
 type HTTPRoute struct {
 	Match string
 	// Summary and Example document the route where the console lists a
-	// device's surface; Example is a request body for the operations panel.
+	// component's surface; Example is a request body for the operations panel.
 	Summary string
 	Example string
 	// Private marks a route the product's own web UI calls but does not
@@ -170,7 +170,7 @@ type HTTPRoute struct {
 
 // LineHandler answers one command of a line protocol (SSH, Telnet, TCP, UDP)
 // with the text to send back.
-type LineHandler func(d Device) string
+type LineHandler func(d Component) string
 
 // Command is one command of a line protocol a family serves, matched exactly
 // against the trimmed line.
@@ -185,31 +185,31 @@ type Command struct {
 	Handle LineHandler
 }
 
-// Animator runs while its device serves: the engine calls it when the device
-// starts and calls the stop it returns when the device stops. It is the seam
+// Animator runs while its component serves: the engine calls it when the component
+// starts and calls the stop it returns when the component stops. It is the seam
 // the behavior primitives (sim/behave, #2830) plug into; a family with none
 // leaves it nil.
-type Animator func(d Device) (stop func())
+type Animator func(d Component) (stop func())
 
-// TickContext is what a Tick reads beside the device: the room the device
+// TickContext is what a Tick reads beside the component: the room the component
 // stands in as the engine reads it (an idle room when it has no calendar), the
-// simulated world's time, and the device's seeded random source, which the
+// simulated world's time, and the component's seeded random source, which the
 // sim/behave primitives take.
 type TickContext struct {
 	Room calendar.RoomState
 	Now  time.Time
 	Rand behave.Source
-	// Hours is the building's day the device stands in at Now: whether the lab
+	// Hours is the building's day the component stands in at Now: whether the lab
 	// holds hours for it and whether it is inside them (behave.ReadBuildingHours
 	// over behave.BuildingSpan).
 	Hours behave.HoursReading
-	// Spans are the meetings of the device's room overlapping [from, to), in
+	// Spans are the meetings of the component's room overlapping [from, to), in
 	// start order, as the battery primitive reads them (behave.SpansBetween):
 	// none for a room with no calendar. A read that follows the room's
 	// meetings over a stretch of time, not only at an instant, asks here.
 	Spans func(from, to time.Time) []behave.Span
 
-	// Bookings reads the booked meetings of the device's room (behave.BookingsAt
+	// Bookings reads the booked meetings of the component's room (behave.BookingsAt
 	// through the lab calendar), computed on the first call; nil when the engine
 	// supplies none (ReadBookings is the safe way in).
 	Bookings func() behave.Bookings
@@ -225,7 +225,7 @@ func (c TickContext) ReadBookings() behave.Bookings {
 }
 
 // Tick is a typed behavior of a Go family: a function that runs on an
-// interval, reads the device's typed state and the room, calls sim/behave
+// interval, reads the component's typed state and the room, calls sim/behave
 // primitives, and returns the state paths it wants written. The engine applies
 // them so that only what changed is
 // written, so the version advances, the diff stream and subscribed sessions
@@ -234,22 +234,22 @@ type Tick struct {
 	Name     string
 	Interval time.Duration
 	// Writes are the state paths the tick may write, listed where the console
-	// lists what a device changes by itself; a test holds a tick to them.
+	// lists what a component changes by itself; a test holds a tick to them.
 	Writes []string
-	// OnStart runs the tick once as the device starts, before it serves, so
+	// OnStart runs the tick once as the component starts, before it serves, so
 	// what it derives from the room is right from the first request.
 	OnStart bool
-	Run     func(d Device, c TickContext) []surface.Change
-	// Emit names the occurrences the tick reports on the device's live feed,
-	// read from the device after Run's changes are written,
+	Run     func(d Component, c TickContext) []surface.Change
+	// Emit names the occurrences the tick reports on the component's live feed,
+	// read from the component after Run's changes are written,
 	// numbered with the state changes. A tick that reports nothing leaves it
 	// nil; an event with no name is not this tick's.
-	Emit func(d Device, c TickContext) []Event
+	Emit func(d Component, c TickContext) []Event
 }
 
 // Surface is the shared protocol surfaces (sim/surface, #2831) a family
-// serves for one device: the helpers in sim/surface/{nvp,snmp,httpapi} build
-// these from the device's typed state.
+// serves for one component: the helpers in sim/surface/{nvp,snmp,httpapi} build
+// these from the component's typed state.
 type Surface struct {
 	// Commanders answer line-protocol commands, after the family's Commands.
 	Commanders []surface.Commander
@@ -266,18 +266,18 @@ type Surface struct {
 	ListedOn string
 }
 
-// SurfaceFunc builds a device's Surface. It runs once per device, as the
-// device is built, so the surfaces close over that device's state (a
+// SurfaceFunc builds a component's Surface. It runs once per component, as the
+// component is built, so the surfaces close over that component's state (a
 // surface's typed accessors read and write through d).
-type SurfaceFunc func(d Device) Surface
+type SurfaceFunc func(d Component) Surface
 
-// PushFace is the face of a device that is an outside actor, not a device on the
+// PushFace is the face of a component that is an outside actor, not a component on the
 // network: it holds a bearer token, reads the systems its grant names and pushes
 // each one's batch on a cadence (#1743). Body is that batch for one system, JSON,
-// read from the device and its clock.
+// read from the component and its clock.
 type PushFace struct {
 	Every time.Duration
-	Body  func(d Device, owner string) ([]byte, error)
+	Body  func(d Component, owner string) ([]byte, error)
 }
 
 // Handlers is what a family's protocol servers call.
@@ -290,7 +290,7 @@ type Handlers struct {
 	Push     *PushFace
 }
 
-// Spec is a Go device family: one API, its models as a table. A family
+// Spec is a Go component family: one API, its models as a table. A family
 // package exports a func Spec() spec.Spec; the registry (sim/component, whose
 // list make gen writes) collects them.
 type Spec struct {
@@ -316,7 +316,7 @@ type Spec struct {
 	// Surface builds the shared protocol surfaces the family serves (see
 	// SurfaceFunc).
 	Surface SurfaceFunc
-	// Elapsed are the read-derived uptimes the device reports (see Elapsed).
+	// Elapsed are the read-derived uptimes the component reports (see Elapsed).
 	Elapsed []Elapsed
 	// Push is the face of a family that reports by pushing, nil for one that
 	// does not (#2836).
@@ -417,19 +417,19 @@ func hasProtocol(ifaces []wire.Interface, protocols ...string) bool {
 	return false
 }
 
-// listingDevice is the Device a family's SurfaceFunc is built against to list
+// listingComponent is the Component a family's SurfaceFunc is built against to list
 // what it serves (the console's surface): it holds no state, so a surface that
-// reads only as it is read lists without a device behind it.
-type listingDevice struct{}
+// reads only as it is read lists without a component behind it.
+type listingComponent struct{}
 
-func (listingDevice) DeviceID() string                  { return "" }
-func (listingDevice) Hostname() string                  { return "" }
-func (listingDevice) IP() string                        { return "" }
-func (listingDevice) Model() Model                      { return Model{} }
-func (listingDevice) Read(string) any                   { return nil }
-func (listingDevice) Default(string) any                { return nil }
-func (listingDevice) State() map[string]any             { return map[string]any{} }
-func (listingDevice) Write(string, any) error           { return nil }
-func (listingDevice) WriteMany(...surface.Change) error { return nil }
-func (listingDevice) Now() time.Time                    { return time.Time{} }
-func (listingDevice) Publish(Event)                     {}
+func (listingComponent) ComponentID() string               { return "" }
+func (listingComponent) Hostname() string                  { return "" }
+func (listingComponent) IP() string                        { return "" }
+func (listingComponent) Model() Model                      { return Model{} }
+func (listingComponent) Read(string) any                   { return nil }
+func (listingComponent) Default(string) any                { return nil }
+func (listingComponent) State() map[string]any             { return map[string]any{} }
+func (listingComponent) Write(string, any) error           { return nil }
+func (listingComponent) WriteMany(...surface.Change) error { return nil }
+func (listingComponent) Now() time.Time                    { return time.Time{} }
+func (listingComponent) Publish(Event)                     {}

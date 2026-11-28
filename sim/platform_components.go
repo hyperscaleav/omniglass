@@ -7,17 +7,17 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// A meeting platform lists devices as well as rooms (#2790), as a real
+// A meeting platform lists components as well as rooms (#2790), as a real
 // account's admin plane does: every codec, bar, controller, scheduling panel,
 // camera and microphone in the rooms it covers, one record each, a page at a
 // time. The world owns the ids and the kinds; the platform only reads them, so
-// nothing here asks Omniglass what a device is.
+// nothing here asks Omniglass what a component is.
 
-// unpluggedSince says whether the arbiter has the listed device unplugged now,
+// unpluggedSince says whether the arbiter has the listed component unplugged now,
 // and if so since when (unix seconds): by an operator, or by a scripted problem
 // on the lab calendar, whose own start the platform reads, so it learns what
-// the world did and not what the dark device would say (#2799).
-func (d *Device) unpluggedSince(l world.Listing) (int64, bool) {
+// the world did and not what the dark component would say (#2799).
+func (d *Component) unpluggedSince(l world.Listing) (int64, bool) {
 	if d.arbSrc == nil {
 		return 0, false
 	}
@@ -25,7 +25,7 @@ func (d *Device) unpluggedSince(l world.Listing) (int64, bool) {
 }
 
 // scriptedOffline is the arbiter's derivation for scripted problems: the lab
-// calendar says a problem has the listed device unplugged, whichever simulator
+// calendar says a problem has the listed component unplugged, whichever simulator
 // serves it.
 func (e *Engine) scriptedOffline(l world.Listing, now time.Time) (int64, bool) {
 	c := e.Calendar()
@@ -43,9 +43,9 @@ func (e *Engine) scriptedOffline(l world.Listing, now time.Time) (int64, bool) {
 
 // roomOffline says whether the room of a system reads offline on the platform:
 // a codec or a bar in it that a scripted problem has unplugged.
-func (d *Device) roomOffline(system string) bool {
+func (d *Component) roomOffline(system string) bool {
 	if !d.calendarSrc().HasProblems() && (d.arbSrc == nil || len(d.arbSrc().Sources()) == 0) {
-		return false // the scan is per room every tick: skip it where nothing impairs a device
+		return false // the scan is per room every tick: skip it where nothing impairs a component
 	}
 	for _, l := range d.world().Listed(d.Hostname) {
 		if l.System != system || (l.Type != "codec" && l.Type != "bar") {

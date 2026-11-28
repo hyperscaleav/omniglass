@@ -7,11 +7,11 @@ import (
 
 // A service that speaks for many rooms (a booking platform, a meeting platform,
 // a recording service) reads the world the simulator holds and the lab calendar
-// through the device's clock: which rooms it covers, what each holds now, what is
-// booked in it, and which devices it lists (#2836). Rooms is that read, handed to
+// through the component's clock: which rooms it covers, what each holds now, what is
+// booked in it, and which components it lists (#2836). Rooms is that read, handed to
 // a family's handler or tick through RoomsOf; the engine answers it from the one
-// memo of room readings every device shares, so a service reading thousands of
-// rooms reads each once a second however many devices ask.
+// memo of room readings every component shares, so a service reading thousands of
+// rooms reads each once a second however many components ask.
 
 // ServedRoom is a room a service speaks for: the system that sits in it (the id
 // the lab's installer binds), where it is, and the name a company gives it.
@@ -24,10 +24,10 @@ func (r ServedRoom) Calendar() calendar.Room {
 	return calendar.Room{Site: r.Site, Building: r.Building, Room: r.Room}
 }
 
-// ListedDevice is a device of a covered room that a meeting platform lists: its
+// ListedComponent is a component of a covered room that a meeting platform lists: its
 // id, name, kind and firmware as the world gives them, the system of the room it
 // sits in, and whether the arbiter has it unplugged (and since when, unix seconds).
-type ListedDevice struct {
+type ListedComponent struct {
 	ID, Name, System, Type, Firmware string
 	Offline                          bool
 	Since                            int64
@@ -36,14 +36,14 @@ type ListedDevice struct {
 // Rooms is what a service reads of the rooms it speaks for.
 type Rooms interface {
 	// Served is the rooms the service speaks for (the world's covers, each with
-	// its system), else the room the device sits in when it has one, else none.
+	// its system), else the room the component sits in when it has one, else none.
 	Served() []ServedRoom
 	// Covered is the rooms the world says the service covers, none when the
-	// world names none (a device's own room is never covered).
+	// world names none (a component's own room is never covered).
 	Covered() []ServedRoom
 	// Place is the room of a system in the world.
 	Place(system string) (calendar.Room, bool)
-	// State is a room's phase and the facts every device in it shares.
+	// State is a room's phase and the facts every component in it shares.
 	State(room calendar.Room) calendar.RoomState
 	// MeetingNow is the meeting held in a room now, a no-show included.
 	MeetingNow(room calendar.Room) (calendar.Entry, bool)
@@ -53,16 +53,16 @@ type Rooms interface {
 	// Offline says whether a system's room reads offline on a meeting platform:
 	// a codec or a bar in it that the arbiter has unplugged.
 	Offline(system string) bool
-	// Listed is the devices of the covered rooms a platform lists, in id order.
-	Listed() []ListedDevice
+	// Listed is the components of the covered rooms a platform lists, in id order.
+	Listed() []ListedComponent
 }
 
-// roomsProvider is a device that can say what its rooms hold.
+// roomsProvider is a component that can say what its rooms hold.
 type roomsProvider interface{ Rooms() Rooms }
 
-// RoomsOf is the rooms the device reads: the engine's device answers from the
-// world and the lab calendar, a device with neither (a unit test's) reads none.
-func RoomsOf(d Device) Rooms {
+// RoomsOf is the rooms the component reads: the engine's component answers from the
+// world and the lab calendar, a component with neither (a unit test's) reads none.
+func RoomsOf(d Component) Rooms {
 	if p, ok := d.(roomsProvider); ok {
 		return p.Rooms()
 	}
@@ -76,7 +76,7 @@ func (noRooms) Covered() []ServedRoom                           { return nil }
 func (noRooms) Place(string) (calendar.Room, bool)              { return calendar.Room{}, false }
 func (noRooms) MeetingNow(calendar.Room) (calendar.Entry, bool) { return calendar.Entry{}, false }
 func (noRooms) Offline(string) bool                             { return false }
-func (noRooms) Listed() []ListedDevice                          { return nil }
+func (noRooms) Listed() []ListedComponent                       { return nil }
 func (noRooms) State(calendar.Room) calendar.RoomState {
 	return calendar.RoomState{Phase: calendar.PhaseIdle, Occupancy: calendar.PhaseIdle}
 }
@@ -84,12 +84,12 @@ func (noRooms) Bookings(calendar.Room) behave.Bookings {
 	return behave.Bookings{State: behave.StateFree}
 }
 
-// A device that sends webhooks, or reports a named event on its event stream,
-// does so through these. A device that cannot (a unit test's) drops them, so a
+// A component that sends webhooks, or reports a named event on its event stream,
+// does so through these. A component that cannot (a unit test's) drops them, so a
 // handler is written once.
 
-// Post is one webhook a device sends: where, what and how it is signed. An empty
-// URL is a device not yet subscribed, and sends nothing.
+// Post is one webhook a component sends: where, what and how it is signed. An empty
+// URL is a component not yet subscribed, and sends nothing.
 type Post struct {
 	URL     string
 	Body    []byte
@@ -112,8 +112,8 @@ type Signing struct {
 
 type poster interface{ Post(Post) }
 
-// Send posts a webhook as the device, when the device can.
-func Send(d Device, p Post) {
+// Send posts a webhook as the component, when the component can.
+func Send(d Component, p Post) {
 	if s, ok := d.(poster); ok {
 		s.Post(p)
 	}

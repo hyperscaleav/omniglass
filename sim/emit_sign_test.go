@@ -61,10 +61,10 @@ func uccSpec() *driver.WebhookSpec {
 	return &driver.WebhookSpec{Signature: &driver.Signature{Header: "X-UCC-Signature", Prefix: "sha256=", Timestamp: "X-UCC-Timestamp"}, Delivery: "X-UCC-Delivery"}
 }
 
-// uccDevice is a device whose family signs the meeting it posts as a UCC
+// uccComponent is a component whose family signs the meeting it posts as a UCC
 // service does, with the given fault.
-func uccDevice(t *testing.T, url, fault string) *Device {
-	d := newTestDevice(t, "ucc-1", map[string]any{
+func uccComponent(t *testing.T, url, fault string) *Component {
+	d := newTestComponent(t, "ucc-1", map[string]any{
 		"configuration": map[string]any{"webhook": map[string]any{
 			"target_url": url, "scheme": "hmac", "secret": "ucc-lab-signing-key", "fault": fault,
 		}},
@@ -73,11 +73,11 @@ func uccDevice(t *testing.T, url, fault string) *Device {
 }
 
 // startMeeting posts the meeting-started webhook the way a family's Go route
-// does (spec.Send): signed as the device's subscription says.
-func startMeeting(t *testing.T, d *Device) {
+// does (spec.Send): signed as the component's subscription says.
+func startMeeting(t *testing.T, d *Component) {
 	t.Helper()
 	cfg := d.State()["configuration"].(map[string]any)["webhook"].(map[string]any)
-	goDevice{d}.Post(spec.Post{
+	goComponent{d}.Post(spec.Post{
 		URL:     cfg["target_url"].(string),
 		Body:    []byte(`{"event":"meeting.started","meeting":"m-1"}`),
 		Headers: map[string]string{"X-UCC-Event": "meeting.started"},
@@ -90,7 +90,7 @@ func startMeeting(t *testing.T, d *Device) {
 
 func TestTheUCCServiceSignsWhatItPosts(t *testing.T) {
 	var c caught
-	d := uccDevice(t, c.server(t).URL, "")
+	d := uccComponent(t, c.server(t).URL, "")
 	startMeeting(t, d)
 	posts := c.wait(t, 1)
 	p := posts[0]
@@ -109,7 +109,7 @@ func TestTheUCCServiceFaultsAsASenderGoneWrong(t *testing.T) {
 	cases := map[string]string{"bad-signature": ingress.ReasonBadSignature, "stale": ingress.ReasonStaleTimestamp}
 	for fault, want := range cases {
 		var c caught
-		d := uccDevice(t, c.server(t).URL, fault)
+		d := uccComponent(t, c.server(t).URL, fault)
 		startMeeting(t, d)
 		p := c.wait(t, 1)[0]
 		err := ingress.Authenticate(driver.WebhookHMAC, uccSpec(), ingress.Credential{Key: "ucc-lab-signing-key"}, p, time.Now())
@@ -119,7 +119,7 @@ func TestTheUCCServiceFaultsAsASenderGoneWrong(t *testing.T) {
 		}
 	}
 	var c caught
-	d := uccDevice(t, c.server(t).URL, "redeliver")
+	d := uccComponent(t, c.server(t).URL, "redeliver")
 	startMeeting(t, d)
 	posts := c.wait(t, 2)
 	if len(posts) != 2 || ingress.DeliveryID(uccSpec(), posts[0].Header) != ingress.DeliveryID(uccSpec(), posts[1].Header) {

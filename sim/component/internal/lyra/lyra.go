@@ -3,7 +3,7 @@
 // behaviors that make a microphone follow its room. A Lyra microphone answers one
 // small API: an HTTP JSON status and mute behind the Lyra header key, and mute
 // and the input level (and a wireless pack's battery) over SNMP. The ceiling array
-// and the wireless system are different kinds of device with their own collector,
+// and the wireless system are different kinds of component with their own collector,
 // so each is its own family (sim/component/lyraarc, sim/component/lyrahx) over the one
 // body written here, its models the rows of its own table.
 //
@@ -29,8 +29,8 @@ type Row struct {
 	// Product is the catalog product the row simulates, Model how it names
 	// itself, Firmware the version it ships with.
 	Product, Model, Firmware string
-	// DeviceType and Kind describe it where the console lists it.
-	DeviceType, Kind string
+	// ComponentType and Kind describe it where the console lists it.
+	ComponentType, Kind string
 	// Wireless is a handheld pack and its networked receiver: it transmits
 	// where an array is active, and reports its battery. Every row of a line
 	// is the same kind.
@@ -40,7 +40,7 @@ type Row struct {
 // Summary describes the product where the console lists it.
 func (r Row) Summary() string { return fmt.Sprintf("Lyra %s, %s", r.Model, r.Kind) }
 
-// Line is a family of Lyra microphones: its id, the profile name its devices
+// Line is a family of Lyra microphones: its id, the profile name its components
 // carry, and the rows of its model table.
 type Line struct {
 	Name string
@@ -91,7 +91,7 @@ func stateFor(r Row) map[string]any {
 	}
 }
 
-// baseState is a device of the line's own name (no product chosen): the first
+// baseState is a component of the line's own name (no product chosen): the first
 // row, whole.
 func baseState(r Row) map[string]any {
 	s := map[string]any{
@@ -113,9 +113,9 @@ func baseState(r Row) map[string]any {
 	return s
 }
 
-// rowOf is the row a device is a microphone of: its product's, the line's first
-// for a device of the line's own name.
-func (l Line) rowOf(d spec.Device) Row {
+// rowOf is the row a component is a microphone of: its product's, the line's first
+// for a component of the line's own name.
+func (l Line) rowOf(d spec.Component) Row {
 	if r, ok := spec.Row[Row](d.Model()); ok {
 		return r
 	}
@@ -128,10 +128,10 @@ func (l Line) Spec() spec.Spec {
 	return spec.Spec{
 		Name: l.Name,
 		Identity: spec.Identity{
-			Manufacturer: "Lyra", Model: first.Model, DeviceType: first.DeviceType, Summary: first.Summary(),
+			Manufacturer: "Lyra", Model: first.Model, ComponentType: first.ComponentType, Summary: first.Summary(),
 		},
 		Models: spec.Table(l.Rows, func(r Row) spec.Model {
-			return spec.Model{Product: r.Product, Model: r.Model, DeviceType: r.DeviceType, Summary: r.Summary(), State: stateFor(r)}
+			return spec.Model{Product: r.Product, Model: r.Model, ComponentType: r.ComponentType, Summary: r.Summary(), State: stateFor(r)}
 		}),
 		Interfaces: []wire.Interface{
 			{
@@ -173,7 +173,7 @@ type (
 	}
 )
 
-func (l Line) statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func (l Line) statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	id := httpapi.Identity{
 		Model: spec.String(d, pathModel), Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware), Uptime: spec.Int64(d, pathUptime),
 	}
@@ -196,7 +196,7 @@ func (l Line) routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/mute", Summary: "Mute or unmute the microphone", Example: "{\"mute\": true}\n",
 			Fields: []httpapi.Field{{Path: pathMute, Name: "mute", Kind: httpapi.Switch}},
-			Ack:    func(d spec.Device) any { return muteAck{true, spec.Bool(d, pathMute)} },
+			Ack:    func(d spec.Component) any { return muteAck{true, spec.Bool(d, pathMute)} },
 		}.Route(),
 	}
 }
@@ -208,14 +208,14 @@ func (l Line) ticks() []spec.Tick {
 	out := []spec.Tick{
 		{
 			Name: "call_state", Interval: 15 * time.Second, OnStart: true, Writes: []string{active, pathMute},
-			Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+			Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 				next := behave.MicActivity(micOf(d, active), c.Room, behave.DefaultMic, c.Rand)
 				return []surface.Change{{Path: active, Value: next.Active}, {Path: pathMute, Value: next.Mute}}
 			},
 		},
 		{
 			Name: "level_drift", Interval: 15 * time.Second, Writes: []string{pathLevel},
-			Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+			Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 				return []surface.Change{{Path: pathLevel, Value: behave.MicLevel(micOf(d, active), c.Room, behave.DefaultMic, c.Rand)}}
 			},
 		},
@@ -223,7 +223,7 @@ func (l Line) ticks() []spec.Tick {
 	if l.Rows[0].Wireless {
 		out = append(out, spec.Tick{
 			Name: "battery_drain", Interval: time.Minute, Writes: []string{pathBattery},
-			Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+			Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 				var spans []behave.Span
 				if c.Spans != nil {
 					spans = c.Spans(c.Now.Add(-behave.DefaultBattery.Window), c.Now)
@@ -236,14 +236,14 @@ func (l Line) ticks() []spec.Tick {
 }
 
 // micOf is the microphone as the primitives read it.
-func micOf(d spec.Device, active string) behave.MicState {
+func micOf(d spec.Component, active string) behave.MicState {
 	return behave.MicState{Active: spec.Bool(d, active), Mute: spec.Bool(d, pathMute), LevelDB: spec.Float(d, pathLevel)}
 }
 
 // surfaceOf is the SNMP agent: the MIB-II system group, then the Lyra arc, the
 // microphone at .1 (mute, the input level in dBFS), the wireless link's pack at
 // .2.1 (its battery, which an array does not answer) and identity at .5.
-func (l Line) surfaceOf(d spec.Device) spec.Surface {
+func (l Line) surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

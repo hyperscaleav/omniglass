@@ -77,15 +77,15 @@ func httpAuthFromProfile(a wire.Auth) HTTPAuth {
 }
 
 // defaultAPIKeyHeader is the header consulted when an HTTPAuthHeader
-// device leaves HeaderName empty. Matches the convention used by
+// component leaves HeaderName empty. Matches the convention used by
 // most AV gear that ships an API key (Crestron, QSC, Biamp, etc).
 const defaultAPIKeyHeader = "X-API-Key"
 
 // defaultAPIKeyQuery is the query parameter consulted when an
-// HTTPAuthQuery device leaves QueryName empty.
+// HTTPAuthQuery component leaves QueryName empty.
 const defaultAPIKeyQuery = "apikey"
 
-// checkHTTPAuth enforces the device's HTTPAuth setting against r.
+// checkHTTPAuth enforces the component's HTTPAuth setting against r.
 // Returns true when the request is allowed to proceed; returns false
 // after writing a 401 response when it is not. Callers must stop
 // handling the request when this returns false.
@@ -95,7 +95,7 @@ const defaultAPIKeyQuery = "apikey"
 // constant-time equality so the lab matches the discipline a real
 // implementation would need, but TLS, replay protection, lockouts,
 // and rotation are out of scope.
-func (d *Device) checkHTTPAuth(w http.ResponseWriter, r *http.Request) bool {
+func (d *Component) checkHTTPAuth(w http.ResponseWriter, r *http.Request) bool {
 	switch d.HTTPAuth.Mode {
 	case HTTPAuthNone:
 		return true
@@ -128,7 +128,7 @@ func (d *Device) checkHTTPAuth(w http.ResponseWriter, r *http.Request) bool {
 // bearer token, a query key) of a, writing a 401 and returning false when
 // the request does not carry the credential: the http face's gate, and a
 // websocket face's own (#1034). An unknown mode fails closed.
-func (d *Device) checkStaticAuth(w http.ResponseWriter, r *http.Request, a HTTPAuth) bool {
+func (d *Component) checkStaticAuth(w http.ResponseWriter, r *http.Request, a HTTPAuth) bool {
 	switch a.Mode {
 	case HTTPAuthNone:
 		return true

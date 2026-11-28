@@ -8,11 +8,11 @@ import (
 // pinned is a clock that reads whatever *at holds.
 func pinned(at *time.Time) func() time.Time { return func() time.Time { return *at } }
 
-// An override reads the wall clock through its device's clock (#2754), so a
+// An override reads the wall clock through its component's clock (#2754), so a
 // room's meeting schedule can sit on the hour and a test can pin the hour.
-func TestAnOverridesNowIsItsDevicesClock(t *testing.T) {
+func TestAnOverridesNowIsItsComponentsClock(t *testing.T) {
 	at := time.Date(2026, 11, 26, 10, 7, 30, 0, time.UTC)
-	funcs := behaviorFuncs(newDeviceRand("bar"), pinned(&at))
+	funcs := behaviorFuncs(newComponentRand("bar"), pinned(&at))
 	now := funcs["now"].(func() int64)
 	if got := now(); got != at.Unix() {
 		t.Fatalf("now = %d, want the pinned %d", got, at.Unix())
@@ -22,7 +22,7 @@ func TestAnOverridesNowIsItsDevicesClock(t *testing.T) {
 		t.Fatalf("now after the clock moved = %d, want %d", got, at.Unix())
 	}
 
-	d := newTestDevice(t, "bar", map[string]any{"t": int64(0)})
+	d := newTestComponent(t, "bar", map[string]any{"t": int64(0)})
 	d.SetClock(pinned(&at))
 	if err := d.WritePath("stamp", "t", "{{ now }}"); err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestAnOverridesNowIsItsDevicesClock(t *testing.T) {
 // nextSlot is the next wall-clock boundary of a slot strictly after t: a
 // room booked in 15, 30 or 60 minute slots starts its meetings on them.
 func TestNextSlotIsTheNextWallClockBoundary(t *testing.T) {
-	next := behaviorFuncs(newDeviceRand("bar"), time.Now)["nextSlot"].(func(any, any) (int64, error))
+	next := behaviorFuncs(newComponentRand("bar"), time.Now)["nextSlot"].(func(any, any) (int64, error))
 	at := func(h, m, s int) int64 { return time.Date(2026, 11, 26, h, m, s, 0, time.UTC).Unix() }
 	for _, tc := range []struct {
 		t       int64
@@ -58,12 +58,12 @@ func TestNextSlotIsTheNextWallClockBoundary(t *testing.T) {
 	}
 }
 
-// randInt and chance draw from the device's own source (#2754): inclusive
-// bounds, the probability honoured, and the same device drawing the same
+// randInt and chance draw from the component's own source (#2754): inclusive
+// bounds, the probability honoured, and the same component drawing the same
 // sequence on every run.
-func TestRandIntAndChanceDrawFromTheDevicesSource(t *testing.T) {
+func TestRandIntAndChanceDrawFromTheComponentsSource(t *testing.T) {
 	draw := func(id string) ([]int64, int) {
-		f := behaviorFuncs(newDeviceRand(id), time.Now)
+		f := behaviorFuncs(newComponentRand(id), time.Now)
 		randInt := f["randInt"].(func(any, any) (int64, error))
 		chance := f["chance"].(func(float64) bool)
 		var ints []int64
@@ -100,7 +100,7 @@ func TestRandIntAndChanceDrawFromTheDevicesSource(t *testing.T) {
 			t.Fatal("the same device drew a different sequence")
 		}
 	}
-	f := behaviorFuncs(newDeviceRand("bar"), time.Now)
+	f := behaviorFuncs(newComponentRand("bar"), time.Now)
 	chance := f["chance"].(func(float64) bool)
 	for range 100 {
 		if chance(0) || !chance(1) {

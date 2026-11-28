@@ -1,4 +1,4 @@
-// Package wire is the vocabulary a Go device family declares its faces in
+// Package wire is the vocabulary a Go component family declares its faces in
 // (#2837): its interfaces (protocol, port, TLS, auth, the framing of a line
 // protocol), the subjects a persistent session may subscribe to, the webhook it
 // subscribes, and the listing of routes and commands the console shows. The
@@ -13,7 +13,7 @@ import (
 
 // WebhookSubscribe names the route a simulated service's admin would call to
 // point its webhooks at a receiver: a POST taking a JSON body of url, scheme
-// and secret. The simulator calls it for a device whose component holds a
+// and secret. The simulator calls it for a component whose component holds a
 // webhook endpoint (ADR-1370), so its posts flow from the start.
 type WebhookSubscribe struct {
 	Subscribe string
@@ -36,7 +36,7 @@ type Doc struct {
 	Tags        []string
 }
 
-// Interface defines a protocol surface on a device.
+// Interface defines a protocol surface on a component.
 //
 // Persistent flips an SSH or Telnet interface from one-shot exec mode
 // into a hot-socket shell loop that holds the connection open across
@@ -63,7 +63,7 @@ type Interface struct {
 	// from the face's start (#1035); zero is a year. Only on a face with tls.
 	TLSValidityDays int
 	// LossPct is the share of datagrams a udp face drops, in percent, each
-	// way (#1037): seeded from the device and the face, so a run's losses
+	// way (#1037): seeded from the component and the face, so a run's losses
 	// repeat, and a loss test needs no NET_ADMIN. Only on a udp face.
 	LossPct int
 	Doc     Doc
@@ -164,23 +164,23 @@ type SessionLimits struct {
 	// throttles on-change fanout per (session, subject). Default 50.
 	PublishMinIntervalMs int
 
-	// MaxSessionsPerDevice bounds how many concurrent sessions a single
-	// device's listener will hold open. Default 16.
-	MaxSessionsPerDevice int
+	// MaxSessionsPerComponent bounds how many concurrent sessions a single
+	// component's listener will hold open. Default 16.
+	MaxSessionsPerComponent int
 
 	// OutBuffer is the per-session push-line buffer depth. On overflow
 	// the session is closed with a buffer-overrun error rather than
-	// blocking the device's mutator. Default 256.
+	// blocking the component's mutator. Default 256.
 	OutBuffer int
 }
 
 // SessionLimitsDefaults are applied wherever SessionLimits has zero
 // values, so a profile that omits limits still gets sensible bounds.
 var SessionLimitsDefaults = SessionLimits{
-	MaxSubsPerSession:    64,
-	PublishMinIntervalMs: 50,
-	MaxSessionsPerDevice: 16,
-	OutBuffer:            256,
+	MaxSubsPerSession:       64,
+	PublishMinIntervalMs:    50,
+	MaxSessionsPerComponent: 16,
+	OutBuffer:               256,
 }
 
 // WithDefaults returns a copy of l with zero fields filled in from
@@ -194,8 +194,8 @@ func (l SessionLimits) WithDefaults() SessionLimits {
 	if out.PublishMinIntervalMs == 0 {
 		out.PublishMinIntervalMs = SessionLimitsDefaults.PublishMinIntervalMs
 	}
-	if out.MaxSessionsPerDevice == 0 {
-		out.MaxSessionsPerDevice = SessionLimitsDefaults.MaxSessionsPerDevice
+	if out.MaxSessionsPerComponent == 0 {
+		out.MaxSessionsPerComponent = SessionLimitsDefaults.MaxSessionsPerComponent
 	}
 	if out.OutBuffer == 0 {
 		out.OutBuffer = SessionLimitsDefaults.OutBuffer
@@ -220,9 +220,9 @@ func (l SessionLimits) WithDefaults() SessionLimits {
 //   - APIKey is the expected value for header auth.
 //   - Header is the request header name for header auth (default "X-API-Key").
 //   - Realm is the value sent in WWW-Authenticate for basic challenges
-//     (default: the device hostname).
+//     (default: the component hostname).
 //   - PublicPaths exempts specific request paths from the gate. Useful
-//     for a header-auth device that needs to expose an unauthenticated
+//     for a header-auth component that needs to expose an unauthenticated
 //     landing page so the user can paste their token before calling
 //     the gated API endpoints.
 //
@@ -300,8 +300,8 @@ type Route struct {
 	// Sets are the quick sets the route declares: each state path it writes
 	// from one body field, to one of a fixed list of values.
 	Sets []Set
-	// Visibility marks a route as part of the device's advertised public API
-	// surface ("" or "public") or as a private route the device's own web UI
+	// Visibility marks a route as part of the component's advertised public API
+	// surface ("" or "public") or as a private route the component's own web UI
 	// calls internally ("private"). It is console metadata only; dispatch
 	// never consults it.
 	Visibility string
@@ -319,7 +319,7 @@ type Command struct {
 }
 
 // ValidateInterfaces refuses what the simulator cannot serve faithfully: a
-// device has one SSH, one Telnet and one SNMP listener, so a second interface
+// component has one SSH, one Telnet and one SNMP listener, so a second interface
 // of any of them would silently go unserved, and a setting on a face that does
 // not take it.
 func ValidateInterfaces(ifaces []Interface) error {

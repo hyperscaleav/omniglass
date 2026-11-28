@@ -6,21 +6,21 @@ import (
 	"time"
 )
 
-// newTestDevice constructs a Device with state seeded from defaults.
+// newTestComponent constructs a Component with state seeded from defaults.
 // Behaviors mutate this state via the same applyMutations pipeline
 // routes use, so test setup mirrors a real simulator load.
-func newTestDevice(t *testing.T, deviceID string, state map[string]any) *Device {
+func newTestComponent(t *testing.T, componentID string, state map[string]any) *Component {
 	t.Helper()
 	if state == nil {
 		state = map[string]any{}
 	}
-	return NewDevice(deviceID, deviceID+".lab", net.IPv4(127, 0, 0, 1), "test-profile", 1, state)
+	return NewComponent(componentID, componentID+".lab", net.IPv4(127, 0, 0, 1), "test-profile", 1, state)
 }
 
-// TestStopBehaviors_IdempotentWithoutStart calling stop on a device
+// TestStopBehaviors_IdempotentWithoutStart calling stop on a component
 // that never started behaviors must not block or panic.
 func TestStopBehaviors_IdempotentWithoutStart(t *testing.T) {
-	d := newTestDevice(t, "d-1", nil)
+	d := newTestComponent(t, "d-1", nil)
 	// Never call Start; Stop should be a no-op.
 	done := make(chan struct{})
 	go func() {

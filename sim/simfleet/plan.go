@@ -1,7 +1,7 @@
-// Package simfleet decides where a simulated device lives and how the
+// Package simfleet decides where a simulated component lives and how the
 // collector reaches it: a loopback address from the simulated block, and an
 // endpoint (a driver attach where the seed knows the driver's inputs, else a
-// reachability probe on a port the device serves). The dev seed plans the
+// reachability probe on a port the component serves). The dev seed plans the
 // seeded fleet with it, and the console's add-a-device route plans one more.
 // Pure: the catalog and the addresses in use come in, the plan goes out.
 package simfleet
@@ -75,9 +75,9 @@ var AttachSecret = map[string]string{
 	"kestrel-ws": KestrelLoginSecret,
 }
 
-// Control is the driver of a device's second face, keyed by the driver its
+// Control is the driver of a component's second face, keyed by the driver its
 // product names, for a component a standard asks it of (Component.Control):
-// the face that answers on another port of the same device, another
+// the face that answers on another port of the same component, another
 // protocol beside the one its product's driver speaks. The Boreal display's
 // SNMP agent only reads it, and its web admin switches it (#2649); the
 // Kestrel bar's https API is joined by the control socket its touch panel
@@ -110,11 +110,11 @@ func FreeAddress(used map[string]bool) (string, bool) {
 	return "", false
 }
 
-// Component is a component that may become a simulated device.
+// Component is a component that may become a simulated component.
 type Component struct {
 	ID      string
 	Product string
-	// Control asks for the device's control face as well, where its driver
+	// Control asks for the component's control face as well, where its driver
 	// has one (Control).
 	Control bool
 }
@@ -128,8 +128,8 @@ type Endpoint struct {
 	Target    string
 }
 
-// Device is a planned simulated device.
-type Device struct {
+// PlannedComponent is a planned simulated component.
+type PlannedComponent struct {
 	ComponentID string
 	Address     string
 	Endpoints   []Endpoint
@@ -150,8 +150,8 @@ type Catalog struct {
 // order; a component whose product no profile simulates is skipped. An
 // address in used (one an existing endpoint already targets) is never handed
 // out: each component takes the lowest free one, so a deletion or a
-// component gaining a product later cannot put two devices on one address.
-func Plan(comps []Component, used map[string]bool, cat Catalog) ([]Device, error) {
+// component gaining a product later cannot put two components on one address.
+func Plan(comps []Component, used map[string]bool, cat Catalog) ([]PlannedComponent, error) {
 	sorted := append([]Component(nil), comps...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
 	shift := sim.PrivilegedPortShift(cat.PortOffset)
@@ -163,7 +163,7 @@ func Plan(comps []Component, used map[string]bool, cat Catalog) ([]Device, error
 		taken[a] = true
 	}
 	next := 0
-	var out []Device
+	var out []PlannedComponent
 	for _, c := range sorted {
 		prof, ok := cat.ProfileFor(c.Product)
 		if !ok {
@@ -177,7 +177,7 @@ func Plan(comps []Component, used map[string]bool, cat Catalog) ([]Device, error
 		}
 		addr := Address(next)
 		taken[addr] = true
-		dev := Device{ComponentID: c.ID, Address: addr}
+		dev := PlannedComponent{ComponentID: c.ID, Address: addr}
 		driver := cat.DriverOf(c.Product)
 		inputs, known := Attach[driver]
 		if known && (cat.Attachable == nil || cat.Attachable(driver)) {
@@ -194,7 +194,7 @@ func Plan(comps []Component, used map[string]bool, cat Catalog) ([]Device, error
 }
 
 // Attach is the inputs supplied for each driver attached to a simulated
-// device, keyed by driver name. A driver that gains a spec joins here; until
+// component, keyed by driver name. A driver that gains a spec joins here; until
 // then its products get a probe (the dev seed's test fails for a spec'd
 // driver with simulated products that is missing).
 var Attach = map[string]func(addr string, shift func(int) int) map[string]string{
@@ -258,20 +258,20 @@ var Attach = map[string]func(addr string, shift func(int) int) map[string]string
 	},
 }
 
-// kestrelAttach is a Kestrel https driver's inputs: the device's API on 443
+// kestrelAttach is a Kestrel https driver's inputs: the component's API on 443
 // (shifted where the simulator lifts it), its key pinned on first use, and
 // the simulated login.
 func kestrelAttach(addr string, shift func(int) int) map[string]string {
 	return map[string]string{"host": addr, "port": strconv.Itoa(shift(443)), "login": KestrelLoginSecret}
 }
 
-// nvpAttach is a Newtron NVP driver's inputs: the device's line protocol on
+// nvpAttach is a Newtron NVP driver's inputs: the component's line protocol on
 // 51325, the spec's default, which needs no privilege and no secret.
 func nvpAttach(addr string, _ func(int) int) map[string]string {
 	return map[string]string{"host": addr}
 }
 
-// snmpAttach is an snmp driver's inputs: the device's agent on 161 (shifted
+// snmpAttach is an snmp driver's inputs: the component's agent on 161 (shifted
 // where the simulator lifts it) and the community secret.
 func snmpAttach(addr string, shift func(int) int) map[string]string {
 	return map[string]string{"host": addr, "port": strconv.Itoa(shift(161)), "community": CommunitySecret}

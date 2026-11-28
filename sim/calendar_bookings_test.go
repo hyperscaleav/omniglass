@@ -16,7 +16,7 @@ import (
 
 // The scheduling side reads the lab calendar's booked entries (#2765): the
 // booking service, the scheduling service and the slate panel say what the
-// calendar says of a room, at every instant, on the device's clock. A no-show
+// calendar says of a room, at every instant, on the component's clock. A no-show
 // reads booked, a walk-in reads free, on every one of them.
 
 var bookingRoom = calendar.Room{Site: "hq", Building: "tower", Room: "r101"}
@@ -138,15 +138,15 @@ func TestRoomBookingsWithNoCalendarReadFree(t *testing.T) {
 }
 
 // bookingEngine is an engine over the shipped catalog and the test calendar,
-// holding one device of the profile in the room, its clock pinned, with the
-// world of two rooms and (when service) the device covering both.
-func bookingEngine(t *testing.T, cal *calendar.Calendar, profileName string, service bool, at *time.Time) *Device {
+// holding one component of the profile in the room, its clock pinned, with the
+// world of two rooms and (when service) the component covering both.
+func bookingEngine(t *testing.T, cal *calendar.Calendar, profileName string, service bool, at *time.Time) *Component {
 	t.Helper()
 	return bookingEngineIn(t, cal, profileName, service, !service, at)
 }
 
-// bookingEngineIn is bookingEngine with the choice of placing the device in a room.
-func bookingEngineIn(t *testing.T, cal *calendar.Calendar, profileName string, service, placed bool, at *time.Time) *Device {
+// bookingEngineIn is bookingEngine with the choice of placing the component in a room.
+func bookingEngineIn(t *testing.T, cal *calendar.Calendar, profileName string, service, placed bool, at *time.Time) *Component {
 	t.Helper()
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
@@ -159,14 +159,14 @@ func bookingEngineIn(t *testing.T, cal *calendar.Calendar, profileName string, s
 			{System: "sys-101", Site: "hq", Building: "tower", Room: "r101", Label: "Curie"}, {System: "sys-102", Site: "hq", Building: "tower", Room: "r102", Label: "Hopper"}}}}
 	}
 	e.SetWorld(w)
-	snap := DeviceSnapshot{DeviceID: "svc-1", Hostname: "svc-1", LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, profileName), Product: profileName, Version: 1}
+	snap := ComponentSnapshot{ComponentID: "svc-1", Hostname: "svc-1", LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, profileName), Product: profileName, Version: 1}
 	if placed {
 		snap.SiteCode, snap.Building, snap.Room = "hq", "tower", "r101"
 	}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.StopBehaviors()
 	d.SetClock(pinned(at))
 	return d

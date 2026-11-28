@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// StartTelnet binds a plain-TCP telnet server on the device's loopback
+// StartTelnet binds a plain-TCP telnet server on the component's loopback
 // IP:port.
 //
 // Default posture is strict: a client must enter the configured
@@ -27,14 +27,14 @@ import (
 //
 // After login, reads lines and dispatches through Device.RunCommand.
 // `exit` / `quit` / EOF close the session.
-func (d *Device) StartTelnet(port int, defaultUser, defaultPassword string, permissive bool) error {
+func (d *Component) StartTelnet(port int, defaultUser, defaultPassword string, permissive bool) error {
 	_, err := d.startTelnet(port, defaultUser, defaultPassword, permissive)
 	return err
 }
 
 // startTelnet binds and serves the telnet listener and returns the address
 // it bound.
-func (d *Device) startTelnet(port int, defaultUser, defaultPassword string, permissive bool) (net.Addr, error) {
+func (d *Component) startTelnet(port int, defaultUser, defaultPassword string, permissive bool) (net.Addr, error) {
 	addr := fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port)
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -74,23 +74,23 @@ func (d *Device) startTelnet(port int, defaultUser, defaultPassword string, perm
 
 // TelnetLogins counts the logins the telnet face was sent (a username and a
 // password), right or wrong: a test reads how often a credential was tried.
-func (d *Device) TelnetLogins() int64 { return d.telnetLogins.Load() }
+func (d *Component) TelnetLogins() int64 { return d.telnetLogins.Load() }
 
 // SetTelnetSilentReject makes the telnet login hang up on a wrong password
-// without writing "auth rejected", as some devices do (#1056).
-func (d *Device) SetTelnetSilentReject(silent bool) { d.telnetSilentReject.Store(silent) }
+// without writing "auth rejected", as some components do (#1056).
+func (d *Component) SetTelnetSilentReject(silent bool) { d.telnetSilentReject.Store(silent) }
 
 // StopTelnet closes the telnet listener and every connection it accepted.
-func (d *Device) StopTelnet() {
+func (d *Component) StopTelnet() {
 	if d.telnetListener != nil {
 		d.telnetListener.Close()
 	}
 }
 
 // serveTelnetConn runs one telnet session: option negotiation → banner →
-// login → password → command loop. Uses the device's RunCommand for
+// login → password → command loop. Uses the component's RunCommand for
 // dispatch (same machinery as SSH). The prompt is always `<hostname>> `.
-func (d *Device) serveTelnetConn(conn net.Conn, defaultUser, defaultPassword string, permissive bool, port int) {
+func (d *Component) serveTelnetConn(conn net.Conn, defaultUser, defaultPassword string, permissive bool, port int) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
 
@@ -137,7 +137,7 @@ func (d *Device) serveTelnetConn(conn net.Conn, defaultUser, defaultPassword str
 		// A wrong password is one refused request; a right one is not a
 		// request at all, only the way in to them.
 		d.observe.begin(obsTelnet, face).end(OutcomeRefused)
-		// A silent device hangs up on a wrong password without a word, the
+		// A silent component hangs up on a wrong password without a word, the
 		// case a driver's terminal rule cannot match (#1056).
 		if !d.telnetSilentReject.Load() {
 			_, _ = io.WriteString(w, "auth rejected\r\n")
@@ -199,16 +199,16 @@ func (d *Device) serveTelnetConn(conn net.Conn, defaultUser, defaultPassword str
 		tok.end(outcomeForLine(status))
 		if d.Logger != nil {
 			d.Logger(RequestLog{
-				DeviceID:   d.DeviceID,
-				Hostname:   d.Hostname,
-				Protocol:   "telnet",
-				Port:       port,
-				Method:     "EXEC",
-				Path:       cmd,
-				Remote:     remote,
-				LocalAddr:  fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port),
-				Status:     status,
-				DurationMs: elapsed.Milliseconds(),
+				ComponentID: d.ComponentID,
+				Hostname:    d.Hostname,
+				Protocol:    "telnet",
+				Port:        port,
+				Method:      "EXEC",
+				Path:        cmd,
+				Remote:      remote,
+				LocalAddr:   fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port),
+				Status:      status,
+				DurationMs:  elapsed.Milliseconds(),
 			})
 		}
 	}

@@ -1,4 +1,4 @@
-// Package newtronpanel is the Newtron Panel 7 touch panel (#2833), a Go device
+// Package newtronpanel is the Newtron Panel 7 touch panel (#2833), a Go component
 // family of one model: the wall-mounted room interface that starts meetings,
 // selects sources and shows what the room is doing. Its faces are the web admin
 // behind a form sign-in (an HTML dashboard and a JSON API), an SSH shell, the
@@ -30,7 +30,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "newtron-panel"
 
 // Row is one model of the touch panel line.
@@ -55,7 +55,7 @@ var Rows = []Row{
 	{Product: "newtron-panel-7", Model: "Panel 7", Inches: 7, Firmware: "4.1.2", ConfigVersion: "rcfg-2026.05-7f3a"},
 }
 
-// base is the row a device of the family's own name (no product chosen) reads as.
+// base is the row a component of the family's own name (no product chosen) reads as.
 func base() Row { return Rows[0] }
 
 // The state paths of the panel.
@@ -90,7 +90,7 @@ func stateFor(r Row) map[string]any {
 	return map[string]any{
 		"status": map[string]any{
 			// The anchor of the uptime a read computes; 0 is unset, and the engine
-			// seeds it to the device's start.
+			// seeds it to the component's start.
 			"device": map[string]any{"boot_epoch": 0},
 			"panel": map[string]any{
 				"brightness": 85, "occupancy": false,
@@ -121,7 +121,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Newtron", Model: "Panel", DeviceType: "touchpanel",
+			Manufacturer: "Newtron", Model: "Panel", ComponentType: "touchpanel",
 			Summary: "Newtron Panel touchpanel",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -147,7 +147,7 @@ func Spec() spec.Spec {
 			{
 				Name: faceShell, Protocol: "ssh", Port: 22, Doc: wire.Doc{Summary: "SSH diagnostic CLI (persistent session)"}, Auth: password,
 				Persistent: true, LineEnding: "\r\n", Welcome: fmt.Sprintf("Newtron %s CLI ready.", b.Model),
-				Limits: wire.SessionLimits{MaxSessionsPerDevice: 16, OutBuffer: 256},
+				Limits: wire.SessionLimits{MaxSessionsPerComponent: 16, OutBuffer: 256},
 			},
 			{
 				Name: faceNVP, Protocol: "tcp", Port: 51325, Persistent: true, LineEnding: "\r\n",
@@ -155,7 +155,7 @@ func Spec() spec.Spec {
 			},
 			{
 				// The same line protocol behind a real TLS handshake. The panel
-				// self-signs: its key is derived from the device's id, so a pinned
+				// self-signs: its key is derived from the component's id, so a pinned
 				// endpoint stays pinned across a simulator restart.
 				Name: faceTLS, Protocol: "tcp", Port: 51326, TLS: true, TLSValidityDays: 397, Persistent: true, LineEnding: "\r\n",
 				Doc: wire.Doc{Summary: "NVP line protocol over TLS, the panel's own self-signed certificate"},
@@ -200,7 +200,7 @@ func roomMeeting() spec.Tick {
 	return spec.Tick{
 		Name: "room_meeting", Interval: bind.Seconds(30), OnStart: true,
 		Writes: []string{pathAwake, pathPage},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			next := behave.PanelFollowsRoom(behave.PanelState{Awake: spec.Bool(d, pathAwake), Page: spec.String(d, pathPage)}, c.Room, behave.DefaultPanel)
 			return []surface.Change{{Path: pathAwake, Value: next.Awake}, {Path: pathPage, Value: next.Page}}
 		},
@@ -217,7 +217,7 @@ type statusDoc struct {
 	Page       string  `json:"page"`
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	id := httpapi.Identity{Model: spec.String(d, pathModel), Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware), Uptime: spec.Int64(d, pathUptime)}
 	panel := statusDoc{spec.Float(d, pathBrightness), spec.Bool(d, pathOccupancy), spec.Bool(d, pathAwake), spec.String(d, pathPage)}
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Status(id, httpapi.UptimeFirst, httpapi.Block("panel", panel))}
@@ -240,16 +240,16 @@ type (
 	}
 )
 
-func sceneOf(d spec.Device) any { return sceneAck{true, spec.String(d, pathScene)} }
+func sceneOf(d spec.Component) any { return sceneAck{true, spec.String(d, pathScene)} }
 
 // reboot clears the uptime and puts the panel state back; a factory reset
 // extends to every volatile status path with a default. The shell's two verbs
 // and the web API's two routes share these lists, so they never drift.
-func rebootChanges(d spec.Device) []surface.Change {
+func rebootChanges(d spec.Component) []surface.Change {
 	return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}, httpapi.Reset(d, pathBrightness, pathOccupancy)...)
 }
 
-func factoryResetChanges(d spec.Device) []surface.Change {
+func factoryResetChanges(d spec.Component) []surface.Change {
 	return append(rebootChanges(d), httpapi.Reset(d, pathScene, pathSource)...)
 }
 
@@ -271,7 +271,7 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/diagnostics/log", Summary: "Write a line to the panel's diagnostics log", Example: "{\"line\": \"WARN backlight driver reset\"}\n",
 			Fields: []httpapi.Field{{Path: pathLog, Name: "line", Kind: httpapi.Text, Pattern: `^[^\r\n]{1,200}$`}},
-			Ack:    func(spec.Device) any { return okAck{true} },
+			Ack:    func(spec.Component) any { return okAck{true} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/panel/brightness", Summary: "Set panel backlight brightness (0-100)", Example: "{\"brightness\": 85}\n",
@@ -294,27 +294,27 @@ func commands() []spec.Command {
 	return []spec.Command{
 		{Match: "show status", Summary: "Panel status overview", Face: faceShell, Handle: showStatus},
 		{Match: "show room", Summary: "Current room scene and source", Face: faceShell, Handle: showRoom},
-		{Match: "reboot", Summary: "Reboot panel", Face: faceShell, Handle: func(d spec.Device) string { return run(d, rebootChanges(d)) }},
-		{Match: "factory-reset", Summary: "Factory reset panel", Face: faceShell, Handle: func(d spec.Device) string { return run(d, factoryResetChanges(d)) }},
+		{Match: "reboot", Summary: "Reboot panel", Face: faceShell, Handle: func(d spec.Component) string { return run(d, rebootChanges(d)) }},
+		{Match: "factory-reset", Summary: "Factory reset panel", Face: faceShell, Handle: func(d spec.Component) string { return run(d, factoryResetChanges(d)) }},
 	}
 }
 
 // run applies a verb's changes as one and answers OK.
-func run(d spec.Device, changes []surface.Change) string {
+func run(d spec.Component, changes []surface.Change) string {
 	if err := d.WriteMany(changes...); err != nil {
 		return "ERR " + err.Error() + "\n"
 	}
 	return "OK\n"
 }
 
-func showStatus(d spec.Device) string {
+func showStatus(d spec.Component) string {
 	return fmt.Sprintf("hostname      : %s\nmodel         : %s\nfirmware      : %s\nserial        : %s\nuptime (s)    : %d\n"+
 		"brightness    : %s%%\noccupancy     : %s\nawake         : %s\npage          : %s\n",
 		d.Hostname(), spec.String(d, pathModel), spec.String(d, pathFirmware), spec.String(d, pathSerial), spec.Int64(d, pathUptime),
 		spec.String(d, pathBrightness), spec.String(d, pathOccupancy), spec.String(d, pathAwake), spec.String(d, pathPage))
 }
 
-func showRoom(d spec.Device) string {
+func showRoom(d spec.Component) string {
 	return fmt.Sprintf("scene     : %s\nsource    : %s\noccupancy : %s\n", spec.String(d, pathScene), spec.String(d, pathSource), spec.String(d, pathOccupancy))
 }
 
@@ -323,7 +323,7 @@ func showRoom(d spec.Device) string {
 // others the input alone), and the SNMP system group. The agent is deliberately
 // dead beside it: ICMP and the system group answer, nothing of the enterprise
 // arc does.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

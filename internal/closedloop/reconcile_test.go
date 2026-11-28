@@ -27,7 +27,7 @@ func sent(tr string, connections, n int64) collection.TallyCounters {
 }
 
 func simRead(at time.Time, rows ...collection.SimProtocolObservation) collection.SimObservation {
-	return collection.SimObservation{Outpost: "edge", At: at, Started: simStarted, FleetGeneration: 1, Devices: 3, Protocols: rows}
+	return collection.SimObservation{Outpost: "edge", At: at, Started: simStarted, FleetGeneration: 1, Components: 3, Protocols: rows}
 }
 
 // balanced is a two-minute window in which every hop carried everything:

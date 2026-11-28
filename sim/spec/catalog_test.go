@@ -37,7 +37,7 @@ func TestCatalogResolvesAProductToTheFamilyThatClaimsIt(t *testing.T) {
 		if got, ok := spec.Row[spectest.Row](r.Model); !ok || got != row {
 			t.Errorf("%s row = %+v (ok=%v), want %+v", row.Product, got, ok, row)
 		}
-		if r.Identity.Manufacturer != "Testfamily" || !strings.HasPrefix(r.Identity.Model, "Display ") || r.Identity.DeviceType != "display" {
+		if r.Identity.Manufacturer != "Testfamily" || !strings.HasPrefix(r.Identity.Model, "Display ") || r.Identity.ComponentType != "display" {
 			t.Errorf("%s identity = %+v: the model's overrides the family's, which fills the rest", row.Product, r.Identity)
 		}
 		if !reflect.DeepEqual(r.Definition.Products(), []string{"tf-display-55", "tf-display-65"}) {
@@ -67,7 +67,7 @@ func TestCatalogRefusesWhatItCouldNotServeFaithfully(t *testing.T) {
 		"routes with no http face": {func(s *spec.Spec) { s.Interfaces = nil }, "no http interface"},
 		"a route listed twice":     {func(s *spec.Spec) { s.HTTP = append(s.HTTP, s.HTTP[0]) }, "route \"GET /api/info\" twice"},
 		"a tick with no interval": {func(s *spec.Spec) {
-			s.Ticks = []spec.Tick{{Name: "t", Run: func(spec.Device, spec.TickContext) []surface.Change { return nil }}}
+			s.Ticks = []spec.Tick{{Name: "t", Run: func(spec.Component, spec.TickContext) []surface.Change { return nil }}}
 		}, "no interval"},
 		"a command listed twice":     {func(s *spec.Spec) { s.Commands = append(s.Commands, s.Commands[0]) }, "twice"},
 		"a command under no face":    {func(s *spec.Spec) { s.Commands[0].Face = "nowhere" }, "no line interface"},
@@ -138,7 +138,7 @@ func TestTableKeepsEachRowBesideItsModel(t *testing.T) {
 func TestAFamilyOfOneIsNamedForItsProduct(t *testing.T) {
 	one := spec.Spec{
 		Name:     "solo-box",
-		Identity: spec.Identity{Manufacturer: "Acme", Model: "Box", DeviceType: "box"},
+		Identity: spec.Identity{Manufacturer: "Acme", Model: "Box", ComponentType: "box"},
 		Models: []spec.Model{{Product: "solo-box", Model: "Box 1", Summary: "the only one",
 			State: map[string]any{"configuration": map[string]any{"device": map[string]any{"model": "Box 1"}}}}},
 	}
@@ -162,7 +162,7 @@ func TestAFamilyOfOneIsNamedForItsProduct(t *testing.T) {
 // A push face a family declares must have a body and a cadence a sender of record
 // would keep.
 func TestAFamilyPushFaceNeedsABodyAndACadence(t *testing.T) {
-	body := func(spec.Device, string) ([]byte, error) { return []byte("{}"), nil }
+	body := func(spec.Component, string) ([]byte, error) { return []byte("{}"), nil }
 	base := spec.Spec{Name: "pusher", Models: []spec.Model{{Product: "pusher-1"}}}
 	for name, face := range map[string]*spec.PushFace{
 		"no body": {Every: 30 * time.Second}, "too fast": {Every: time.Millisecond, Body: body},
