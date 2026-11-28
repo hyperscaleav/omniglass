@@ -109,11 +109,12 @@ shots:
       - click: 'aside[data-blade] button[aria-label=Expand]'
       - wait: { selector: '[data-testid=alarm-strip]' }
         focus: here
-        expect: ["Why", "Reachability lost", "hq-mr86-1-main-display-1", "impairs"]
+        expect: ["Why", "Reachability lost", "main-display-1", "impairs"]
         zoom: 1.4
         hold: 1600
       # Beat 4: the display the alarm names, its outage at the top of its page.
-      - click: '[data-testid=alarm-strip] button:text-is("hq-mr86-1-main-display-1")'
+      # Whichever room lists first, its alarm names that room's main display.
+      - click: '[data-testid=alarm-strip] button:has-text("-main-display-1") >> nth=0'
         hold: 300
       - click: 'aside[data-blade] button[aria-label=Expand]'
         focus: out
@@ -372,13 +373,13 @@ shots:
         expect: ["Regional Office 06"]
         zoom: 1.5
         hold: 1000
-      # 3. One site opens: a regional office, its building, its floors.
+      # 3. One site opens: a regional office, its building, its floors. A site
+      # of one building is one row in the outline ("Regional Office 04 /
+      # Regional 04 Main"), so its floors open beneath it.
       - click: '[role=treeitem][aria-level="1"]:has(:text-is("Regional Office 04")) svg >> nth=0'
         hold: 300
-      - click: '[role=treeitem][aria-level="2"]:has(:text-is("Regional 04 Main")) svg >> nth=0'
-        hold: 300
-      - wait: { selector: '[role=treeitem][aria-level="3"]' }
-        focus: '[role=treeitem][aria-level="2"]:has(:text-is("Regional 04 Main"))'
+      - wait: { selector: '[role=treeitem][aria-level="2"]:has(:text-is("Regional 04 Main 1"))' }
+        focus: '[role=treeitem][aria-level="1"]:has(:text-is("Regional 04 Main"))'
         expect: ["Regional 04 Main"]
         zoom: 1.6
         hold: 1400
