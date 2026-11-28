@@ -177,7 +177,7 @@ func (d *Component) stopAnimator() {
 	}
 }
 
-// goComponent is the component as a family's handler sees it (spec.Device).
+// goComponent is the component as a family's handler sees it (spec.Component).
 type goComponent struct{ d *Component }
 
 func (g goComponent) ComponentID() string { return g.d.ComponentID }

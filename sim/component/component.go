@@ -1,4 +1,4 @@
-// Package component is the registry of the simulator's Go device families
+// Package component is the registry of the simulator's Go component families
 // (#2829). A family is a package under sim/component/<family> that exports
 // `func Spec() spec.Spec`: one wire API, its models as a typed table. The list
 // of them is generated (families_gen.go, by `make gen`: cmd/familygen scans
@@ -6,7 +6,7 @@
 //
 // Catalog is what the simulator and its consumers read: every family, a
 // product resolving to the family that claims it. There is no other kind of
-// device (#2837): nothing is read from a file.
+// component (#2837): nothing is read from a file.
 package component
 
 import (
@@ -15,7 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
-// Families is every Go device family, as generated.
+// Families is every Go component family, as generated.
 func Families() []spec.Spec { return families() }
 
 // Dirs is the directory of each family under sim/component, in the order Families

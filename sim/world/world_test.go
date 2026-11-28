@@ -250,7 +250,7 @@ func TestAWorldCarriesTheRoomPhaseTimingKnobs(t *testing.T) {
 // The rename of the simulator's own words to component moved no key of the
 // world file or of the lists the outpost and server exchange: a room still
 // carries "devices" (#2860).
-func TestARoomKeepsItsDevicesWireKey(t *testing.T) {
+func TestARoomKeepsItsComponentsWireKey(t *testing.T) {
 	b, err := json.Marshal(Room{Components: []Component{{Name: "a"}}})
 	if err != nil {
 		t.Fatal(err)

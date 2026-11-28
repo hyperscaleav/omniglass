@@ -13,7 +13,7 @@ import (
 
 // behaviorFuncs returns the FuncMap behaviors get parsed against. It
 // extends the package-wide templateFuncs (used by route mutations) with
-// math and pseudo-random helpers that close over a per-device, mutex-
+// math and pseudo-random helpers that close over a per-component, mutex-
 // protected *rand.Rand seeded from the component id, so behaviors fire
 // deterministically across runs and don't tick in unison across the
 // fleet.

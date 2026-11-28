@@ -286,7 +286,7 @@ func TestRoomPhaseRecordingStaysPendingForTheTail(t *testing.T) {
 	}
 }
 
-// The two readings every room device shared before the phase, now the phase's
+// The two readings every room component shared before the phase, now the phase's
 // own: a held meeting of half an hour or more shares through its middle third,
 // and a room is in use from the wake lead before a booked meeting someone
 // attends (at a walk-in's start) to the cooldown tail after it.

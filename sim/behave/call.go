@@ -24,7 +24,7 @@ const (
 	EventLeave CallEvent = "leave"
 )
 
-// CallState is a conferencing device's call and the bookkeeping behind it.
+// CallState is a conferencing component's call and the bookkeeping behind it.
 type CallState struct {
 	Active       bool
 	ID           string
@@ -52,7 +52,7 @@ type CallState struct {
 	DialTicks, DialLength int
 	CallSeq               int
 
-	// The device's own schedule, for a room with no calendar.
+	// The component's own schedule, for a room with no calendar.
 	Plan                     bool
 	Slot                     int
 	Boundary, StartAt, EndAt int64
@@ -60,7 +60,7 @@ type CallState struct {
 	Booked                   bool
 }
 
-// CallParams are a conferencing device's call rules.
+// CallParams are a conferencing component's call rules.
 type CallParams struct {
 	// Churn is the chance a tick moves someone in or out of a call; both
 	// directions are possible between 1 and the head count wanted, and
@@ -72,8 +72,8 @@ type CallParams struct {
 	DialEnds bool
 	// ClearIDOnEnd empties the call's identity when it ends (else it is held).
 	ClearIDOnEnd bool
-	// Standalone, when set, is the device's own schedule for a room with no
-	// calendar, and makes the calendar a latch (Cal). Nil is a device that
+	// Standalone, when set, is the component's own schedule for a room with no
+	// calendar, and makes the calendar a latch (Cal). Nil is a component that
 	// reads the calendar alone.
 	Standalone *StandaloneParams
 }
@@ -101,11 +101,11 @@ type StandaloneParams struct {
 	// StartMin and StartMax bound the minutes a booked call starts from its
 	// boundary; EndEarlyMax the most minutes it ends before the slot does.
 	StartMin, StartMax, EndEarlyMax int64
-	// ReplanLead is how long before a free slot ends the device plans again.
+	// ReplanLead is how long before a free slot ends the component plans again.
 	ReplanLead time.Duration
 }
 
-// DefaultCall is the call rules of the Kestrel conferencing devices.
+// DefaultCall is the call rules of the Kestrel conferencing components.
 var DefaultCall = CallParams{Churn: 0.08, SplitChance: 0.5, DialedPeers: 8}
 
 // DefaultStandalone is the Kestrel bar's own day.
@@ -116,7 +116,7 @@ var DefaultStandalone = StandaloneParams{
 	StartMin: -2, StartMax: 5, EndEarlyMax: 5, ReplanLead: 120 * time.Second,
 }
 
-// FollowsCall is the next call of a conferencing device whose room has a
+// FollowsCall is the next call of a conferencing component whose room has a
 // meeting running: it starts the call the meeting wants, turns it when the
 // meeting changes, ends it when the meeting does, opens it with half to all of
 // who came, and lets people join and leave inside it, never past who came. A
@@ -272,11 +272,11 @@ func NextSlot(t int64, minutes int) int64 {
 	return (t/size + 1) * size
 }
 
-// PlanOwnSchedule is the own schedule of a conferencing device with no
+// PlanOwnSchedule is the own schedule of a conferencing component with no
 // calendar, run after the call has moved (call is that tick's FollowsCall
 // result): a meeting falling due under a dialed call is skipped, and a free
-// device with nothing planned books its next slot or leaves it free. It does
-// nothing for a device that has latched a calendar. The draws, in order, are
+// component with nothing planned books its next slot or leaves it free. It does
+// nothing for a component that has latched a calendar. The draws, in order, are
 // the slot, whether it books, the start's jitter and the early end.
 func PlanOwnSchedule(call CallState, now time.Time, p StandaloneParams, rng Source) CallState {
 	s := call

@@ -1,5 +1,5 @@
 // Package shipped builds the simulator over the shipped catalog for tests
-// (#2845): every Go device family, a product resolving to the family that
+// (#2845): every Go component family, a product resolving to the family that
 // claims it. Every test outside sim reaches the catalog through here, so a
 // family's change needs no per-test churn. internal/build's guard keeps it so.
 //

@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// #2799: the arbiter is the only writer to what makes a simulated device
-// suffer. Outside tests, nothing but the arbiter sets a device's behavior
+// #2799: the arbiter is the only writer to what makes a simulated component
+// suffer. Outside tests, nothing but the arbiter sets a component's behavior
 // overrides, writes a pinned path or reconciles the network impairer; the
 // override seam's own file defines them and the engine's stop hook stops them.
 func TestTheArbiterIsTheOnlyWriterToTheOverrideSetAndTheImpairer(t *testing.T) {

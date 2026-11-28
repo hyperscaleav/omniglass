@@ -1,5 +1,5 @@
 // Package fleet holds the helper the simulator shares when it identifies
-// simulated things: Enrich, which gives a device its per-instance identity. The
+// simulated things: Enrich, which gives a component its per-instance identity. The
 // fleet itself is not defined here: a simulated system is built to a standard
 // from the platform's template catalog (internal/lab/scenario resolves one), and
 // a room's name is the scenario's (internal/lab/scenario, room names).
@@ -12,10 +12,10 @@ import (
 	"strings"
 )
 
-// Enrich writes a device's per-instance identity into its state in place,
+// Enrich writes a component's per-instance identity into its state in place,
 // under a blank-leaf rule (a field is written only where the profile declares it blank): the hostname, a serial and
 // MAC derived from hostID, and the address. The simulator calls it for a
-// device the server assigns, so a device's serial is the same function of
+// component the server assigns, so a component's serial is the same function of
 // its id however it was listed.
 func Enrich(state map[string]any, hostname, hostID string, ip net.IP) {
 	setBlankLeaf(state, "configuration.network.hostname", hostname)
@@ -31,7 +31,7 @@ func Enrich(state map[string]any, hostname, hostID string, ip net.IP) {
 // currently holds an empty string. Missing intermediate keys, non-map
 // intermediates, and non-blank or non-string leaves are all left
 // untouched, so the profile schema stays the single source of which
-// fields a device actually has.
+// fields a component actually has.
 func setBlankLeaf(m map[string]any, dotted, value string) {
 	keys := strings.Split(dotted, ".")
 	cur := m
@@ -51,7 +51,7 @@ func setBlankLeaf(m map[string]any, dotted, value string) {
 }
 
 // generateSerial produces a stable, realistic-looking serial number from
-// the device's HostID. 10 uppercase hex digits behind an "SN-" prefix.
+// the component's HostID. 10 uppercase hex digits behind an "SN-" prefix.
 func generateSerial(hostID string) string {
 	h := fnv.New64a()
 	h.Write([]byte("serial/" + hostID))
@@ -59,7 +59,7 @@ func generateSerial(hostID string) string {
 }
 
 // generateMAC produces a stable locally-administered unicast MAC from the
-// device's HostID. First octet 0x02 sets the locally-administered bit and
+// component's HostID. First octet 0x02 sets the locally-administered bit and
 // clears the multicast bit; the remaining five octets come from the hash.
 // MACs are cosmetic here (everything talks to localhost), so collisions
 // across the fleet are harmless.

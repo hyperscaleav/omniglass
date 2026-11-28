@@ -6,7 +6,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/calendar"
 )
 
-// PowerParams names what a device that follows the room reads as on, asleep
+// PowerParams names what a component that follows the room reads as on, asleep
 // and as the input a meeting wants.
 type PowerParams struct {
 	On, Standby string
@@ -17,7 +17,7 @@ type PowerParams struct {
 // DefaultPower is what the displays and projectors report.
 var DefaultPower = PowerParams{On: "on", Standby: "standby", Conferencing: "hdmi1"}
 
-// PowerState is a device that follows the room: its power, and the
+// PowerState is a component that follows the room: its power, and the
 // bookkeeping that makes a wake an edge, not a level held every tick.
 type PowerState struct {
 	Power string
@@ -32,7 +32,7 @@ type PowerState struct {
 	Until int64
 }
 
-// PowerFollowsRoom is the next power of a device that wakes for the room's
+// PowerFollowsRoom is the next power of a component that wakes for the room's
 // meetings and sleeps after them. It wakes on the edge of the room going busy
 // (the wake lead before a booked meeting someone attends, the start of a
 // walk-in) and sleeps once the cooldown has run, but only if the calendar
@@ -58,7 +58,7 @@ func PowerFollowsRoom(prev PowerState, room calendar.RoomState, now time.Time, p
 	return next, woke
 }
 
-// InputFollowsMeeting is the input after the room woke the device: the
+// InputFollowsMeeting is the input after the room woke the component: the
 // conferencing input on the wake edge, whatever an operator chose otherwise.
 func InputFollowsMeeting(prev string, woke bool, p PowerParams) string {
 	if woke {

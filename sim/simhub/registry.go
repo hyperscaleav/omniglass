@@ -116,7 +116,7 @@ func (r *Registry) tell(outpost, protocol string) {
 		"outpost", outpost, "protocol", protocol)
 }
 
-// Pulled records a simulator's device-list pull: its capabilities, the time,
+// Pulled records a simulator's component-list pull: its capabilities, the time,
 // and the components the server handed it. Hits are accepted only for those,
 // and the tallies of components no longer listed are dropped.
 func (r *Registry) Pulled(outpost string, caps collection.SimCapabilities, componentIDs []string) {

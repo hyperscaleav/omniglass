@@ -7,7 +7,7 @@ import (
 
 // EphemeralPorts is the port map that binds every face on port 0, so the
 // kernel hands each one a free port, and the face reports the port it got
-// (Device.Faces). Tests serve this way, so two runs on one host never
+// (Component.Faces). Tests serve this way, so two runs on one host never
 // collide over a port. Its counterpart is the fixed map (nil, or
 // PrivilegedPortShift): every face at the port its profile declares, which is
 // how the operator-facing simulator serves (omniglass sim run, the dev fleet),

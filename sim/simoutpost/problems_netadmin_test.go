@@ -13,7 +13,7 @@ import (
 
 // #2769, the NET_ADMIN lane: a scripted packet-loss problem, applied by the
 // executor through the real impairer and the kernel's own netlink, cuts the
-// device's address for its window and only its window. Run through
+// component's address for its window and only its window. Run through
 // make test-netadmin: it rewrites the network it runs in.
 func TestNetlinkScriptedLossAppliesForItsWindowAndClearsAfter(t *testing.T) {
 	if os.Getenv("OMNIGLASS_NETADMIN") != "1" {
@@ -22,7 +22,7 @@ func TestNetlinkScriptedLossAppliesForItsWindowAndClearsAfter(t *testing.T) {
 	rigLoss = 100
 	t.Cleanup(func() { rigLoss = 30 })
 	r := newProblemRig(t)
-	const mic = "127.70.0.2" // the rig's second device, the wireless microphone
+	const mic = "127.70.0.2" // the rig's second component, the wireless microphone
 	l, err := net.Listen("tcp", mic+":8080")
 	if err != nil {
 		t.Fatal(err)

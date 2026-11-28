@@ -32,7 +32,7 @@ func (d *Component) TickBehavior(name string) bool {
 	return true
 }
 
-// ensureRand lazily initializes the per-device random source on first
+// ensureRand lazily initializes the per-component random source on first
 // use. Behaviors are the only consumer today; deferring construction
 // to the first override keeps unrelated tests / component fixtures
 // from paying for a rand.New they never touch.

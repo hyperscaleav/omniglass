@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// Source is the one way a primitive draws randomness: a per-device seeded
+// Source is the one way a primitive draws randomness: a per-component seeded
 // source the caller passes in. A primitive never reaches a global generator,
 // so the same seed and the same calls give the same run.
 type Source interface {

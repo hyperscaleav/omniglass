@@ -5,7 +5,7 @@ import "testing"
 // A component names a room peer by the product it is, so the peer must resolve
 // whether its profile is the family (one package, several models) or the
 // product itself. Regression for the family rename (#2826): a video bar's
-// {room-device:newtron-panel-7} resolved empty once the panel's profile
+// {room-component:newtron-panel-7} resolved empty once the panel's profile
 // became the newtron-panel family.
 func TestRoomPeersResolveByProductAndProfile(t *testing.T) {
 	snaps := []ComponentSnapshot{

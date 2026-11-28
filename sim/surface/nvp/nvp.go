@@ -1,5 +1,5 @@
 // Package nvp is the NVP room surface in Go (#2831): what a Newtron panel
-// answers on its line protocol (TCP, CRLF lines), for every device that
+// answers on its line protocol (TCP, CRLF lines), for every component that
 // answers it. GET INPUT and GET SCENE report the room, SET INPUT and SET
 // SCENE change it (the line must match whole, so each allowed value is a
 // command of its own), and SUBSCRIBE INPUT, LOG and SCENE push what changes.
@@ -32,7 +32,7 @@ type Room struct {
 	Scene  Field[string]
 }
 
-// DefaultInputs and DefaultScenes are what the Newtron devices allow.
+// DefaultInputs and DefaultScenes are what the Newtron components allow.
 var (
 	DefaultInputs = []string{"hdmi1", "hdmi2", "hdmi3", "dp1", "usbc"}
 	DefaultScenes = []string{"idle", "presentation", "vc"}

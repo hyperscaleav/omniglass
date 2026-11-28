@@ -81,7 +81,7 @@ func (s *grantServer) handler() http.Handler {
 	return mux
 }
 
-// The emulator runs each of its outpost's pushers as a device of its profile
+// The emulator runs each of its outpost's pushers as a component of its profile
 // holding its own token (#1743), so each pushes for the systems its own grant
 // names as soon as it starts, and stops when the emulator does.
 func TestStartPushersRunsEachPusherWithItsToken(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 // Clock is the simulated world's clock (#2800), the first, fixed-speed step of
 // the simulator's accelerated clock (#1362): the time the simulated world
 // reads, which is real time and an Offset. The calendar's funcs, `now`, a
-// device's uptime anchor and every stamp the simulator writes in the world's
+// component's uptime anchor and every stamp the simulator writes in the world's
 // own time read it; the outpost's collection cadence and every timestamp
 // Omniglass stamps stay on real time, because they never read it. A lab test
 // uses the offset to stand "now" inside a chosen meeting without waiting for
@@ -36,8 +36,8 @@ func ParseClockOffset(s string) (time.Duration, error) {
 	return d, nil
 }
 
-// SetClock gives the engine the simulated world's clock. Every device the
-// engine builds reads time through it, so a device built before or after the
+// SetClock gives the engine the simulated world's clock. Every component the
+// engine builds reads time through it, so a component built before or after the
 // call agrees. Safe to call at any time.
 func (e *Engine) SetClock(c Clock) { e.clock.Store(&c) }
 
@@ -50,6 +50,6 @@ func (e *Engine) Clock() Clock {
 	return Clock{}
 }
 
-// Now is the simulated world's time, the clock each of the engine's devices
+// Now is the simulated world's time, the clock each of the engine's components
 // reads.
 func (e *Engine) Now() time.Time { return e.Clock().Now() }

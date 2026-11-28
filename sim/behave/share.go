@@ -2,7 +2,7 @@ package behave
 
 import "github.com/hyperscaleav/omniglass/sim/calendar"
 
-// ShareState is a device's content sharing and the calendar reading behind it.
+// ShareState is a component's content sharing and the calendar reading behind it.
 type ShareState struct {
 	Sharing bool
 	// Prev is the sharing the room last read. The calendar's sharing is an
@@ -10,7 +10,7 @@ type ShareState struct {
 	Prev bool
 }
 
-// ShareParams are a sharing device's rules.
+// ShareParams are a sharing component's rules.
 type ShareParams struct {
 	// ToggleChance is the chance a tick flips sharing in a call the calendar
 	// does not speak for (no calendar, or a dialed call).
@@ -20,10 +20,10 @@ type ShareParams struct {
 	HoldIdle bool
 }
 
-// DefaultShare is the sharing rules of the Kestrel conferencing devices.
+// DefaultShare is the sharing rules of the Kestrel conferencing components.
 var DefaultShare = ShareParams{ToggleChance: 0.05}
 
-// CallSignals are the facts of the device's call a sharing reading needs,
+// CallSignals are the facts of the component's call a sharing reading needs,
 // read after the call's own tick.
 type CallSignals struct {
 	Active, Dialed bool
@@ -31,7 +31,7 @@ type CallSignals struct {
 	Ended bool
 }
 
-// ContentSharing is the next sharing of a device in a call. In a calendar
+// ContentSharing is the next sharing of a component in a call. In a calendar
 // room's own call it shares exactly through the stretch the room phase says
 // (the middle third of a long enough meeting), changing only when that
 // changes; in a dialed call or a room with no calendar it flips now and then
@@ -56,7 +56,7 @@ func ContentSharing(prev ShareState, room calendar.RoomState, call CallSignals, 
 	return next
 }
 
-// ContentSource is the source of what a device shares: none while it is not
+// ContentSource is the source of what a component shares: none while it is not
 // sharing, the source it had while it is, and a draw from sources when
 // sharing starts. It draws once, only then.
 func ContentSource(prev string, sharing bool, sources []string, rng Source) string {

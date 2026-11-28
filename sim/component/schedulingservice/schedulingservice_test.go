@@ -126,7 +126,7 @@ func TestTheRoomListPagesByTheCloudsNames(t *testing.T) {
 	}
 }
 
-// The dashboard follows the state and escapes what the device says; its sync flag
+// The dashboard follows the state and escapes what the component says; its sync flag
 // reads ok or failed.
 func TestTheDashboardShowsTheDay(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)

@@ -18,7 +18,7 @@ func (h Hours) Open(t time.Time) bool {
 }
 
 // Hours is the hours the room's knobs declare, and false for a room with no
-// knobs (or no calendar). A device that follows the building's day, not a
+// knobs (or no calendar). A component that follows the building's day, not a
 // meeting, reads it.
 func (c *Calendar) Hours(room Room) (Hours, bool) {
 	if c == nil || c.knobs == nil {

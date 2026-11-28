@@ -35,7 +35,7 @@ import (
 // Only handles `exec` requests, `shell` and `pty-req` are rejected so
 // clients must run one command at a time.
 //
-// Inbound commands are routed through Device.RunCommand against the
+// Inbound commands are routed through Component.RunCommand against the
 // profile-declared Commands. Unknown commands return a one-line error
 // and a non-zero exit status.
 func (d *Component) StartSSH(port int, defaultUser, defaultPassword string, permissive bool) error {

@@ -25,7 +25,7 @@ import (
 // fixture profiles that relied on the empty-password convention
 // working while flagging them so they can be updated.
 //
-// After login, reads lines and dispatches through Device.RunCommand.
+// After login, reads lines and dispatches through Component.RunCommand.
 // `exit` / `quit` / EOF close the session.
 func (d *Component) StartTelnet(port int, defaultUser, defaultPassword string, permissive bool) error {
 	_, err := d.startTelnet(port, defaultUser, defaultPassword, permissive)

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 )
 
-// Document renders a typed value as the JSON document a device's API answers:
+// Document renders a typed value as the JSON document a component's API answers:
 // two-space indented, one key to a line, markup left as written, ending in a
 // newline. A struct's field order is the key order.
 func Document(v any) []byte {

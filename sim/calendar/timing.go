@@ -9,7 +9,7 @@ import (
 // wakes, how long after one it stays in use, how long a recorded meeting is
 // still being processed, and the stretch of a long meeting that shares
 // content. They are declared once per standard in the meeting knobs and read
-// through Timing, so a device profile never carries one of these numbers and
+// through Timing, so a component profile never carries one of these numbers and
 // retuning a rule retunes the whole room.
 const (
 	// DefaultWakeLead is how long before a booked meeting someone attends its

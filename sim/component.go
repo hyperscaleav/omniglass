@@ -38,7 +38,7 @@ import (
 const requestBodyLimit = 1 << 20 // 1 MiB
 
 // RequestLog describes a single inbound request served by a simulated
-// component. Emitted through Device.Logger (if set) for the sim run mode's
+// component. Emitted through Component.Logger (if set) for the sim run mode's
 // hit reporter to consume. Protocol tags the listener that
 // observed the request ("http", "ssh", "telnet"); the HTTP listener is
 // the default when empty for backward compatibility with older loggers.
@@ -205,7 +205,7 @@ const (
 	HTTPAuthDigest HTTPAuthMode = "digest"
 )
 
-// HTTPAuth holds the per-device HTTP auth gate. Zero value (Mode = "")
+// HTTPAuth holds the per-component HTTP auth gate. Zero value (Mode = "")
 // disables the gate; any other Mode requires the listed credentials to
 // match. Realm is sent in WWW-Authenticate challenges; HeaderName
 // applies to HTTPAuthHeader and defaults to "X-API-Key".
@@ -335,10 +335,10 @@ type Component struct {
 	computed []spec.Elapsed
 	// push is the profile's push face (push.go), nil when it declares none.
 	push *pushFace
-	// rand is the per-device math/rand source used by the behavior
+	// rand is the per-component math/rand source used by the behavior
 	// runner's randStep helper. Lazily initialized on the first
 	// AddBehaviorFromProfile call so non-behavior tests don't pay for
-	// it. Seeded from the component id so a multi-device fleet produces
+	// it. Seeded from the component id so a multi-component fleet produces
 	// deterministic, individually phased random walks across runs.
 	rand *componentRand
 
@@ -360,7 +360,7 @@ type Component struct {
 	httpListeners []net.Listener // the sockets under httpServers, closed by StopHTTP itself
 	httpAddrs     []net.Addr
 	httpServing   sync.WaitGroup // one per running serve goroutine
-	snmpServer    snmpShutdowner // the SNMP read loop, kept as an interface so device.go doesn't import the server package
+	snmpServer    snmpShutdowner // the SNMP read loop, kept as an interface so component.go doesn't import the server package
 	// snmpRefused is the community the SNMP face answers with
 	// authorizationError (#821): one the agent knows and refuses.
 	snmpRefused string
@@ -429,7 +429,7 @@ type Component struct {
 }
 
 // applyExternalDiffs writes an externally applied diff batch into the
-// component's local state, advances Version, and runs the per-device
+// component's local state, advances Version, and runs the per-component
 // session fanout so any subscribed shells see the change. It is the
 // entry point for external writes (a future control path, e.g.
 // impairments, issue #889), where someone other than the component wrote
@@ -543,7 +543,7 @@ func (d *Component) TCPSessions() []*SessionRegistry {
 }
 
 // snmpShutdowner is satisfied by GoSNMPServer.SNMPServer. Interface kept
-// here so device.go's core types don't drag in the SNMP server package.
+// here so component.go's core types don't drag in the SNMP server package.
 type snmpShutdowner interface {
 	Shutdown()
 }
@@ -552,7 +552,7 @@ type snmpShutdowner interface {
 // response body get retained for the forensic log entry. The wire
 // path streams unbounded, this only bounds in-memory capture per
 // request so a multi-MB upload / download can't pin RAM. 64KB is
-// generous for typical AV-device API responses (state JSON, command
+// generous for typical AV-component API responses (state JSON, command
 // echos) and small enough that 1000 in-flight requests = ~64MB
 // worst-case capture, well within simulator headroom.
 const httpBodyCaptureCap = 64 * 1024
@@ -697,11 +697,11 @@ const (
 	ActionUnsubscribe CommandAction = "unsubscribe"
 )
 
-// CommandResult carries the outcome of a Device.RunCommand call. The
+// CommandResult carries the outcome of a Component.RunCommand call. The
 // shell loop reads Response unconditionally and writes it to the
 // session; the remaining fields are consulted only when Action is
 // non-empty (subscribe / unsubscribe), in which case the loop
-// registers or removes the subscription against the per-device
+// registers or removes the subscription against the per-component
 // SessionRegistry.
 //
 // Token and IntervalMs come from the reply of the surface that answered.

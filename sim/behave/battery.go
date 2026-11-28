@@ -43,7 +43,7 @@ func SpansBetween(c *calendar.Calendar, room calendar.Room, from, to time.Time) 
 // the room's meetings alone: computed over the Window before now, full at its
 // start, draining while a meeting someone attends runs and charging between
 // them, so it is the same at an instant on every run and for every pack in the
-// room, with nothing accumulated in the device (meetings are those SpansBetween
+// room, with nothing accumulated in the component (meetings are those SpansBetween
 // reads for [now-Window, now)). A no-show drains nothing. With no calendar it
 // drains IdleDrainPerTick a tick.
 func Battery(prev float64, hasCalendar bool, meetings []Span, now time.Time, p BatteryParams) float64 {

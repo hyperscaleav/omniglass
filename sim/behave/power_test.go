@@ -8,7 +8,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/calendar"
 )
 
-// stepPower runs the device through the day from standby, every 30 seconds
+// stepPower runs the component through the day from standby, every 30 seconds
 // like its profile, and returns what it read at each instant it is asked about.
 func stepPower(t *testing.T, until string, mid func(hms string, s *behave.PowerState)) map[string]behave.PowerState {
 	t.Helper()

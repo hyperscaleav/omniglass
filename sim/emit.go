@@ -24,7 +24,7 @@ import (
 const emitTimeout = 2 * time.Second
 
 // emitClient is the shared HTTP client for behavior webhooks. One client
-// (with its connection pool) is reused across every device and tick;
+// (with its connection pool) is reused across every component and tick;
 // per-request timeouts come from the context, not the client, so the
 // pool stays warm.
 var emitClient = &http.Client{Timeout: emitTimeout}
@@ -97,7 +97,7 @@ func (r renderedEmit) request(ctx context.Context, delivery string) (*http.Reque
 }
 
 // dispatch POSTs the already-rendered webhook. Safe to call off the tick
-// goroutine: it touches no device state, only the rendered post it
+// goroutine: it touches no component state, only the rendered post it
 // was handed. The network call runs against a fresh context bounded by
 // emitTimeout so a slow collector cannot outlive the tick. A redeliver
 // fault sends the identical post twice, one delivery id.

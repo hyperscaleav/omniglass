@@ -10,20 +10,20 @@ import (
 )
 
 // KindProblem is a scripted problem on a room (#2769): a fact of the world
-// the lab plays, that Omniglass learns only by collecting (a device that
+// the lab plays, that Omniglass learns only by collecting (a component that
 // stops answering, a reading pinned to a value, packets lost).
 const KindProblem Kind = "problem"
 
-// Pin holds one state path of a device at a value while a problem is active:
+// Pin holds one state path of a component at a value while a problem is active:
 // a display dark, a wireless pack's battery dead.
 type Pin struct {
 	Path  string `yaml:"path" json:"path"`
 	Value string `yaml:"value" json:"value"`
 }
 
-// Impairment is what a problem does to the devices it lands on. Exactly one
+// Impairment is what a problem does to the components it lands on. Exactly one
 // of its three effects is set. Unplugged and loss are the network's (the
-// simulator needs NET_ADMIN to apply them); a pin is the device's own.
+// simulator needs NET_ADMIN to apply them); a pin is the component's own.
 type Impairment struct {
 	Unplugged bool    `yaml:"unplugged" json:"unplugged,omitempty"`
 	LossPct   float64 `yaml:"loss_pct" json:"loss_pct,omitempty"`
@@ -32,7 +32,7 @@ type Impairment struct {
 
 // Scope is where a problem lands, resolved from the plan and the world, never
 // by product: the rooms that match every criterion it sets, and in each the
-// devices that fill the Role slot.
+// components that fill the Role slot.
 type Scope struct {
 	// Standard is a standard's name; Site a site's name or its archetype's
 	// (every regional office); Rooms the names of systems.
@@ -40,7 +40,7 @@ type Scope struct {
 	Site     string   `yaml:"site" json:"site,omitempty"`
 	Rooms    []string `yaml:"rooms" json:"rooms,omitempty"`
 	// Role is the slot of the room the problem lands on (main-display,
-	// wireless-mic): the role a device plays, not the product it is.
+	// wireless-mic): the role a component plays, not the product it is.
 	Role string `yaml:"role" json:"role"`
 }
 

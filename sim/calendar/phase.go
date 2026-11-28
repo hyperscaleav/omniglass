@@ -3,7 +3,7 @@ package calendar
 import "time"
 
 // Phase is what a room is doing at an instant (#2797): one derived reading
-// every device in the room shares, so a processor, a panel, a display, a bar
+// every component in the room shares, so a processor, a panel, a display, a bar
 // and a PDU cannot disagree about it.
 type Phase string
 
@@ -32,7 +32,7 @@ type RoomState struct {
 	// Occupancy is the phase the meetings alone give (never impaired), the
 	// one a reader that keeps its reading whatever goes wrong reads.
 	Occupancy Phase
-	// HasCalendar says the room has meeting knobs: a device whose room has
+	// HasCalendar says the room has meeting knobs: a component whose room has
 	// none keeps its earlier behavior.
 	HasCalendar bool
 	// Scheduled says a meeting runs now or one lies ahead.

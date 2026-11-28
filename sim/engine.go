@@ -93,7 +93,7 @@ func (e *Engine) SetSessionPublisher(pub SessionEventPublisher) {
 }
 
 // roomKey groups components that share a room, so a component's defaults can
-// name a sibling in the same room via {room-device:<profile>} (e.g. a video
+// name a sibling in the same room via {room-component:<profile>} (e.g. a video
 // bar's paired touch panel). Mirrors the fleet compiler's seed-time
 // expansion so reset-to-defaults yields the same per-room identity.
 type roomKey struct{ site, building, room string }
@@ -109,7 +109,7 @@ func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
 		}
 		peers[snap.ProfileName] = snap.Hostname
 		// A family profile simulates several products; a peer is named by
-		// the product it is ({room-device:newtron-panel-7}), so key that too.
+		// the product it is ({room-component:newtron-panel-7}), so key that too.
 		if snap.Product != "" {
 			peers[snap.Product] = snap.Hostname
 		}
@@ -274,7 +274,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 // declares: the choice between fixed ports and ephemeral ones. Fixed is nil
 // (the declared ports) or PrivilegedPortShift, which lifts those below 1024 so
 // a fleet serves unprivileged without setcap; EphemeralPorts binds every face
-// on port 0 and each reports the port it got (Device.Faces). Call before
+// on port 0 and each reports the port it got (Component.Faces). Call before
 // StartAll or Sync.
 func (e *Engine) SetPortMap(f func(int) int) { e.portMap = f }
 

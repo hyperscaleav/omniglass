@@ -10,7 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/surface"
 )
 
-// Fake is a spec.Device with no engine behind it, for a family's unit tests:
+// Fake is a spec.Component with no engine behind it, for a family's unit tests:
 // the state of one product of a family (its state tree with the model's
 // overlay), a clock the test sets, and the writes a handler made. A handler
 // or a tick under test reads and writes it as it would the engine's component.
@@ -36,7 +36,7 @@ type Fake struct {
 
 // NewFake is a component of the family's product (the family's own name for its
 // base state), its state and defaults as the engine would build them bar the
-// per-device identity.
+// per-component identity.
 func NewFake(s spec.Spec, product string) *Fake {
 	f := &Fake{Spec: s, ID: "fake-" + product, Host: "fake-" + product, Clock: time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)}
 	base := clone(s.State)

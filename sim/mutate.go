@@ -48,7 +48,7 @@ func (e *MutationError) Unwrap() error {
 }
 
 // compileOneFuncs builds a single mutation against an explicit FuncMap so an
-// override can supply per-device closures (a randStep bound to a device-seeded
+// override can supply per-component closures (a randStep bound to a component-seeded
 // source). Path is a template; value may be a string (a template) or any other
 // value (passed through).
 func compileOneFuncs(path string, value any, optional bool, funcs template.FuncMap) (mutation, error) {
@@ -69,7 +69,7 @@ func compileOneFuncs(path string, value any, optional bool, funcs template.FuncM
 	return m, nil
 }
 
-// applyMutations writes every mutation into root. Runs under the device's
+// applyMutations writes every mutation into root. Runs under the component's
 // state lock; callers must hold it. Returns the subset of mutations that
 // actually applied (rendered path to stored value), which is the diff the
 // caller ships upstream. Errors are accumulated per mutation as *MutationError

@@ -12,7 +12,7 @@ import (
 
 // runShellSession is the bidirectional command/push loop shared by the
 // SSH shell channel handler and the Telnet persistent-mode handler.
-// It reads lines from rd, dispatches each through Device.RunCommand,
+// It reads lines from rd, dispatches each through Component.RunCommand,
 // writes responses to w, and concurrently drains the session's Out
 // channel of subscription push lines onto w. The loop returns when
 // the reader hits EOF, the session closes, or readDeadline fires
@@ -222,7 +222,7 @@ func runShellSession(d *Component, sess *Session, rd *bufio.Reader, w io.Writer,
 // profile-declared response style.
 //
 // Components that declare both ssh and telnet interfaces register
-// commands once per interface, so Device.CommandList returns
+// commands once per interface, so Component.CommandList returns
 // duplicates whose pairing is opaque from the help layer's
 // perspective. Dedup here while preserving first-seen order so the
 // listing reads in the same order the operator would scan the YAML.

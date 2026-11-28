@@ -153,7 +153,7 @@ func TestCallWithNoCalendarFollowsItsOwnScheduleOrNone(t *testing.T) {
 		t.Fatalf("at its end: %+v", ended)
 	}
 
-	// a device that reads the calendar alone does nothing without one, and never draws
+	// a component that reads the calendar alone does nothing without one, and never draws
 	r := behave.FollowsCall(behave.CallState{}, noCalendar, now, relayParams, &stub{chance: false})
 	if r.Event != behave.EventNone || r.Active {
 		t.Fatalf("a relay with no calendar called: %+v", r)
