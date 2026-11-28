@@ -87,7 +87,7 @@ func TestRenderListsEachFamilyAndIsStable(t *testing.T) {
 // family package without running make gen fails here, the same drift gen-drift
 // catches in CI.
 func TestCommittedRegistryMatchesTheDirectories(t *testing.T) {
-	root := filepath.Join("..", "..", "sim", "device")
+	root := filepath.Join("..", "..", "sim", "component")
 	fams, err := Scan(root)
 	if err != nil {
 		t.Fatal(err)

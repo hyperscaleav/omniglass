@@ -19,7 +19,7 @@ import (
 // RecordingTail), which the calendar resolves into the phase. Comments are not
 // code and are not read.
 func TestNoFamilyCarriesARoomTimingNumber(t *testing.T) {
-	root := filepath.Join("..", "..", "sim", "device")
+	root := filepath.Join("..", "..", "sim", "component")
 	found, err := roomTimingFindings(root)
 	if err != nil {
 		t.Fatalf("walk: %v", err)
