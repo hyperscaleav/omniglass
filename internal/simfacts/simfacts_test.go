@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 )
 
 // TestFactsMatchCommitted is the drift gate: a family added, a model row added
@@ -33,7 +33,7 @@ func TestFactsListEveryFamilyAndModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fams := device.Families()
+	fams := component.Families()
 	if len(f.Families) != len(fams) {
 		t.Fatalf("facts list %d families, the registry holds %d", len(f.Families), len(fams))
 	}
@@ -82,7 +82,7 @@ func TestFactsListTheCoverageAccounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cov := device.Accounted()
+	cov := component.Accounted()
 	if len(f.Coverage.Unsimulated) != len(cov.Unsimulated) || len(f.Coverage.Passive) != len(cov.Passive) {
 		t.Fatalf("facts hold %d unsimulated and %d passive, the accounting %d and %d",
 			len(f.Coverage.Unsimulated), len(f.Coverage.Passive), len(cov.Unsimulated), len(cov.Passive))

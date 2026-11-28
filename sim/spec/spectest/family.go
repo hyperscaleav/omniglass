@@ -3,7 +3,7 @@
 // handlers. It proves the engine, the catalog and every consumer of the
 // simulator catalog treat a family's product as they treat a YAML profile's,
 // without converting a real profile. It is built only by tests that import it;
-// the family registry (sim/device) never lists it.
+// the family registry (sim/component) never lists it.
 package spectest
 
 import (

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	simdevice "github.com/hyperscaleav/omniglass/sim/device"
+	simcomponent "github.com/hyperscaleav/omniglass/sim/component"
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -15,13 +15,13 @@ import (
 // TestEverySeededComponentIsSimulatedOrAccountedFor holds the lab to "every
 // seeded component is collected" (#1359, #1266). Every component the dev fleet
 // places (its sim_components included) has a product a simulator profile
-// serves, or one the coverage accounting (sim/device/coverage.go) lists:
+// serves, or one the coverage accounting (sim/component/coverage.go) lists:
 //   - unsimulated, with the issue that adds its profile;
 //   - passive, with no network interface and how it is watched instead.
 //
 // No component is without a product: nothing can simulate one (the simulator
 // serves products), so a fixture adding one fails here. The catalog test
-// (sim) holds the coverage accounting (sim/device/coverage.go) itself true; this holds the fleet the lab
+// (sim) holds the coverage accounting (sim/component/coverage.go) itself true; this holds the fleet the lab
 // actually places to it, so a fixture adding a component of an unserved,
 // unlisted product fails here, naming the product and its components.
 func TestEverySeededComponentIsSimulatedOrAccountedFor(t *testing.T) {
@@ -35,7 +35,7 @@ func TestEverySeededComponentIsSimulatedOrAccountedFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	cat := shipped.Catalog(t)
-	cov := simdevice.Accounted()
+	cov := simcomponent.Accounted()
 
 	byProduct := map[string][]string{}
 	// The components the seed places, and the ones it places only with the
@@ -71,7 +71,7 @@ func TestEverySeededComponentIsSimulatedOrAccountedFor(t *testing.T) {
 		case isPassive:
 			passive += len(comps)
 		default:
-			t.Errorf("%s is placed (%s) but no simulator profile serves it and the coverage accounting (sim/device/coverage.go) does not list it: write its profile, or list it as unsimulated with its issue (or passive, if it has no network interface)", p, strings.Join(comps, ", "))
+			t.Errorf("%s is placed (%s) but no simulator profile serves it and the coverage accounting (sim/component/coverage.go) does not list it: write its profile, or list it as unsimulated with its issue (or passive, if it has no network interface)", p, strings.Join(comps, ", "))
 		}
 	}
 	t.Logf("dev fleet: %d components simulated, %d awaiting a profile (%d products), %d passive",

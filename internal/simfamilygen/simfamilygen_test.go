@@ -72,8 +72,8 @@ func TestRenderListsEachFamilyAndIsStable(t *testing.T) {
 		t.Fatal("render is not deterministic")
 	}
 	for _, want := range []string{
-		`fam_borealedge "github.com/hyperscaleav/omniglass/sim/device/borealedge"`,
-		`fam_ferrite_pdu "github.com/hyperscaleav/omniglass/sim/device/ferrite-pdu"`,
+		`fam_borealedge "github.com/hyperscaleav/omniglass/sim/component/borealedge"`,
+		`fam_ferrite_pdu "github.com/hyperscaleav/omniglass/sim/component/ferrite-pdu"`,
 		"fam_borealedge.Spec(),",
 		"fam_ferrite_pdu.Spec(),",
 	} {
@@ -101,6 +101,6 @@ func TestCommittedRegistryMatchesTheDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(got) != string(want) {
-		t.Fatalf("sim/device/families_gen.go is stale: run make gen\nwant:\n%s", want)
+		t.Fatalf("sim/component/families_gen.go is stale: run make gen\nwant:\n%s", want)
 	}
 }

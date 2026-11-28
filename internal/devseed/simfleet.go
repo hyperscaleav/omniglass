@@ -15,7 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/sim"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 )
@@ -70,7 +70,7 @@ func SimSecretSpecs() []storage.SecretSpec {
 // fault on the Simulation page finds it still lifted after a restart.
 func seedSimFleet(ctx context.Context, gw storage.Gateway, actorID string, portOffset int, only map[string]bool, faults map[string]impair.Impairment) error {
 	all := scope.Set{All: true}
-	cat, err := device.Catalog()
+	cat, err := component.Catalog()
 	if err != nil {
 		return fmt.Errorf("devseed: load simulator catalog: %w", err)
 	}

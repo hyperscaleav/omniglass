@@ -10,7 +10,7 @@ import (
 
 // retiredYAMLFindings is every path in a repo tree that brings the simulator's
 // YAML device profiles or their behavior templates back (#2837). A simulated
-// device is a Go family (sim/device/<family>, ADR-2829): its identity, faces,
+// device is a Go family (sim/component/<family>, ADR-2829): its identity, faces,
 // state and behavior are typed Go, and its responses are typed values the
 // engine encodes. So the tree holds, under sim/ and internal/simfamilygen/:
 //
@@ -73,7 +73,7 @@ func TestNoYAMLDeviceProfileOrBehaviorTemplateReappears(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(found) > 0 {
-		t.Errorf("the simulator's YAML profiles are retired (#2837); a device is a Go family under sim/device:\n  %s", strings.Join(found, "\n  "))
+		t.Errorf("the simulator's YAML profiles are retired (#2837); a device is a Go family under sim/component:\n  %s", strings.Join(found, "\n  "))
 	}
 }
 
@@ -91,8 +91,8 @@ func TestRetiredYAMLGuardSeesWhatItGuards(t *testing.T) {
 		}
 	}
 	clean := t.TempDir()
-	write(clean, "sim/device/lamp/lamp.go", "package lamp\n")
-	write(clean, "sim/device/lamp/dashboard.html", "<html></html>\n")
+	write(clean, "sim/component/lamp/lamp.go", "package lamp\n")
+	write(clean, "sim/component/lamp/dashboard.html", "<html></html>\n")
 	write(clean, "internal/seed/products.yaml", "a: b\n") // outside sim/: not the guard's
 	if got, err := retiredYAMLFindings(clean); err != nil || len(got) != 0 {
 		t.Fatalf("a Go-only tree: %v, %v", got, err)
@@ -100,8 +100,8 @@ func TestRetiredYAMLGuardSeesWhatItGuards(t *testing.T) {
 	for name, file := range map[string][2]string{
 		"a device profile":                      {"sim/profiles/devices/lamp.yaml", "name: lamp\n"},
 		"a profile under sim":                   {"sim/lamp.yml", "name: lamp\n"},
-		"a behavior template":                   {"sim/device/lamp/status.json.gotempl", "{}\n"},
-		"a template, other ext":                 {"sim/device/lamp/status.gotmpl", "{}\n"},
+		"a behavior template":                   {"sim/component/lamp/status.json.gotempl", "{}\n"},
+		"a template, other ext":                 {"sim/component/lamp/status.gotmpl", "{}\n"},
 		"a YAML loader":                         {"sim/loader/load.go", "package loader\nimport \"gopkg.in/yaml.v3\"\n"},
 		"a profile beside the family generator": {"internal/simfamilygen/families.yaml", "a: b\n"},
 	} {

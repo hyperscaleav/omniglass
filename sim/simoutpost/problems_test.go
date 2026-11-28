@@ -10,7 +10,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/sim"
 	"github.com/hyperscaleav/omniglass/sim/calendar"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 	"github.com/hyperscaleav/omniglass/sim/world"
@@ -34,7 +34,7 @@ var rigOpen = time.Date(2026, 11, 24, 13, 0, 0, 0, time.UTC) // a Tuesday
 
 func newProblemRig(t *testing.T) *problemRig {
 	t.Helper()
-	cat, err := device.Catalog()
+	cat, err := component.Catalog()
 	if err != nil {
 		t.Fatal(err)
 	}

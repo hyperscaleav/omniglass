@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
@@ -159,7 +159,7 @@ func PlanDriverSweep(polls map[string][]time.Duration, products []seed.ShippedPr
 // products, the simulator's own profiles, and the simulated fleet's
 // attaches.
 func ShippedDriverSweep() ([]DriverTarget, []DriverSkip) {
-	cat, err := device.Catalog()
+	cat, err := component.Catalog()
 	if err != nil {
 		panic("labfootprint: load simulator profiles: " + err.Error())
 	}

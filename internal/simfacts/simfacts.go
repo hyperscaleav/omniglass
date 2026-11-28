@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
@@ -27,7 +27,7 @@ type Facts struct {
 // Family is one Go device family: one wire API, its models the rows of its
 // table.
 type Family struct {
-	// Package is the family's directory under sim/device.
+	// Package is the family's directory under sim/component.
 	Package string `json:"package"`
 	// Name is the family's id, the profile name a fleet snapshot carries.
 	Name         string     `json:"name"`
@@ -106,7 +106,7 @@ func Of() (Facts, error) {
 		byID[p.ID] = product{p.DriverID, p.ComponentType}
 	}
 
-	fams, dirs := device.Families(), device.Dirs()
+	fams, dirs := component.Families(), component.Dirs()
 	if len(fams) != len(dirs) {
 		return Facts{}, fmt.Errorf("simfacts: %d families but %d directories: run make gen", len(fams), len(dirs))
 	}
@@ -119,7 +119,7 @@ func Of() (Facts, error) {
 	}
 	sort.Slice(out.Families, func(i, j int) bool { return out.Families[i].Package < out.Families[j].Package })
 
-	cov := device.Accounted()
+	cov := component.Accounted()
 	out.Coverage.Unsimulated, out.Coverage.Passive = accounts(cov.Unsimulated), accounts(cov.Passive)
 	return out, nil
 }

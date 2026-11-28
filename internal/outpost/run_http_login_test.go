@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
-	"github.com/hyperscaleav/omniglass/sim/device"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
@@ -62,7 +62,7 @@ func servesRoutes(iface wire.Interface, routes []string) bool {
 // loginVariant adds a copy of a family under name whose http face logs in by
 // auth: the family with no models of its own, served beside the shipped ones.
 func loginVariant(shape *fleetShape, from, name string, auth wire.Auth) {
-	for _, fam := range device.Families() {
+	for _, fam := range component.Families() {
 		if fam.Name != from {
 			continue
 		}
@@ -81,7 +81,7 @@ func loginVariant(shape *fleetShape, from, name string, auth wire.Auth) {
 
 // faceAuth is a family's http face's auth block.
 func faceAuth(_ *fleetShape, name string) wire.Auth {
-	for _, fam := range device.Families() {
+	for _, fam := range component.Families() {
 		if fam.Name != name {
 			continue
 		}
