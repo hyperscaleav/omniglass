@@ -86,7 +86,7 @@ surface and a tick are unit tests with no engine.
 
 ### Adding a component
 
-A new component is a new package, written test first. The worked example is a small lamp: one model table,
+A new component is a new package, written test first. The `/add-sim-component` skill (`.claude/skills/add-sim-component/SKILL.md`) is this section as a run-book. The worked example is a small lamp: one model table,
 one JSON route, one control, SNMP uptime and one tick.
 
 1. **The model table.** A typed `Row`, wrapped with `spec.Table`:
@@ -117,7 +117,7 @@ one JSON route, one control, SNMP uptime and one tick.
            Interfaces: []wire.Interface{{Name: "api", Protocol: "http", Port: 80}},
            State:      map[string]any{"status": map[string]any{"lamp": map[string]any{"power": "on"}}},
            HTTP:       routes(), // httpapi.Document for the status, httpapi.Control for power
-           Ticks:      []spec.Tick{bind.Drift("warmth", bind.Seconds(60), "status.lamp.warmth", behave.Band{Lo: 20, Hi: 60, Step: 1})},
+           Ticks:      []spec.Tick{bind.Drift("warmth", bind.Seconds(60), "status.lamp.warmth", behave.Band{Lo: 20, Hi: 60, Step: 1}, behave.SigFigs(3))},
        }
    }
    ```
@@ -757,7 +757,7 @@ calendar is read only by the few readers that say so.
 | `BookingsAt`, `RoomBooking`, `SumBookings`, `FixedDay` | a room's booked count, state, now and next, and the day a service with no calendar keeps | the panel's, the scheduling service's and the booking service's readings |
 | `MicActivity`, `MicLevel`, `Gates`, `AmpSignalPresent`, `AmpTemperature`, `AmpOutputLevel`, `OutletCurrent` | microphones, mixer gates, amplifier signal and levels and a PDU outlet's load follow the people in the room | the Lyra, Polaris and Ferrite room behaviors |
 
-Each primitive has a table test over the pinned room day of the calendar's own phase tests (a booked meeting, a
+Each primitive has its own unit test. A primitive that reads the room also has a table test over the pinned room day of the calendar's own phase tests (a booked meeting, a
 walk-in, a back-to-back pair, a meeting that shares, a no-show, a scripted impairment, and a room with no calendar),
 and a **family test** (`sim/behave_family_test.go`) that drives the family through the engine on a pinned clock, a tick at a time over that
 day, runs the primitive from the typed state the component holds with a twin of its random source, and compares every
