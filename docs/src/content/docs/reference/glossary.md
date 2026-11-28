@@ -49,6 +49,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **driver** | The declared recipe that collects from a product, what to fetch, how to read it and what it can set. | `/drivers` | `driver` |  |
 | **event rule** | A rule that watches signals and fires when its criteria hold, raising an alarm if it carries a severity. | `/event-rules` | `rule` |  |
 | **event type** | A kind of discrete occurrence in the catalog, what an event is typed by. | `/event-types` | `event_type` |  |
+| **family** | The Go package that simulates one wire API, its models the rows of a table, so every product it answers for is one row. |  |  |  |
 | **firing** | One stretch of a rule's criteria holding on a component, from the moment it fires until it clears. |  |  | condition |
 | **lab calendar** | The meetings every simulated room holds, derived from the scenario and a seed rather than stored, so every simulator and the server compute the same one. |  |  |  |
 | **location type** | What kind of location a location is, and which kinds it may sit under. | `/location-types` | `location_type` |  |
@@ -62,6 +63,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **secret type** | A shape a secret can take, such as a password or an API key, built into Omniglass. | `/secret-types` | `secret` |  |
 | **setting** | A platform or user preference, resolved from the user up to the platform default. | `/settings` | `settings` |  |
 | **severity level** | How bad an alarm is, ranked, with its color and whether it takes its component out. | `/severity-levels` | `severity_level` |  |
+| **simulated component** | A fictional component the lab simulator serves on a loopback address, speaking its product's real protocols from one live state so collection, alarms and the console run against it. |  |  | simulated device |
 | **standard** | The contract a system is built to, declaring the slots it fills and the properties every conforming system exposes. | `/standards` | `standard` | blueprint |
 | **system slot** | A position in a system a component fills, such as a main display or a table microphone, with how many it wants and what losing it means. |  |  | system role |
 | **system type** | What a system is for, such as meeting, teaching or signage, never the space it sits in. | `/system-types` | `system_type` |  |

@@ -47,10 +47,10 @@ type platformSimulationProtocol struct {
 	InFlightHigh int64                `json:"in_flight_high" doc:"The most requests on the protocol the simulator held at once."`
 }
 
-// platformSimulationDevice is one simulated device over the window.
+// platformSimulationDevice is one simulated component over the window.
 type platformSimulationDevice struct {
 	ComponentID  string           `json:"component_id"`
-	Component    string           `json:"component" doc:"The component's name; empty when it is no longer one of the outpost's simulated devices."`
+	Component    string           `json:"component" doc:"The component's name; empty when it is no longer one of the outpost's simulated components."`
 	Received     map[string]int64 `json:"received" doc:"Requests the device saw over the window, by protocol."`
 	Impaired     bool             `json:"impaired" doc:"Whether the simulator impairs the device at the window's end."`
 	Unhit        bool             `json:"unhit" doc:"Whether it is a poll target due over the window that the simulator never saw."`
@@ -128,7 +128,7 @@ func registerPlatformSimulationView(api huma.API, a *authenticator, gw storage.G
 		Method:      http.MethodGet,
 		Path:        "/views/platform/simulation",
 		Summary:     "Read what each simulator saw against what the platform collected",
-		Description: "Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated device's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read.",
+		Description: "Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated component's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read.",
 	}, "simulation", "read"), func(ctx context.Context, _ *struct{}) (*platformSimulationViewOutput, error) {
 		if !a.scopeFor(ctx, "component", "read").All {
 			return nil, huma.Error404NotFound("not found")

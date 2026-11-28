@@ -9,7 +9,7 @@ sidebar:
 ---
 
 A **lab** is a working Omniglass on your own machine: the real server and console, its own Postgres,
-and an outpost collecting from a fleet of simulated devices. It needs only Docker (Linux, macOS or
+and an outpost collecting from a fleet of simulated components. It needs only Docker (Linux, macOS or
 Windows). This page brings one up and walks one example through the console: you break a device and
 watch the platform notice, raise an alarm, and recover.
 
@@ -48,7 +48,7 @@ Lab, which serves the system Media Lab Teaching 2.
    Every screen carries a **Lab instance** banner, so a lab is never mistaken for a real deployment.
 2. **Read Home.** The **Need attention** card counts the systems and components in outage, degraded
    or incomplete. Note the number; the lab plants a few faults, so it is not zero.
-3. **Open Simulation.** Choose **Simulation** in the sidebar. It lists every simulated device the
+3. **Open Simulation.** Choose **Simulation** in the sidebar. It lists every simulated component the
    outpost collects from.
 4. **Find the panel.** Type `panel-2` in the filter. One row is left.
 5. **Unplug it.** Open the row's **Break** menu and choose **Unplug**. Nothing to type: the menu is

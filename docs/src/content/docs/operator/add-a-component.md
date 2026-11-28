@@ -62,14 +62,14 @@ Nothing is created before **Create and test**. **Cancel**, **Back** from the tes
 page before the last step removes the component and endpoint the flow created, so an abandoned add
 leaves nothing behind.
 
-## A simulated device
+## A simulated component
 
 In a lab (or beside any outpost running the simulator) the **Endpoint** step offers **Use a
-simulated device**: the server plans a new simulated device of the chosen product, at the next free
+simulated component**: the server plans a new simulated component of the chosen product, at the next free
 address in the simulated block, and the flow fills in the outpost beside the simulator, that address
 and the driver's inputs, including the platform secret the simulator answers to. Nothing has to be
 read off the Simulation page. The simulator starts answering at that address once the endpoint
-exists. The same step lists the simulated devices of that product that already answer, each a
+exists. The same step lists the simulated components of that product that already answer, each a
 component of its own, with its address.
 
 The plan reserves nothing: another add in between can take the same address. From the CLI or the

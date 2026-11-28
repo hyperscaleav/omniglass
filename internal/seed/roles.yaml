@@ -29,7 +29,7 @@ roles:
       variables, the property, metric, event, command and notification
       catalogs, issue
       commands in scope, preview a driver spec through an outpost, and impair
-      simulated devices.
+      simulated components.
       Sees, reveals and binds the device secrets in its scope (never the
       admin-sensitive platform credentials). Inherits Viewer.
     inherits: ["viewer"]

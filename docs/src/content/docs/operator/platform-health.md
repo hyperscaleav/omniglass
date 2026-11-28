@@ -410,7 +410,7 @@ and the Loss column reads not reported. Without a fleet-wide system read the Pla
 While a [simulator](/operator/simulation/) is connected, and you hold `simulation:read`, the page
 gains a section below the outposts: the same condition that shows **Simulation** in the sidebar, so the
 two appear and disappear together. Everything above it is the platform's own account of itself. The
-simulator is the one witness outside the platform: it counts what each simulated device saw arrive and
+simulator is the one witness outside the platform: it counts what each simulated component saw arrive and
 how it answered, while the outpost counts what it sent and the server counts what landed. Set side by side,
 the two accounts **close the loop**: anything lost between them is a gap the page counts, not one it
 infers. Only a simulator can say what a device was asked, so a fleet of real gear shows no section.
@@ -443,7 +443,7 @@ Below the gaps, the protocol table says what each protocol drew from the simulat
 connections **Accepted**, requests **Received** and **Answered**, the simulator's own p95 service time,
 the outpost's **Poll targets** on the protocol, and the most requests it held at once. A probe that only
 connects (a tcp reachability check), or logs in and asks nothing, draws a connection and no request, so
-those rows count accepted connections beside 0 received. The device table lists the simulated devices a page at a time (25 rows), with the requests each
+those rows count accepted connections beside 0 received. The device table lists the simulated components a page at a time (25 rows), with the requests each
 received by protocol. A filter above it narrows the list by name, system or location, every word of what
 you type, so a name the seeded fleet repeats (`amp-1` in four rooms) is told apart by the system and
 the locations from the root down that sit beside it. The **State** column is never blank: a device is

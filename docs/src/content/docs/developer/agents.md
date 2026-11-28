@@ -82,7 +82,7 @@ with credentials only through the routes that use them server-side (polling an e
 command), so it knows a credential is present and never what it is. Otherwise it may do what you
 may: with `secret:bind` it can attach an endpoint with a secret input, edit the address, outpost or
 secret of an endpoint that has one, create a system from a template that binds a secret, or add a
-simulated device that needs one, exactly as you could. Binding chooses where a credential goes, so
+simulated component that needs one, exactly as you could. Binding chooses where a credential goes, so
 decide in your MCP client whether such a tool runs always, asks first, or never (an admin can also
 refuse it to every agent: [what an agent may do](#what-an-agent-may-do)); every write the
 agent makes is audited as the agent's. An agent also never enrolls an outpost, since the enrollment

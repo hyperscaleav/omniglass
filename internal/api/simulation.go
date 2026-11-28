@@ -33,7 +33,7 @@ type simDeviceBody struct {
 	Address         string            `json:"address" doc:"The host the component's endpoints target."`
 	Serving         bool              `json:"serving" doc:"Whether the simulator reported serving this component in its latest batch."`
 	Status          string            `json:"status" enum:"running,starting,failed,offline" doc:"What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running."`
-	Hits            int               `json:"hits" doc:"Connections and requests the simulated device has answered since the server started."`
+	Hits            int               `json:"hits" doc:"Connections and requests the simulated component has answered since the server started."`
 	HitsByProtocol  map[string]int    `json:"hits_by_protocol"`
 	LastHitAt       *time.Time        `json:"last_hit_at,omitempty"`
 	LastProtocol    string            `json:"last_protocol,omitempty"`
