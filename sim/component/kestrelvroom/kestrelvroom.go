@@ -150,7 +150,7 @@ func stateFor(r Row) map[string]any {
 			// shared definition must not bake one room's account onto every
 			// bar; the touch controller is the panel in this room.
 			"app":          map[string]any{"mode": "ucc", "ucc_signin": "room-{site}-{building}-{room}@shinra.lan"},
-			"peripherals":  map[string]any{"touch_pair": "{room-device:newtron-panel-7}"},
+			"peripherals":  map[string]any{"touch_pair": "{room-component:newtron-panel-7}"},
 			"presentation": map[string]any{"local_active": false},
 			"logs":         map[string]any{"recent": vroomLogs},
 			"call":         map[string]any{"active": false, "participants": 0, "id": ""},

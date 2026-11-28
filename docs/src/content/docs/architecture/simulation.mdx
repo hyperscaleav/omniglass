@@ -330,7 +330,7 @@ Each pull is joined to the world by the component's **name**. The world gives ev
 a name of its own, `<system>-<slot>-<n>` (unique across the plan), and the lab's scale seed onboards
 the component under exactly that name, so the join is an exact lookup and Omniglass's own naming is
 never replayed. A component the world names takes its site, building and room from it, which fills the
-identity tokens `{site}`, `{building}`, `{room}` and `{room-device:...}` in its default state and the room
+identity tokens `{site}`, `{building}`, `{room}` and `{room-component:...}` in its default state and the room
 the component's own reads use; a component it does not name keeps empty room fields. A service
 resolves a push's owner system to a room through the world (`spec.RoomsOf(d)`) and lists the rooms it
 speaks for (`Covered`).

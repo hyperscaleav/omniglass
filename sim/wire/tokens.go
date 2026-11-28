@@ -34,7 +34,7 @@ func ExpandIdentityTokens(defaults map[string]any, site, building, room string, 
 		s = strings.ReplaceAll(s, "{building}", building)
 		s = strings.ReplaceAll(s, "{room}", room)
 		for {
-			i := strings.Index(s, "{room-device:")
+			i := strings.Index(s, "{room-component:")
 			if i < 0 {
 				break
 			}
@@ -43,7 +43,7 @@ func ExpandIdentityTokens(defaults map[string]any, site, building, room string, 
 				break
 			}
 			end += i
-			s = s[:i] + peers[s[i+len("{room-device:"):end]] + s[end+1:]
+			s = s[:i] + peers[s[i+len("{room-component:"):end]] + s[end+1:]
 		}
 		return s
 	}
