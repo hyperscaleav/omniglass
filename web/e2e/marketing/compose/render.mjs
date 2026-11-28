@@ -6,12 +6,13 @@
 // <in.mp4> is the trimmed recording, <camera.json> the recorder's focus log
 // ({ viewport, events, lapses }), <seconds> the clip's length. The moves come from
 // cameraTrack (web/e2e/marketinglib.mjs, unit tested); Revideo renders them at
-// the viewport's size. web/e2e/marketing.sh runs this offline in the
-// Playwright image, after a pnpm install here (compose_deps).
+// twice the viewport's size (renderSize), the pixels the frames were taken at.
+// web/e2e/marketing.sh runs this offline in the Playwright image, after a pnpm
+// install here (compose_deps).
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAMERA, cameraTrack, lapseBadges } from '../../marketinglib.mjs';
+import { CAMERA, cameraTrack, lapseBadges, renderSize } from '../../marketinglib.mjs';
 
 // Revideo reports usage to its maintainers unless told not to; a capture run
 // sends nothing anywhere.
@@ -27,6 +28,7 @@ const duration = Number(seconds);
 const { viewport, events, lapses = [] } = JSON.parse(readFileSync(cameraFile, 'utf8'));
 const moves = cameraTrack(events, viewport, duration);
 const badges = lapseBadges(lapses);
+const size = renderSize(viewport);
 
 // The Playwright image's Chromium, unless CHROME names another.
 const chrome = process.env.CHROME ?? (await import('@playwright/test')).chromium.executablePath();
@@ -48,12 +50,12 @@ const made = `${process.pid}-${basename(out)}`;
 mkdirSync('out', { recursive: true });
 const file = await renderVideo({
   projectFile: './src/project.tsx',
-  variables: { src: `/${staged}`, width: viewport.width, height: viewport.height, duration, moves, badges, dim: CAMERA.dim },
+  variables: { src: `/${staged}`, width: viewport.width, height: viewport.height, duration, moves, badges, dim: CAMERA.dim, scale: size.scale },
   settings: {
     outFile: /** @type {`${string}.mp4`} */ (made),
     outDir: './out',
     logProgress: false,
-    projectSettings: { size: { x: viewport.width, y: viewport.height }, background: CAMERA.backdrop },
+    projectSettings: { size: { x: size.width, y: size.height }, background: CAMERA.backdrop },
     puppeteer: { executablePath: chrome, args: ['--no-sandbox'] },
     viteConfig: { logLevel: 'error' },
   },

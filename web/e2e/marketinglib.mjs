@@ -25,7 +25,7 @@ import { load } from 'js-yaml';
 /** @typedef {{ lab: { scenario: string, systems: number, omnibotReplay: string, healthHistory: boolean }, setup: SetupItem[], shots: Shot[] }} ShotList */
 
 // A loop plays long enough to read and short enough to stay lively: 5 to 9
-// seconds, and small enough to ship on a page: 1.5 MB.
+// seconds, and small enough to ship on a page: 4 MB.
 export const LOOP_MIN_SECONDS = 5;
 export const LOOP_MAX_SECONDS = 9;
 // A loop may raise its own maximum up to this, for a story that cannot be told
@@ -39,8 +39,14 @@ export const LOOP_MAX_SECONDS_CAP = 60;
 // (authoredSeconds); the recording gets this much room for the lab's speed.
 export const LOOP_TOLERANCE = 0.15;
 // The byte budget of a loop at up to 15 seconds; a longer one earns the same
-// rate for its length (loopMaxBytes), so the teaser may weigh twice the clip.
-export const LOOP_MAX_BYTES = 1_500_000;
+// rate for its length (loopMaxBytes). About 2 Mbps: a loop renders at twice the
+// viewport (renderSize), and at the old 0.8 Mbps the console's text blurred
+// into blocks on a desktop (#2868).
+export const LOOP_MAX_BYTES = 4_000_000;
+// A loop renders at the pixels its frames were taken at (the recorder's
+// deviceScaleFactor), so a retina desktop showing it at the page's width sees
+// no upscale.
+export const RENDER_SCALE = 2;
 const LOOP_BUDGET_SECONDS = 15;
 export const DEFAULT_VIEWPORT = { width: 1440, height: 900 };
 // Longest a wait or an await may be given, in milliseconds.
@@ -296,6 +302,9 @@ function parseStep(raw, n, label = 'step') {
       break;
     case 'press':
       if (!isStr(v)) problems.push(`${where} must name a key`);
+      // Escape pops a drawer with no pointer on screen, so the view swaps with
+      // nothing to show why (#2868); the drawer's own button is seen pressed.
+      else if (v === 'Escape') problems.push(`${where}: Escape closes a drawer with no pointer to show it; click its Back or Close button instead`);
       step.key = v;
       break;
     // call: an API request mid-clip, off camera, as the lab's owner: what
@@ -631,8 +640,20 @@ export function lapseSpeed(real, lapse) {
 }
 
 /**
+ * The size a loop renders at, the viewport at RENDER_SCALE, and the scale the
+ * scene applies to reach it. The camera works in viewport pixels and the scene
+ * scales its whole stage by `scale`, so the two travel together: a size without
+ * its scale renders the capture in a corner, a scale without its size crops it.
+ * @param {Viewport} vp
+ * @returns {Viewport & { scale: number }}
+ */
+export function renderSize(vp) {
+  return { width: vp.width * RENDER_SCALE, height: vp.height * RENDER_SCALE, scale: RENDER_SCALE };
+}
+
+/**
  * The byte budget of a loop allowed `maxSeconds`: LOOP_MAX_BYTES up to 15
- * seconds, the same rate beyond, so a 60 second teaser may weigh 6 MB.
+ * seconds, the same rate beyond, so a 60 second teaser may weigh 16 MB.
  * @param {number} maxSeconds
  */
 export function loopMaxBytes(maxSeconds) {

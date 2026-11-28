@@ -1,5 +1,6 @@
-// The marketing captures' camera (#2299). One scene: the recorded loop, drawn
-// at the viewport's size, and the camera moves render.mjs computed from the
+// The marketing captures' camera (#2299). One scene: the recorded loop, laid
+// out in viewport pixels and rendered at `scale` times them (the pixels the
+// frames were taken at, #2868), and the camera moves render.mjs computed from the
 // recorder's focus log (cameraTrack in web/e2e/marketinglib.mjs). A move eases
 // the video's scale and position together, so the frame glides onto a box.
 // While the camera is on a box, the rest of the capture dims (the move's
@@ -23,6 +24,7 @@ const shot = makeScene2D('shot', function* (view) {
   const moves = vars.get<Move[]>('moves', [])();
   const badges = vars.get<Badge[]>('badges', [])();
   const dim = vars.get('dim', 0.5)();
+  const scale = vars.get('scale', 1)();
 
   // A point (x, y) of the capture, in viewport pixels, at the frame's centre:
   // the stage shifts by the point's offset from centre, times the scale.
@@ -30,13 +32,16 @@ const shot = makeScene2D('shot', function* (view) {
   // A box of the capture, in the stage's own coordinates (its centre is 0, 0).
   const centre = (b: Box) => new Vector2(b.x + b.width / 2 - width / 2, b.y + b.height / 2 - height / 2);
 
+  const root = createRef<Node>();
   const stage = createRef<Node>();
   const shade = createRef<Node>();
   const hole = createRef<Rect>();
   const badge = createRef<Rect>();
   const label = createRef<Txt>();
   const hand = createRef<Line>();
-  view.add(
+  // Everything below is in viewport pixels; the root scales it to the render's.
+  view.add(<Node ref={root} scale={scale} />);
+  root().add(
     <Node ref={stage}>
       <Video src={src} width={width} height={height} play />
       {/* The shade is drawn on its own (cached), so the hole cut from it
@@ -47,7 +52,7 @@ const shot = makeScene2D('shot', function* (view) {
       </Node>
     </Node>,
   );
-  view.add(
+  root().add(
     <Rect ref={badge} x={width / 2 - 130} y={height / 2 - 56} width={200} height={60} radius={30} fill="rgba(8,12,22,.82)" stroke="#21cab9" lineWidth={2} opacity={0}>
       <Circle x={-62} width={34} height={34} stroke="#21cab9" lineWidth={3} />
       <Line ref={hand} x={-62} points={[[0, 0], [0, -11]]} stroke="#e6f7f5" lineWidth={3} lineCap="round" />
