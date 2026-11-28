@@ -238,7 +238,7 @@
      {
       "method": "GET",
       "path": "/api/logs",
-      "summary": "Recent device logs (private; undocumented direct-call route)",
+      "summary": "Recent component logs (private; undocumented direct-call route)",
       "private": true
      },
      {
