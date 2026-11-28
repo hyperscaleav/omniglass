@@ -12,6 +12,7 @@ import {
   LOOP_MIN_SECONDS,
   budgetProblems,
   loopMaxBytes,
+  renderSize,
   cameraTail,
   retime,
   memberRefs,
@@ -89,6 +90,15 @@ describe("parseShots", () => {
     );
     expect(problems).toContain("shot empty: a loop needs steps");
     expect(problems).toContain("shot talky: step 1 has a caption: a marketing capture has none");
+  });
+
+  it("rejects an Escape: it swaps the view with nothing on screen to show why (#2868)", () => {
+    const { problems } = parseShots(
+      `${LAB}shots:\n  - id: back\n    kind: loop\n    alt: x\n    start: /a\n    steps:\n      - press: Escape\n      - press: Enter\n`,
+    );
+    expect(problems).toEqual([
+      "shot back: step 1 (press): Escape closes a drawer with no pointer to show it; click its Back or Close button instead",
+    ]);
   });
 
   it("rejects a step with two kinds, an unknown key and a bad hold", () => {
@@ -187,7 +197,7 @@ describe("budgetProblems", () => {
   it("names the shot and the limit for a loop too short, too long or too big", () => {
     expect(budgetProblems("quick", { seconds: 4.2, bytes: 1000 })).toEqual(["shot quick: loop is 4.2s, under the 5s minimum"]);
     expect(budgetProblems("slow", { seconds: 10.5, bytes: 1000 })).toEqual(["shot slow: loop is 10.5s, over the 9s maximum and its 15% allowance for the lab's speed (10.35s)"]);
-    expect(budgetProblems("fat", { seconds: 7, bytes: 1_500_001 })).toEqual(["shot fat: loop is 1500001 bytes, over the 1500000-byte limit"]);
+    expect(budgetProblems("fat", { seconds: 7, bytes: 4_000_001 })).toEqual(["shot fat: loop is 4000001 bytes, over the 4000000-byte limit"]);
   });
 
   it("lets a loop run up to LOOP_TOLERANCE past its maximum, since the lab sets how long its waits take", () => {
@@ -199,7 +209,7 @@ describe("budgetProblems", () => {
   });
 
   it("reports every limit a loop is over, and an unmeasured duration", () => {
-    expect(budgetProblems("both", { seconds: 20, bytes: 2_000_000 })).toHaveLength(2);
+    expect(budgetProblems("both", { seconds: 20, bytes: 6_000_000 })).toHaveLength(2);
     expect(budgetProblems("nan", { seconds: NaN, bytes: 1000 })[0]).toContain("under the 5s minimum");
   });
 });
@@ -307,7 +317,7 @@ describe("focus and zoom on a step", () => {
       LOOP(
         "      - click: { role: button, name: Go }\n        focus: here\n        zoom: 1.5\n" +
           "      - wait: { text: Done }\n        focus: { selector: '#panel' }\n" +
-          "      - press: Escape\n        focus: out\n",
+          "      - press: Enter\n        focus: out\n",
       ),
     );
     expect(problems).toEqual([]);
@@ -799,9 +809,20 @@ describe("a loop's own maximum", () => {
     expect(loopMaxBytes(LOOP_MAX_SECONDS)).toBe(LOOP_MAX_BYTES);
     expect(loopMaxBytes(15)).toBe(LOOP_MAX_BYTES);
     expect(loopMaxBytes(30)).toBe(2 * LOOP_MAX_BYTES);
-    expect(budgetProblems("teaser", { seconds: 28, bytes: 2_900_000 }, 30)).toEqual([]);
-    expect(budgetProblems("teaser", { seconds: 28, bytes: 3_000_001 }, 30)).toEqual(["shot teaser: loop is 3000001 bytes, over the 3000000-byte limit"]);
-    expect(budgetProblems("short", { seconds: 8, bytes: 1_500_001 })).toHaveLength(1);
+    expect(budgetProblems("teaser", { seconds: 28, bytes: 7_900_000 }, 30)).toEqual([]);
+    expect(budgetProblems("teaser", { seconds: 28, bytes: 8_000_001 }, 30)).toEqual(["shot teaser: loop is 8000001 bytes, over the 8000000-byte limit"]);
+    expect(budgetProblems("short", { seconds: 8, bytes: 4_000_001 })).toHaveLength(1);
+  });
+});
+
+describe("the size a loop renders at (#2868)", () => {
+  it("is twice the viewport, the pixels the frames were taken at, so a retina desktop sees no upscale", () => {
+    expect(renderSize({ width: 1440, height: 900 })).toEqual({ width: 2880, height: 1800 });
+  });
+
+  it("budgets about 2 Mbps for that size: 4 MB a 15 second loop", () => {
+    expect(LOOP_MAX_BYTES).toBe(4_000_000);
+    expect(loopMaxBytes(60)).toBe(16_000_000);
   });
 });
 

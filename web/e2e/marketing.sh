@@ -22,8 +22,8 @@
 # held for as long as it was on screen, into one steady near-lossless clip. The
 # camera pass (web/e2e/marketing/compose, Revideo, in the Playwright image with no
 # network and its telemetry off) then eases the frame onto each focus and renders
-# the loop at the viewport's size, and ffmpeg encodes that to H.264, smaller until
-# it fits the byte budget (1.5 MB, at that rate past 15 seconds). The loop's
+# the loop at twice the viewport's size, and ffmpeg encodes that to H.264, smaller
+# until it fits the byte budget (4 MB, at that rate past 15 seconds). The loop's
 # length and size are then checked against
 # the budget (marketinglib.mjs: the length may run LOOP_TOLERANCE past the
 # maximum, for the lab's speed), and any shot over it fails the run, naming the

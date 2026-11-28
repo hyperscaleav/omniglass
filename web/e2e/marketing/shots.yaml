@@ -269,9 +269,10 @@ shots:
         expect: ["healthy"]
         zoom: 2.4
         hold: 1500
-      # 15. Back to the system: the room healthy, green.
-      - press: Escape
-        hold: 200
+      # 15. Back to the system, clicked: the room healthy, green. The drawer's
+      # Back, not Escape, so the camera follows the pointer there (#2868).
+      - click: 'aside[data-blade] button[aria-label=Back]'
+        hold: 300
       - wait: { selector: 'aside[data-blade] [data-testid=system-header]:has-text("healthy")', timeout: 120000 }
         lapse: 0.6
         focus: 'aside[data-blade] [data-testid=system-header]'

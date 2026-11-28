@@ -482,10 +482,14 @@ every image, loop, poster and alt text with no code change there.
 
 A shot is **data**: an id, a kind, a viewport, an `alt`, setup, and steps. A `still` is one 2x WebP. A
 `loop` is an H.264 MP4 of 5 to 9 seconds (a loop's `max_seconds` may raise that to 60, for a story such as
-omnibot's answer that cannot be told faster without faking it, or the page's teaser) and at most 1.5 MB (a
-loop allowed past 15 seconds earns that rate for its length, so a 60 second one may weigh 6 MB), with a WebP poster; the recorder re-encodes
-a loop smaller until it fits, and a loop that cannot fit, or is too short or too long, fails the run
-naming the shot and the limit.
+omnibot's answer that cannot be told faster without faking it, or the page's teaser) and at most 4 MB (a
+loop allowed past 15 seconds earns that rate for its length, so a 60 second one may weigh 16 MB), with a
+WebP poster. A loop renders at twice its viewport (2880x1800 for the usual 1440x900), the pixels its
+frames were taken at, so a retina desktop showing it at the page's width sees no upscale, and its budget
+is about 2 Mbps at that size (#2868); the recorder re-encodes a loop smaller until it fits, and a loop
+that cannot fit, or is too short or too long, fails the run naming the shot and the limit. A step may
+not `press: Escape`: it swaps the view with no pointer on screen to show why, so the shot clicks the
+drawer's Back or Close button instead, and the camera follows the pointer there.
 
 A loop's length is two budgets, because only part of it is the shot list's. What the steps **spend**
 (each `hold`, the recorder's pace: a 250 ms glide before a pointer acts, 35 ms a typed key, 350 ms after a
