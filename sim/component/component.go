@@ -1,4 +1,4 @@
-// Package device is the registry of the simulator's Go device families
+// Package component is the registry of the simulator's Go device families
 // (#2829). A family is a package under sim/component/<family> that exports
 // `func Spec() spec.Spec`: one wire API, its models as a typed table. The list
 // of them is generated (families_gen.go, by `make gen`: cmd/familygen scans
