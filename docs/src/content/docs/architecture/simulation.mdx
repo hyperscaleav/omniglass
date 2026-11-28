@@ -109,7 +109,7 @@ one JSON route, one control, SNMP uptime and one tick.
    func Spec() spec.Spec {
        return spec.Spec{
            Name:     "glow-lamp",
-           Identity: spec.Identity{Manufacturer: "Glow", DeviceType: "lamp", Summary: "Glow smart lamp"},
+           Identity: spec.Identity{Manufacturer: "Glow", ComponentType: "lamp", Summary: "Glow smart lamp"},
            Models: spec.Table(Rows, func(r Row) spec.Model {
                return spec.Model{Product: r.Product, Model: r.Model, State: map[string]any{
                    "configuration": map[string]any{"device": map[string]any{"model": r.Model}}}}
