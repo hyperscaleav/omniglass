@@ -61,10 +61,10 @@ func TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet(t *testing.T) {
 	}
 
 	e := shipped.Engine(t)
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "pdu", Hostname: "pdu", LoopbackIP: "127.0.0.1", ProfileName: "ferrite-pdu-4c", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "pdu", Hostname: "pdu", LoopbackIP: "127.0.0.1", ProfileName: "ferrite-pdu-4c", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	dev := e.Devices()[0]
+	dev := e.Components()[0]
 	send := func(req driver.Request) {
 		t.Helper()
 		rec := httptest.NewRecorder()

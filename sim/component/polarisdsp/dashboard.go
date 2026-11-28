@@ -15,7 +15,7 @@ import (
 var dashboardTemplate string
 
 // dashboardScript is the page's script, a static asset spliced in as written
-// (html/template would otherwise drop its comments); the device's id, which
+// (html/template would otherwise drop its comments); the component's id, which
 // keys where the page keeps the token an operator pastes, replaces its marker.
 //
 //go:embed dashboard.js
@@ -23,7 +23,7 @@ var dashboardScript string
 
 var dashboard = template.Must(template.New("dashboard").Parse(dashboardTemplate))
 
-// dashboardView is everything the page shows, read from the device when the
+// dashboardView is everything the page shows, read from the component when the
 // page is asked for. The template names no state path.
 type dashboardView struct {
 	Hostname, IP, Model, Serial, Firmware string
@@ -31,7 +31,7 @@ type dashboardView struct {
 	CPULoad, Temperature, FanRPM          float64
 	Uptime                                int64
 	Channels                              []dashboardChannel
-	// Script is the page's own script, never device data.
+	// Script is the page's own script, never component data.
 	Script template.JS
 }
 
@@ -43,12 +43,12 @@ type dashboardChannel struct {
 	Muted        bool
 }
 
-func viewOf(d spec.Device) dashboardView {
+func viewOf(d spec.Component) dashboardView {
 	v := dashboardView{
 		Hostname: d.Hostname(), IP: d.IP(), Model: base().Model, Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware),
 		ActiveChannels: spec.Int(d, pathActive), CPULoad: spec.Float(d, pathCPU), Temperature: spec.Float(d, pathTemperature), FanRPM: spec.Float(d, pathFan),
 		Uptime: spec.Int64(d, pathUptime),
-		Script: template.JS(strings.ReplaceAll(dashboardScript, "__DEVICE_ID__", template.JSEscapeString(d.DeviceID()))),
+		Script: template.JS(strings.ReplaceAll(dashboardScript, "__DEVICE_ID__", template.JSEscapeString(d.ComponentID()))),
 	}
 	if r, ok := spec.Row[Row](d.Model()); ok {
 		v.Model = r.Model
@@ -73,7 +73,7 @@ func renderDashboard(v dashboardView) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func dashboardRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func dashboardRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	page, err := renderDashboard(viewOf(d))
 	if err != nil {
 		return spec.Failure(500, "template error")

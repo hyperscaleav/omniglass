@@ -44,7 +44,7 @@ func (s simLoopSource) Observe(ctx context.Context, outpost string) (collection.
 		return obs, nil, err
 	}
 	st, _ := s.hub.SimStatus(outpost)
-	return obs, simDeviceReads(st.Listed, st.Devices, st.Impairments.Impaired), nil
+	return obs, simDeviceReads(st.Listed, st.Components, st.Impairments.Impaired), nil
 }
 
 // Targets is every enabled poll target by outpost, at the interval it runs
@@ -75,7 +75,7 @@ func (s simLoopSource) Receipts(ctx context.Context, outpost string, from, start
 
 // simDeviceReads is each device a simulator was handed or has hits for, its
 // hits by protocol, and whether the simulator impairs it.
-func simDeviceReads(listed map[string]bool, devices map[string]simhub.DeviceHits, impaired []string) map[string]closedloop.DeviceRead {
+func simDeviceReads(listed map[string]bool, devices map[string]simhub.ComponentHits, impaired []string) map[string]closedloop.DeviceRead {
 	out := make(map[string]closedloop.DeviceRead, len(listed))
 	read := func(id string) closedloop.DeviceRead {
 		d := closedloop.DeviceRead{ByProtocol: map[string]int64{}, Impaired: slices.Contains(impaired, id)}

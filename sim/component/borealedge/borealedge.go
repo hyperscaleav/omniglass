@@ -1,5 +1,5 @@
 // Package borealedge is the Boreal Edge commercial display (#2832), the first
-// Go device family: one wire API, implemented once, whose five sizes are rows of
+// Go component family: one wire API, implemented once, whose five sizes are rows of
 // a typed table. The web admin (an HTML dashboard and a JSON API behind HTTP
 // Digest) and the SNMP agent on the Boreal enterprise arc answer from one live
 // state; the panel follows its room's meetings through the shared behavior
@@ -22,7 +22,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "boreal-edge"
 
 // Row is one size of the line: the typed row the model table is written in,
@@ -54,7 +54,7 @@ var Rows = []Row{
 	{Product: "boreal-edge-98", Diagonal: 98, Resolution: "3840x2160"},
 }
 
-// base is the row a device of the family's own name (no product chosen) reads
+// base is the row a component of the family's own name (no product chosen) reads
 // as: the 86, the size the family began as.
 func base() Row { return Rows[3] }
 
@@ -93,7 +93,7 @@ func stateFor(r Row) map[string]any {
 			"device": map[string]any{
 				"power": "on",
 				// The anchor of the uptime a read computes; 0 is unset, and the
-				// engine seeds it to the device's start.
+				// engine seeds it to the component's start.
 				"boot_epoch": 0,
 			},
 			"display": map[string]any{
@@ -118,7 +118,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Boreal", Model: "Edge", DeviceType: "display",
+			Manufacturer: "Boreal", Model: "Edge", ComponentType: "display",
 			Summary: "Boreal Edge 4K commercial display",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -166,7 +166,7 @@ func Spec() spec.Spec {
 // is the one way in for the course's display datapoints, and firmware is only
 // on the dashboard.
 type statusDoc struct {
-	Device struct {
+	Component struct {
 		Model  string `json:"model"`
 		Serial string `json:"serial"`
 		Uptime int64  `json:"uptime"`
@@ -176,9 +176,9 @@ type statusDoc struct {
 	} `json:"network"`
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	var doc statusDoc
-	doc.Device.Model, doc.Device.Serial, doc.Device.Uptime = spec.String(d, pathModel), spec.String(d, pathSerial), spec.Int64(d, pathUptime)
+	doc.Component.Model, doc.Component.Serial, doc.Component.Uptime = spec.String(d, pathModel), spec.String(d, pathSerial), spec.Int64(d, pathUptime)
 	doc.Network.Address = spec.String(d, pathAddress)
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Document(doc)}
 }
@@ -218,32 +218,32 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/display/power", Summary: "Set display power state", Example: "{\"power\": \"on\"}\n",
 			Fields: []httpapi.Field{{Path: pathPower, Name: "power", Kind: httpapi.Choice, Values: powers}},
-			Ack:    func(d spec.Device) any { return powerAck{true, spec.String(d, pathPower)} },
+			Ack:    func(d spec.Component) any { return powerAck{true, spec.String(d, pathPower)} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/display/input", Summary: "Switch display input source", Example: "{\"input\": \"hdmi1\"}\n",
 			Fields: []httpapi.Field{{Path: pathInput, Name: "input", Kind: httpapi.Choice, Values: inputs}},
-			Ack:    func(d spec.Device) any { return inputAck{true, spec.String(d, pathInput)} },
+			Ack:    func(d spec.Component) any { return inputAck{true, spec.String(d, pathInput)} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/display/brightness", Summary: "Set display brightness (0-100)", Example: "{\"brightness\": 80}\n",
 			Fields: []httpapi.Field{{Path: pathBrightness, Name: "brightness", Kind: httpapi.Number}},
-			Ack:    func(d spec.Device) any { return brightnessAck{true, spec.Float(d, pathBrightness)} },
+			Ack:    func(d spec.Component) any { return brightnessAck{true, spec.Float(d, pathBrightness)} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/audio/volume", Summary: "Set audio volume (0-100)", Example: "{\"volume\": 30}\n",
 			Fields: []httpapi.Field{{Path: pathVolume, Name: "volume", Kind: httpapi.Number}},
-			Ack:    func(d spec.Device) any { return volumeAck{true, spec.Float(d, pathVolume)} },
+			Ack:    func(d spec.Component) any { return volumeAck{true, spec.Float(d, pathVolume)} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/audio/mute", Summary: "Toggle audio mute", Example: "{\"mute\": true}\n",
 			Fields: []httpapi.Field{{Path: pathMute, Name: "mute", Kind: httpapi.Flag}},
-			Ack:    func(d spec.Device) any { return muteAck{true, spec.Bool(d, pathMute)} },
+			Ack:    func(d spec.Component) any { return muteAck{true, spec.Bool(d, pathMute)} },
 		}.Route(),
 		// A reboot clears the uptime and puts the volatile display state back.
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot display (clears uptime, resets display state)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}, httpapi.Reset(d, pathInput, pathBrightness)...)
 			},
 			Ack: actionAck{true, "reboot"},
@@ -251,7 +251,7 @@ func routes() []spec.HTTPRoute {
 		// A factory reset puts every volatile status path back.
 		httpapi.Action{
 			Match: "POST /api/admin/factory-reset", Summary: "Factory reset (resets every status path to defaults)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append(
 					append(httpapi.Reset(d, pathPower), surface.Change{Path: pathBootEpoch, Value: d.Now().Unix()}),
 					httpapi.Reset(d, pathInput, pathBrightness, pathContrast, pathTemperature, pathResolution, pathVolume, pathMute)...)
@@ -265,7 +265,7 @@ func routes() []spec.HTTPRoute {
 // Firmware is deliberately absent from SNMP (and from the status document): it
 // is on the dashboard only, so the course's "scrape the firmware string off the
 // admin page" datapoint has exactly one way in.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

@@ -11,7 +11,7 @@ import (
 )
 
 // Pusher is one outside actor the emulator runs beside its outpost (#1743): a
-// pusher the lab's scenario declared, as a device of a profile with a push
+// pusher the lab's scenario declared, as a component of a profile with a push
 // face, holding the bearer token the lab minted for its user this run.
 // Name is the user's; the emulator never logs Token.
 type Pusher struct {
@@ -61,14 +61,14 @@ func ParsePushers(s string) ([]Pusher, error) {
 	return out, nil
 }
 
-// startPushers runs each pusher as an emulator device of its profile, apart
+// startPushers runs each pusher as an emulator component of its profile, apart
 // from the outpost's simulated fleet (a pusher is no component the server lists
 // for it), and hands each its token: its push face then pushes for every
 // system its grant names, on its profile's cadence. A pusher whose profile
 // the catalog lacks or has no push face is refused, since it would never
 // push. The caller stops the engine.
 func startPushers(cat *spec.Catalog, server string, ps []Pusher, w *world.World, clock sim.Clock) (*sim.Engine, error) {
-	snaps := make([]sim.DeviceSnapshot, len(ps))
+	snaps := make([]sim.ComponentSnapshot, len(ps))
 	for i, p := range ps {
 		def, ok := cat.Lookup(p.Profile)
 		if !ok {
@@ -77,15 +77,15 @@ func startPushers(cat *spec.Catalog, server string, ps []Pusher, w *world.World,
 		if def.PushFace() == nil {
 			return nil, fmt.Errorf("sim: pusher %s names profile %s, which has no push face", p.Name, p.Profile)
 		}
-		snaps[i] = sim.DeviceSnapshot{DeviceID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1}
+		snaps[i] = sim.ComponentSnapshot{ComponentID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1}
 	}
 	e := sim.NewEngineOver(cat)
 	installWorld(e, w)
 	e.SetClock(clock)
-	if err := e.LoadDevices(snaps); err != nil {
+	if err := e.LoadComponents(snaps); err != nil {
 		return nil, err
 	}
-	devs := e.Devices()
+	devs := e.Components()
 	if len(devs) != len(ps) {
 		return nil, errors.New("sim: not every pusher loaded")
 	}
@@ -98,7 +98,7 @@ func startPushers(cat *spec.Catalog, server string, ps []Pusher, w *world.World,
 		tokens[p.Name] = p.Token
 	}
 	for _, d := range devs {
-		d.SetPushCredential(server, tokens[d.DeviceID])
+		d.SetPushCredential(server, tokens[d.ComponentID])
 	}
 	return e, nil
 }

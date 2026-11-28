@@ -18,7 +18,7 @@ import (
 // covers is in a recorded meeting when the service starts, and the service
 // says so with no behavior tick between its start and the read. A service
 // that waited for its first timer would answer idle for up to a minute while
-// the room's own devices were already in the meeting, and a collector polling
+// the room's own components were already in the meeting, and a collector polling
 // at startup would carry that stale reading as the room's.
 func TestACloudServiceReadsTheCalendarFromItsFirstRequest(t *testing.T) {
 	k := calTestKnobs()
@@ -92,10 +92,10 @@ func TestACloudServiceReadsTheCalendarFromItsFirstRequest(t *testing.T) {
 				Sites: []world.Site{{Name: "hq", Rooms: []world.Room{{Name: "r101", Building: "tower", System: "sys-101"}}}},
 				Services: []world.Service{{Name: "svc-1", Profile: tc.profile, Covers: []world.Cover{
 					{System: "sys-101", Site: "hq", Building: "tower", Room: "r101"}}}}})
-			if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "svc-1", Hostname: "svc-1", LoopbackIP: "127.0.0.1", ProfileName: tc.profile, Version: 1}}); err != nil {
+			if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "svc-1", Hostname: "svc-1", LoopbackIP: "127.0.0.1", ProfileName: tc.profile, Version: 1}}); err != nil {
 				t.Fatal(err)
 			}
-			d := e.Devices()[0]
+			d := e.Components()[0]
 			d.StartBehaviors()
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, tc.path, strings.NewReader(""))

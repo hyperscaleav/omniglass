@@ -12,7 +12,7 @@ import (
 
 // String reads a path as text: a string as itself, a boolean as true or false,
 // a missing path as empty, anything else as its default formatting.
-func String(d Device, path string) string { return text(d.Read(path)) }
+func String(d Component, path string) string { return text(d.Read(path)) }
 
 func text(v any) string {
 	switch x := v.(type) {
@@ -29,10 +29,10 @@ func text(v any) string {
 
 // Int64 reads a path as a whole number: a float is truncated toward zero, a
 // boolean is 1 or 0, anything not a number is 0.
-func Int64(d Device, path string) int64 { return whole(d.Read(path)) }
+func Int64(d Component, path string) int64 { return whole(d.Read(path)) }
 
 // Int reads a path as Int64 does.
-func Int(d Device, path string) int { return int(Int64(d, path)) }
+func Int(d Component, path string) int { return int(Int64(d, path)) }
 
 // Whole reads a value out of a state tree as a whole number, as Int64 reads a
 // path: a float is truncated toward zero, a boolean is 1 or 0, anything not a
@@ -66,7 +66,7 @@ func whole(v any) int64 {
 }
 
 // Float reads a path as a number; anything not a number is 0.
-func Float(d Device, path string) float64 {
+func Float(d Component, path string) float64 {
 	switch x := d.Read(path).(type) {
 	case float64:
 		return x
@@ -78,7 +78,7 @@ func Float(d Device, path string) float64 {
 
 // Bool reads a path as a flag: a boolean as itself, the text "true" as true,
 // anything else false.
-func Bool(d Device, path string) bool {
+func Bool(d Component, path string) bool {
 	switch x := d.Read(path).(type) {
 	case bool:
 		return x

@@ -22,15 +22,15 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 		if !ok || res.Definition.ID() != Name {
 			t.Fatalf("%s resolves to %+v", r.Product, res.Definition)
 		}
-		if res.Identity.Model != r.Model || res.Identity.DeviceType != "media-player" {
+		if res.Identity.Model != r.Model || res.Identity.ComponentType != "media-player" {
 			t.Errorf("%s: identity = %+v", r.Product, res.Identity)
 		}
 		f := spectest.NewFake(Spec(), r.Product)
 		var doc struct {
-			Device  struct{ Model, Firmware string } `json:"device"`
-			Storage statusDoc                        `json:"storage"`
+			Component struct{ Model, Firmware string } `json:"device"`
+			Storage   statusDoc                        `json:"storage"`
 		}
-		if err := json.Unmarshal(statusRoute(f, spec.HTTPRequest{}).Body.([]byte), &doc); err != nil || doc.Device.Model != r.Model || doc.Device.Firmware != r.Firmware {
+		if err := json.Unmarshal(statusRoute(f, spec.HTTPRequest{}).Body.([]byte), &doc); err != nil || doc.Component.Model != r.Model || doc.Component.Firmware != r.Firmware {
 			t.Errorf("%s: status = %+v (%v)", r.Product, doc, err)
 		}
 		if doc.Storage.TotalGB != int64(r.StorageGB) || doc.Storage.UsedPercent != r.UsedPercent {

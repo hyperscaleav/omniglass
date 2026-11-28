@@ -1,5 +1,5 @@
 // Package borealbeam is the Boreal Beam laser installation projector (#2832),
-// a Go device family of one model. A projector is not a display: its light
+// a Go component family of one model. A projector is not a display: its light
 // source wears out by the hour, and it carries a shutter that blanks the image
 // without powering down; those are what an operator watches it for. Control is
 // the Boreal web admin behind HTTP Digest (power, the shutter, the input) and
@@ -23,7 +23,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "boreal-beam"
 
 // Row is one model of the projector line.
@@ -90,7 +90,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Boreal", Model: "Beam", DeviceType: "projector",
+			Manufacturer: "Boreal", Model: "Beam", ComponentType: "projector",
 			Summary: "Boreal Beam laser installation projector",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -127,7 +127,7 @@ func Spec() spec.Spec {
 // statusDoc is GET /api/status: identity, power, and the projector's own
 // readings.
 type statusDoc struct {
-	Device struct {
+	Component struct {
 		Model    string `json:"model"`
 		Serial   string `json:"serial"`
 		Firmware string `json:"firmware"`
@@ -142,10 +142,10 @@ type statusDoc struct {
 	} `json:"projector"`
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	var doc statusDoc
-	doc.Device.Model, doc.Device.Serial, doc.Device.Firmware = spec.String(d, pathModel), spec.String(d, pathSerial), spec.String(d, pathFirmware)
-	doc.Device.Uptime, doc.Device.Power = spec.Int64(d, pathUptime), spec.String(d, pathPower)
+	doc.Component.Model, doc.Component.Serial, doc.Component.Firmware = spec.String(d, pathModel), spec.String(d, pathSerial), spec.String(d, pathFirmware)
+	doc.Component.Uptime, doc.Component.Power = spec.Int64(d, pathUptime), spec.String(d, pathPower)
 	doc.Projector.LightSourceHours, doc.Projector.Shutter = spec.Float(d, pathHours), spec.String(d, pathShutter)
 	doc.Projector.Input, doc.Projector.Temperature = spec.String(d, pathInput), spec.Float(d, pathTemperature)
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Document(doc)}
@@ -176,23 +176,23 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/projector/power", Summary: "Set projector power (on, standby)", Example: "{\"power\": \"standby\"}\n",
 			Fields: []httpapi.Field{{Path: pathPower, Name: "power", Kind: httpapi.Choice, Values: powers}},
-			Ack:    func(d spec.Device) any { return powerAck{true, spec.String(d, pathPower)} },
+			Ack:    func(d spec.Component) any { return powerAck{true, spec.String(d, pathPower)} },
 		}.Route(),
 		// The shutter blanks the image with the light source still lit: the
 		// projector stays on and warm, so the picture is back at once.
 		httpapi.Control{
 			Match: "POST /api/projector/shutter", Summary: "Open or close the shutter (open, closed)", Example: "{\"shutter\": \"closed\"}\n",
 			Fields: []httpapi.Field{{Path: pathShutter, Name: "shutter", Kind: httpapi.Choice, Values: shutters}},
-			Ack:    func(d spec.Device) any { return shutterAck{true, spec.String(d, pathShutter)} },
+			Ack:    func(d spec.Component) any { return shutterAck{true, spec.String(d, pathShutter)} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/projector/input", Summary: "Switch the projector input (hdmi1, hdmi2)", Example: "{\"input\": \"hdmi2\"}\n",
 			Fields: []httpapi.Field{{Path: pathInput, Name: "input", Kind: httpapi.Choice, Values: inputs}},
-			Ack:    func(d spec.Device) any { return inputAck{true, spec.String(d, pathInput)} },
+			Ack:    func(d spec.Component) any { return inputAck{true, spec.String(d, pathInput)} },
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot projector (clears uptime, opens the shutter)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}, httpapi.Reset(d, pathShutter)...)
 			},
 			Ack: actionAck{true, "reboot"},
@@ -205,7 +205,7 @@ func routes() []spec.HTTPRoute {
 // them, firmware at .5.1.0 is the Beam's own (the Edge withholds it), and the
 // projector's own branch is .6: light-source hours, shutter, input,
 // temperature.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

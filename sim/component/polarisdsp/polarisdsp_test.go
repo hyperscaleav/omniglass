@@ -41,7 +41,7 @@ func TestTheRowIsASixteenStripProcessor(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, ok := cat.ForProduct("polaris-dsp-16")
-	if !ok || res.Definition.ID() != Name || res.Identity.Model != "DSP 16" || res.Identity.DeviceType != "audio-dsp" {
+	if !ok || res.Definition.ID() != Name || res.Identity.Model != "DSP 16" || res.Identity.ComponentType != "audio-dsp" {
 		t.Fatalf("polaris-dsp-16 resolves to %+v (%v)", res, ok)
 	}
 	if n := len(Rows[0].Strips); n != 16 {
@@ -189,17 +189,17 @@ func TestSubscriptionsNameTheirSubjectAndToken(t *testing.T) {
 	}
 }
 
-// The dashboard is html/template: what a device says of itself is escaped, and
-// the script keys its stored token by the device's id.
-func TestDashboardEscapesWhatTheDeviceSaysAndKeysItsTokenByTheDevice(t *testing.T) {
+// The dashboard is html/template: what a component says of itself is escaped, and
+// the script keys its stored token by the component's id.
+func TestDashboardEscapesWhatTheComponentSaysAndKeysItsTokenByTheComponent(t *testing.T) {
 	f := fake()
 	f.Host = `<b>x</b>&"`
 	page := string(dashboardRoute(f, spec.HTTPRequest{}).Body.([]byte))
 	if strings.Contains(page, "<b>x</b>") || !strings.Contains(page, "&lt;b&gt;x&lt;/b&gt;&amp;") {
 		t.Fatal("a hostname with markup reached the page unescaped")
 	}
-	if !strings.Contains(page, "'polaris-token-"+f.DeviceID()+"'") {
-		t.Errorf("the page does not key its token by the device id %q", f.DeviceID())
+	if !strings.Contains(page, "'polaris-token-"+f.ComponentID()+"'") {
+		t.Errorf("the page does not key its token by the device id %q", f.ComponentID())
 	}
 	if !strings.Contains(page, `data-idx="15"`) || strings.Contains(page, `data-idx="16"`) {
 		t.Error("the mixer does not list sixteen channels")

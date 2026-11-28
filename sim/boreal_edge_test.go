@@ -18,19 +18,19 @@ const (
 	edgeOIDInput = "1.3.6.1.4.1.55520.2.2.0"
 )
 
-func startEdge(t *testing.T) *Device {
+func startEdge(t *testing.T) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "display-1", Hostname: "display-1", LoopbackIP: ip, ProfileName: "boreal-edge", Product: "boreal-edge-86", Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "display-1", Hostname: "display-1", LoopbackIP: ip, ProfileName: "boreal-edge", Product: "boreal-edge-86", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	return deviceByProfile(t, e, "boreal-edge")
+	return componentByProfile(t, e, "boreal-edge")
 }
 
-func edgeOperate(t *testing.T, d *Device, path, body string, want int) {
+func edgeOperate(t *testing.T, d *Component, path, body string, want int) {
 	t.Helper()
 	if res := d.Operate(Operation{Kind: "http", Method: http.MethodPost, Path: path, Body: body}); res.Status != want {
 		t.Fatalf("POST %s %s: status %d, want %d (%+v)", path, body, res.Status, want, res)

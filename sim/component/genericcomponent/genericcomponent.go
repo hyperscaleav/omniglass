@@ -1,7 +1,7 @@
-// Package genericcomponent is the generic device (#2836), a Go device family of
+// Package genericcomponent is the generic component (#2836), a Go component family of
 // one: the unclassified SNMP box that every component nobody has classified
 // resolves to. It answers the two objects every SNMP agent does, MIB-II sysDescr
-// and sysUpTime, and ping, so the generic SNMP driver stays exercised and a device
+// and sysUpTime, and ping, so the generic SNMP driver stays exercised and a component
 // nobody has written a driver for honestly reports a model number and an uptime
 // and nothing more. There is no vendor arc and nothing to switch.
 //
@@ -15,7 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry: the product it
+// Name is the family's id, the profile name its components carry: the product it
 // is a family of one for.
 const Name = "generic-device"
 
@@ -26,7 +26,7 @@ type Row struct {
 	Product, Model string
 }
 
-// Rows is the model table: the generic device is its own only row.
+// Rows is the model table: the generic component is its own only row.
 var Rows = []Row{{Product: Name, Model: "Generic SNMP Device"}}
 
 // The state paths the agent reads.
@@ -41,7 +41,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Generic", Model: "Generic SNMP Device", DeviceType: "generic-device",
+			Manufacturer: "Generic", Model: "Generic SNMP Device", ComponentType: "generic-device",
 			Summary: "Generic unclassified SNMP device",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -68,7 +68,7 @@ func Spec() spec.Spec {
 		},
 		// Uptime is read-derived: now minus the boot anchor, never a timer.
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
-		Surface: func(d spec.Device) spec.Surface {
+		Surface: func(d spec.Component) spec.Surface {
 			return spec.Surface{OIDs: snmp.System{
 				Descr:         func() string { return spec.String(d, pathModel) },
 				UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },

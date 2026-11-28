@@ -46,12 +46,12 @@ type SimObservation struct {
 	// outside the list is no loss of the path (#1962).
 	ServedIDs       []string `json:"served_ids,omitempty"`
 	ServedTruncated bool     `json:"served_truncated,omitempty"`
-	// Devices is how many devices the simulator has observed since it
+	// Components is how many components the simulator has observed since it
 	// started, served now or not; Impaired how many it serves carry an
 	// applied impairment.
-	Devices   int                      `json:"devices"`
-	Impaired  int                      `json:"impaired"`
-	Protocols []SimProtocolObservation `json:"protocols"`
+	Components int                      `json:"devices"`
+	Impaired   int                      `json:"impaired"`
+	Protocols  []SimProtocolObservation `json:"protocols"`
 	// Faces lists up to SimObservationSampleCap faces that saw two requests
 	// at once; FacesOverlapped is how many did.
 	Faces           []SimFaceOverlap `json:"faces,omitempty"`

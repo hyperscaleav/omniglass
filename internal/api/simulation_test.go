@@ -125,7 +125,7 @@ func TestSimulationBodyCarriesFaultsAndImpairmentAge(t *testing.T) {
 		{ComponentID: "fine", Name: "c"},
 	}
 	st := simhub.Status{LastSeen: now, Listed: map[string]bool{"dark": true, "off": true, "fine": true},
-		Faults: map[string][]simhub.DeviceFault{"off": {{SimFault: collection.SimFault{Path: "status.device.power", Value: "off", Default: "on"}, Since: began}}}}
+		Faults: map[string][]simhub.ComponentFault{"off": {{SimFault: collection.SimFault{Path: "status.device.power", Value: "off", Default: "on"}, Since: began}}}}
 	got := map[string]simDeviceBody{}
 	for _, d := range simulationBody(devs, st, true, now).Body.Devices {
 		got[d.ComponentID] = d
@@ -153,7 +153,7 @@ func TestSimSurfaceCarriesTheRoutesQuickSets(t *testing.T) {
 		HTTP: []spec.HTTPRoute{{
 			Match: "POST /api/display/power",
 			Sets:  []wire.Set{{Path: "status.device.power", Field: "power", Values: []string{"on", "off", "standby"}}},
-			Handle: func(spec.Device, spec.HTTPRequest) spec.HTTPResponse {
+			Handle: func(spec.Component, spec.HTTPRequest) spec.HTTPResponse {
 				return spec.HTTPResponse{}
 			},
 		}},
@@ -182,7 +182,7 @@ func TestSimSurfaceCarriesTheRoutesQuickSets(t *testing.T) {
 // read-only facts: the name, how often, and which state paths it writes.
 func TestSimBehaviorsListWhatTheFamilyDeclares(t *testing.T) {
 	t.Parallel()
-	run := func(spec.Device, spec.TickContext) []surface.Change { return nil }
+	run := func(spec.Component, spec.TickContext) []surface.Change { return nil }
 	fam, err := spec.NewFamily(spec.Spec{Name: "lamp", Ticks: []spec.Tick{
 		{Name: "temperature_drift", Interval: 5 * time.Second, Writes: []string{"status.display.temperature", "status.fan"}, Run: run},
 		{Name: "heartbeat", Interval: 30 * time.Second, Run: run},

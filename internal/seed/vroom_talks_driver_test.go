@@ -153,13 +153,13 @@ func interpretAll(t *testing.T, cat shippedCatalog, fn *driver.BakedFunction, p 
 
 // vroomInACall is a simulated VRoom mid-call, its stats drifted, as the
 // corporate lab serves one.
-func vroomInACall(t *testing.T) *sim.Device {
+func vroomInACall(t *testing.T) *sim.Component {
 	t.Helper()
 	e := shipped.Engine(t)
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "bar", Hostname: "hq-conf-1-videobar-1", LoopbackIP: "127.60.0.9", ProfileName: "kestrel-bar", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "bar", Hostname: "hq-conf-1-videobar-1", LoopbackIP: "127.60.0.9", ProfileName: "kestrel-bar", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	if res := d.Operate(sim.Operation{Kind: "http", Method: "POST", Path: "/api/call/dial", Body: `{"id":"c9001","participants":3}`}); res.Status != http.StatusOK {
 		t.Fatalf("dial = %+v", res)
 	}
@@ -167,7 +167,7 @@ func vroomInACall(t *testing.T) *sim.Device {
 	return d
 }
 
-func vroomGet(t *testing.T, d *sim.Device, path string) []byte {
+func vroomGet(t *testing.T, d *sim.Component, path string) []byte {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, path, nil)
@@ -313,10 +313,10 @@ func TestKestrelAPIListenersLandParticipantsAndLogLines(t *testing.T) {
 func TestPolarisDSPSNMPReadsTheDSPsLoadAndIdentity(t *testing.T) {
 	cat := loadShippedCatalog(t)
 	e := shipped.Engine(t)
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "dsp", Hostname: "hq-conf-1-dsp-1", LoopbackIP: "127.60.0.10", ProfileName: "polaris-dsp", Product: "polaris-dsp-16", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "dsp", Hostname: "hq-conf-1-dsp-1", LoopbackIP: "127.60.0.10", ProfileName: "polaris-dsp", Product: "polaris-dsp-16", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	// The agent's answer: each OID the poll gets, as the agent encodes its
 	// state path (a number as an integer, a string as its text).
 	answer := func(oids []string) driver.Payload {
@@ -355,7 +355,7 @@ func TestPolarisDSPSNMPReadsTheDSPsLoadAndIdentity(t *testing.T) {
 	}
 }
 
-func num(t *testing.T, d *sim.Device, path string) float64 {
+func num(t *testing.T, d *sim.Component, path string) float64 {
 	t.Helper()
 	f, ok := asFloat(d.ReadPath(path))
 	if !ok {

@@ -30,10 +30,10 @@ type pagedConduit struct {
 func newPagedConduit(t *testing.T) *pagedConduit {
 	t.Helper()
 	e := shipped.Engine(t)
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	dev := e.Devices()[0]
+	dev := e.Components()[0]
 	c := &pagedConduit{}
 	c.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := c.hits.Add(1)

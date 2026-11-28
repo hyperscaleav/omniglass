@@ -13,7 +13,7 @@ import (
 )
 
 // A tracked listener's Close ends the connections it accepted, not just the
-// accept loop, so a stopped device stops answering clients mid-session.
+// accept loop, so a stopped component stops answering clients mid-session.
 func TestTrackedListenerCloseEndsLiveConns(t *testing.T) {
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -45,21 +45,21 @@ func TestTrackedListenerCloseEndsLiveConns(t *testing.T) {
 	}
 }
 
-// A device's SSH and telnet stops end established connections.
+// A component's SSH and telnet stops end established connections.
 func TestStopEndsEstablishedStreamConns(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		start func(d *Device) error
-		stop  func(d *Device)
-		addr  func(d *Device) net.Addr
+		start func(d *Component) error
+		stop  func(d *Component)
+		addr  func(d *Component) net.Addr
 	}{
-		{"ssh", func(d *Device) error { return d.StartSSH(0, "admin", "admin", false) }, (*Device).StopSSH,
-			func(d *Device) net.Addr { return d.sshListener.Addr() }},
-		{"telnet", func(d *Device) error { return d.StartTelnet(0, "admin", "admin", false) }, (*Device).StopTelnet,
-			func(d *Device) net.Addr { return d.telnetListener.Addr() }},
+		{"ssh", func(d *Component) error { return d.StartSSH(0, "admin", "admin", false) }, (*Component).StopSSH,
+			func(d *Component) net.Addr { return d.sshListener.Addr() }},
+		{"telnet", func(d *Component) error { return d.StartTelnet(0, "admin", "admin", false) }, (*Component).StopTelnet,
+			func(d *Component) net.Addr { return d.telnetListener.Addr() }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := NewDevice("d", "h", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{})
+			d := NewComponent("d", "h", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{})
 			if err := tc.start(d); err != nil {
 				t.Fatal(err)
 			}
@@ -84,7 +84,7 @@ func TestStopEndsEstablishedStreamConns(t *testing.T) {
 	}
 }
 
-// A collector's TCP port check on an HTTPS device connects and closes
+// A collector's TCP port check on an HTTPS component connects and closes
 // without a handshake; that is a hit, not an error worth a log line per
 // probe.
 func TestTLSPortCheckLogsNothing(t *testing.T) {
@@ -95,7 +95,7 @@ func TestTLSPortCheckLogsNothing(t *testing.T) {
 	log.SetOutput(&buf)
 	defer log.SetOutput(os.Stderr)
 
-	d := NewDevice("d", "h", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{})
+	d := NewComponent("d", "h", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{})
 	cert, err := generateSelfSignedCert()
 	if err != nil {
 		t.Fatal(err)

@@ -1,5 +1,5 @@
 // Package simoutpost is the simulator run mode (omniglass sim run): it runs
-// beside an outpost with that outpost's credential, pulls the devices placed on the
+// beside an outpost with that outpost's credential, pulls the components placed on the
 // outpost, serves the ones it can through sim, and reports their hits.
 package simoutpost
 
@@ -15,28 +15,28 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// Skip is a listed device the simulator does not serve, and why.
+// Skip is a listed component the simulator does not serve, and why.
 type Skip struct {
 	Name   string
 	Reason string
 }
 
-// plan turns the server's device list into the snapshots to serve. A device
+// plan turns the server's component list into the snapshots to serve. A component
 // is served when a simulator profile serves its product (the profile of that
 // name, or a family profile that lists it) and its address is a loopback IP,
 // the addresses a simulator sharing the outpost's network can own. Snapshots
-// carry no state: each device starts from its profile's defaults, with its
+// carry no state: each component starts from its profile's defaults, with its
 // product's overlay and an identity derived from its component id.
 //
-// The server's list says which devices to serve and nothing of where they sit;
-// the simulator holds the world it simulates, and places each device in it by
+// The server's list says which components to serve and nothing of where they sit;
+// the simulator holds the world it simulates, and places each component in it by
 // the component's name, which the world gave it and the lab's seed onboarded
-// it under, so the join is an exact lookup. A device the world does not name
+// it under, so the join is an exact lookup. A component the world does not name
 // keeps empty room fields. A nil world places nothing.
-func plan(devices []collection.SimDevice, profileFor func(string) (string, bool), w *world.World) ([]sim.DeviceSnapshot, []Skip) {
-	var snaps []sim.DeviceSnapshot
+func plan(components []collection.SimComponent, profileFor func(string) (string, bool), w *world.World) ([]sim.ComponentSnapshot, []Skip) {
+	var snaps []sim.ComponentSnapshot
 	var skips []Skip
-	for _, d := range devices {
+	for _, d := range components {
 		reason := ""
 		ip := net.ParseIP(d.Address)
 		profileName, served := profileFor(d.Product)
@@ -54,11 +54,11 @@ func plan(devices []collection.SimDevice, profileFor func(string) (string, bool)
 			skips = append(skips, Skip{Name: d.Name, Reason: reason})
 			continue
 		}
-		snap := sim.DeviceSnapshot{
-			DeviceID: d.ComponentID, Hostname: d.Name, LoopbackIP: ip.String(),
+		snap := sim.ComponentSnapshot{
+			ComponentID: d.ComponentID, Hostname: d.Name, LoopbackIP: ip.String(),
 			ProfileName: profileName, Product: d.Product, Version: 1,
 		}
-		if at, ok := w.PlaceDevice(d.Name); ok {
+		if at, ok := w.PlaceComponent(d.Name); ok {
 			snap.SiteCode, snap.Building, snap.Room = at.Site, at.Building, at.Room
 		}
 		snaps = append(snaps, snap)

@@ -15,8 +15,8 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// goHandlers is what a Go device family answers in Go (#2829), registered on
-// its device beside whatever its interfaces declare. The protocol servers call
+// goHandlers is what a Go component family answers in Go (#2829), registered on
+// its component beside whatever its interfaces declare. The protocol servers call
 // these where a YAML profile's routes and commands would render a template.
 type goHandlers struct {
 	model   spec.Model
@@ -27,14 +27,14 @@ type goHandlers struct {
 	// tickStop ends the tick goroutines and tickDone waits for them.
 	tickStop chan struct{}
 	tickDone sync.WaitGroup
-	src      *behave.DeviceSource
+	src      *behave.ComponentSource
 }
 
-// addHandlers registers a family's routes and commands on the device and
+// addHandlers registers a family's routes and commands on the component and
 // holds its animator for StartBehaviors. model is the row of the product the
-// device simulates, the zero Model for a device of the family itself.
-func (d *Device) addHandlers(h spec.Handlers, model spec.Model) error {
-	d.fam = &goHandlers{model: model, animate: h.Animate, ticks: h.Ticks, src: behave.NewSource(d.DeviceID)}
+// component simulates, the zero Model for a component of the family itself.
+func (d *Component) addHandlers(h spec.Handlers, model spec.Model) error {
+	d.fam = &goHandlers{model: model, animate: h.Animate, ticks: h.Ticks, src: behave.NewSource(d.ComponentID)}
 	for _, r := range h.HTTP {
 		method, path, err := parseMatch(r.Match)
 		if err != nil {
@@ -50,7 +50,7 @@ func (d *Device) addHandlers(h spec.Handlers, model spec.Model) error {
 }
 
 // startAnimator runs the family's animator, once.
-func (d *Device) startAnimator() {
+func (d *Component) startAnimator() {
 	d.behaviorMu.Lock()
 	if d.fam == nil || d.fam.stop != nil {
 		d.behaviorMu.Unlock()
@@ -58,7 +58,7 @@ func (d *Device) startAnimator() {
 	}
 	stop := func() {}
 	if d.fam.animate != nil {
-		if s := d.fam.animate(goDevice{d}); s != nil {
+		if s := d.fam.animate(goComponent{d}); s != nil {
 			stop = s
 		}
 	}
@@ -80,9 +80,9 @@ func (d *Device) startAnimator() {
 
 // runTick is a tick's goroutine: a deterministic phase offset, then its
 // interval, as a YAML behavior's.
-func (d *Device) runTick(t spec.Tick, stop <-chan struct{}, done *sync.WaitGroup) {
+func (d *Component) runTick(t spec.Tick, stop <-chan struct{}, done *sync.WaitGroup) {
 	defer done.Done()
-	timer := time.NewTimer(time.Duration(behaviorPhaseOffset(d.DeviceID, t.Name, int64(t.Interval))))
+	timer := time.NewTimer(time.Duration(behaviorPhaseOffset(d.ComponentID, t.Name, int64(t.Interval))))
 	defer timer.Stop()
 	select {
 	case <-timer.C:
@@ -104,20 +104,20 @@ func (d *Device) runTick(t spec.Tick, stop <-chan struct{}, done *sync.WaitGroup
 // applyTick runs a tick, writes what it returns (only the paths whose value
 // changed, never one an operator override holds) and then reports the events it
 // names, read from the state the writes left.
-func (d *Device) applyTick(t spec.Tick) {
+func (d *Component) applyTick(t spec.Tick) {
 	now := d.clock()
 	span, known := behave.BuildingSpan(d.world(), d.calendarSrc(), d.room)
 	c := spec.TickContext{Room: d.roomState(d.room), Now: now, Rand: d.fam.src, Hours: behave.ReadBuildingHours(span, known, now), Spans: d.roomSpans, Bookings: d.bookingsRead}
-	d.writeTick(t, t.Run(goDevice{d}, c))
+	d.writeTick(t, t.Run(goComponent{d}, c))
 	if t.Emit != nil {
-		for _, e := range t.Emit(goDevice{d}, c) {
-			goDevice{d}.Publish(e)
+		for _, e := range t.Emit(goComponent{d}, c) {
+			goComponent{d}.Publish(e)
 		}
 	}
 }
 
 // writeTick writes a tick's changes as a behavior's mutations are written.
-func (d *Device) writeTick(t spec.Tick, changes []surface.Change) {
+func (d *Component) writeTick(t spec.Tick, changes []surface.Change) {
 	if len(changes) == 0 {
 		return
 	}
@@ -133,7 +133,7 @@ func (d *Device) writeTick(t spec.Tick, changes []surface.Change) {
 			continue
 		}
 		if err := SetPath(d.state, ch.Path, ch.Value); err != nil {
-			slog.Warn("tick write failed", "device_id", d.DeviceID, "tick", t.Name, "path", ch.Path, "error", err)
+			slog.Warn("tick write failed", "device_id", d.ComponentID, "tick", t.Name, "path", ch.Path, "error", err)
 			continue
 		}
 		diffs[ch.Path] = ch.Value
@@ -143,14 +143,14 @@ func (d *Device) writeTick(t spec.Tick, changes []surface.Change) {
 	}
 	d.Version++
 	if d.DiffPublisher != nil {
-		d.DiffPublisher(StateChange{DeviceID: d.DeviceID, Version: d.Version, Diffs: diffs, Cause: "behavior:" + t.Name})
+		d.DiffPublisher(StateChange{ComponentID: d.ComponentID, Version: d.Version, Diffs: diffs, Cause: "behavior:" + t.Name})
 	}
 	d.fanoutToSessions(diffs)
 }
 
-// roomSpans is the meetings of the device's room overlapping [from, to): none
-// for a device with no calendar.
-func (d *Device) roomSpans(from, to time.Time) []behave.Span {
+// roomSpans is the meetings of the component's room overlapping [from, to): none
+// for a component with no calendar.
+func (d *Component) roomSpans(from, to time.Time) []behave.Span {
 	c := d.calendarSrc()
 	if c == nil {
 		return nil
@@ -159,7 +159,7 @@ func (d *Device) roomSpans(from, to time.Time) []behave.Span {
 }
 
 // stopAnimator stops what the animator started.
-func (d *Device) stopAnimator() {
+func (d *Component) stopAnimator() {
 	d.behaviorMu.Lock()
 	var stop func()
 	var ticks chan struct{}
@@ -177,42 +177,42 @@ func (d *Device) stopAnimator() {
 	}
 }
 
-// goDevice is the device as a family's handler sees it (spec.Device).
-type goDevice struct{ d *Device }
+// goComponent is the component as a family's handler sees it (spec.Device).
+type goComponent struct{ d *Component }
 
-func (g goDevice) DeviceID() string { return g.d.DeviceID }
-func (g goDevice) Hostname() string { return g.d.Hostname }
-func (g goDevice) IP() string       { return g.d.LoopbackIP.String() }
-func (g goDevice) Model() spec.Model {
+func (g goComponent) ComponentID() string { return g.d.ComponentID }
+func (g goComponent) Hostname() string    { return g.d.Hostname }
+func (g goComponent) IP() string          { return g.d.LoopbackIP.String() }
+func (g goComponent) Model() spec.Model {
 	if g.d.fam == nil {
 		return spec.Model{}
 	}
 	return g.d.fam.model
 }
-func (g goDevice) Read(path string) any { return g.d.ReadPath(path) }
-func (g goDevice) Default(path string) any {
+func (g goComponent) Read(path string) any { return g.d.ReadPath(path) }
+func (g goComponent) Default(path string) any {
 	g.d.mu.RLock()
 	defer g.d.mu.RUnlock()
 	return lookupStatePath(g.d.defaults, path)
 }
-func (g goDevice) State() map[string]any { return g.d.State() }
-func (g goDevice) Now() time.Time        { return g.d.clock() }
+func (g goComponent) State() map[string]any { return g.d.State() }
+func (g goComponent) Now() time.Time        { return g.d.clock() }
 
-// Publish reports a named event on the device's live feed, none when its face
+// Publish reports a named event on the component's live feed, none when its face
 // declares no feed or the event has no name (a tick's quiet turn).
-func (g goDevice) Publish(e spec.Event) {
+func (g goComponent) Publish(e spec.Event) {
 	if g.d.events == nil || e.Name == "" {
 		return
 	}
 	g.d.events.publish(e.Name, e.Data)
 }
-func (g goDevice) Write(path string, v any) error {
+func (g goComponent) Write(path string, v any) error {
 	return g.WriteMany(surface.Change{Path: path, Value: v})
 }
 
 // WriteMany applies the changes as one: all of them or, when one path cannot
 // be set, none.
-func (g goDevice) WriteMany(changes ...surface.Change) error {
+func (g goComponent) WriteMany(changes ...surface.Change) error {
 	d := g.d
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -238,20 +238,20 @@ func (g goDevice) WriteMany(changes ...surface.Change) error {
 	// Published under the lock, as a route's mutations are, so diffs reach the
 	// publisher in version order.
 	if d.DiffPublisher != nil {
-		d.DiffPublisher(StateChange{DeviceID: d.DeviceID, Version: d.Version, Diffs: diffs, Cause: "handler"})
+		d.DiffPublisher(StateChange{ComponentID: d.ComponentID, Version: d.Version, Diffs: diffs, Cause: "handler"})
 	}
 	d.fanoutToSessions(diffs)
 	return nil
 }
 
 // serveFamilyRoute answers a matched route with its Go handler. The handler runs
-// without the device lock, reading and writing state through its handle.
-func (d *Device) serveFamilyRoute(w http.ResponseWriter, r *http.Request, h spec.HTTPHandler, rc requestContext) {
+// without the component lock, reading and writing state through its handle.
+func (d *Component) serveFamilyRoute(w http.ResponseWriter, r *http.Request, h spec.HTTPHandler, rc requestContext) {
 	req := spec.HTTPRequest{Method: rc.Method, Path: rc.Path, Query: rc.Query, Body: rc.Body}
 	if r.Body != nil {
 		req.Raw, _ = io.ReadAll(io.LimitReader(r.Body, requestBodyLimit))
 	}
-	res := h(goDevice{d}, req)
+	res := h(goComponent{d}, req)
 	status := res.Status
 	if status == 0 {
 		status = http.StatusOK
@@ -273,7 +273,7 @@ func (d *Device) serveFamilyRoute(w http.ResponseWriter, r *http.Request, h spec
 	default:
 		enc, err := json.Marshal(b)
 		if err != nil {
-			slog.Error("handler response not encoded", "device", d.DeviceID, "route", r.Method+" "+r.URL.Path, "error", err)
+			slog.Error("handler response not encoded", "device", d.ComponentID, "route", r.Method+" "+r.URL.Path, "error", err)
 			http.Error(w, "response error", http.StatusInternalServerError)
 			return
 		}
@@ -290,8 +290,8 @@ func (d *Device) serveFamilyRoute(w http.ResponseWriter, r *http.Request, h spec
 }
 
 // runFamilyCommand answers a matched command with its Go handler.
-func (d *Device) runFamilyCommand(ce commandEntry) CommandResult {
-	return CommandResult{Response: ce.Go(goDevice{d})}
+func (d *Component) runFamilyCommand(ce commandEntry) CommandResult {
+	return CommandResult{Response: ce.Go(goComponent{d})}
 }
 
 // withSurfaceSubjects is an interface's declared subjects with a family

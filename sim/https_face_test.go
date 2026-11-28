@@ -12,20 +12,20 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 )
 
-// An https face serves the device's own identity (#902): an ECDSA key
+// An https face serves the component's own identity (#902): an ECDSA key
 // derived from its id, so a pinned https endpoint survives a simulator
 // restart, and a test can replace it to model a replaced component.
-func TestAnHTTPSFaceKeyIsTheDevicesOwn(t *testing.T) {
+func TestAnHTTPSFaceKeyIsTheComponentsOwn(t *testing.T) {
 	ip := simtest.ClaimLoopback(t)
-	snap := DeviceSnapshot{DeviceID: "bar-1", Hostname: "bar-1", LoopbackIP: ip, ProfileName: "kestrel-bar", Version: 1}
+	snap := ComponentSnapshot{ComponentID: "bar-1", Hostname: "bar-1", LoopbackIP: ip, ProfileName: "kestrel-bar", Version: 1}
 	offered := func() string {
 		e := shippedEngine(t)
 		e.SetPortMap(EphemeralPorts)
 		defer e.StopAll()
-		if err := e.Sync([]DeviceSnapshot{snap}); err != nil {
+		if err := e.Sync([]ComponentSnapshot{snap}); err != nil {
 			t.Fatal(err)
 		}
-		dev := e.Devices()[0]
+		dev := e.Components()[0]
 		addr := dev.HTTPAddrs()[0].String()
 		c, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", addr, &tls.Config{InsecureSkipVerify: true})
 		if err != nil {

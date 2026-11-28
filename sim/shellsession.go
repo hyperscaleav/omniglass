@@ -31,7 +31,7 @@ import (
 // the same Out channel that subscriptions use. Push lines and
 // command responses thus interleave naturally without a separate
 // write mutex.
-func runShellSession(d *Device, sess *Session, rd *bufio.Reader, w io.Writer, port int, protocol string) {
+func runShellSession(d *Component, sess *Session, rd *bufio.Reader, w io.Writer, port int, protocol string) {
 	cfg := sess.registry.cfg
 	if cfg.Welcome != "" {
 		// Welcome is operator-facing greeting text, NOT a protocol
@@ -120,7 +120,7 @@ func runShellSession(d *Device, sess *Session, rd *bufio.Reader, w io.Writer, po
 		if cmd == "" {
 			continue
 		}
-		// Each line is one request: queued, its answer is the device's.
+		// Each line is one request: queued, its answer is the component's.
 		tok := d.observe.begin(obsProto, face)
 		if cmd == "bye" || cmd == "quit" || cmd == "exit" {
 			sess.queueLine([]byte(cfg.WrapOutbound("bye")))
@@ -131,7 +131,7 @@ func runShellSession(d *Device, sess *Session, rd *bufio.Reader, w io.Writer, po
 		}
 
 		// Built-in help. Always available; not driven by the
-		// profile so every persistent device shows the same shape
+		// profile so every persistent component shows the same shape
 		// of output regardless of vendor. Lists the registered
 		// command match strings plus the persistent-shell
 		// built-ins (subscribe verbs are profile-defined and
@@ -200,33 +200,33 @@ func runShellSession(d *Device, sess *Session, rd *bufio.Reader, w io.Writer, po
 
 		if d.Logger != nil {
 			d.Logger(RequestLog{
-				DeviceID:   d.DeviceID,
-				Hostname:   d.Hostname,
-				Protocol:   protocol,
-				Port:       port,
-				Method:     "EXEC",
-				Path:       cmd,
-				Remote:     sess.Remote,
-				LocalAddr:  fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port),
-				Status:     status,
-				DurationMs: elapsed.Milliseconds(),
+				ComponentID: d.ComponentID,
+				Hostname:    d.Hostname,
+				Protocol:    protocol,
+				Port:        port,
+				Method:      "EXEC",
+				Path:        cmd,
+				Remote:      sess.Remote,
+				LocalAddr:   fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port),
+				Status:      status,
+				DurationMs:  elapsed.Milliseconds(),
 			})
 		}
 	}
 }
 
 // buildHelpLines renders the auto-generated help output: a short
-// preamble followed by every registered command on the device, then
+// preamble followed by every registered command on the component, then
 // the shell built-ins. Plain text, no template, so every
-// persistent device speaks the same help dialect regardless of
+// persistent component speaks the same help dialect regardless of
 // profile-declared response style.
 //
-// Devices that declare both ssh and telnet interfaces register
+// Components that declare both ssh and telnet interfaces register
 // commands once per interface, so Device.CommandList returns
 // duplicates whose pairing is opaque from the help layer's
 // perspective. Dedup here while preserving first-seen order so the
 // listing reads in the same order the operator would scan the YAML.
-func buildHelpLines(d *Device, lineEnd string) string {
+func buildHelpLines(d *Component, lineEnd string) string {
 	seen := make(map[string]struct{})
 	var b strings.Builder
 	b.WriteString("Available commands:")

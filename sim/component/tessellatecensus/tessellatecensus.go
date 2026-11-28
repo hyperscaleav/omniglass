@@ -1,9 +1,9 @@
-// Package tessellatecensus is the Tessellate Census C1 (#2836), a Go device
+// Package tessellatecensus is the Tessellate Census C1 (#2836), a Go component
 // family of one: a ceiling-mounted stereo-vision people counter for meeting rooms.
 // It reports a live head-count, an occupancy increased/decreased signal and a
 // derived vacant flag.
 //
-// Unlike the lab's other devices its primary surface is an HTTP REST and event API
+// Unlike the lab's other components its primary surface is an HTTP REST and event API
 // (the data and push band), not SNMP: sensor vendors ship telemetry over REST and
 // webhooks, not enterprise MIBs, so it carries no SNMP face. The API sits behind a
 // header key (X-Census-Key); the dashboard is public so an operator can paste a
@@ -13,12 +13,12 @@
 // a binary AV-control band on port 5001 answers a fixed hex poll. What stays on
 // HTTP is the derived last_event and vacant signal.
 //
-// The simulator has no outbound-HTTP mechanism for this device, so the webhook the
+// The simulator has no outbound-HTTP mechanism for this component, so the webhook the
 // real sensor would post to is modeled as poll: /api/events carries the latest
 // event, the webhook target is stored for display, and the TCP band pushes the same
 // signals to a subscriber on its own socket.
 //
-// The head-count is who the lab calendar says is in the device's own room, never a
+// The head-count is who the lab calendar says is in the component's own room, never a
 // walk of its own (behave.PeopleCount); with no calendar it walks.
 //
 // The family replaced the tessellate-census-c1 YAML profile; its wire matched the profile's before
@@ -36,7 +36,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry: the product it is
+// Name is the family's id, the profile name its components carry: the product it is
 // a family of one for.
 const Name = "tessellate-census-c1"
 
@@ -72,7 +72,7 @@ func stateFor(r Row) map[string]any {
 	return map[string]any{
 		"status": map[string]any{
 			// The anchor of the uptime a read computes; 0 is unset, and the
-			// engine seeds it to the device's start.
+			// engine seeds it to the component's start.
 			"device": map[string]any{"boot_epoch": 0},
 			"occupancy": map[string]any{
 				"people_count": 0,
@@ -100,7 +100,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Tessellate", Model: "Census C1", DeviceType: "people-counter",
+			Manufacturer: "Tessellate", Model: "Census C1", ComponentType: "people-counter",
 			Summary: "Tessellate Census C1 ceiling people counter",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -122,7 +122,7 @@ func Spec() spec.Spec {
 				Name: "control", Protocol: "tcp", Port: 5000, APISurface: "tessellate-census-control", Persistent: true,
 				Doc:        wire.Doc{Summary: "Raw-TCP occupancy feed (CRLF-delimited ASCII, push subscriptions)", Tags: []string{"control", "persistent-session", "raw-tcp", "data"}},
 				LineEnding: "\r\n", Welcome: "TESSELLATE CENSUS C1 FEED READY",
-				Limits: wire.SessionLimits{MaxSubsPerSession: 64, PublishMinIntervalMs: 50, MaxSessionsPerDevice: 16, OutBuffer: 256},
+				Limits: wire.SessionLimits{MaxSubsPerSession: 64, PublishMinIntervalMs: 50, MaxSessionsPerComponent: 16, OutBuffer: 256},
 			},
 			// The binary AV-control band, a fixed-frame hex poll for the live
 			// head-count: a request frame in, a response frame back, a poll only.
@@ -152,19 +152,19 @@ func Spec() spec.Spec {
 			httpapi.Control{
 				Match: "POST /api/webhook", Summary: "Set webhook target URL (stored only; no outbound POST)", Example: "{\"url\": \"https://collector.shinra.lan/occupancy\"}\n",
 				Fields: []httpapi.Field{{Path: pathWebhook, Name: "url", Kind: httpapi.Text}},
-				Ack:    func(d spec.Device) any { return webhookAck{true, spec.String(d, pathWebhook), "poll-modeled"} },
+				Ack:    func(d spec.Component) any { return webhookAck{true, spec.String(d, pathWebhook), "poll-modeled"} },
 			}.Route(),
 			// A reboot re-anchors the uptime and puts the volatile occupancy
 			// telemetry back to its defaults; a factory reset also clears the
 			// webhook target.
 			httpapi.Action{
 				Match: "POST /api/admin/reboot", Summary: "Reboot sensor (clears uptime, resets occupancy state)", Example: "{}",
-				Writes: func(d spec.Device) []surface.Change { return append(anchor(d), occupancyDefaults(d)...) },
+				Writes: func(d spec.Component) []surface.Change { return append(anchor(d), occupancyDefaults(d)...) },
 				Ack:    actionAck{true, "reboot"},
 			}.Route(),
 			httpapi.Action{
 				Match: "POST /api/admin/factory-reset", Summary: "Factory reset (resets every status path + webhook target)", Example: "{}",
-				Writes: func(d spec.Device) []surface.Change {
+				Writes: func(d spec.Component) []surface.Change {
 					return append(append(anchor(d), occupancyDefaults(d)...), httpapi.Reset(d, pathWebhook)...)
 				},
 				Ack: actionAck{true, "factory-reset"},
@@ -177,18 +177,18 @@ func Spec() spec.Spec {
 	}
 }
 
-func anchor(d spec.Device) []surface.Change {
+func anchor(d spec.Component) []surface.Change {
 	return []surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}
 }
 
-func occupancyDefaults(d spec.Device) []surface.Change {
+func occupancyDefaults(d spec.Component) []surface.Change {
 	return httpapi.Reset(d, pathCount, pathPrev, pathEvent, pathVacant)
 }
 
 // The documents the API answers.
 type (
 	statusDoc struct {
-		Device struct {
+		Component struct {
 			Uptime   int64  `json:"uptime"`
 			Model    string `json:"model"`
 			Serial   string `json:"serial"`
@@ -233,24 +233,24 @@ func jsonRoute(doc any) spec.HTTPResponse {
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Document(doc)}
 }
 
-func signalOf(d spec.Device) signal {
+func signalOf(d spec.Component) signal {
 	return signal{LastEvent: spec.String(d, pathEvent), Vacant: spec.Bool(d, pathVacant)}
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	var doc statusDoc
-	doc.Device.Uptime, doc.Device.Model = spec.Int64(d, pathUptime), spec.String(d, pathModel)
-	doc.Device.Serial, doc.Device.Firmware = spec.String(d, pathSerial), spec.String(d, pathFirmware)
+	doc.Component.Uptime, doc.Component.Model = spec.Int64(d, pathUptime), spec.String(d, pathModel)
+	doc.Component.Serial, doc.Component.Firmware = spec.String(d, pathSerial), spec.String(d, pathFirmware)
 	doc.Occupancy = signalOf(d)
 	doc.Webhook.URL = spec.String(d, pathWebhook)
 	return jsonRoute(doc)
 }
 
-func occupancyRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func occupancyRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	return jsonRoute(signalOf(d))
 }
 
-func eventsRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func eventsRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	var doc eventsDoc
 	doc.Latest.Event, doc.Latest.Vacant, doc.Latest.At = spec.String(d, pathEvent), spec.Bool(d, pathVacant), spec.Int64(d, pathUptime)
 	doc.Delivery, doc.WebhookTarget, doc.Note = "poll", spec.String(d, pathWebhook), eventsNote
@@ -265,7 +265,7 @@ func occupancyTick() spec.Tick {
 	return spec.Tick{
 		Name: "occupancy_drift", Interval: bind.Seconds(20),
 		Writes: []string{pathPrev, pathCount, pathEvent, pathVacant},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			prev := behave.OccupancyState{Count: int(spec.Int64(d, pathCount))}
 			next := behave.PeopleCount(prev, c.Room, 0, behave.DefaultOccupancy, c.Rand)
 			return []surface.Change{
@@ -291,7 +291,7 @@ var feeds = []feed{
 }
 
 // control is the raw-TCP band's commands and the binary band's poll.
-type control struct{ d spec.Device }
+type control struct{ d spec.Component }
 
 // Commands lists the lines the bands answer, in help order.
 func (control) Commands() []string {
@@ -340,7 +340,7 @@ func (c control) Handle(line string) (surface.Reply, bool) {
 
 // surfaceOf is the control band: its commands, and the subjects a session may
 // subscribe to, each pushing "#<token>=<value>" with the value as JSON.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	subjects := make([]surface.Subject, len(feeds))
 	for i, f := range feeds {
 		token := f.Token

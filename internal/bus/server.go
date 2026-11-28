@@ -577,10 +577,10 @@ func (s *Server) subscribeSim() error {
 		if err != nil {
 			return // read failed; drop, the simulator re-pulls
 		}
-		reply := collection.SimlistReply{Devices: make([]collection.SimDevice, 0, len(devices))}
+		reply := collection.SimlistReply{Components: make([]collection.SimComponent, 0, len(devices))}
 		ids := make([]string, 0, len(devices))
 		for _, d := range devices {
-			sd := collection.SimDevice{ComponentID: d.ComponentID, Name: d.Name, Product: d.Product, Address: d.Address}
+			sd := collection.SimComponent{ComponentID: d.ComponentID, Name: d.Name, Product: d.Product, Address: d.Address}
 			if d.Impairment != nil {
 				imp := collection.SimImpairment(*d.Impairment)
 				sd.Impairment = &imp
@@ -588,7 +588,7 @@ func (s *Server) subscribeSim() error {
 			if h, ok := hooks[d.ComponentID]; ok {
 				sd.Webhook = &collection.SimWebhook{Path: h.Path, Scheme: h.Scheme, Secret: h.Secret, Identities: h.Identities}
 			}
-			reply.Devices = append(reply.Devices, sd)
+			reply.Components = append(reply.Components, sd)
 			ids = append(ids, d.ComponentID)
 		}
 		s.sims.Pulled(outpost, req.Capabilities, ids)

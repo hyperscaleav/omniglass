@@ -51,11 +51,11 @@ func TestPanelListenerHearsPushesAndReArms(t *testing.T) {
 	}
 	e := newCatalogEngine(t)
 	ip := simtest.ClaimLoopback(t)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: ip,
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: ip,
 		ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	panel := e.Devices()[0]
+	panel := e.Components()[0]
 	target := faceAddr(t, panel, "nvp")
 	lx := collection.NewLineExchanger()
 	set := func(input string) {

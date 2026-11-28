@@ -1,5 +1,5 @@
 // Package meridianextender is the Meridian XL-1 AV extender (#2833), a Go
-// device family of one model: the receiver of a transmitter and receiver pair
+// component family of one model: the receiver of a transmitter and receiver pair
 // that carries one video input over a cable run to a display across the room.
 // The receiver is what is on the network, reporting the link to its transmitter
 // and whether the transmitter hands it a signal: the two answers an operator
@@ -30,7 +30,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "meridian-extender"
 
 // Row is one model of the extender line.
@@ -86,7 +86,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Meridian", Model: "XL", DeviceType: "av-extender",
+			Manufacturer: "Meridian", Model: "XL", ComponentType: "av-extender",
 			Summary: "Meridian XL AV extender",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -120,7 +120,7 @@ func Spec() spec.Spec {
 func roomMeeting() spec.Tick {
 	return spec.Tick{
 		Name: "room_meeting", Interval: bind.Seconds(30), OnStart: true, Writes: []string{pathSignal},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			return []surface.Change{{Path: pathSignal, Value: behave.ExtenderSignal(spec.String(d, pathSignal), c.Room, behave.DefaultExtender)}}
 		},
 	}
@@ -133,7 +133,7 @@ type statusDoc struct {
 	Signal string `json:"signal"`
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	id := httpapi.Identity{Model: spec.String(d, pathModel), Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware), Uptime: spec.Int64(d, pathUptime)}
 	doc := statusDoc{Link: spec.String(d, pathLink), Signal: spec.String(d, pathSignal)}
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Status(id, httpapi.ModelFirst, httpapi.Inline("extender", doc))}
@@ -151,7 +151,7 @@ func routes() []spec.HTTPRoute {
 		// back up, which a pulled cable (a scenario sets link to down) would not.
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot extender (clears uptime, retrains the link)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}, httpapi.Reset(d, pathLink)...)
 			},
 			Ack: actionAck{true, "reboot"},
@@ -163,7 +163,7 @@ func routes() []spec.HTTPRoute {
 // The extender is its branch .2: the link state at .2.1.0 and the signal on its
 // input at .2.2.0; the switcher's branch .1 is not served here, and identity is
 // at .5.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
 		DescrPath: pathModel, UptimePath: pathUptime,

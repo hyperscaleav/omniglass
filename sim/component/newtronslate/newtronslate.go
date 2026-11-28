@@ -1,4 +1,4 @@
-// Package newtronslate is the Newtron scheduling panel (#2833), a Go device
+// Package newtronslate is the Newtron scheduling panel (#2833), a Go component
 // family of one model: the panel mounted at a room's door that shows whether
 // the room is booked and what is next. It is not a touch panel and controls
 // nothing in the room, so its one face is the NVP line protocol with its room's
@@ -24,7 +24,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "newtron-slate"
 
 // Row is one model of the scheduling panel line.
@@ -79,7 +79,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Newtron", Model: "Slate", DeviceType: "scheduling-panel",
+			Manufacturer: "Newtron", Model: "Slate", ComponentType: "scheduling-panel",
 			Summary: "Newtron Slate scheduling panel",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -110,7 +110,7 @@ func roomBookings() spec.Tick {
 	return spec.Tick{
 		Name: "room_bookings", Interval: bind.Seconds(10), OnStart: true,
 		Writes: []string{pathBooking, pathCalendar, pathCurrent, pathNext},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			next := behave.RoomBooking(behave.RoomBookingState{
 				Booking: spec.String(d, pathBooking), CalBooking: spec.String(d, pathCalendar),
 			}, c.ReadBookings())
@@ -125,7 +125,7 @@ func roomBookings() spec.Tick {
 }
 
 // lines is the panel's line protocol.
-type lines struct{ d spec.Device }
+type lines struct{ d spec.Component }
 
 var _ surface.Commander = lines{}
 
@@ -161,7 +161,7 @@ func setBooking(state string) surface.Reply {
 
 // surfaceOf is the line protocol, and the booking a session may subscribe to:
 // "EVT BOOKING <state>" on change.
-func surfaceOf(d spec.Device) spec.Surface {
+func surfaceOf(d spec.Component) spec.Surface {
 	return spec.Surface{
 		Commanders: []surface.Commander{lines{d}},
 		Subjects: map[string][]surface.Subject{nvpFace: {{

@@ -22,7 +22,7 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 		if !ok || res.Definition.ID() != Name {
 			t.Fatalf("%s resolves to %+v, want the %s family", r.Product, res.Definition, Name)
 		}
-		if res.Identity.Model != r.Model || res.Identity.DeviceType != "presentation-switcher" || res.Identity.Summary != r.Summary() {
+		if res.Identity.Model != r.Model || res.Identity.ComponentType != "presentation-switcher" || res.Identity.Summary != r.Summary() {
 			t.Errorf("%s: identity = %+v", r.Product, res.Identity)
 		}
 	}

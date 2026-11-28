@@ -11,16 +11,16 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// newAuthDevice builds a minimal device with one route for auth tests.
+// newAuthComponent builds a minimal component with one route for auth tests.
 // The route renders a fixed body so a successful response is easy to
 // distinguish from a 401.
-func newAuthDevice(t *testing.T, auth HTTPAuth) *Device {
+func newAuthComponent(t *testing.T, auth HTTPAuth) *Component {
 	t.Helper()
-	dev := NewDevice("d", "auth-host", net.ParseIP("127.0.0.1"), "p", 1,
+	dev := NewComponent("d", "auth-host", net.ParseIP("127.0.0.1"), "p", 1,
 		map[string]any{"ok": true})
 	dev.HTTPAuth = auth
 	serveText(t, dev, "GET /api/status", "application/json", `{"status":"ok"}`)
-	serveRoute(t, dev, "POST /api/power", func(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+	serveRoute(t, dev, "POST /api/power", func(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 		if v, ok := r.Body["power"]; ok {
 			if err := d.Write("power", v); err != nil {
 				return spec.HTTPResponse{Status: http.StatusInternalServerError, Body: err.Error()}
@@ -32,7 +32,7 @@ func newAuthDevice(t *testing.T, auth HTTPAuth) *Device {
 }
 
 func TestHTTPAuth_NoneAcceptsEverything(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{})
+	dev := newAuthComponent(t, HTTPAuth{})
 
 	req := httptest.NewRequest("GET", "/api/status", nil)
 	w := httptest.NewRecorder()
@@ -47,7 +47,7 @@ func TestHTTPAuth_NoneAcceptsEverything(t *testing.T) {
 }
 
 func TestHTTPAuth_BasicMissingChallengesWithRealm(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:     HTTPAuthBasic,
 		User:     "admin",
 		Password: "letmein",
@@ -71,7 +71,7 @@ func TestHTTPAuth_BasicMissingChallengesWithRealm(t *testing.T) {
 }
 
 func TestHTTPAuth_BasicWrongPasswordRejected(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:     HTTPAuthBasic,
 		User:     "admin",
 		Password: "letmein",
@@ -88,7 +88,7 @@ func TestHTTPAuth_BasicWrongPasswordRejected(t *testing.T) {
 }
 
 func TestHTTPAuth_BasicCorrectCredentialsAccepted(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:     HTTPAuthBasic,
 		User:     "admin",
 		Password: "letmein",
@@ -105,7 +105,7 @@ func TestHTTPAuth_BasicCorrectCredentialsAccepted(t *testing.T) {
 }
 
 func TestHTTPAuth_BasicRealmDefaultsToHostname(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:     HTTPAuthBasic,
 		User:     "admin",
 		Password: "letmein",
@@ -122,7 +122,7 @@ func TestHTTPAuth_BasicRealmDefaultsToHostname(t *testing.T) {
 }
 
 func TestHTTPAuth_BasicGateBlocksMutation(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:     HTTPAuthBasic,
 		User:     "admin",
 		Password: "letmein",
@@ -145,7 +145,7 @@ func TestHTTPAuth_BasicGateBlocksMutation(t *testing.T) {
 }
 
 func TestHTTPAuth_HeaderMissingRejected(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:       HTTPAuthHeader,
 		APIKey:     "secret-key-123",
 		HeaderName: "X-API-Key",
@@ -164,7 +164,7 @@ func TestHTTPAuth_HeaderMissingRejected(t *testing.T) {
 }
 
 func TestHTTPAuth_HeaderWrongKeyRejected(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:       HTTPAuthHeader,
 		APIKey:     "secret-key-123",
 		HeaderName: "X-API-Key",
@@ -181,7 +181,7 @@ func TestHTTPAuth_HeaderWrongKeyRejected(t *testing.T) {
 }
 
 func TestHTTPAuth_HeaderCorrectKeyAccepted(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:       HTTPAuthHeader,
 		APIKey:     "secret-key-123",
 		HeaderName: "X-API-Key",
@@ -198,7 +198,7 @@ func TestHTTPAuth_HeaderCorrectKeyAccepted(t *testing.T) {
 }
 
 func TestHTTPAuth_HeaderDefaultsToXAPIKey(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:   HTTPAuthHeader,
 		APIKey: "k",
 		// HeaderName intentionally empty.
@@ -224,7 +224,7 @@ func TestHTTPAuth_HeaderDefaultsToXAPIKey(t *testing.T) {
 }
 
 func TestHTTPAuth_HeaderCustomNameHonored(t *testing.T) {
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:       HTTPAuthHeader,
 		APIKey:     "k",
 		HeaderName: "X-Polaris-Token",
@@ -241,10 +241,10 @@ func TestHTTPAuth_HeaderCustomNameHonored(t *testing.T) {
 }
 
 func TestHTTPAuth_PublicPathBypassesGate(t *testing.T) {
-	// A header-auth device exposing a landing page that has to be
+	// A header-auth component exposing a landing page that has to be
 	// reachable without the API key, so the user can paste it into a
 	// form. Requests to "/" go through; everything else still 401s.
-	dev := newAuthDevice(t, HTTPAuth{
+	dev := newAuthComponent(t, HTTPAuth{
 		Mode:        HTTPAuthHeader,
 		APIKey:      "k",
 		HeaderName:  "X-API-Key",
@@ -270,8 +270,8 @@ func TestHTTPAuth_PublicPathBypassesGate(t *testing.T) {
 }
 
 func TestHTTPAuth_UnknownModeFailsClosed(t *testing.T) {
-	// A typo in a profile must not silently leave the device wide open.
-	dev := newAuthDevice(t, HTTPAuth{Mode: HTTPAuthMode("bogus")})
+	// A typo in a profile must not silently leave the component wide open.
+	dev := newAuthComponent(t, HTTPAuth{Mode: HTTPAuthMode("bogus")})
 
 	req := httptest.NewRequest("GET", "/api/status", nil)
 	w := httptest.NewRecorder()
@@ -397,10 +397,10 @@ func TestHTTPAuthFromProfile_UnknownTypeIsOpen(t *testing.T) {
 // header, or an api key in a named query parameter, each refusing a wrong or
 // missing credential with 401.
 func TestHTTPAuth_BearerAndQuery(t *testing.T) {
-	bearer := newAuthDevice(t, HTTPAuth{Mode: HTTPAuthBearer, APIKey: "tok-1"})
-	query := newAuthDevice(t, HTTPAuth{Mode: HTTPAuthQuery, APIKey: "k-1", QueryName: "key"})
+	bearer := newAuthComponent(t, HTTPAuth{Mode: HTTPAuthBearer, APIKey: "tok-1"})
+	query := newAuthComponent(t, HTTPAuth{Mode: HTTPAuthQuery, APIKey: "k-1", QueryName: "key"})
 	cases := []struct {
-		dev   *Device
+		dev   *Component
 		path  string
 		auth  string
 		want  int

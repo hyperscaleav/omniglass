@@ -1,5 +1,5 @@
 // Package simhub is the server's view of the simulators running beside its
-// outposts: what each can do, which devices it serves, and how often each device
+// outposts: what each can do, which components it serves, and how often each component
 // has been reached. It is in-memory and per server process; the hits are a
 // live signal for the console, not telemetry, so nothing is persisted.
 package simhub
@@ -30,8 +30,8 @@ const SilenceTTL = 100 * time.Second
 // protocols can neither flood the log nor grow the registry.
 const maxToldProtocols = 16
 
-// DeviceHits is the hit tally for one simulated device.
-type DeviceHits struct {
+// ComponentHits is the hit tally for one simulated component.
+type ComponentHits struct {
 	Count        int
 	ByProtocol   map[string]int
 	LastAt       time.Time
@@ -51,19 +51,19 @@ type Status struct {
 	// one handed over a moment ago reads as starting, not failed, until the
 	// simulator's next report.
 	ListedSince map[string]time.Time
-	Devices     map[string]DeviceHits
+	Components  map[string]ComponentHits
 	// Impairments is the simulator's latest account of impairments: whether
 	// it can apply them, its last error, and what it impairs now.
 	Impairments collection.SimImpairmentStatus
-	// Faults is each listed device's state paths held off their defaults,
+	// Faults is each listed component's state paths held off their defaults,
 	// as the simulator last reported them, with when the hub first heard
 	// each (#2462). In memory, like the hits: a server restart starts the
 	// clock again.
-	Faults map[string][]DeviceFault
+	Faults map[string][]ComponentFault
 }
 
-// DeviceFault is a fault with when the hub first heard it.
-type DeviceFault struct {
+// ComponentFault is a fault with when the hub first heard it.
+type ComponentFault struct {
 	collection.SimFault
 	Since time.Time
 }
@@ -72,14 +72,14 @@ type outpostState struct {
 	lastSeen time.Time
 	// heardAt is the latest pull or report: what the TTL measures, where
 	// lastSeen (the pull alone) is what the console reads as connected.
-	heardAt time.Time
-	impairs collection.SimImpairmentStatus
-	caps    collection.SimCapabilities
-	listed  map[string]bool
-	since   map[string]time.Time
-	serving map[string]bool
-	devices map[string]*DeviceHits
-	faults  map[string][]DeviceFault
+	heardAt    time.Time
+	impairs    collection.SimImpairmentStatus
+	caps       collection.SimCapabilities
+	listed     map[string]bool
+	since      map[string]time.Time
+	serving    map[string]bool
+	components map[string]*ComponentHits
+	faults     map[string][]ComponentFault
 }
 
 // Registry holds every outpost's simulator status. Safe for concurrent use.
@@ -125,7 +125,7 @@ func (r *Registry) Pulled(outpost string, caps collection.SimCapabilities, compo
 	r.expire()
 	st := r.outposts[outpost]
 	if st == nil {
-		st = &outpostState{serving: map[string]bool{}, devices: map[string]*DeviceHits{}}
+		st = &outpostState{serving: map[string]bool{}, components: map[string]*ComponentHits{}}
 		r.outposts[outpost] = st
 	}
 	st.lastSeen = r.now()
@@ -142,9 +142,9 @@ func (r *Registry) Pulled(outpost string, caps collection.SimCapabilities, compo
 		}
 	}
 	st.since = since
-	for id := range st.devices {
+	for id := range st.components {
 		if !st.listed[id] {
-			delete(st.devices, id)
+			delete(st.components, id)
 		}
 	}
 	for id := range st.serving {
@@ -154,7 +154,7 @@ func (r *Registry) Pulled(outpost string, caps collection.SimCapabilities, compo
 	}
 }
 
-// Report records a hit batch from an outpost's simulator, keeping only devices
+// Report records a hit batch from an outpost's simulator, keeping only components
 // the outpost was handed (a simulator cannot report on another outpost's
 // components, or on components it invented), known protocols, and at most
 // MaxHitsPerBatch hits. A hit is stamped with the time the server heard it,
@@ -191,10 +191,10 @@ func (r *Registry) Report(outpost string, b collection.SimHitBatch) (accepted, r
 			continue
 		}
 		accepted++
-		d := st.devices[h.ComponentID]
+		d := st.components[h.ComponentID]
 		if d == nil {
-			d = &DeviceHits{ByProtocol: map[string]int{}}
-			st.devices[h.ComponentID] = d
+			d = &ComponentHits{ByProtocol: map[string]int{}}
+			st.components[h.ComponentID] = d
 		}
 		d.Count++
 		d.ByProtocol[h.Protocol]++
@@ -203,17 +203,17 @@ func (r *Registry) Report(outpost string, b collection.SimHitBatch) (accepted, r
 	return accepted, rejected
 }
 
-// keepFaults takes a batch's account of faults for the listed devices, each
+// keepFaults takes a batch's account of faults for the listed components, each
 // stamped with the time it was first heard: a fault that held since the last
 // batch (same path and value) keeps its time. The caller holds mu.
-func (r *Registry) keepFaults(st *outpostState, reported map[string][]collection.SimFault) map[string][]DeviceFault {
+func (r *Registry) keepFaults(st *outpostState, reported map[string][]collection.SimFault) map[string][]ComponentFault {
 	now := r.now()
-	out := make(map[string][]DeviceFault, len(reported))
+	out := make(map[string][]ComponentFault, len(reported))
 	for id, fs := range reported {
 		if !st.listed[id] || len(fs) == 0 {
 			continue
 		}
-		kept := make([]DeviceFault, 0, len(fs))
+		kept := make([]ComponentFault, 0, len(fs))
 		for _, f := range fs {
 			since := now
 			for _, old := range st.faults[id] {
@@ -221,7 +221,7 @@ func (r *Registry) keepFaults(st *outpostState, reported map[string][]collection
 					since = old.Since
 				}
 			}
-			kept = append(kept, DeviceFault{SimFault: f, Since: since})
+			kept = append(kept, ComponentFault{SimFault: f, Since: since})
 		}
 		out[id] = kept
 	}
@@ -278,11 +278,11 @@ func (r *Registry) Status(outpost string) (Status, bool) {
 		Listed:       make(map[string]bool, len(st.listed)),
 		ListedSince:  make(map[string]time.Time, len(st.since)),
 		Impairments:  st.impairs,
-		Devices:      make(map[string]DeviceHits, len(st.devices)),
-		Faults:       make(map[string][]DeviceFault, len(st.faults)),
+		Components:   make(map[string]ComponentHits, len(st.components)),
+		Faults:       make(map[string][]ComponentFault, len(st.faults)),
 	}
 	for id, fs := range st.faults {
-		out.Faults[id] = append([]DeviceFault(nil), fs...)
+		out.Faults[id] = append([]ComponentFault(nil), fs...)
 	}
 	for id := range st.serving {
 		out.Serving[id] = true
@@ -293,19 +293,19 @@ func (r *Registry) Status(outpost string) (Status, bool) {
 	for id, t := range st.since {
 		out.ListedSince[id] = t
 	}
-	for id, d := range st.devices {
+	for id, d := range st.components {
 		cp := *d
 		cp.ByProtocol = make(map[string]int, len(d.ByProtocol))
 		for k, v := range d.ByProtocol {
 			cp.ByProtocol[k] = v
 		}
-		out.Devices[id] = cp
+		out.Components[id] = cp
 	}
 	return out, true
 }
 
 // filterListed keeps only the components the outpost was handed: a simulator
-// reports on its own devices, never others.
+// reports on its own components, never others.
 func filterListed(listed map[string]bool, ids []string) []string {
 	var out []string
 	for _, id := range ids {

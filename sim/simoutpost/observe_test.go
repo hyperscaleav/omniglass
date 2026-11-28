@@ -19,22 +19,22 @@ func counters(received, answered int64) sim.ObservationCounters {
 	return sim.ObservationCounters{Received: received, Answered: answered}
 }
 
-// The wire sums each protocol over the devices that serve it, counts the
-// served devices that saw nothing on it, and names a few of them.
-func TestObservationWireSumsProtocolsAndNamesUnhitDevices(t *testing.T) {
+// The wire sums each protocol over the components that serve it, counts the
+// served components that saw nothing on it, and names a few of them.
+func TestObservationWireSumsProtocolsAndNamesUnhitComponents(t *testing.T) {
 	at := time.Unix(1_000_000, 0)
 	snap := sim.ObservationSnapshot{At: at, Started: at.Add(-time.Hour), FleetGeneration: 4, FleetChanging: true,
 		Protocols: []sim.ProtocolObservation{{Protocol: "http", Latency: []uint64{3, 1},
 			InFlightHigh: []obsstat.EpochHigh{{Epoch: 1, Max: 2}}}, {Protocol: "snmp"}},
-		Devices: []sim.DeviceObservation{
-			{DeviceID: "a", Rows: []sim.ProtocolCounters{{Protocol: "http", ObservationCounters: counters(3, 3)}, {Protocol: "snmp"}}},
-			{DeviceID: "b", Rows: []sim.ProtocolCounters{{Protocol: "http", ObservationCounters: counters(1, 0)}}},
-			{DeviceID: "c", Rows: []sim.ProtocolCounters{{Protocol: "http"}}},
+		Components: []sim.ComponentObservation{
+			{ComponentID: "a", Rows: []sim.ProtocolCounters{{Protocol: "http", ObservationCounters: counters(3, 3)}, {Protocol: "snmp"}}},
+			{ComponentID: "b", Rows: []sim.ProtocolCounters{{Protocol: "http", ObservationCounters: counters(1, 0)}}},
+			{ComponentID: "c", Rows: []sim.ProtocolCounters{{Protocol: "http"}}},
 		},
-		Faces: []sim.FaceOverlap{{DeviceID: "a", Hostname: "dsp", Face: "api", Protocol: "http", Received: 3, Overlapped: 1}},
+		Faces: []sim.FaceOverlap{{ComponentID: "a", Hostname: "dsp", Face: "api", Protocol: "http", Received: 3, Overlapped: 1}},
 	}
 	w := observationWire("edge", snap, 1)
-	if w.Outpost != "edge" || w.Devices != 3 || w.Impaired != 1 || !w.At.Equal(at) || w.FleetGeneration != 4 || !w.FleetChanging {
+	if w.Outpost != "edge" || w.Components != 3 || w.Impaired != 1 || !w.At.Equal(at) || w.FleetGeneration != 4 || !w.FleetChanging {
 		t.Fatalf("header = %+v", w)
 	}
 	h := w.Protocol("http")
@@ -52,7 +52,7 @@ func TestObservationWireSumsProtocolsAndNamesUnhitDevices(t *testing.T) {
 	}
 }
 
-// At the 3,000-system target, with every device unhit on every protocol and
+// At the 3,000-system target, with every component unhit on every protocol and
 // every face overlapped, the reply stays bounded far under the bus payload.
 func TestObservationWireStaysBoundedAtFleetScale(t *testing.T) {
 	var snap sim.ObservationSnapshot
@@ -61,12 +61,12 @@ func TestObservationWireStaysBoundedAtFleetScale(t *testing.T) {
 			InFlightHigh: make([]obsstat.EpochHigh, 60)})
 	}
 	for i := range 3000 {
-		d := sim.DeviceObservation{DeviceID: fmt.Sprintf("00000000-0000-0000-0000-%012d", i)}
+		d := sim.ComponentObservation{ComponentID: fmt.Sprintf("00000000-0000-0000-0000-%012d", i)}
 		for _, p := range sim.ObservedProtocols() {
 			d.Rows = append(d.Rows, sim.ProtocolCounters{Protocol: p})
-			snap.Faces = append(snap.Faces, sim.FaceOverlap{DeviceID: d.DeviceID, Face: "api", Protocol: p, Received: 2, Overlapped: 1})
+			snap.Faces = append(snap.Faces, sim.FaceOverlap{ComponentID: d.ComponentID, Face: "api", Protocol: p, Received: 2, Overlapped: 1})
 		}
-		snap.Devices = append(snap.Devices, d)
+		snap.Components = append(snap.Components, d)
 	}
 	w := observationWire("edge", snap, 3000)
 	b, err := json.Marshal(w)
@@ -126,8 +126,8 @@ func startBus(t *testing.T) *nats.Conn {
 	return nc
 }
 
-// The wire lists the devices served, and past the cap says it did not (#1962).
-func TestObservationWireListsServedDevicesUpToTheCap(t *testing.T) {
+// The wire lists the components served, and past the cap says it did not (#1962).
+func TestObservationWireListsServedComponentsUpToTheCap(t *testing.T) {
 	w := observationWire("edge", sim.ObservationSnapshot{ServedIDs: []string{"a", "b"}}, 0)
 	if fmt.Sprint(w.ServedIDs) != "[a b]" || w.ServedTruncated {
 		t.Fatalf("served = %v truncated %v", w.ServedIDs, w.ServedTruncated)

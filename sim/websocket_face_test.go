@@ -21,7 +21,7 @@ import (
 // every change to its paths; a get or a set is answered by a result carrying
 // the request's id, after the push a set causes; the upgrade sits behind
 // the face's own auth; the console drops every socket as a restart would;
-// and the face serves over the device's https identity when it serves tls.
+// and the face serves over the component's https identity when it serves tls.
 
 // wsTestConfig is the websocket block the face tests serve: two watchable
 // paths, one settable, and a console drop route.
@@ -30,9 +30,9 @@ func wsTestConfig() wire.WebSocket {
 		DropPath: "/api/admin/sockets/drop"}
 }
 
-func newWSDevice(t *testing.T, auth HTTPAuth, withTLS bool) (*Device, string) {
+func newWSComponent(t *testing.T, auth HTTPAuth, withTLS bool) (*Component, string) {
 	t.Helper()
-	dev := NewDevice("d", "ws-host", net.ParseIP("127.0.0.1"), "p", 1,
+	dev := NewComponent("d", "ws-host", net.ParseIP("127.0.0.1"), "p", 1,
 		map[string]any{"power": "on", "audio": map[string]any{"volume": 30}, "secret": "x"})
 	dev.SetWebSocket(wsTestConfig(), auth)
 	addr, err := dev.StartWebSocket(0, withTLS)
@@ -79,7 +79,7 @@ func next(t *testing.T, c *websocket.Conn) map[string]any {
 }
 
 func TestWebSocketFaceSubscribesPushesAndAnswersByID(t *testing.T) {
-	dev, addr := newWSDevice(t, HTTPAuth{}, false)
+	dev, addr := newWSComponent(t, HTTPAuth{}, false)
 	c, _, err := dialWS(t, "ws://"+addr+"/api/ws", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestWebSocketFaceSubscribesPushesAndAnswersByID(t *testing.T) {
 }
 
 func TestWebSocketFaceRefusesAWrongCredentialBeforeTheUpgrade(t *testing.T) {
-	dev, addr := newWSDevice(t, HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "kestrel"}, false)
+	dev, addr := newWSComponent(t, HTTPAuth{Mode: HTTPAuthBasic, User: "admin", Password: "kestrel"}, false)
 	_, resp, err := dialWS(t, "ws://"+addr+"/api/ws", basicHeader("admin", "wrong"))
 	if !errors.Is(err, websocket.ErrBadHandshake) || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("a wrong credential = %v, %v, want a 401", resp, err)
@@ -149,7 +149,7 @@ func TestWebSocketFaceRefusesAWrongCredentialBeforeTheUpgrade(t *testing.T) {
 }
 
 func TestWebSocketFaceDropsEverySocketFromTheConsole(t *testing.T) {
-	dev, addr := newWSDevice(t, HTTPAuth{}, false)
+	dev, addr := newWSComponent(t, HTTPAuth{}, false)
 	c, _, err := dialWS(t, "ws://"+addr+"/api/ws", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -167,8 +167,8 @@ func TestWebSocketFaceDropsEverySocketFromTheConsole(t *testing.T) {
 	}
 }
 
-func TestWebSocketFaceServesOverTheDevicesTLSIdentity(t *testing.T) {
-	_, addr := newWSDevice(t, HTTPAuth{}, true)
+func TestWebSocketFaceServesOverTheComponentsTLSIdentity(t *testing.T) {
+	_, addr := newWSComponent(t, HTTPAuth{}, true)
 	c, _, err := dialWS(t, "wss://"+addr+"/api/ws", nil)
 	if err != nil {
 		t.Fatalf("wss = %v", err)

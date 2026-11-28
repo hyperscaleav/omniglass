@@ -19,19 +19,19 @@ import (
 
 const recordingKey = "recording-lab-key"
 
-func startRecordingService(t *testing.T) *Device {
+func startRecordingService(t *testing.T) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "rec-1", Hostname: "rec-1", LoopbackIP: ip, ProfileName: "recording-service", Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "rec-1", Hostname: "rec-1", LoopbackIP: ip, ProfileName: "recording-service", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	return deviceByProfile(t, e, "recording-service")
+	return componentByProfile(t, e, "recording-service")
 }
 
-func recordingDo(t *testing.T, d *Device, method, path, body, key string) (int, map[string]any) {
+func recordingDo(t *testing.T, d *Component, method, path, body, key string) (int, map[string]any) {
 	t.Helper()
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	req, _ := http.NewRequest(method, "https://"+faceAddr(t, d, "http-api")+path, bytes.NewBufferString(body))

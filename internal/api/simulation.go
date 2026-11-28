@@ -122,7 +122,7 @@ func simulationBody(devices []storage.SimDevice, st simhub.Status, seen bool, no
 		for _, f := range st.Faults[d.ComponentID] {
 			b.Faults = append(b.Faults, simFaultBody{Path: f.Path, Value: f.Value, Default: f.Default, Since: f.Since})
 		}
-		if h, ok := st.Devices[d.ComponentID]; ok {
+		if h, ok := st.Components[d.ComponentID]; ok {
 			b.Hits = h.Count
 			for k, v := range h.ByProtocol {
 				b.HitsByProtocol[k] = v

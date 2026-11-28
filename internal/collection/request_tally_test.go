@@ -137,9 +137,9 @@ func TestRequestTallySnapshotCarriesTouchedTransportsAndBatches(t *testing.T) {
 
 // --- against real simulated endpoints on loopback ---------------------------
 
-func newTallySimDevice(t *testing.T, auth sim.HTTPAuth) *sim.Device {
+func newTallySimDevice(t *testing.T, auth sim.HTTPAuth) *sim.Component {
 	t.Helper()
-	dev := sim.NewDevice("d", "tally-host", net.ParseIP("127.0.0.1"), "p", 1,
+	dev := sim.NewComponent("d", "tally-host", net.ParseIP("127.0.0.1"), "p", 1,
 		map[string]any{"status": map[string]any{"device": map[string]any{"uptime": 1234}}})
 	dev.HTTPAuth = auth
 	dev.AttachRoute(surface.Route{Method: "GET", Path: "/api/status", Serve: func() surface.Response {
@@ -351,7 +351,7 @@ func TestTalliedRefusedConnectionCountsNothing(t *testing.T) {
 	}
 }
 
-func simObservedEventually(t *testing.T, d *sim.Device, protocol string, ok func(sim.ObservationCounters) bool) sim.ObservationCounters {
+func simObservedEventually(t *testing.T, d *sim.Component, protocol string, ok func(sim.ObservationCounters) bool) sim.ObservationCounters {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {

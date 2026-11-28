@@ -50,7 +50,7 @@ func TestContentSharingWithNoCalendarOrADialedCallDrawsItsOwn(t *testing.T) {
 	}
 }
 
-func TestContentSharingHoldsIdleOnlyWhereTheDeviceHoldsIt(t *testing.T) {
+func TestContentSharingHoldsIdleOnlyWhereTheComponentHoldsIt(t *testing.T) {
 	idle := behave.CallSignals{}
 	hold := behave.ShareParams{ToggleChance: 0.05, HoldIdle: true}
 	if got := behave.ContentSharing(behave.ShareState{Sharing: true}, noCalendar, idle, hold, never{t}); !got.Sharing {

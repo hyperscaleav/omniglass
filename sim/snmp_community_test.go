@@ -14,7 +14,7 @@ import (
 // agent gives a wrong community; and a refused community, one the agent
 // knows but its access policy refuses, is answered with authorizationError.
 func TestTheSNMPFaceIsStrictAndRefusesItsRefusedCommunity(t *testing.T) {
-	dev := NewDevice("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
+	dev := NewComponent("dev-1", "test-host", net.ParseIP("127.0.0.1"), "test-profile", 1,
 		map[string]any{"status": map[string]any{"device": map[string]any{"uptime": 1234}}})
 	dev.OIDMap = map[string]string{"1.3.6.1.2.1.1.3.0": "status.device.uptime"}
 	dev.SetSNMPRefusedCommunity("revoked")

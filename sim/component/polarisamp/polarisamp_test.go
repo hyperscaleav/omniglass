@@ -43,7 +43,7 @@ func TestTheRowIsAProductWithAChannelPerZone(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, ok := cat.ForProduct("polaris-amp-4100")
-	if !ok || res.Definition.ID() != Name || res.Identity.Model != "Amp 4-100" || res.Identity.DeviceType != "amplifier" {
+	if !ok || res.Definition.ID() != Name || res.Identity.Model != "Amp 4-100" || res.Identity.ComponentType != "amplifier" {
 		t.Fatalf("polaris-amp-4100 resolves to %+v (%v)", res, ok)
 	}
 	if !strings.Contains(res.Identity.Summary, "4-channel") {

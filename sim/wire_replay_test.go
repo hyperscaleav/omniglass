@@ -16,21 +16,21 @@ import (
 )
 
 // The wire replay seam (#2826, trimmed by #2837). A wire transcript is the
-// bytes a device put on the wire for a script of HTTP requests: each request's
-// status, headers, body, whether it moved the device's state, the named events
+// bytes a component put on the wire for a script of HTTP requests: each request's
+// status, headers, body, whether it moved the component's state, the named events
 // it published, and optionally the state after. replayWire plays a transcript's
 // requests against a Go family and reports every difference, one line each.
 //
 // This was once the proof that each Go family read byte for byte as the YAML
 // profile it replaced; the recorded goldens, the recorder and the parity hooks
 // went when no YAML remained (ADR-2832 to ADR-2836 record what diverged). What
-// stays is the seam a capture from a real device plugs into: write the capture
+// stays is the seam a capture from a real component plugs into: write the capture
 // as a wireTranscript (JSON, under testdata/wire/<product>.json), give the
-// family under test as a wireFamily, and call replayWire. The device is
+// family under test as a wireFamily, and call replayWire. The component is
 // deterministic: its clock is pinned to wireClock, its uptime anchor fixed, its
 // behaviors held still, and its id and hostname are "wire-<product>".
 
-// wireClock is the instant every replayed device reads.
+// wireClock is the instant every replayed component reads.
 var wireClock = time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 
 // wireBoot is the uptime anchor, an hour before wireClock.
@@ -42,7 +42,7 @@ type wireStep struct {
 	// NoKey sends the request as a network client with no credentials, the
 	// way a refused one arrives; every other request is the console's own.
 	NoKey bool
-	// Snapshot records (and, on replay, compares) the device's whole state
+	// Snapshot records (and, on replay, compares) the component's whole state
 	// after the step.
 	Snapshot bool
 }
@@ -55,7 +55,7 @@ type wireResult struct {
 	Response    string              `json:"response"`
 	State       json.RawMessage     `json:"state,omitempty"`
 	StateChange bool                `json:"state_change"`
-	// Events are the named events the request published on the device's live
+	// Events are the named events the request published on the component's live
 	// feed, each "name data" in the order the feed numbered them.
 	Events []string `json:"events,omitempty"`
 }
@@ -63,9 +63,9 @@ type wireResult struct {
 // wireTranscript is everything recorded for one product.
 type wireTranscript struct {
 	Product string `json:"product"`
-	// Source says where the capture came from (a device, a date).
+	// Source says where the capture came from (a component, a date).
 	Source string `json:"source"`
-	// State is the device's state before the first step; empty skips the check.
+	// State is the component's state before the first step; empty skips the check.
 	State json.RawMessage `json:"state,omitempty"`
 	HTTP  []wireResult    `json:"http"`
 }
@@ -81,7 +81,7 @@ type wireFamily struct {
 	Engine func(t testing.TB) *Engine
 	// Dir is the transcript directory, defaultWireDir when empty.
 	Dir string
-	// BootEpoch is the state path the device's uptime anchor lives at,
+	// BootEpoch is the state path the component's uptime anchor lives at,
 	// "status.device.boot_epoch" when empty.
 	BootEpoch string
 }
@@ -124,9 +124,9 @@ func readTranscript(t *testing.T, f wireFamily, product string) wireTranscript {
 	return tr
 }
 
-// wireDevice serves one product of the engine for a transcript: started, its
+// wireComponent serves one product of the engine for a transcript: started, its
 // behaviors held still, its clock pinned and its uptime anchor fixed.
-func wireDevice(t *testing.T, fam wireFamily, product string) *Device {
+func wireComponent(t *testing.T, fam wireFamily, product string) *Component {
 	t.Helper()
 	e := fam.Engine(t)
 	r, ok := e.cat.ForProduct(product)
@@ -137,11 +137,11 @@ func wireDevice(t *testing.T, fam wireFamily, product string) *Device {
 	t.Cleanup(e.StopAll)
 	e.SetClock(Clock{Offset: wireClock.Sub(time.Now())})
 	id := "wire-" + product
-	snap := DeviceSnapshot{DeviceID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: r.Definition.ID(), Product: product, Version: 1}
-	if err := e.Sync([]DeviceSnapshot{snap}); err != nil {
+	snap := ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: r.Definition.ID(), Product: product, Version: 1}
+	if err := e.Sync([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, id)
+	d := componentNamed(t, e, id)
 	d.StopBehaviors()
 	at := wireClock
 	d.SetClock(func() time.Time { return at })
@@ -153,9 +153,9 @@ func wireDevice(t *testing.T, fam wireFamily, product string) *Device {
 	return d
 }
 
-// wireRequest runs one step against the device in process, as the console
+// wireRequest runs one step against the component in process, as the console
 // fires an operation: past a login face, with an api key's header set.
-func wireRequest(t *testing.T, d *Device, st wireStep) wireResult {
+func wireRequest(t *testing.T, d *Component, st wireStep) wireResult {
 	t.Helper()
 	req := httptest.NewRequest(st.Method, st.Path, strings.NewReader(st.Body))
 	req.RemoteAddr = "console"
@@ -193,10 +193,10 @@ func wireRequest(t *testing.T, d *Device, st wireStep) wireResult {
 	return res
 }
 
-// feedSeq is how many events the device's live feed has numbered, 0 for a
-// device with no feed; feedSince is the named events published after it (the
+// feedSeq is how many events the component's live feed has numbered, 0 for a
+// component with no feed; feedSince is the named events published after it (the
 // state changes the feed streams are not listed: the state records them).
-func feedSeq(d *Device) uint64 {
+func feedSeq(d *Component) uint64 {
 	if d.events == nil {
 		return 0
 	}
@@ -205,7 +205,7 @@ func feedSeq(d *Device) uint64 {
 	return d.events.seq
 }
 
-func feedSince(d *Device, seq uint64) []string {
+func feedSince(d *Component, seq uint64) []string {
 	if d.events == nil {
 		return nil
 	}
@@ -220,7 +220,7 @@ func feedSince(d *Device, seq uint64) []string {
 	return out
 }
 
-func stateJSON(d *Device) json.RawMessage {
+func stateJSON(d *Component) json.RawMessage {
 	b, err := json.Marshal(d.State())
 	if err != nil {
 		panic(err)
@@ -228,11 +228,11 @@ func stateJSON(d *Device) json.RawMessage {
 	return b
 }
 
-// collectWire plays the transcript's requests against the family's device and
+// collectWire plays the transcript's requests against the family's component and
 // returns what the family put on the wire.
 func collectWire(t *testing.T, fam wireFamily, want wireTranscript) wireTranscript {
 	t.Helper()
-	d := wireDevice(t, fam, want.Product)
+	d := wireComponent(t, fam, want.Product)
 	tr := wireTranscript{Product: want.Product, Source: want.Source, State: stateJSON(d)}
 	for _, w := range want.HTTP {
 		tr.HTTP = append(tr.HTTP, wireRequest(t, d, w.wireStep))

@@ -52,7 +52,7 @@ func TestPlanServesKnownProductsOnLoopback(t *testing.T) {
 		}
 		return "", false
 	}
-	snaps, skips := plan([]collection.SimDevice{
+	snaps, skips := plan([]collection.SimComponent{
 		{ComponentID: "c1", Name: "dsp", Product: "sim-dsp", Address: "127.30.0.1"},
 		{ComponentID: "c6", Name: "small", Product: "sim-display-small", Address: "127.30.0.6"},
 		{ComponentID: "c2", Name: "laptop", Product: "generic-device", Address: "127.30.0.2"},
@@ -64,7 +64,7 @@ func TestPlanServesKnownProductsOnLoopback(t *testing.T) {
 		t.Fatalf("snapshots = %+v, want dsp and small", snaps)
 	}
 	s := snaps[0]
-	if s.DeviceID != "c1" || s.Hostname != "dsp" || s.ProfileName != "sim-dsp" || s.Product != "sim-dsp" || s.LoopbackIP != "127.30.0.1" || s.State != nil {
+	if s.ComponentID != "c1" || s.Hostname != "dsp" || s.ProfileName != "sim-dsp" || s.Product != "sim-dsp" || s.LoopbackIP != "127.30.0.1" || s.State != nil {
 		t.Fatalf("snapshot = %+v", s)
 	}
 	if v := snaps[1]; v.ProfileName != "sim-display" || v.Product != "sim-display-small" {

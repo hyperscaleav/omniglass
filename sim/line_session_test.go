@@ -127,7 +127,7 @@ func TestSessionConfig_WrapOutbound(t *testing.T) {
 // confirm the push line is correctly NUL-framed. This is the
 // integration counterpart to the SSH-based shellsession_test.
 func TestRawTCPSession(t *testing.T) {
-	dev, _ := newQRCDevice(t, "polaris-qrc-test")
+	dev, _ := newQRCComponent(t, "polaris-qrc-test")
 	if err := dev.StartTCPSession(0); err != nil {
 		t.Fatalf("StartTCPSession: %v", err)
 	}
@@ -200,13 +200,13 @@ func (qrcCommands) Handle(line string) (surface.Reply, bool) {
 	return surface.Reply{}, false
 }
 
-// newQRCDevice builds a minimal device with a Q-SYS-shaped (NUL-
+// newQRCComponent builds a minimal component with a Q-SYS-shaped (NUL-
 // terminated JSON) raw-TCP persistent interface and the few
-// commands the test needs. Mirrors newPTPDevice from the SSH-based
+// commands the test needs. Mirrors newPTPComponent from the SSH-based
 // test but with the wire-quirks knobs flipped on.
-func newQRCDevice(t *testing.T, hostname string) (*Device, *eventCollector) {
+func newQRCComponent(t *testing.T, hostname string) (*Component, *eventCollector) {
 	t.Helper()
-	dev := NewDevice("qrc-"+hostname, hostname, net.ParseIP("127.0.0.1"), "polaris-dsp-16", 1,
+	dev := NewComponent("qrc-"+hostname, hostname, net.ParseIP("127.0.0.1"), "polaris-dsp-16", 1,
 		map[string]any{
 			"status": map[string]any{
 				"channels": []any{

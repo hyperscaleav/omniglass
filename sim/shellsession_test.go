@@ -52,13 +52,13 @@ func (ptpCommands) Handle(line string) (surface.Reply, bool) {
 	return surface.Reply{}, false
 }
 
-// newPTPDevice builds a minimal device that exposes a persistent SSH
+// newPTPComponent builds a minimal component that exposes a persistent SSH
 // shell with PTP-style verbs over the loopback interface. Used by the
 // shellsession tests to exercise the full open → subscribe →
 // state-mutation → push round-trip without an agent or server.
-func newPTPDevice(t *testing.T, hostname string) (*Device, *eventCollector) {
+func newPTPComponent(t *testing.T, hostname string) (*Component, *eventCollector) {
 	t.Helper()
-	dev := NewDevice("ptp-"+hostname, hostname, net.ParseIP("127.0.0.1"), "polaris-dsp-ptp", 1,
+	dev := NewComponent("ptp-"+hostname, hostname, net.ParseIP("127.0.0.1"), "polaris-dsp-ptp", 1,
 		map[string]any{
 			"status": map[string]any{
 				"channels": []any{
@@ -134,7 +134,7 @@ func (c *eventCollector) waitForKind(t *testing.T, kind string, timeout time.Dur
 	return SessionEvent{}
 }
 
-// dialPTPShell dials the device's SSH listener, opens a shell channel,
+// dialPTPShell dials the component's SSH listener, opens a shell channel,
 // and returns stdin / stdout pipes plus a teardown helper. The shell
 // channel stays open until the caller closes the returned client.
 func dialPTPShell(t *testing.T, addr string) (io.WriteCloser, *bufio.Reader, *ssh.Session, *ssh.Client) {
@@ -214,12 +214,12 @@ func readShellLineMatching(t *testing.T, r *bufio.Reader, pred func(string) bool
 
 // TestPersistentSession_OnChangePush opens a real SSH shell, registers
 // an on-change subscription, mutates the underlying state via the
-// device's mutate machinery, and asserts the push line arrives on the
+// component's mutate machinery, and asserts the push line arrives on the
 // session within a tight timeout. This is the end-to-end protocol
 // proof: if this passes, the registry, fanout, shellsession loop, and
 // SSH wiring all line up.
 func TestPersistentSession_OnChangePush(t *testing.T) {
-	dev, collector := newPTPDevice(t, "polaris-onchg")
+	dev, collector := newPTPComponent(t, "polaris-onchg")
 	if err := dev.StartSSH(0, "admin", "admin", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestPersistentSession_OnChangePush(t *testing.T) {
 	}
 
 	// The subscribe response above already returned. The mutation
-	// from RunCommand fires Fanout under the device lock, which
+	// from RunCommand fires Fanout under the component lock, which
 	// queues a push line onto the session's Out channel. The
 	// shellsession output pump drains Out → SSH stdout.
 	push := readShellLineMatching(t, stdout, func(s string) bool {
@@ -273,7 +273,7 @@ func TestPersistentSession_OnChangePush(t *testing.T) {
 // TestPersistentSession_IntervalPush asserts the heartbeat / interval
 // pump fires on its cadence even without a state change.
 func TestPersistentSession_IntervalPush(t *testing.T) {
-	dev, _ := newPTPDevice(t, "polaris-interval")
+	dev, _ := newPTPComponent(t, "polaris-interval")
 	if err := dev.StartSSH(0, "admin", "admin", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestPersistentSession_IntervalPush(t *testing.T) {
 // TestPersistentSession_TokenOverride asserts the per-command token
 // template overrides the Subject's default PublishToken.
 func TestPersistentSession_TokenOverride(t *testing.T) {
-	dev, _ := newPTPDevice(t, "polaris-token")
+	dev, _ := newPTPComponent(t, "polaris-token")
 	if err := dev.StartSSH(0, "admin", "admin", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -359,7 +359,7 @@ func TestPersistentSession_TokenOverride(t *testing.T) {
 func TestPersistentSession_ExitClosesSession(t *testing.T) {
 	for _, cmd := range []string{"exit", "bye", "quit"} {
 		t.Run(cmd, func(t *testing.T) {
-			dev, _ := newPTPDevice(t, "polaris-exit-"+cmd)
+			dev, _ := newPTPComponent(t, "polaris-exit-"+cmd)
 			if err := dev.StartSSH(0, "admin", "admin", false); err != nil {
 				t.Fatalf("StartSSH: %v", err)
 			}
@@ -405,7 +405,7 @@ func TestPersistentSession_ExitClosesSession(t *testing.T) {
 // registries; this test asserts a nil-built registry, after a later
 // SetBus call, actually publishes events.
 func TestSessionRegistry_SetBusLateBinding(t *testing.T) {
-	dev := NewDevice("late-bind-1", "late-bind-host", net.ParseIP("127.0.0.1"), "test", 1, map[string]any{})
+	dev := NewComponent("late-bind-1", "late-bind-host", net.ParseIP("127.0.0.1"), "test", 1, map[string]any{})
 	cfg, err := CompileSessionConfig(&wire.Interface{
 		Name:       "ssh",
 		Protocol:   "ssh",
@@ -457,9 +457,9 @@ func TestSessionRegistry_SetBusLateBinding(t *testing.T) {
 // TestPersistentSession_HelpListsCommands asserts the built-in `help`
 // verb prints the registered command set without needing any
 // profile-defined entry. This is the contract that lets a fresh
-// operator type `help` and discover what the device supports.
+// operator type `help` and discover what the component supports.
 func TestPersistentSession_HelpListsCommands(t *testing.T) {
-	dev, _ := newPTPDevice(t, "polaris-help")
+	dev, _ := newPTPComponent(t, "polaris-help")
 	if err := dev.StartSSH(0, "admin", "admin", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -477,7 +477,7 @@ func TestPersistentSession_HelpListsCommands(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	// Expect the preamble first; then somewhere in the next several
-	// lines, every command we registered in newPTPDevice should show
+	// lines, every command we registered in newPTPComponent should show
 	// up. Drain a generous number of lines and join them.
 	combined := readShellLineMatching(t, stdout, func(s string) bool {
 		return strings.Contains(s, "Available commands:")
@@ -508,7 +508,7 @@ func TestPersistentSession_HelpListsCommands(t *testing.T) {
 // TestPersistentSession_Unsubscribe asserts that after UNSUBSCRIBE no
 // further pushes arrive on the session, even when state changes again.
 func TestPersistentSession_Unsubscribe(t *testing.T) {
-	dev, _ := newPTPDevice(t, "polaris-unsub")
+	dev, _ := newPTPComponent(t, "polaris-unsub")
 	if err := dev.StartSSH(0, "admin", "admin", false); err != nil {
 		t.Fatalf("StartSSH: %v", err)
 	}
@@ -560,7 +560,7 @@ func TestPersistentSession_Unsubscribe(t *testing.T) {
 // SessionIDs names the sessions open now, so a caller can follow one held
 // session while short-lived connections come and go beside it (#1784).
 func TestSessionRegistryNamesItsOpenSessions(t *testing.T) {
-	dev := NewDevice("ids-1", "ids-host", net.ParseIP("127.0.0.1"), "test", 1, map[string]any{})
+	dev := NewComponent("ids-1", "ids-host", net.ParseIP("127.0.0.1"), "test", 1, map[string]any{})
 	cfg, err := CompileSessionConfig(&wire.Interface{
 		Name: "ssh", Protocol: "ssh", Port: 22, Persistent: true, LineEnding: "\r\n",
 		Subjects: []wire.Subject{{Match: "*.*", Push: func(any) string { return "ok" }}},

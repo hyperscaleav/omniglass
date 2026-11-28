@@ -1,4 +1,4 @@
-// Package uccplatform is the UCC platform (#2836), a Go device family of one: the
+// Package uccplatform is the UCC platform (#2836), a Go component family of one: the
 // meeting platform's account-wide cloud service (#1282). It is one service that
 // speaks for every room on the account, the shape of a real meeting platform's admin
 // plane, where one API key reads every room and one webhook subscription hears about
@@ -7,14 +7,14 @@
 // webhook posts name the room in their body, so each value lands on the system its
 // room id is bound to and an unbound room lands in the conduit's inbox.
 //
-// It is designed to the shape of a real cloud meeting platform's Rooms and Devices
+// It is designed to the shape of a real cloud meeting platform's Rooms and Components
 // admin APIs, under our own names (#2790): two token-paged lists, one record per room
-// and one per device, and a webhook for what happens to either.
+// and one per component, and a webhook for what happens to either.
 //
 //	GET /api/rooms    a room's id, name, status (available, in-meeting, offline), the
 //	                  meeting it holds (id, topic, start, participants), the booking
 //	                  that holds it now and the next booked one
-//	GET /api/devices  a device's id, name, the room it sits in, its type (codec, bar,
+//	GET /api/devices  a component's id, name, the room it sits in, its type (codec, bar,
 //	                  controller, scheduling-panel, camera, microphone), status
 //	                  (online, offline), firmware and last-seen time
 //
@@ -25,14 +25,14 @@
 //	status.rooms.<id>.participants  people in the meeting
 //
 // The account is one component for the whole fleet and speaks for every room the
-// world covers, and lists every device of those rooms the world says a meeting
-// platform manages. The ids are the world's (a room is its system's name, a device
+// world covers, and lists every component of those rooms the world says a meeting
+// platform manages. The ids are the world's (a room is its system's name, a component
 // has the stable id the world gives it); the lab seed binds each id to its system or
 // component as an installer would, and an id nobody bound lands in the conduit's
 // unbound inbox. The rooms the world places read off the lab calendar: a room is in a
 // call exactly when its meeting has somebody in it, a booked meeting nobody came to
 // leaves the room available but still booked, and the platform posts
-// room.meeting.started and room.meeting.ended at each boundary. A room or a device the
+// room.meeting.started and room.meeting.ended at each boundary. A room or a component the
 // world does not name (the dev fixture's, an id a demo invents) keeps the state its
 // routes gave it.
 //
@@ -46,7 +46,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry: the product it is
+// Name is the family's id, the profile name its components carry: the product it is
 // a family of one for.
 const Name = "ucc-platform"
 
@@ -63,22 +63,22 @@ var Rows = []Row{{Product: Name, Model: "UCC Platform (account)", Firmware: "clo
 
 // The state paths of the platform.
 const (
-	pathBootEpoch = "status.device.boot_epoch"
-	pathUptime    = "status.device.uptime"
-	pathRooms     = "status.rooms"
-	pathDevices   = "status.devices"
-	pathTold      = "status.sim.told"
-	pathAnnounce  = "status.sim.announce"
-	pathTarget    = "configuration.webhook.target_url"
-	pathScheme    = "configuration.webhook.scheme"
-	pathSecret    = "configuration.webhook.secret"
-	pathFault     = "configuration.webhook.fault"
-	pathModel     = "configuration.device.model"
+	pathBootEpoch  = "status.device.boot_epoch"
+	pathUptime     = "status.device.uptime"
+	pathRooms      = "status.rooms"
+	pathComponents = "status.devices"
+	pathTold       = "status.sim.told"
+	pathAnnounce   = "status.sim.announce"
+	pathTarget     = "configuration.webhook.target_url"
+	pathScheme     = "configuration.webhook.scheme"
+	pathSecret     = "configuration.webhook.secret"
+	pathFault      = "configuration.webhook.fault"
+	pathModel      = "configuration.device.model"
 )
 
-// roomPath and devicePath are a field of one room or device the platform holds.
-func roomPath(id, field string) string   { return pathRooms + "." + id + "." + field }
-func devicePath(id, field string) string { return pathDevices + "." + id + "." + field }
+// roomPath and componentPath are a field of one room or component the platform holds.
+func roomPath(id, field string) string      { return pathRooms + "." + id + "." + field }
+func componentPath(id, field string) string { return pathComponents + "." + id + "." + field }
 
 // The rooms on the account. The dev seed binds the first four ids to the lab's
 // conference systems; zr-boardroom-b is a room the platform knows and nobody bound,
@@ -96,10 +96,10 @@ func seedRooms() map[string]any {
 	}
 }
 
-// Devices the platform lists that no room of the world places: zd-spare-bar is one
+// Components the platform lists that no room of the world places: zd-spare-bar is one
 // nobody bound, so its values land in the conduit's unbound inbox until an operator
 // binds it.
-func seedDevices() map[string]any {
+func seedComponents() map[string]any {
 	return map[string]any{
 		"zd-spare-bar":   map[string]any{"name": "Spare video bar", "room_id": "zr-boardroom-b", "type": "bar", "status": "online", "firmware": "2.6.1", "last_seen": 0},
 		"zd-annex-codec": map[string]any{"name": "Annex codec", "room_id": "zr-annex-2", "type": "codec", "status": "offline", "firmware": "2.6.1", "last_seen": 0},
@@ -114,7 +114,7 @@ func stateFor(r Row) map[string]any {
 			// room was last told of ("-" for none), and this tick's post.
 			"sim":     map[string]any{"told": map[string]any{}, "announce": map[string]any{"kind": "", "room": "", "meeting": ""}},
 			"rooms":   seedRooms(),
-			"devices": seedDevices(),
+			"devices": seedComponents(),
 		},
 		"configuration": map[string]any{
 			"device":   map[string]any{"serial": "", "model": r.Model, "manufacturer": "Shinra Cloud"},
@@ -130,7 +130,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Shinra Cloud", Model: "UCC Platform (account)", DeviceType: "cloud-service",
+			Manufacturer: "Shinra Cloud", Model: "UCC Platform (account)", ComponentType: "cloud-service",
 			Summary: "Account-wide meeting platform: every room's and device's state over one API and one webhook",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {

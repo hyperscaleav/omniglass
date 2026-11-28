@@ -25,7 +25,7 @@ type BehaviorOverrideSpec struct {
 }
 
 // overrideEntry is the running representation of a single override
-// installed on the device. Each spec compiles into one mutation and
+// installed on the component. Each spec compiles into one mutation and
 // gets its own goroutine on its own ticker, same lifecycle as a
 // profile-declared behaviorEntry but tracked separately so
 // SetBehaviorOverrides can replace the whole set atomically without
@@ -39,15 +39,15 @@ type overrideEntry struct {
 	done       chan struct{}
 }
 
-// SetBehaviorOverrides replaces the device's currently-running override
+// SetBehaviorOverrides replaces the component's currently-running override
 // set with the supplied specs. The caller always supplies the full
 // active set, so this is always a complete replacement, partial deltas
 // would race with overrides the simulator might already have started.
 //
-// Validation errors return a non-nil error and leave the device's
+// Validation errors return a non-nil error and leave the component's
 // active set unchanged so a malformed override doesn't blow away the
 // good ones the operator already applied.
-func (d *Device) SetBehaviorOverrides(specs []BehaviorOverrideSpec) error {
+func (d *Component) SetBehaviorOverrides(specs []BehaviorOverrideSpec) error {
 	// Compile every spec first so a single bad expression rejects the
 	// whole batch before we tear down the existing goroutines.
 	d.ensureRand()
@@ -64,7 +64,7 @@ func (d *Device) SetBehaviorOverrides(specs []BehaviorOverrideSpec) error {
 		}
 		// Override mutations are always treated as optional from the
 		// simulator's perspective. A stanza targets a heterogeneous
-		// fleet and not every device declares every key; an optional
+		// fleet and not every component declares every key; an optional
 		// mutation makes a missing path log a warning rather than fail
 		// (omniglass-lab#102 silent-skip semantics).
 		m, err := compileOneFuncs(spec.Path, spec.Expression, true, d.behaviorFuncs())
@@ -119,7 +119,7 @@ func (d *Device) SetBehaviorOverrides(specs []BehaviorOverrideSpec) error {
 // to the scenario rule. Phase offsets are not staggered here, overrides
 // are scenario-driven, short-lived, and operators expect a freshly
 // applied scenario to start ticking promptly.
-func (d *Device) runOverride(o *overrideEntry) {
+func (d *Component) runOverride(o *overrideEntry) {
 	defer close(o.done)
 	ticker := time.NewTicker(o.Interval)
 	defer ticker.Stop()
@@ -133,27 +133,27 @@ func (d *Device) runOverride(o *overrideEntry) {
 	}
 }
 
-// tickOverride applies an override's single mutation. Holds the device
+// tickOverride applies an override's single mutation. Holds the component
 // write lock across mutation + diff publish so any concurrent
 // profile-behavior tick sees the updated state and version.
-func (d *Device) tickOverride(o *overrideEntry) {
+func (d *Component) tickOverride(o *overrideEntry) {
 	d.mu.Lock()
 	data := templateData{
-		State:    d.state,
-		Defaults: d.defaults,
-		Hostname: d.Hostname,
-		DeviceID: d.DeviceID,
-		IP:       d.LoopbackIP.String(),
+		State:       d.state,
+		Defaults:    d.defaults,
+		Hostname:    d.Hostname,
+		ComponentID: d.ComponentID,
+		IP:          d.LoopbackIP.String(),
 	}
 	diffs, errs := applyMutations(d.state, []mutation{o.Mutation}, data)
 	if len(diffs) > 0 {
 		d.Version++
 		if d.DiffPublisher != nil {
 			d.DiffPublisher(StateChange{
-				DeviceID: d.DeviceID,
-				Version:  d.Version,
-				Diffs:    diffs,
-				Cause:    "override:" + o.OverrideID,
+				ComponentID: d.ComponentID,
+				Version:     d.Version,
+				Diffs:       diffs,
+				Cause:       "override:" + o.OverrideID,
 			})
 		}
 		d.fanoutToSessions(diffs)
@@ -166,9 +166,9 @@ func (d *Device) tickOverride(o *overrideEntry) {
 			// Optional mutations (every override mutation is optional)
 			// log a warning instead of failing, operators want
 			// stanzas that target heterogeneous fleets to skip
-			// devices that don't have the path.
+			// components that don't have the path.
 			slog.Warn("override mutation failed",
-				"device_id", d.DeviceID,
+				"device_id", d.ComponentID,
 				"override_id", o.OverrideID,
 				"path", me.Path,
 				"error", me.Err,
@@ -177,7 +177,7 @@ func (d *Device) tickOverride(o *overrideEntry) {
 			continue
 		}
 		slog.Warn("override mutation failed",
-			"device_id", d.DeviceID,
+			"device_id", d.ComponentID,
 			"override_id", o.OverrideID,
 			"error", err,
 		)
@@ -186,8 +186,8 @@ func (d *Device) tickOverride(o *overrideEntry) {
 
 // StopBehaviorOverrides cancels every running override and waits for
 // the goroutines to exit. Idempotent; called by the simulator on
-// shutdown so override goroutines don't leak past the device.
-func (d *Device) StopBehaviorOverrides() {
+// shutdown so override goroutines don't leak past the component.
+func (d *Component) StopBehaviorOverrides() {
 	d.behaviorMu.Lock()
 	stops := make([]*overrideEntry, 0, len(d.overrides))
 	for i := range d.overrides {
@@ -207,7 +207,7 @@ func (d *Device) StopBehaviorOverrides() {
 // OverridePaths returns the snapshot set of paths currently covered by
 // an active override. Used by tests and (indirectly via tickBehavior)
 // by the profile-behavior runner's path-overlap skip.
-func (d *Device) OverridePaths() map[string]struct{} {
+func (d *Component) OverridePaths() map[string]struct{} {
 	d.behaviorMu.Lock()
 	defer d.behaviorMu.Unlock()
 	if len(d.overrides) == 0 {
@@ -221,9 +221,9 @@ func (d *Device) OverridePaths() map[string]struct{} {
 }
 
 // OverrideIDs returns the OverrideIDs of every active override on the
-// device, in start order. Used by tests to inspect the result of a
+// component, in start order. Used by tests to inspect the result of a
 // SetBehaviorOverrides call.
-func (d *Device) OverrideIDs() []string {
+func (d *Component) OverrideIDs() []string {
 	d.behaviorMu.Lock()
 	defer d.behaviorMu.Unlock()
 	out := make([]string, 0, len(d.overrides))
@@ -234,11 +234,11 @@ func (d *Device) OverrideIDs() []string {
 }
 
 // overrideRuntimeTickAll is a test helper that runs one synchronous
-// tick for every active override on the device. Production code does
+// tick for every active override on the component. Production code does
 // not call this, the per-override goroutine drives ticks on the
 // declared interval. Tests need a way to validate behavior without
 // sleeping for the real interval.
-func (d *Device) overrideRuntimeTickAll() {
+func (d *Component) overrideRuntimeTickAll() {
 	d.behaviorMu.Lock()
 	entries := make([]*overrideEntry, 0, len(d.overrides))
 	for i := range d.overrides {
@@ -254,7 +254,7 @@ func (d *Device) overrideRuntimeTickAll() {
 // as a scenario's override would on its tick, tagged with the same cause. It is
 // how a scenario applies a pin the moment it opens and puts a path back the
 // moment it closes, without waiting for a tick (#2769).
-func (d *Device) WritePath(overrideID, path, expression string) error {
+func (d *Component) WritePath(overrideID, path, expression string) error {
 	d.ensureRand()
 	m, err := compileOneFuncs(path, expression, true, d.behaviorFuncs())
 	if err != nil {

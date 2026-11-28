@@ -13,7 +13,7 @@ import (
 
 // A Go family's tick reads its room's booked meetings (#2833): the scheduling
 // panels' reading, the lab calendar's booked entries alone, through the
-// device's own clock and room, as the `bookings` template function reads them
+// component's own clock and room, as the `bookings` template function reads them
 // for a YAML behavior.
 
 const bookingsFamily = "wiretest-bookings"
@@ -21,13 +21,13 @@ const bookingsFamily = "wiretest-bookings"
 func bookingsSpec() spec.Spec {
 	return spec.Spec{
 		Name:     bookingsFamily,
-		Identity: spec.Identity{Manufacturer: "Wiretest", Model: "Door", DeviceType: "scheduling-panel", Summary: "A door panel the bookings reading is proven on"},
+		Identity: spec.Identity{Manufacturer: "Wiretest", Model: "Door", ComponentType: "scheduling-panel", Summary: "A door panel the bookings reading is proven on"},
 		State: map[string]any{"status": map[string]any{"room": map[string]any{
 			"state": "", "now": "", "next": "", "today": 0, "remaining": 0,
 		}}},
 		Ticks: []spec.Tick{{
 			Name: "door", Interval: 10 * time.Second, Writes: []string{"status.room.state", "status.room.now", "status.room.next", "status.room.today", "status.room.remaining"},
-			Run: func(_ spec.Device, c spec.TickContext) []surface.Change {
+			Run: func(_ spec.Component, c spec.TickContext) []surface.Change {
 				b := c.ReadBookings()
 				return []surface.Change{
 					{Path: "status.room.state", Value: b.State}, {Path: "status.room.now", Value: b.Now.Line()}, {Path: "status.room.next", Value: b.Next.Line()},
@@ -38,26 +38,26 @@ func bookingsSpec() spec.Spec {
 	}
 }
 
-func bookingsDevice(t *testing.T, inRoom bool) (*Device, *time.Time) {
+func bookingsComponent(t *testing.T, inRoom bool) (*Component, *time.Time) {
 	t.Helper()
 	e := familyEngine(t, bookingsSpec())
 	e.SetCalendar(parityCal())
 	at := parityAt("07:00:00")
-	snap := DeviceSnapshot{DeviceID: "door-1", Hostname: "door-1", LoopbackIP: "127.0.0.1", ProfileName: bookingsFamily, Version: 1}
+	snap := ComponentSnapshot{ComponentID: "door-1", Hostname: "door-1", LoopbackIP: "127.0.0.1", ProfileName: bookingsFamily, Version: 1}
 	if inRoom {
 		snap.SiteCode, snap.Building, snap.Room = parityRoom.Site, parityRoom.Building, parityRoom.Room
 	}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.StopBehaviors()
 	d.SetClock(func() time.Time { return at })
 	return d, &at
 }
 
 func TestAGoFamilyTickReadsTheBookingsOfItsRoom(t *testing.T) {
-	d, at := bookingsDevice(t, true)
+	d, at := bookingsComponent(t, true)
 	read := func(path string) any { return d.ReadPath(path) }
 	var sawBooked, sawFree, sawNext bool
 	for tm := parityAt("07:00:00"); !tm.After(parityAt("15:00:00")); tm = tm.Add(time.Minute) {
@@ -86,7 +86,7 @@ func TestAGoFamilyTickReadsTheBookingsOfItsRoom(t *testing.T) {
 }
 
 func TestAGoFamilyTickInNoRoomReadsFreeAndEmpty(t *testing.T) {
-	d, at := bookingsDevice(t, false)
+	d, at := bookingsComponent(t, false)
 	*at = parityAt("10:00:00")
 	d.TickBehavior("door")
 	if d.ReadPath("status.room.state") != behave.StateFree || d.ReadPath("status.room.now") != "none" || d.ReadPath("status.room.today") != 0 {

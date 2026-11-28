@@ -28,7 +28,7 @@ import (
 // places (#914), resolved by the scale lab's own resolver: the components each
 // takes, every one a shipped catalog product the simulator serves, on its own
 // loopback address.
-func standardsFleet(t *testing.T, e *Engine) []DeviceSnapshot {
+func standardsFleet(t *testing.T, e *Engine) []ComponentSnapshot {
 	t.Helper()
 	m, err := scenario.Shipped("corporate")
 	if err != nil {
@@ -42,7 +42,7 @@ func standardsFleet(t *testing.T, e *Engine) []DeviceSnapshot {
 	if err != nil {
 		t.Fatalf("resolving the corporate scenario: %v", err)
 	}
-	var snaps []DeviceSnapshot
+	var snaps []ComponentSnapshot
 	placed := map[string]bool{}
 	for _, site := range plan.Sites {
 		for _, sys := range site.Systems {
@@ -58,8 +58,8 @@ func standardsFleet(t *testing.T, e *Engine) []DeviceSnapshot {
 				prof := r.Definition.ID()
 				for i := 0; i < c.Count; i++ {
 					id := fmt.Sprintf("%s-%s-%d", sys.Name, c.Name, i+1)
-					snap := DeviceSnapshot{
-						DeviceID: id, Hostname: id, LoopbackIP: simtest.ClaimLoopback(t),
+					snap := ComponentSnapshot{
+						ComponentID: id, Hostname: id, LoopbackIP: simtest.ClaimLoopback(t),
 						ProfileName: prof, Version: 1,
 					}
 					if prof != c.Name {
@@ -75,12 +75,12 @@ func standardsFleet(t *testing.T, e *Engine) []DeviceSnapshot {
 
 // startFleet serves a fleet built from the platform's standards, each face on
 // an ephemeral port (unprivileged, and never colliding with another run
-// serving the same fleet), read back from the device.
+// serving the same fleet), read back from the component.
 func startFleet(t *testing.T) *Engine {
 	t.Helper()
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
-	if err := e.LoadDevices(standardsFleet(t, e)); err != nil {
+	if err := e.LoadComponents(standardsFleet(t, e)); err != nil {
 		t.Fatalf("loading devices: %v", err)
 	}
 	if err := e.StartAll(); err != nil {
@@ -91,9 +91,9 @@ func startFleet(t *testing.T) *Engine {
 	return e
 }
 
-func deviceByProfile(t *testing.T, e *Engine, name string) *Device {
+func componentByProfile(t *testing.T, e *Engine, name string) *Component {
 	t.Helper()
-	for _, d := range e.Devices() {
+	for _, d := range e.Components() {
 		if d.ProfileName == name {
 			return d
 		}
@@ -103,22 +103,22 @@ func deviceByProfile(t *testing.T, e *Engine, name string) *Device {
 }
 
 // TestFleetServesSharedStateAcrossProtocols is the slice's acceptance
-// behavior: one fleet built from standards served in-process, and a simulated device
+// behavior: one fleet built from standards served in-process, and a simulated component
 // answering HTTP, SNMP, SSH and a line-protocol subscription from one live
 // state, so a write over HTTP shows in the other protocols.
 func TestFleetServesSharedStateAcrossProtocols(t *testing.T) {
 	e := startFleet(t)
-	if n := len(e.Devices()); n < 2 {
+	if n := len(e.Components()); n < 2 {
 		t.Fatalf("fleet served %d devices, want the whole fleet", n)
 	}
-	dsp := deviceByProfile(t, e, "polaris-dsp")
+	dsp := componentByProfile(t, e, "polaris-dsp")
 	ip := dsp.LoopbackIP.String()
 
 	var hitsMu sync.Mutex
 	hits := map[string]bool{}
 	var sessionPorts []int
 	e.SetHitReporter(func(h Hit) {
-		if h.DeviceID != dsp.DeviceID {
+		if h.ComponentID != dsp.ComponentID {
 			return
 		}
 		hitsMu.Lock()
@@ -126,7 +126,7 @@ func TestFleetServesSharedStateAcrossProtocols(t *testing.T) {
 		hitsMu.Unlock()
 	})
 	e.SetSessionPublisher(func(ev SessionEvent) {
-		if ev.DeviceID != dsp.DeviceID {
+		if ev.ComponentID != dsp.ComponentID {
 			return
 		}
 		hitsMu.Lock()
@@ -200,14 +200,14 @@ func TestFleetServesSharedStateAcrossProtocols(t *testing.T) {
 		t.Fatalf("HTTP status: %v", err)
 	}
 	var status struct {
-		Device struct {
+		Component struct {
 			Serial string `json:"serial"`
 		} `json:"device"`
 	}
 	err = json.NewDecoder(resp.Body).Decode(&status)
 	resp.Body.Close()
-	if err != nil || status.Device.Serial == "" {
-		t.Fatalf("decoding status serial: %v (%q)", err, status.Device.Serial)
+	if err != nil || status.Component.Serial == "" {
+		t.Fatalf("decoding status serial: %v (%q)", err, status.Component.Serial)
 	}
 	g := &gosnmp.GoSNMP{
 		Target: ip, Port: uint16(facePort(t, dsp, "snmp")), Community: "public",
@@ -221,13 +221,13 @@ func TestFleetServesSharedStateAcrossProtocols(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SNMP GET: %v", err)
 	}
-	if got := fmt.Sprint(pkt.Variables[0].Value); got != status.Device.Serial && string(asBytes(pkt.Variables[0].Value)) != status.Device.Serial {
-		t.Errorf("SNMP serial = %v, HTTP serial = %q", pkt.Variables[0].Value, status.Device.Serial)
+	if got := fmt.Sprint(pkt.Variables[0].Value); got != status.Component.Serial && string(asBytes(pkt.Variables[0].Value)) != status.Component.Serial {
+		t.Errorf("SNMP serial = %v, HTTP serial = %q", pkt.Variables[0].Value, status.Component.Serial)
 	}
 
 	// SNMP reads live state too: a display powered off over HTTP reads off
 	// over SNMP.
-	display := deviceByProfile(t, e, "boreal-edge")
+	display := componentByProfile(t, e, "boreal-edge")
 	dip := display.LoopbackIP.String()
 	// The display's web admin answers digest (#1114): the challenge, then
 	// the answer to it.
@@ -274,7 +274,7 @@ func TestFleetServesSharedStateAcrossProtocols(t *testing.T) {
 		t.Errorf("SNMP power = %v after an HTTP power-off, want off", ppkt.Variables[0].Value)
 	}
 
-	// Every request-response hit was reported for the device, and session
+	// Every request-response hit was reported for the component, and session
 	// events carry the bound port, as the hits do.
 	hitsMu.Lock()
 	defer hitsMu.Unlock()

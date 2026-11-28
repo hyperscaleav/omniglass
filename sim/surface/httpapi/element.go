@@ -30,8 +30,8 @@ type Element struct {
 	// Fields are the element's fields the route sets; each Path is the field's
 	// name inside the element ("mute"). A Choice is not an element field.
 	Fields []Field
-	// Ack is the document answered, read from the device after the writes.
-	Ack func(d spec.Device) any
+	// Ack is the document answered, read from the component after the writes.
+	Ack func(d spec.Component) any
 }
 
 // Route is the element control as a family route.
@@ -39,7 +39,7 @@ func (e Element) Route() spec.HTTPRoute {
 	return spec.HTTPRoute{Match: e.Match, Summary: e.Summary, Example: e.Example, Handle: e.handle}
 }
 
-func (e Element) handle(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func (e Element) handle(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if r.Body == nil && len(bytes.TrimSpace(r.Raw)) > 0 {
 		return unreadable()
 	}
@@ -85,7 +85,7 @@ func (e Element) handle(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
 
 // refuse says why the list holds no element at index, in the words the state's
 // own write gives, or is empty when it does.
-func (e Element) refuse(d spec.Device, index string) string {
+func (e Element) refuse(d spec.Component, index string) string {
 	segment := strings.Count(e.List, ".") + 1
 	n, err := strconv.Atoi(index)
 	if err != nil {

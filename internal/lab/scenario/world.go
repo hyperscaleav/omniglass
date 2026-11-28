@@ -143,7 +143,7 @@ func siteWorld(m *Manifest, cat Catalog, plan *Plan, sp SitePlan) (*world.World,
 				if err := claim(ComponentName(sys.Name, fill.Slot, i)); err != nil {
 					return nil, err
 				}
-				r.Devices = append(r.Devices, worldDevice(cat, ComponentName(sys.Name, fill.Slot, i), fill))
+				r.Components = append(r.Components, worldDevice(cat, ComponentName(sys.Name, fill.Slot, i), fill))
 			}
 		}
 		rooms = append(rooms, r)
@@ -173,7 +173,7 @@ func siteWorld(m *Manifest, cat Catalog, plan *Plan, sp SitePlan) (*world.World,
 				for _, fill := range sys.Slots {
 					for i := 1; i <= fill.Count; i++ {
 						if d := worldDevice(cat, ComponentName(sys.Name, fill.Slot, i), fill); d.Platform != "" {
-							r.Devices = append(r.Devices, d)
+							r.Components = append(r.Components, d)
 						}
 					}
 				}
@@ -227,8 +227,8 @@ func checkProblemRooms(m *Manifest, plan *Plan) error {
 // worldDevice is the world's device for the n-th component of a slot's fill:
 // its name and id, the product and the simulator profile that serves it, the
 // kind a meeting platform lists it as and the firmware it reports.
-func worldDevice(cat Catalog, name string, fill SlotFill) world.Device {
-	d := world.Device{Name: name, Slot: fill.Slot, ID: DeviceID(name), Product: fill.Product, Platform: fill.Platform}
+func worldDevice(cat Catalog, name string, fill SlotFill) world.Component {
+	d := world.Component{Name: name, Slot: fill.Slot, ID: DeviceID(name), Product: fill.Product, Platform: fill.Platform}
 	if cat.SimProfile != nil {
 		d.Profile, _ = cat.SimProfile(fill.Product)
 	}

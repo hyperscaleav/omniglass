@@ -16,7 +16,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// problemRig is an engine of one room's real devices (a display, a wireless
+// problemRig is an engine of one room's real components (a display, a wireless
 // microphone and a video bar) under a world that scripts three problems on the
 // room, one a kind of impairment, and a second room the problems miss.
 type problemRig struct {
@@ -38,12 +38,12 @@ func newProblemRig(t *testing.T) *problemRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mk := func(sys, slot, product string) world.Device {
+	mk := func(sys, slot, product string) world.Component {
 		r, ok := cat.ForProduct(product)
 		if !ok {
 			t.Fatalf("the catalog simulates no %s", product)
 		}
-		return world.Device{Name: sys + "-" + slot + "-1", Slot: slot, Product: product, Profile: r.Definition.ID()}
+		return world.Component{Name: sys + "-" + slot + "-1", Slot: slot, Product: product, Profile: r.Definition.ID()}
 	}
 	w := &world.World{
 		Version: world.Version, Scenario: "t", Outpost: "edge-hq", CalendarSeed: 5,
@@ -62,30 +62,30 @@ func newProblemRig(t *testing.T) *problemRig {
 				Impairment: calendar.Impairment{LossPct: rigLoss}},
 		},
 		Sites: []world.Site{{Name: "hq", Archetype: "hq", Rooms: []world.Room{
-			{Name: "r1", Building: "tower", Standard: "mr86", System: "hq-mr86-1", Devices: []world.Device{
+			{Name: "r1", Building: "tower", Standard: "mr86", System: "hq-mr86-1", Components: []world.Component{
 				mk("hq-mr86-1", "main-display", "boreal-edge-86"), mk("hq-mr86-1", "wireless-mic", "lyra-hx-1"), mk("hq-mr86-1", "video-bar", "kestrel-vroom")}},
-			{Name: "r2", Building: "tower", Standard: "mr65", System: "hq-mr65-1", Devices: []world.Device{
+			{Name: "r2", Building: "tower", Standard: "mr65", System: "hq-mr65-1", Components: []world.Component{
 				mk("hq-mr65-1", "main-display", "boreal-edge-86")}},
 		}}},
 	}
 	e := sim.NewEngineOver(cat)
 	installWorld(e, w)
-	var snaps []sim.DeviceSnapshot
+	var snaps []sim.ComponentSnapshot
 	ip := 1
 	for _, s := range w.Sites {
 		for _, r := range s.Rooms {
-			for _, d := range r.Devices {
-				snaps = append(snaps, sim.DeviceSnapshot{DeviceID: "id-" + d.Name, Hostname: d.Name, LoopbackIP: fmt.Sprintf("127.70.0.%d", ip),
+			for _, d := range r.Components {
+				snaps = append(snaps, sim.ComponentSnapshot{ComponentID: "id-" + d.Name, Hostname: d.Name, LoopbackIP: fmt.Sprintf("127.70.0.%d", ip),
 					ProfileName: d.Profile, Product: d.Product, Version: 1, SiteCode: s.Name, Building: r.Building, Room: r.Name})
 				ip++
 			}
 		}
 	}
-	if err := e.LoadDevices(snaps); err != nil {
+	if err := e.LoadComponents(snaps); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		for _, d := range e.Devices() {
+		for _, d := range e.Components() {
 			d.StopBehaviorOverrides()
 		}
 	})
@@ -97,8 +97,8 @@ func newProblemRig(t *testing.T) *problemRig {
 	return rig
 }
 
-func (r *problemRig) dev(name string) *sim.Device {
-	for _, d := range r.e.Devices() {
+func (r *problemRig) dev(name string) *sim.Component {
+	for _, d := range r.e.Components() {
 		if d.Hostname == name {
 			return d
 		}
@@ -109,8 +109,8 @@ func (r *problemRig) dev(name string) *sim.Device {
 func (r *problemRig) at(netOK bool, t time.Time) map[string]string {
 	r.now = t
 	out := map[string]string{}
-	r.x.reconcile(r.e.Devices(), netOK)
-	net, errs := r.e.Arbiter().Settle(r.e.Devices())
+	r.x.reconcile(r.e.Components(), netOK)
+	net, errs := r.e.Arbiter().Settle(r.e.Components())
 	if len(errs) != 0 {
 		panic(errs)
 	}
@@ -120,13 +120,13 @@ func (r *problemRig) at(netOK bool, t time.Time) map[string]string {
 	return out
 }
 
-// #2769: a pinned-path problem shows on the device that fills its role in the
+// #2769: a pinned-path problem shows on the component that fills its role in the
 // rooms of its scope the moment its window opens, and the path is put back the
 // moment it closes; nothing else in the fleet is touched.
-func TestAPinnedProblemShowsOnItsDeviceAndClearsAfter(t *testing.T) {
+func TestAPinnedProblemShowsOnItsComponentAndClearsAfter(t *testing.T) {
 	r := newProblemRig(t)
 	display, mic, other := r.dev("hq-mr86-1-main-display-1"), r.dev("hq-mr86-1-wireless-mic-1"), r.dev("hq-mr65-1-main-display-1")
-	power := func(d *sim.Device) any { return d.ReadPath("status.device.power") }
+	power := func(d *sim.Component) any { return d.ReadPath("status.device.power") }
 	if power(display) != "on" {
 		t.Fatalf("the display starts %v, want on", power(display))
 	}
@@ -216,7 +216,7 @@ func TestUnpluggedAndLossProblemsAskTheNetworkForTheirWindow(t *testing.T) {
 	}
 }
 
-// A world with no scripted problems has no executor: a device is untouched.
+// A world with no scripted problems has no executor: a component is untouched.
 func TestAWorldWithNoProblemsHasNoExecutor(t *testing.T) {
 	w := worldFixture()
 	e := shipped.Engine(t)

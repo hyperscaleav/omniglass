@@ -23,7 +23,7 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 	if !ok || res.Definition.ID() != Name {
 		t.Fatalf("lyra-arc-a2 resolves to %+v, want the %s family", res.Definition, Name)
 	}
-	if res.Identity.Model != "Arc A2" || res.Identity.Manufacturer != "Lyra" || res.Identity.DeviceType != "ceiling-mic" {
+	if res.Identity.Model != "Arc A2" || res.Identity.Manufacturer != "Lyra" || res.Identity.ComponentType != "ceiling-mic" {
 		t.Errorf("identity = %+v", res.Identity)
 	}
 	f := spectest.NewFake(Spec(), "lyra-arc-a2")

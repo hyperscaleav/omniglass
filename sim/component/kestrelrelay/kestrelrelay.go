@@ -1,5 +1,5 @@
 // Package kestrelrelay is the Kestrel Relay C1 conferencing codec (#2834), a Go
-// device family of one model. The Relay C1 is Kestrel's rack codec: the box a
+// component family of one model. The Relay C1 is Kestrel's rack codec: the box a
 // room's cameras, microphones and touch panel plug into, with no camera or
 // speakers of its own (the VRoom is the all-in-one bar). What an operator
 // watches it for is whether it is in a call, whether the room is sharing
@@ -31,7 +31,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "kestrel-relay"
 
 // Row is one model of the codec line.
@@ -117,7 +117,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Kestrel", Model: "Relay", DeviceType: "video-codec",
+			Manufacturer: "Kestrel", Model: "Relay", ComponentType: "video-codec",
 			Summary: "Kestrel Relay C1 conferencing codec",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -139,7 +139,7 @@ func Spec() spec.Spec {
 
 // callOf is the call the codec holds, as the primitives read it. The codec
 // keeps the call's id in status.sim.call.
-func callOf(d spec.Device) behave.CallState {
+func callOf(d spec.Component) behave.CallState {
 	return behave.CallState{
 		Active: spec.Bool(d, pathActive), ID: spec.String(d, pathCall), Participants: spec.Int(d, pathParticipants),
 		Event: behave.CallEvent(spec.String(d, pathEvent)), Skip: spec.Int64(d, pathSkip), Want: spec.String(d, pathWant), WantN: spec.Int(d, pathWantN),
@@ -151,13 +151,13 @@ func callOf(d spec.Device) behave.CallState {
 // minute. One tick reads the calendar once into the call the room should be in
 // and who came, and the rest of the tick reads those. A meeting starting as the
 // last ends moves the call on in one tick. Far-end participants open at half to
-// all of who came and move inside it from the device's own draws, and content is
+// all of who came and move inside it from the component's own draws, and content is
 // shared now and then in a call, from one of the codec's sources.
 func callCycle() spec.Tick {
 	return spec.Tick{
 		Name: "call_cycle", Interval: bind.Seconds(60), OnStart: true,
 		Writes: []string{pathSkip, pathHungup, pathWant, pathWantN, pathEvent, pathCall, pathActive, pathParticipants, pathSharing, pathSharePrev, pathSource},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			call := behave.FollowsCall(callOf(d), c.Room, c.Now, callParams(), c.Rand)
 			share := behave.ContentSharing(behave.ShareState{Sharing: spec.Bool(d, pathSharing), Prev: spec.Bool(d, pathSharePrev)}, c.Room,
 				behave.CallSignals{Active: call.Active, Dialed: call.Dialed, Ended: call.Event == behave.EventEnd}, shareParams, c.Rand)
@@ -216,23 +216,23 @@ func document(v any) spec.HTTPResponse {
 
 func routes() []spec.HTTPRoute {
 	return []spec.HTTPRoute{
-		{Match: "GET /api/system", Summary: "System unit info (model, serial, firmware, uptime)", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/system", Summary: "System unit info (model, serial, firmware, uptime)", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(systemDoc{spec.String(d, pathModel), spec.String(d, pathMaker), spec.String(d, pathSerial), spec.String(d, pathFirmware), spec.Int64(d, pathUptime)})
 		}},
-		{Match: "GET /api/call", Summary: "Current call state", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/call", Summary: "Current call state", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(callDoc{spec.Bool(d, pathActive), spec.Int64(d, pathParticipants)})
 		}},
-		{Match: "GET /api/content", Summary: "Content sharing state and its source", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/content", Summary: "Content sharing state and its source", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(contentDoc{spec.Bool(d, pathSharing), spec.String(d, pathSource)})
 		}},
-		{Match: "GET /api/peripherals", Summary: "Peripherals connected to the codec", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/peripherals", Summary: "Peripherals connected to the codec", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(peripheralsDoc{spec.Int64(d, pathConnected)})
 		}},
 		{Match: "POST /api/call/dial", Summary: "Place a call", Example: "{\"participants\": 3}\n", Handle: dial},
 		httpapi.Action{
 			Match: "POST /api/call/disconnect", Summary: "Disconnect the active call (and stop sharing)", Example: "{}",
 			// The next tick marks the meeting it ended as skipped.
-			Writes: func(spec.Device) []surface.Change {
+			Writes: func(spec.Component) []surface.Change {
 				return []surface.Change{
 					{Path: pathActive, Value: false}, {Path: pathParticipants, Value: 0}, {Path: pathSharing, Value: false}, {Path: pathSource, Value: ""},
 					{Path: pathDialed, Value: false}, {Path: pathHungup, Value: true},
@@ -243,21 +243,21 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/content/share", Summary: "Start sharing content from a source", Example: "{\"source\": \"hdmi1\"}\n",
 			Fields: []httpapi.Field{{Path: pathSource, Name: "source", Kind: httpapi.Choice, Values: sources}},
-			Also: func(spec.Device, map[string]any) []surface.Change {
+			Also: func(spec.Component, map[string]any) []surface.Change {
 				return []surface.Change{{Path: pathSharing, Value: true}}
 			},
-			Ack: func(spec.Device) any { return ack{true} },
+			Ack: func(spec.Component) any { return ack{true} },
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/content/stop", Summary: "Stop sharing content", Example: "{}",
-			Writes: func(spec.Device) []surface.Change {
+			Writes: func(spec.Component) []surface.Change {
 				return []surface.Change{{Path: pathSharing, Value: false}, {Path: pathSource, Value: ""}}
 			},
 			Ack: ack{true},
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot codec (clears the call and any shared content, and uptime)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return []surface.Change{
 					{Path: pathBootEpoch, Value: d.Now().Unix()}, {Path: pathActive, Value: false}, {Path: pathParticipants, Value: 0},
 					{Path: pathSharing, Value: false}, {Path: pathSource, Value: ""}, {Path: pathDialed, Value: false},
@@ -275,7 +275,7 @@ const defaultPeers = 2
 // disconnected, and a meeting running under it is not joined. The count is the
 // body's participants, two when it names none (or names zero, as the profile's
 // template did); a count that is not a number is refused.
-func dial(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func dial(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	peers, ok := peersOf(r.Body["participants"])
 	if !ok {
 		return httpapi.Refuse("participants must be a number")

@@ -66,11 +66,11 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: panelIP,
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: panelIP,
 		ProfileName: nvpProfile(t, store), Version: 1}}); err != nil {
 		t.Fatalf("serve the panel: %v", err)
 	}
-	panel := engine.Devices()[0]
+	panel := engine.Components()[0]
 	nvpPort := panelPort(t, panel, "tcp")
 
 	// The operator's configuration: an outpost, a component, the driver attach.
@@ -231,11 +231,11 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: panelIP,
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: panelIP,
 		ProfileName: nvpProfile(t, store), Version: 1}}); err != nil {
 		t.Fatalf("serve the panel: %v", err)
 	}
-	panel := engine.Devices()[0]
+	panel := engine.Components()[0]
 	nvpPort := panelPort(t, panel, "tcp")
 	target := net.JoinHostPort(panelIP, fmt.Sprint(nvpPort))
 	lx := collection.NewLineExchanger()
@@ -323,7 +323,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 // panelPort is the port the panel serves a protocol on (tcp for the NVP line
 // protocol, telnet, ssh), as its face reported binding it: the one face it
 // serves over that protocol.
-func panelPort(t *testing.T, panel *sim.Device, protocol string) int {
+func panelPort(t *testing.T, panel *sim.Component, protocol string) int {
 	t.Helper()
 	var found []sim.Face
 	for _, f := range panel.Faces() {
@@ -378,7 +378,7 @@ func nvpProfile(t *testing.T, store *fleetShape) string {
 // fleetSession is one of the fifty held endpoints and the panel behind it.
 type fleetSession struct {
 	comp, ep, target string
-	panel            *sim.Device
+	panel            *sim.Component
 }
 
 // faultLineDialer is the real held line dialer, counting the connects in
@@ -501,17 +501,17 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 	for i := range fleet {
 		panelIPs[i] = simtest.ClaimLoopback(t)
 	}
-	var snaps []sim.DeviceSnapshot
+	var snaps []sim.ComponentSnapshot
 	for i := range fleet {
-		snaps = append(snaps, sim.DeviceSnapshot{DeviceID: fmt.Sprintf("panel-%02d", i), Hostname: fmt.Sprintf("panel-%02d", i),
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: fmt.Sprintf("panel-%02d", i), Hostname: fmt.Sprintf("panel-%02d", i),
 			LoopbackIP: panelIPs[i], ProfileName: nvp, Version: 1})
 	}
 	if err := engine.Sync(snaps); err != nil {
 		t.Fatalf("serve the panels: %v", err)
 	}
-	panels := map[string]*sim.Device{}
-	for _, d := range engine.Devices() {
-		panels[d.DeviceID] = d
+	panels := map[string]*sim.Component{}
+	for _, d := range engine.Components() {
+		panels[d.ComponentID] = d
 	}
 
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-f"}, all, all); err != nil {

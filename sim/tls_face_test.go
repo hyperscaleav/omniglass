@@ -21,7 +21,7 @@ import (
 
 // The simulated panel's TLS face (#1035): the NVP line protocol its tcp,
 // telnet and ssh faces serve, behind a real TLS handshake. Its key is the
-// device's own, derived from its id, so it is the same on every run (a
+// component's own, derived from its id, so it is the same on every run (a
 // pinned endpoint stays pinned across a simulator restart); its certificate's
 // validity window is the profile's; and a test can replace the key or the
 // whole certificate to model a replaced or re-certified component.
@@ -31,8 +31,8 @@ const (
 	panelProduct = "newtron-panel-7"
 )
 
-func panelSnapshot(id, ip string) DeviceSnapshot {
-	return DeviceSnapshot{DeviceID: id, Hostname: id, LoopbackIP: ip, ProfileName: panelProfile, Product: panelProduct, Version: 1}
+func panelSnapshot(id, ip string) ComponentSnapshot {
+	return ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: ip, ProfileName: panelProfile, Product: panelProduct, Version: 1}
 }
 
 // tlsAsk handshakes with the face (verifying nothing: the test reads what
@@ -67,10 +67,10 @@ func spkiOf(c *x509.Certificate) string {
 
 func TestPanelServesNVPOverTLS(t *testing.T) {
 	e := newCatalogEngine(t)
-	if err := e.Sync([]DeviceSnapshot{panelSnapshot("panel-tls", "127.88.7.1")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{panelSnapshot("panel-tls", "127.88.7.1")}); err != nil {
 		t.Fatal(err)
 	}
-	panel := device(t, e, "panel-tls")
+	panel := component(t, e, "panel-tls")
 	face := faceOf(t, panel, "nvp-tls")
 	if face.Protocol != "tcp" || !face.TLS {
 		t.Fatalf("nvp-tls face = %+v, want a tcp face behind TLS", face)
@@ -91,16 +91,16 @@ func TestPanelServesNVPOverTLS(t *testing.T) {
 	}
 }
 
-// A simulator restart is a new engine: the same device id serves the same
-// key, so an endpoint pinned to it stays up; another device serves another.
+// A simulator restart is a new engine: the same component id serves the same
+// key, so an endpoint pinned to it stays up; another component serves another.
 func TestTLSFaceKeyPersistsAcrossRestarts(t *testing.T) {
 	serve := func(id, ip string) string {
 		e := newCatalogEngine(t)
-		if err := e.Sync([]DeviceSnapshot{panelSnapshot(id, ip)}); err != nil {
+		if err := e.Sync([]ComponentSnapshot{panelSnapshot(id, ip)}); err != nil {
 			t.Fatal(err)
 		}
 		defer e.StopAll()
-		_, leaf := tlsAsk(t, faceAddr(t, device(t, e, id), "nvp-tls"))
+		_, leaf := tlsAsk(t, faceAddr(t, component(t, e, id), "nvp-tls"))
 		return spkiOf(leaf)
 	}
 	first := serve("panel-a", "127.88.7.2")
@@ -117,10 +117,10 @@ func TestTLSFaceKeyPersistsAcrossRestarts(t *testing.T) {
 // with no listener restart.
 func TestTLSFaceKeyAndCertificateCanBeReplaced(t *testing.T) {
 	e := newCatalogEngine(t)
-	if err := e.Sync([]DeviceSnapshot{panelSnapshot("panel-r", "127.88.7.4")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{panelSnapshot("panel-r", "127.88.7.4")}); err != nil {
 		t.Fatal(err)
 	}
-	panel := device(t, e, "panel-r")
+	panel := component(t, e, "panel-r")
 	addr := faceAddr(t, panel, "nvp-tls")
 	_, before := tlsAsk(t, addr)
 	if err := panel.RotateTLSKey(); err != nil {
@@ -165,10 +165,10 @@ func TestTLSFaceValidityComesFromTheProfile(t *testing.T) {
 	start := time.Now()
 	snap := panelSnapshot("panel-v", "127.88.7.5")
 	snap.ProfileName, snap.Product = fam.Name, ""
-	if err := e.Sync([]DeviceSnapshot{snap}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	_, leaf := tlsAsk(t, faceAddr(t, device(t, e, "panel-v"), "nvp-tls"))
+	_, leaf := tlsAsk(t, faceAddr(t, component(t, e, "panel-v"), "nvp-tls"))
 	want := start.Add(10 * 24 * time.Hour)
 	if leaf.NotAfter.Before(want.Add(-time.Minute)) || leaf.NotAfter.After(want.Add(time.Minute)) {
 		t.Fatalf("not-after %s, want ten days from the start (%s)", leaf.NotAfter, want)
@@ -180,10 +180,10 @@ func TestTLSFaceValidityComesFromTheProfile(t *testing.T) {
 // test can tell a TCP connect from a handshake: a connect sends no hello.
 func TestTLSFaceRestartsAndCountsHandshakes(t *testing.T) {
 	e := newCatalogEngine(t)
-	if err := e.Sync([]DeviceSnapshot{panelSnapshot("panel-h", simtest.ClaimLoopback(t))}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{panelSnapshot("panel-h", simtest.ClaimLoopback(t))}); err != nil {
 		t.Fatal(err)
 	}
-	panel := device(t, e, "panel-h")
+	panel := component(t, e, "panel-h")
 	face := faceOf(t, panel, "nvp-tls")
 	before := panel.TLSHandshakes()
 	tlsAsk(t, face.Addr.String())

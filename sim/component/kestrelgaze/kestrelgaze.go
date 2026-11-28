@@ -1,4 +1,4 @@
-// Package kestrelgaze is the Kestrel Gaze P2 PTZ camera (#2834), a Go device
+// Package kestrelgaze is the Kestrel Gaze P2 PTZ camera (#2834), a Go component
 // family of one model. The Gaze P2 is Kestrel's pan-tilt camera with a motorised
 // lens for rooms too big for a bar's fixed lens: an auditorium's or lecture
 // hall's presenter camera. It either follows the presenter on its own (tracking)
@@ -30,7 +30,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "kestrel-gaze"
 
 // Row is one model of the camera line.
@@ -112,7 +112,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Kestrel", Model: "Gaze", DeviceType: "ptz-camera",
+			Manufacturer: "Kestrel", Model: "Gaze", ComponentType: "ptz-camera",
 			Summary: "Kestrel Gaze P2 PTZ camera",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -145,7 +145,7 @@ func meetingKey(c spec.TickContext) string {
 }
 
 // roomMeeting is the camera reading its room's meeting off the lab calendar
-// through the device's own clock. People and presence are readings, set every
+// through the component's own clock. People and presence are readings, set every
 // tick: the meeting's actual attendees, nobody in a no-show or between meetings.
 // Framing is the edge: when a meeting starts the camera is told to track and
 // takes a magnification that frames the group (tighter for fewer people, 1 to
@@ -156,7 +156,7 @@ func roomMeeting() spec.Tick {
 	return spec.Tick{
 		Name: "room_meeting", Interval: bind.Seconds(20), OnStart: true,
 		Writes: []string{pathKnown, pathPeople, pathPresence, pathMag, pathPan, pathTilt, pathPreset, pathTracking, pathMeeting},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			known := c.Room.HasCalendar
 			people := spec.Int64(d, pathPeople)
 			if known {
@@ -199,7 +199,7 @@ func roomMeeting() spec.Tick {
 func trackingDrift() spec.Tick {
 	return spec.Tick{
 		Name: "tracking_drift", Interval: bind.Seconds(20), Writes: []string{pathPan, pathTilt},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			if spec.String(d, pathTracking) != tracking || !(spec.Bool(d, pathPresence) || !spec.Bool(d, pathKnown)) {
 				return nil
 			}
@@ -244,10 +244,10 @@ func document(v any) spec.HTTPResponse {
 
 func routes() []spec.HTTPRoute {
 	return []spec.HTTPRoute{
-		{Match: "GET /api/system", Summary: "System unit info (model, serial, firmware, uptime)", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/system", Summary: "System unit info (model, serial, firmware, uptime)", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(systemDoc{spec.String(d, pathModel), spec.String(d, pathMaker), spec.String(d, pathSerial), spec.String(d, pathFirmware), spec.Int64(d, pathUptime)})
 		}},
-		{Match: "GET /api/camera", Summary: "Pan, tilt, lens magnification, preset and tracking", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/camera", Summary: "Pan, tilt, lens magnification, preset and tracking", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(cameraDoc{
 				spec.Float(d, pathPan), spec.Float(d, pathTilt), spec.Float(d, pathMag), spec.Int64(d, pathPreset),
 				spec.String(d, pathTracking), spec.Bool(d, pathPresence), spec.Int64(d, pathPeople),
@@ -256,7 +256,7 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/camera/preset", Summary: "Recall a stored preset", Example: "{\"preset\": 2}\n",
 			Fields: []httpapi.Field{{Path: pathPreset, Name: "preset", Kind: httpapi.Choice, Values: []string{"1", "2", "3"}}},
-			Also: func(_ spec.Device, written map[string]any) []surface.Change {
+			Also: func(_ spec.Component, written map[string]any) []surface.Change {
 				name, _ := written[pathPreset].(string)
 				n, _ := strconv.ParseInt(name, 10, 64)
 				p := presets[name]
@@ -265,7 +265,7 @@ func routes() []spec.HTTPRoute {
 					{Path: pathTracking, Value: manual},
 				}
 			},
-			Ack: func(spec.Device) any { return ack{true} },
+			Ack: func(spec.Component) any { return ack{true} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/camera/position", Summary: "Point the camera by hand", Example: "{\"pan\": -12.5, \"tilt\": 4, \"magnification\": 1.5}\n",
@@ -274,19 +274,19 @@ func routes() []spec.HTTPRoute {
 				{Path: pathTilt, Name: "tilt", Kind: httpapi.Number},
 				{Path: pathMag, Name: "magnification", Kind: httpapi.Number},
 			},
-			Also: func(spec.Device, map[string]any) []surface.Change {
+			Also: func(spec.Component, map[string]any) []surface.Change {
 				return []surface.Change{{Path: pathPreset, Value: 0}, {Path: pathTracking, Value: manual}}
 			},
-			Ack: func(spec.Device) any { return ack{true} },
+			Ack: func(spec.Component) any { return ack{true} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/camera/tracking", Summary: "Turn presenter tracking on or off", Example: "{\"tracking\": \"tracking\"}\n",
 			Fields: []httpapi.Field{{Path: pathTracking, Name: "tracking", Kind: httpapi.Choice, Values: []string{tracking, manual}}},
-			Ack:    func(spec.Device) any { return ack{true} },
+			Ack:    func(spec.Component) any { return ack{true} },
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot camera (clears uptime, returns to its home position)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append([]surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}},
 					httpapi.Reset(d, pathPan, pathTilt, pathMag, pathPreset, pathTracking)...)
 			},

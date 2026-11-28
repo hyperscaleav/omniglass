@@ -42,7 +42,7 @@ func TestObservedUDPEchoAnswersEachDatagram(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	d := newAuthDevice(t, HTTPAuth{})
+	d := newAuthComponent(t, HTTPAuth{})
 	addr, err := d.startUDP(0)
 	if err != nil {
 		t.Fatal(err)

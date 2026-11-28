@@ -1,4 +1,4 @@
-// Package schedulingservice is the scheduling service (#2836), a Go device family
+// Package schedulingservice is the scheduling service (#2836), a Go component family
 // of one: the centralized cloud service that owns room bookings and panel config,
 // the calendaring backend a room-booking platform is. It is a standalone HTTP
 // service behind a token, with ICMP for the network band and no SNMP, command line
@@ -14,7 +14,7 @@
 //
 // The counts are the lab calendar's booked entries (a walk-in is no booking, a
 // no-show is one) for the rooms the world says the service speaks for or, placed in
-// a room, that room, recomputed each tick on the device's clock. A service the world
+// a room, that room, recomputed each tick on the component's clock. A service the world
 // covers no room for has no calendar and keeps today's count the fixed 8.
 //
 // GET /api/rooms lists every room it serves as a paged record (ADR-1282): its id is
@@ -40,7 +40,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry: the product it is
+// Name is the family's id, the profile name its components carry: the product it is
 // a family of one for.
 const Name = "scheduling-service"
 
@@ -98,7 +98,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Shinra Cloud", Model: "Scheduling Platform", DeviceType: "cloud-service",
+			Manufacturer: "Shinra Cloud", Model: "Scheduling Platform", ComponentType: "cloud-service",
 			Summary: "Cloud room-booking / scheduling platform (bookings + config)",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -143,7 +143,7 @@ type statusDoc struct {
 	} `json:"config"`
 }
 
-func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func statusRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	var doc statusDoc
 	doc.Service.Model, doc.Service.Firmware, doc.Service.Uptime = spec.String(d, pathModel), spec.String(d, pathFirmware), spec.Int64(d, pathUptime)
 	doc.Bookings.Today, doc.Bookings.Remaining, doc.Bookings.InProgress = spec.Int64(d, pathToday), spec.Int64(d, pathRemaining), spec.Int64(d, pathProgress)
@@ -153,7 +153,7 @@ func statusRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
 
 // bookingsRoute is GET /api/bookings: the day's counts and the sync flag, each
 // under a blank indented line, as the template that first wrote it laid them out.
-func bookingsRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func bookingsRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	body := fmt.Sprintf("{\n  \n  \"today\": %d,\n  \n  \"remaining\": %d,\n  \n  \"in_progress\": %d,\n  \n  \"rooms_served\": %d,\n  \n  \"sync_ok\": %t\n}\n",
 		spec.Int64(d, pathToday), spec.Int64(d, pathRemaining), spec.Int64(d, pathProgress), spec.Int64(d, pathServed), spec.Bool(d, pathSyncOK))
 	return spec.HTTPResponse{ContentType: "application/json", Body: []byte(body)}
@@ -173,7 +173,7 @@ func orText(v any, def string) string {
 }
 
 // roomsRoute lists the rooms the service serves as a paged list, one record each.
-func roomsRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func roomsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	rooms, _ := d.Read(pathRooms).(map[string]any)
 	ids := make([]string, 0, len(rooms))
 	for id := range rooms {
@@ -191,13 +191,13 @@ func roomsRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
 }
 
 // syncTick is the service's day: the bookings each room it serves holds, summed
-// into the counts and listed room by room, on the device's clock. A service with
+// into the counts and listed room by room, on the component's clock. A service with
 // no room to serve keeps the day it had.
 func syncTick() spec.Tick {
 	return spec.Tick{
 		Name: "bookings_sync", Interval: bind.Seconds(30), OnStart: true,
 		Writes: []string{pathToday, pathRemaining, pathProgress, pathRooms, pathServed},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			world := spec.RoomsOf(d)
 			served := world.Served()
 			reads := make([]behave.Bookings, len(served))

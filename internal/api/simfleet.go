@@ -249,7 +249,7 @@ func simOutpostConnected(ctx context.Context, a *authenticator, gw storage.Gatew
 // block or a profile with no surface the collector can reach. The add route
 // calls it under the address lock with the new component's id; the plan route
 // calls it with a placeholder id, since the id does not shape the plan.
-func simComponentPlanner(ctx context.Context, a *authenticator, gw storage.Gateway, product string, portOffset int) (func(id string, used map[string]bool) (simfleet.Device, error), error) {
+func simComponentPlanner(ctx context.Context, a *authenticator, gw storage.Gateway, product string, portOffset int) (func(id string, used map[string]bool) (simfleet.PlannedComponent, error), error) {
 	store, err := simCatalog()
 	if err != nil {
 		return nil, huma.Error500InternalServerError("load simulator catalog")
@@ -268,13 +268,13 @@ func simComponentPlanner(ctx context.Context, a *authenticator, gw storage.Gatew
 		Attachable: simAttachable(ctx, a, gw),
 		PortOffset: portOffset,
 	}
-	return func(id string, used map[string]bool) (simfleet.Device, error) {
+	return func(id string, used map[string]bool) (simfleet.PlannedComponent, error) {
 		plan, err := simfleet.Plan([]simfleet.Component{{ID: id, Product: product}}, used, cat)
 		if err != nil || len(plan) != 1 {
-			return simfleet.Device{}, huma.Error409Conflict("no address is free in the simulated block")
+			return simfleet.PlannedComponent{}, huma.Error409Conflict("no address is free in the simulated block")
 		}
 		if len(plan[0].Endpoints) == 0 {
-			return simfleet.Device{}, huma.Error409Conflict(fmt.Sprintf("the collector has no way to reach a simulated %s: its profile serves no HTTP or TCP surface to probe", product))
+			return simfleet.PlannedComponent{}, huma.Error409Conflict(fmt.Sprintf("the collector has no way to reach a simulated %s: its profile serves no HTTP or TCP surface to probe", product))
 		}
 		return plan[0], nil
 	}, nil
@@ -360,7 +360,7 @@ func simProfileBodies(cat *spec.Catalog) []simProfileBody {
 		}
 		id := p.Identity()
 		out = append(out, simProfileBody{Name: p.ID(), Manufacturer: id.Manufacturer, Model: id.Model,
-			DeviceType: id.DeviceType, Summary: id.Summary, Products: variantsOf(p), Protocols: protos})
+			DeviceType: id.ComponentType, Summary: id.Summary, Products: variantsOf(p), Protocols: protos})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -617,7 +617,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		// Planning and creating hold the address lock, so two adds at once
 		// cannot be handed the same address.
 		var c *storage.Component
-		var plan simfleet.Device
+		var plan simfleet.PlannedComponent
 		err = gw.WithSimAddressLock(ctx, func() error {
 			used, err := gw.SimAddressesInUse(ctx)
 			if err != nil {

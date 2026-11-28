@@ -32,14 +32,14 @@ func familyEngine(t *testing.T, fam spec.Spec) *Engine {
 	return e
 }
 
-func familySnap(id, ip, product string) DeviceSnapshot {
-	return DeviceSnapshot{DeviceID: id, Hostname: id, LoopbackIP: ip, ProfileName: spectest.Name, Product: product, Version: 1}
+func familySnap(id, ip, product string) ComponentSnapshot {
+	return ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: ip, ProfileName: spectest.Name, Product: product, Version: 1}
 }
 
-func deviceNamed(t *testing.T, e *Engine, id string) *Device {
+func componentNamed(t *testing.T, e *Engine, id string) *Component {
 	t.Helper()
-	for _, d := range e.Devices() {
-		if d.DeviceID == id {
+	for _, d := range e.Components() {
+		if d.ComponentID == id {
 			return d
 		}
 	}
@@ -49,11 +49,11 @@ func deviceNamed(t *testing.T, e *Engine, id string) *Device {
 
 // A Go family serves a product end to end beside the shipped families (#2829): a
 // real HTTP request reaches the family's Go handler and gets its typed
-// response, for each row of the model table, while a YAML device on the same
+// response, for each row of the model table, while a YAML component on the same
 // engine answers as it always did.
 func TestGoFamilyServesItsModelTableBesideYAMLProfiles(t *testing.T) {
 	e := familyEngine(t, spectest.Spec())
-	snaps := []DeviceSnapshot{{DeviceID: "dsp-a", Hostname: "dsp-a", LoopbackIP: "127.88.20.1", ProfileName: "generic-device", Version: 1}}
+	snaps := []ComponentSnapshot{{ComponentID: "dsp-a", Hostname: "dsp-a", LoopbackIP: "127.88.20.1", ProfileName: "generic-device", Version: 1}}
 	for i, r := range spectest.Rows {
 		snaps = append(snaps, familySnap("tf-"+r.Product, "127.88.20."+string(rune('2'+i)), r.Product))
 	}
@@ -62,7 +62,7 @@ func TestGoFamilyServesItsModelTableBesideYAMLProfiles(t *testing.T) {
 	}
 
 	for _, r := range spectest.Rows {
-		d := deviceNamed(t, e, "tf-"+r.Product)
+		d := componentNamed(t, e, "tf-"+r.Product)
 		code, body := dspDo(t, "GET", "http://"+faceAddr(t, d, "api")+"/api/info", "")
 		if code != 200 {
 			t.Fatalf("%s: GET /api/info = %d %s", r.Product, code, body)
@@ -75,13 +75,13 @@ func TestGoFamilyServesItsModelTableBesideYAMLProfiles(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: info = %+v, want %+v", r.Product, got, want)
 		}
-		// The per-model state overlay reached the device's state.
+		// The per-model state overlay reached the component's state.
 		if v := d.ReadPath("configuration.device.diagonal"); v != r.Diagonal {
 			t.Errorf("%s: diagonal in state = %v, want %d", r.Product, v, r.Diagonal)
 		}
 	}
 
-	yaml := deviceNamed(t, e, "dsp-a")
+	yaml := componentNamed(t, e, "dsp-a")
 	if got := beamSNMP(t, yaml, "1.3.6.1.2.1.1.1.0")["1.3.6.1.2.1.1.1.0"]; got != "Generic SNMP Device" {
 		t.Fatalf("the YAML device did not answer beside the family: sysDescr = %q", got)
 	}
@@ -92,10 +92,10 @@ func TestGoFamilyServesItsModelTableBesideYAMLProfiles(t *testing.T) {
 // value. A request the handler refuses changes nothing.
 func TestGoFamilyHandlerWritesStateAndPublishesTheDiff(t *testing.T) {
 	e := familyEngine(t, spectest.Spec())
-	if err := e.Sync([]DeviceSnapshot{familySnap("tf-1", "127.88.21.1", "tf-display-55")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.21.1", "tf-display-55")}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 	var diffs []StateChange
 	d.DiffPublisher = func(c StateChange) { diffs = append(diffs, c) }
 	url := "http://" + faceAddr(t, d, "api")
@@ -122,10 +122,10 @@ func TestGoFamilyHandlerWritesStateAndPublishesTheDiff(t *testing.T) {
 // the one entry every line protocol uses, runs the same Go handler.
 func TestGoFamilyAnswersLineCommandsOverTelnet(t *testing.T) {
 	e := familyEngine(t, spectest.Spec())
-	if err := e.Sync([]DeviceSnapshot{familySnap("tf-1", "127.88.22.1", "tf-display-65")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.22.1", "tf-display-65")}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 
 	r, ok, err := d.RunCommand("status")
 	if err != nil || !ok || r.Response != "power=on\n" {
@@ -155,32 +155,32 @@ func TestGoFamilyAnswersLineCommandsOverTelnet(t *testing.T) {
 	}
 }
 
-// A family's animator runs while its device serves and stops with it, the
+// A family's animator runs while its component serves and stops with it, the
 // seam the behavior primitives plug into.
-func TestGoFamilyAnimatorRunsWhileTheDeviceServes(t *testing.T) {
+func TestGoFamilyAnimatorRunsWhileTheComponentServes(t *testing.T) {
 	var started, stopped atomic.Int32
 	var handle atomic.Value
 	fam := spectest.Spec()
-	fam.Animate = func(d spec.Device) func() {
+	fam.Animate = func(d spec.Component) func() {
 		started.Add(1)
 		handle.Store(d)
 		return func() { stopped.Add(1) }
 	}
 	e := familyEngine(t, fam)
-	if err := e.Sync([]DeviceSnapshot{familySnap("tf-1", "127.88.23.1", "tf-display-55")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.23.1", "tf-display-55")}); err != nil {
 		t.Fatal(err)
 	}
 	if started.Load() != 1 || stopped.Load() != 0 {
 		t.Fatalf("started=%d stopped=%d, want 1 and 0 while serving", started.Load(), stopped.Load())
 	}
-	sd := handle.Load().(spec.Device)
-	if sd.DeviceID() != "tf-1" || sd.Model().Product != "tf-display-55" {
-		t.Fatalf("the animator's device = %s / %+v", sd.DeviceID(), sd.Model())
+	sd := handle.Load().(spec.Component)
+	if sd.ComponentID() != "tf-1" || sd.Model().Product != "tf-display-55" {
+		t.Fatalf("the animator's device = %s / %+v", sd.ComponentID(), sd.Model())
 	}
 	if err := sd.Write("status.device.power", "off"); err != nil {
 		t.Fatal(err)
 	}
-	if got := deviceNamed(t, e, "tf-1").ReadPath("status.device.power"); got != "off" {
+	if got := componentNamed(t, e, "tf-1").ReadPath("status.device.power"); got != "off" {
 		t.Fatalf("the animator's write left power = %v", got)
 	}
 	if err := e.Sync(nil); err != nil {
@@ -195,10 +195,10 @@ func TestGoFamilyAnimatorRunsWhileTheDeviceServes(t *testing.T) {
 // state, as a profile's own name serves the profile's.
 func TestGoFamilyOwnNameServesTheBaseState(t *testing.T) {
 	e := familyEngine(t, spectest.Spec())
-	if err := e.Sync([]DeviceSnapshot{familySnap("tf-1", "127.88.24.1", "")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.24.1", "")}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 	_, body := dspDo(t, "GET", "http://"+faceAddr(t, d, "api")+"/api/info", "")
 	var got spectest.Info
 	if err := json.Unmarshal([]byte(body), &got); err != nil || got.Product != "" || got.Diagonal != 0 || got.Power != "on" {
@@ -208,10 +208,10 @@ func TestGoFamilyOwnNameServesTheBaseState(t *testing.T) {
 
 // The engine builds a family's product with the faces the family declares at
 // their declared ports, the state with the product's overlay merged, and the
-// product named on the device (#2829).
+// product named on the component (#2829).
 func TestEngineBuildsAFamilyProduct(t *testing.T) {
 	e := familyEngine(t, spectest.Spec())
-	var snaps []DeviceSnapshot
+	var snaps []ComponentSnapshot
 	products := []struct {
 		name     string
 		diagonal string
@@ -223,7 +223,7 @@ func TestEngineBuildsAFamilyProduct(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range products {
-		g := deviceNamed(t, e, "go-"+p.name)
+		g := componentNamed(t, e, "go-"+p.name)
 		for _, face := range []string{"api", "console"} {
 			if f := faceOf(t, g, face); f.Declared == 0 {
 				t.Errorf("%s: face %s = %+v, want it at its declared port", p.name, face, f)
@@ -248,24 +248,24 @@ func TestEngineSkipsASnapshotOfAnUnknownDefinition(t *testing.T) {
 	e := familyEngine(t, spectest.Spec())
 	snap := familySnap("x", "127.88.26.1", "tf-display-55")
 	snap.ProfileName = "no-such-family"
-	if err := e.Sync([]DeviceSnapshot{snap}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(e.Devices()); n != 0 {
+	if n := len(e.Components()); n != 0 {
 		t.Fatalf("serves %d devices, want none", n)
 	}
 }
 
 // A family serves a shared protocol surface (sim/surface/nvp, #2831) through
-// its Spec: a command reads the device's state, a SET reports the change and
+// its Spec: a command reads the component's state, a SET reports the change and
 // the engine applies it as it applies a YAML command's mutation (version, diff
 // stream), and the surface's subjects join the panel face's session config.
 func TestGoFamilyServesASharedSurface(t *testing.T) {
 	e := familyEngine(t, spectest.Spec())
-	if err := e.Sync([]DeviceSnapshot{familySnap("tf-1", "127.88.27.1", "tf-display-55")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.27.1", "tf-display-55")}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 	var diffs []StateChange
 	d.DiffPublisher = func(c StateChange) { diffs = append(diffs, c) }
 
@@ -294,7 +294,7 @@ func TestGoFamilyServesASharedSurface(t *testing.T) {
 // A family's typed ticks run on their interval (once at start for OnStart),
 // read the room and call sim/behave primitives, and their writes go through the
 // path a YAML behavior's mutations do: only what changed is written, the diff
-// stream sees it with the behavior as its cause, and a stopped device ticks no
+// stream sees it with the behavior as its cause, and a stopped component ticks no
 // more. A room with no calendar leaves the power where it was, so
 // PowerFollowsRoom writes nothing.
 func TestGoFamilyTicksWriteOnlyWhatChanged(t *testing.T) {
@@ -302,14 +302,14 @@ func TestGoFamilyTicksWriteOnlyWhatChanged(t *testing.T) {
 	var sawRoom atomic.Bool
 	fam := spectest.Spec()
 	fam.Ticks = []spec.Tick{
-		{Name: "count", Interval: 20 * time.Millisecond, OnStart: true, Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		{Name: "count", Interval: 20 * time.Millisecond, OnStart: true, Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			n := runs.Add(1)
 			if c.Room.Phase == calendar.PhaseIdle && c.Rand != nil && !c.Now.IsZero() {
 				sawRoom.Store(true)
 			}
 			return []surface.Change{{Path: "status.device.ticks", Value: n}}
 		}},
-		{Name: "power", Interval: 20 * time.Millisecond, Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		{Name: "power", Interval: 20 * time.Millisecond, Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			prev, _ := d.Read("status.device.power").(string)
 			next, _ := behave.PowerFollowsRoom(behave.PowerState{Power: prev}, c.Room, c.Now, behave.DefaultPower)
 			return []surface.Change{{Path: "status.device.power", Value: next.Power}}
@@ -319,16 +319,16 @@ func TestGoFamilyTicksWriteOnlyWhatChanged(t *testing.T) {
 	var mu sync.Mutex
 	var causes []string
 	snap := familySnap("tf-1", "127.88.28.1", "tf-display-55")
-	// The publisher is set before the device serves, so the OnStart tick is seen.
+	// The publisher is set before the component serves, so the OnStart tick is seen.
 	e.SetDiffPublisher(func(c StateChange) {
 		mu.Lock()
 		causes = append(causes, c.Cause)
 		mu.Unlock()
 	})
-	if err := e.Sync([]DeviceSnapshot{snap}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 	if runs.Load() < 1 || d.ReadPath("status.device.ticks") == nil {
 		t.Fatal("the OnStart tick did not run before the device served")
 	}
@@ -363,15 +363,15 @@ func TestGoFamilyTicksWriteOnlyWhatChanged(t *testing.T) {
 func TestGoFamilyWriteManyIsOneChangeAndAllOrNothing(t *testing.T) {
 	var handle atomic.Value
 	fam := spectest.Spec()
-	fam.Animate = func(d spec.Device) func() { handle.Store(d); return func() {} }
+	fam.Animate = func(d spec.Component) func() { handle.Store(d); return func() {} }
 	e := familyEngine(t, fam)
-	if err := e.Sync([]DeviceSnapshot{familySnap("tf-1", "127.88.31.1", "tf-display-55")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.31.1", "tf-display-55")}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 	var diffs []StateChange
 	d.DiffPublisher = func(c StateChange) { diffs = append(diffs, c) }
-	sd := handle.Load().(spec.Device)
+	sd := handle.Load().(spec.Component)
 
 	if err := sd.WriteMany(surface.Change{Path: "status.device.power", Value: "off"}, surface.Change{Path: "status.video.input", Value: "dp1"}); err != nil {
 		t.Fatal(err)
@@ -400,7 +400,7 @@ func TestGoFamilyWriteManyIsOneChangeAndAllOrNothing(t *testing.T) {
 func TestGoFamilyTicksRunByNameAndReadTheBuildingsHours(t *testing.T) {
 	var got atomic.Value
 	fam := spectest.Spec()
-	fam.Ticks = []spec.Tick{{Name: "hours_probe", Interval: time.Hour, Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+	fam.Ticks = []spec.Tick{{Name: "hours_probe", Interval: time.Hour, Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 		got.Store(c.Hours)
 		return nil
 	}}}
@@ -409,10 +409,10 @@ func TestGoFamilyTicksRunByNameAndReadTheBuildingsHours(t *testing.T) {
 	e.SetCalendar(calendar.New(1, func(calendar.Room) (calendar.Knobs, bool) { return k, true }))
 	snap := familySnap("tf-1", "127.88.32.1", "tf-display-55")
 	snap.SiteCode, snap.Building, snap.Room = "hq", "tower", "r101"
-	if err := e.Sync([]DeviceSnapshot{snap}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 	d.StopBehaviors()
 	if !slices.Contains(d.Behaviors(), "hours_probe") {
 		t.Fatalf("behaviors = %v, want the family's tick listed", d.Behaviors())
@@ -446,10 +446,10 @@ func TestGoFamilyRouteSetsReportFaultsAndListOnTheSurface(t *testing.T) {
 		}
 	}
 	e := familyEngine(t, fam)
-	if err := e.Sync([]DeviceSnapshot{familySnap("tf-1", "127.88.33.1", "tf-display-55")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.33.1", "tf-display-55")}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 	if f := d.Faults(); len(f) != 0 {
 		t.Fatalf("a healthy device has faults %+v", f)
 	}
@@ -476,17 +476,17 @@ func TestGoFamilyRouteSetsReportFaultsAndListOnTheSurface(t *testing.T) {
 func TestGoFamilyOIDsAnswerTheConsoleAndAreListed(t *testing.T) {
 	fam := spectest.Spec()
 	fam.Interfaces = append(append([]wire.Interface(nil), fam.Interfaces...), wire.Interface{Name: "snmp", Protocol: "snmp", Port: 161})
-	fam.Surface = func(d spec.Device) spec.Surface {
+	fam.Surface = func(d spec.Component) spec.Surface {
 		return spec.Surface{OIDs: []surface.OID{
 			surface.Text("1.3.6.1.4.1.9.1.0", func() string { return spec.String(d, "status.device.power") }).At("status.device.power"),
 			surface.Integer("1.3.6.1.4.1.9.2.0", func() int { return spec.Int(d, "configuration.device.diagonal") }).At("configuration.device.diagonal"),
 		}}
 	}
 	e := familyEngine(t, fam)
-	if err := e.Sync([]DeviceSnapshot{familySnap("tf-1", "127.88.34.1", "tf-display-65")}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.34.1", "tf-display-65")}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceNamed(t, e, "tf-1")
+	d := componentNamed(t, e, "tf-1")
 	for oid, want := range map[string]string{"1.3.6.1.4.1.9.1.0": "on", ".1.3.6.1.4.1.9.2.0": "65"} {
 		if res := d.Operate(Operation{Kind: "snmp", OID: oid}); res.Error != "" || res.Body != want {
 			t.Errorf("fire %s = %+v, want %q", oid, res, want)

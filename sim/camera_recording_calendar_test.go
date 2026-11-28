@@ -20,7 +20,7 @@ import (
 // The camera frames the people actually in its room and sits at its home
 // preset between meetings; the recording service carries a recording for a
 // seeded share of the meetings held in the rooms it covers. Every reading is
-// derived from the calendar through the device's clock; nothing consults
+// derived from the calendar through the component's clock; nothing consults
 // Omniglass.
 
 var gazeRoom = calendar.Room{Site: "hq", Building: "tower", Room: "r101"}
@@ -37,25 +37,25 @@ func gazeCal(seed int64, k calendar.Knobs) *calendar.Calendar {
 	return calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true })
 }
 
-// calDevice is one device of the product in room on a pinned clock, over the
+// calComponent is one component of the product in room on a pinned clock, over the
 // shipped catalog (the Go families), with the calendar and the
 // world installed on its engine.
-func calDevice(t *testing.T, product, hostname string, room calendar.Room, cal *calendar.Calendar, w *world.World, at *time.Time) *Device {
+func calComponent(t *testing.T, product, hostname string, room calendar.Room, cal *calendar.Calendar, w *world.World, at *time.Time) *Component {
 	t.Helper()
 	e := shippedEngine(t)
 	e.SetCalendar(cal)
 	e.SetWorld(w)
-	snap := DeviceSnapshot{DeviceID: hostname, Hostname: hostname, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, product), Product: product, Version: 1,
+	snap := ComponentSnapshot{ComponentID: hostname, Hostname: hostname, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, product), Product: product, Version: 1,
 		SiteCode: room.Site, Building: room.Building, Room: room.Room}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.SetClock(pinned(at))
 	return d
 }
 
-func num(t *testing.T, d *Device, path string) float64 {
+func num(t *testing.T, d *Component, path string) float64 {
 	t.Helper()
 	switch v := d.ReadPath(path).(type) {
 	case float64:
@@ -101,7 +101,7 @@ func TestGazeFramesTheRoomsActualAttendeesOverADay(t *testing.T) {
 	}
 
 	at := day
-	d := calDevice(t, "kestrel-gaze-p2", "cam-1", gazeRoom, cal, nil, &at)
+	d := calComponent(t, "kestrel-gaze-p2", "cam-1", gazeRoom, cal, nil, &at)
 	var framedMinutes, walkInSeen, noShowMinutes int
 	for at = day; at.Before(day.Add(24 * time.Hour)); at = at.Add(time.Minute) {
 		d.TickBehavior("room_meeting")
@@ -151,7 +151,7 @@ func TestGazeIsUnchangedByANoShow(t *testing.T) {
 	k.BookingRate, k.NoShowRate, k.WalkInRate = 1, 1, 0
 	day := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	at := day
-	d := calDevice(t, "kestrel-gaze-p2", "cam-1", gazeRoom, gazeCal(5, k), nil, &at)
+	d := calComponent(t, "kestrel-gaze-p2", "cam-1", gazeRoom, gazeCal(5, k), nil, &at)
 	d.TickBehavior("room_meeting")
 	setPath(t, d, "status.camera.preset", 2)
 	setPath(t, d, "status.camera.tracking", "manual")
@@ -179,7 +179,7 @@ func TestGazeKeepsAnOperatorsFramingUntilTheNextEdge(t *testing.T) {
 		break
 	}
 	at := m.Start.Add(time.Minute)
-	d := calDevice(t, "kestrel-gaze-p2", "cam-1", gazeRoom, cal, nil, &at)
+	d := calComponent(t, "kestrel-gaze-p2", "cam-1", gazeRoom, cal, nil, &at)
 	d.TickBehavior("room_meeting")
 	if d.ReadPath("status.camera.tracking") != "tracking" {
 		t.Fatal("not framed at the meeting")
@@ -209,7 +209,7 @@ func TestGazeTracksOnlyWhileSomeoneIsThere(t *testing.T) {
 	day := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	m := cal.Entries(gazeRoom, day, day.Add(24*time.Hour), calendar.MeetingKinds)[0]
 	at := m.Start.Add(-time.Hour)
-	d := calDevice(t, "kestrel-gaze-p2", "cam-1", gazeRoom, cal, nil, &at)
+	d := calComponent(t, "kestrel-gaze-p2", "cam-1", gazeRoom, cal, nil, &at)
 	for i := 0; i < 30; i++ {
 		d.TickBehavior("room_meeting")
 		d.TickBehavior("tracking_drift")
@@ -230,7 +230,7 @@ func TestGazeTracksOnlyWhileSomeoneIsThere(t *testing.T) {
 		t.Fatal("a camera in a meeting never tracked")
 	}
 
-	n := calDevice(t, "kestrel-gaze-p2", "cam-2", gazeRoom, nil, nil, &at)
+	n := calComponent(t, "kestrel-gaze-p2", "cam-2", gazeRoom, nil, nil, &at)
 	for i := 0; i < 30; i++ {
 		n.TickBehavior("room_meeting")
 		n.TickBehavior("tracking_drift")
@@ -266,7 +266,7 @@ func recWorld(k calendar.Knobs, seed int64, covers []world.Cover, service string
 
 const recQueueWindow = 600 // seconds a finished recording waits to be written
 
-// recWant is the calendar's own answer, computed with no device: how many
+// recWant is the calendar's own answer, computed with no component: how many
 // of the covered rooms are recording now, and how many recordings ended in
 // the last ten minutes.
 func recWant(cal *calendar.Calendar, covers []world.Cover, t time.Time) (inProgress, queued int) {
@@ -304,7 +304,7 @@ func TestRecordingServiceCarriesTheCalendarsRecordingsOverADay(t *testing.T) {
 		}
 	}
 	at := day
-	d := calDevice(t, "recording-service", "rec-1", calendar.Room{}, cal, w, &at)
+	d := calComponent(t, "recording-service", "rec-1", calendar.Room{}, cal, w, &at)
 	var peak, queuedSeen int
 	for at = day; at.Before(day.Add(24 * time.Hour)); at = at.Add(time.Minute) {
 		d.TickBehavior("room_recordings")
@@ -335,7 +335,7 @@ func TestRecordingServiceHoldsNoRecordingForANoShowOrAZeroRate(t *testing.T) {
 		covers := recRooms(4)
 		w, cal := recWorld(k, 3, covers, "rec-1")
 		at := day
-		d := calDevice(t, "recording-service", "rec-1", calendar.Room{}, cal, w, &at)
+		d := calComponent(t, "recording-service", "rec-1", calendar.Room{}, cal, w, &at)
 		for at = day; at.Before(day.Add(24 * time.Hour)); at = at.Add(time.Minute) {
 			d.TickBehavior("room_recordings")
 			if in, q := num(t, d, "status.recordings.in_progress"), num(t, d, "status.recordings.queue_depth"); in != 0 || q != 0 {
@@ -374,7 +374,7 @@ func TestRecordingServiceShareHoldsOverAMonth(t *testing.T) {
 		t.Fatalf("%d of %d held meetings recorded (%.3f), want near %v", recorded, held, got, k.RecordingRate)
 	}
 	at := month
-	d := calDevice(t, "recording-service", "rec-1", calendar.Room{}, cal, w, &at)
+	d := calComponent(t, "recording-service", "rec-1", calendar.Room{}, cal, w, &at)
 	for at = month; at.Before(end); at = at.Add(20 * time.Minute) {
 		d.TickBehavior("room_recordings")
 		wantIn, _ := recWant(cal, covers, at)
@@ -388,7 +388,7 @@ func TestRecordingServiceShareHoldsOverAMonth(t *testing.T) {
 // counters still move on their own and the calendar is not consulted.
 func TestRecordingServiceWithNoRoomsKeepsItsOwnDrift(t *testing.T) {
 	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	d := calDevice(t, "recording-service", "rec-1", calendar.Room{}, gazeCal(1, gazeKnobs()), nil, &at)
+	d := calComponent(t, "recording-service", "rec-1", calendar.Room{}, gazeCal(1, gazeKnobs()), nil, &at)
 	moved := false
 	start := num(t, d, "status.recordings.in_progress")
 	for i := 0; i < 40; i++ {
@@ -410,7 +410,7 @@ func TestRecordingServiceInARoomRecordsItsOwnRoom(t *testing.T) {
 	cal := gazeCal(seed, k)
 	day := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	at := day
-	d := calDevice(t, "recording-service", "rec-1", gazeRoom, cal, nil, &at)
+	d := calComponent(t, "recording-service", "rec-1", gazeRoom, cal, nil, &at)
 	var recordedMinutes, queuedMinutes int
 	for at = day; at.Before(day.Add(24 * time.Hour)); at = at.Add(time.Minute) {
 		d.TickBehavior("room_recordings")
@@ -445,7 +445,7 @@ func TestRecordingServiceInARoomRecordsItsOwnRoom(t *testing.T) {
 func TestRecordingServiceCoveringRoomsWithNoCalendarKeepsItsDrift(t *testing.T) {
 	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	w, _ := recWorld(gazeKnobs(), 1, recRooms(3), "rec-1")
-	d := calDevice(t, "recording-service", "rec-1", calendar.Room{}, nil, w, &at)
+	d := calComponent(t, "recording-service", "rec-1", calendar.Room{}, nil, w, &at)
 	moved := false
 	start := num(t, d, "status.recordings.in_progress")
 	for i := 0; i < 40; i++ {
@@ -479,7 +479,7 @@ func TestRecordingServiceListsOneRecordPerCoveredRoomPaged(t *testing.T) {
 	if !at.Before(day.Add(24 * time.Hour)) {
 		t.Fatal("the day never has one room recording while another has a recording queued")
 	}
-	d := calDevice(t, "recording-service", "rec-1", calendar.Room{}, cal, w, &at)
+	d := calComponent(t, "recording-service", "rec-1", calendar.Room{}, cal, w, &at)
 	d.TickBehavior("room_recordings")
 
 	type rec struct {
@@ -550,7 +550,7 @@ func TestRecordingServiceListsOneRecordPerCoveredRoomPaged(t *testing.T) {
 // and its own counters drift as they always did.
 func TestRecordingServiceWithNoRoomsListsNone(t *testing.T) {
 	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	d := calDevice(t, "recording-service", "rec-1", calendar.Room{}, nil, nil, &at)
+	d := calComponent(t, "recording-service", "rec-1", calendar.Room{}, nil, nil, &at)
 	d.TickBehavior("room_recordings")
 	r := httptest.NewRequest(http.MethodGet, "/api/recordings", nil)
 	r.Header.Set("X-Recording-Key", "recording-lab-key")

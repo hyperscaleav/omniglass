@@ -39,7 +39,7 @@ func TestRetryUntilKeepsTryingAndHonorsCancel(t *testing.T) {
 func TestHitBufferIsBounded(t *testing.T) {
 	var b hitBuffer
 	for i := 0; i < maxBufferedHits+7; i++ {
-		b.add(sim.Hit{DeviceID: "c1", Protocol: "tcp"})
+		b.add(sim.Hit{ComponentID: "c1", Protocol: "tcp"})
 	}
 	hits, dropped := b.drain()
 	if len(hits) != maxBufferedHits || dropped != 7 {

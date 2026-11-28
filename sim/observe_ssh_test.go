@@ -8,9 +8,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func newObservedSSHDevice(t *testing.T) (*Device, string) {
+func newObservedSSHComponent(t *testing.T) (*Component, string) {
 	t.Helper()
-	dev := NewDevice("d", "ssh-host", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{})
+	dev := NewComponent("d", "ssh-host", net.ParseIP("127.0.0.1"), "p", 1, map[string]any{})
 	serveLine(dev, "show version", "1.0\n")
 	if err := dev.StartSSH(0, "admin", "kestrel", false); err != nil {
 		t.Fatal(err)
@@ -23,7 +23,7 @@ func TestObservedSSHExecAnswered(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, addr := newObservedSSHDevice(t)
+	dev, addr := newObservedSSHComponent(t)
 	if _, ec, err := sshExec(addr, "admin", "kestrel", "show version"); err != nil || ec != 0 {
 		t.Fatalf("exec: exit %d, %v", ec, err)
 	}
@@ -37,7 +37,7 @@ func TestObservedSSHUnknownCommandIsAnError(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, addr := newObservedSSHDevice(t)
+	dev, addr := newObservedSSHComponent(t)
 	if _, ec, err := sshExec(addr, "admin", "kestrel", "no such command"); err != nil || ec != 127 {
 		t.Fatalf("exec: exit %d, %v", ec, err)
 	}
@@ -51,7 +51,7 @@ func TestObservedSSHWrongPasswordIsRefused(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, addr := newObservedSSHDevice(t)
+	dev, addr := newObservedSSHComponent(t)
 	cfg := &ssh.ClientConfig{
 		User:            "admin",
 		Auth:            []ssh.AuthMethod{ssh.Password("not-the-password")},
@@ -68,13 +68,13 @@ func TestObservedSSHWrongPasswordIsRefused(t *testing.T) {
 	}
 }
 
-// A connection the client holds open is open until the device stops, which
+// A connection the client holds open is open until the component stops, which
 // ends it and lowers the gauge.
 func TestObservedSSHStopEndsTheOpenConnection(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-socket test")
 	}
-	dev, addr := newObservedSSHDevice(t)
+	dev, addr := newObservedSSHComponent(t)
 	cfg := &ssh.ClientConfig{
 		User:            "admin",
 		Auth:            []ssh.AuthMethod{ssh.Password("kestrel")},

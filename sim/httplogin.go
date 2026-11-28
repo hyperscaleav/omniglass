@@ -19,13 +19,13 @@ import (
 // The http login faces (#1114): the shapes gear's web APIs log in with,
 // for the collector's http logins and digest to meet on a real wire. A form
 // login answers a session cookie, a JSON login a token and its lifetime,
-// and a digest face a nonce challenge. Sessions live in the device's memory
+// and a digest face a nonce challenge. Sessions live in the component's memory
 // and the console can expire them all (and rotate the digest nonce), as a
 // component's reboot or idle timeout would, so the collector's re-login is
 // something an operator can watch. A teaching example, like the rest of the
 // gate: constant-time comparisons, no lockout, no rotation policy.
 
-// loginSessions is a device's open sessions and its digest nonce.
+// loginSessions is a component's open sessions and its digest nonce.
 type loginSessions struct {
 	mu       sync.Mutex
 	open     map[string]time.Time // id to expiry, zero for none
@@ -60,16 +60,16 @@ func randomID() string {
 	return hex.EncodeToString(b)
 }
 
-// HTTPLogins counts the logins the device's form or token face was sent.
-func (d *Device) HTTPLogins() int64 { return d.httpLogins.Load() }
+// HTTPLogins counts the logins the component's form or token face was sent.
+func (d *Component) HTTPLogins() int64 { return d.httpLogins.Load() }
 
-// HTTPDigestAnswers counts the requests that answered the device's digest
+// HTTPDigestAnswers counts the requests that answered the component's digest
 // challenge, right or wrong: a collector's attempts, beside the
 // unanswered requests a challenge meets first.
-func (d *Device) HTTPDigestAnswers() int64 { return d.httpDigestAnswers.Load() }
+func (d *Component) HTTPDigestAnswers() int64 { return d.httpDigestAnswers.Load() }
 
 // openSession opens one session, living ttl (zero: until expired).
-func (d *Device) openSession() string {
+func (d *Component) openSession() string {
 	id := randomID()
 	var exp time.Time
 	if d.HTTPAuth.SessionTTL > 0 {
@@ -85,7 +85,7 @@ func (d *Device) openSession() string {
 }
 
 // liveSession reports whether id names a session that has not lapsed.
-func (d *Device) liveSession(id string) bool {
+func (d *Component) liveSession(id string) bool {
 	if id == "" {
 		return false
 	}
@@ -102,9 +102,9 @@ func (d *Device) liveSession(id string) bool {
 	return true
 }
 
-// ExpireHTTPSessions forgets every session the device opened and rotates
+// ExpireHTTPSessions forgets every session the component opened and rotates
 // its digest nonce, as a reboot would, and returns how many it forgot.
-func (d *Device) ExpireHTTPSessions() int {
+func (d *Component) ExpireHTTPSessions() int {
 	d.logins.mu.Lock()
 	defer d.logins.mu.Unlock()
 	n := len(d.logins.open)
@@ -115,7 +115,7 @@ func (d *Device) ExpireHTTPSessions() int {
 
 // checkLoginFace runs the form, token and digest gates on a request that is
 // not a login itself; handled is false for any other mode.
-func (d *Device) checkLoginFace(w http.ResponseWriter, r *http.Request) (allowed, handled bool) {
+func (d *Component) checkLoginFace(w http.ResponseWriter, r *http.Request) (allowed, handled bool) {
 	switch d.HTTPAuth.Mode {
 	case HTTPAuthForm:
 		if c, err := r.Cookie(sessionCookie); err == nil && d.liveSession(c.Value) {
@@ -143,7 +143,7 @@ func (d *Device) checkLoginFace(w http.ResponseWriter, r *http.Request) (allowed
 	return false, false
 }
 
-func (d *Device) checkLoginCredentials(user, pass string) bool {
+func (d *Component) checkLoginCredentials(user, pass string) bool {
 	d.httpLogins.Add(1)
 	return constantTimeEqual(user, d.HTTPAuth.User) && constantTimeEqual(pass, d.HTTPAuth.Password)
 }
@@ -161,7 +161,7 @@ const loginPage = `<!doctype html>
 // answerLogin answers a form or token face's login path itself, ahead of
 // the gate and the routes: the page, and the login it posts. answered is
 // false for any other request.
-func (d *Device) answerLogin(w http.ResponseWriter, r *http.Request) (answered bool) {
+func (d *Component) answerLogin(w http.ResponseWriter, r *http.Request) (answered bool) {
 	mode := d.HTTPAuth.Mode
 	if (mode != HTTPAuthForm && mode != HTTPAuthToken) || r.URL.Path != d.HTTPAuth.LoginPath {
 		return false
@@ -227,7 +227,7 @@ func digestHasher(alg string) func() hash.Hash {
 }
 
 // digestNonce is the face's current nonce, minted when none is held.
-func (d *Device) digestNonce() string {
+func (d *Component) digestNonce() string {
 	d.logins.mu.Lock()
 	defer d.logins.mu.Unlock()
 	if d.logins.nonce == "" {
@@ -236,7 +236,7 @@ func (d *Device) digestNonce() string {
 	return d.logins.nonce
 }
 
-func (d *Device) digestChallenge(w http.ResponseWriter, stale bool) {
+func (d *Component) digestChallenge(w http.ResponseWriter, stale bool) {
 	realm := strings.ReplaceAll(d.HTTPAuth.Realm, `"`, "")
 	if realm == "" {
 		realm = d.Hostname
@@ -245,7 +245,7 @@ func (d *Device) digestChallenge(w http.ResponseWriter, stale bool) {
 	if alg == "" {
 		alg = "MD5"
 	}
-	v := fmt.Sprintf(`Digest realm=%q, qop="auth", algorithm=%s, nonce=%q, opaque=%q`, realm, alg, d.digestNonce(), d.DeviceID)
+	v := fmt.Sprintf(`Digest realm=%q, qop="auth", algorithm=%s, nonce=%q, opaque=%q`, realm, alg, d.digestNonce(), d.ComponentID)
 	if stale {
 		v += ", stale=true"
 	}
@@ -255,7 +255,7 @@ func (d *Device) digestChallenge(w http.ResponseWriter, stale bool) {
 	_, _ = w.Write([]byte(`{"error":"unauthorized","auth":"digest"}` + "\n"))
 }
 
-func (d *Device) checkDigest(w http.ResponseWriter, r *http.Request) bool {
+func (d *Component) checkDigest(w http.ResponseWriter, r *http.Request) bool {
 	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Digest ")
 	if !ok {
 		d.digestChallenge(w, false)
@@ -339,7 +339,7 @@ func parseDigestParams(raw string) map[string]string {
 func htmlEscape(s string) string { return html.EscapeString(s) }
 
 // operateSessionExpiry answers the console's expiry of every session.
-func (d *Device) operateSessionExpiry() OperationResult {
+func (d *Component) operateSessionExpiry() OperationResult {
 	n := d.ExpireHTTPSessions()
 	d.publishOperation("http", http.MethodPost, d.HTTPAuth.ExpirePath, http.StatusOK)
 	return OperationResult{Status: http.StatusOK, Body: fmt.Sprintf(`{"expired":%d,"nonce_rotated":%t}`, n, d.HTTPAuth.Mode == HTTPAuthDigest) + "\n"}

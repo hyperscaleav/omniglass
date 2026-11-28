@@ -117,8 +117,8 @@ func TestAStartIsCheckedWholeAndLeavesTheRoomAsItWas(t *testing.T) {
 }
 
 // Ending clears what the meeting held; joining and leaving set the headcount after,
-// a join defaulting to one and a leave to none; a device's status is stamped and posted.
-func TestEndJoinLeaveAndDeviceStatus(t *testing.T) {
+// a join defaulting to one and a leave to none; a component's status is stamped and posted.
+func TestEndJoinLeaveAndComponentStatus(t *testing.T) {
 	f := subscribed(t)
 	call(t, f, "POST /api/rooms/meetings/start", `{"room": "r1", "id": "m-1", "participants": 4, "topic": "Sync"}`)
 	call(t, f, "POST /api/rooms/participants/join", `{"room": "r1"}`)
@@ -296,37 +296,37 @@ func TestTheRoomListReadsEachRoomAsThePlatformDoes(t *testing.T) {
 	}
 }
 
-// devices merge the world's listing (online, or offline since the arbiter had the
-// device unplugged) with the devices the platform holds that no room places, in id
-// order, a held device seen now when it holds no time.
+// components merge the world's listing (online, or offline since the arbiter had the
+// component unplugged) with the components the platform holds that no room places, in id
+// order, a held component seen now when it holds no time.
 type listing struct{ spec.Rooms }
 
-func (listing) Listed() []spec.ListedDevice {
-	return []spec.ListedDevice{
+func (listing) Listed() []spec.ListedComponent {
+	return []spec.ListedComponent{
 		{ID: "dev-a", Name: "a-codec", System: "sys-a", Type: "codec", Firmware: "2.7"},
 		{ID: "dev-b", Name: "b-bar", System: "sys-a", Type: "bar", Firmware: "2.7", Offline: true, Since: 1234},
 	}
 }
 
-func TestTheDeviceListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
+func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	f.RoomsRead = listing{}
 	res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "3"}})
 	var doc struct {
-		Devices []struct {
+		Components []struct {
 			ID, Status string
 			LastSeen   int64 `json:"last_seen"`
-		}
+		} `json:"devices"`
 		Next string `json:"next_page_token"`
 	}
-	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Devices) != 3 || doc.Next != "zd-annex-codec" {
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 3 || doc.Next != "zd-annex-codec" {
 		t.Fatalf("devices = %+v (%v) from %s", doc, err, res.Body)
 	}
 	for i, want := range []struct {
 		id, status string
 		seen       int64
 	}{{"dev-a", "online", f.Clock.Unix()}, {"dev-b", "offline", 1234}, {"zd-annex-codec", "offline", f.Clock.Unix()}} {
-		if g := doc.Devices[i]; g.ID != want.id || g.Status != want.status || g.LastSeen != want.seen {
+		if g := doc.Components[i]; g.ID != want.id || g.Status != want.status || g.LastSeen != want.seen {
 			t.Errorf("device %d = %+v, want %+v", i, g, want)
 		}
 	}

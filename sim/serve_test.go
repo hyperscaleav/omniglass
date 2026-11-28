@@ -26,9 +26,9 @@ import (
 func TestServeHTTP_ConcurrentPublishIsVersionOrdered(t *testing.T) {
 	const n = 64
 
-	dev := NewDevice("d", "h", net.ParseIP("127.0.0.1"), "p", 0,
+	dev := NewComponent("d", "h", net.ParseIP("127.0.0.1"), "p", 0,
 		map[string]any{"counter": 0})
-	serveRoute(t, dev, "POST /bump", func(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+	serveRoute(t, dev, "POST /bump", func(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 		if err := d.Write("counter", r.Body["v"]); err != nil {
 			return spec.HTTPResponse{Status: http.StatusInternalServerError, Body: err.Error()}
 		}
@@ -72,7 +72,7 @@ func TestServeHTTP_ConcurrentPublishIsVersionOrdered(t *testing.T) {
 // actual HTTPS listener, closing the kestrel-vroom gap where the flag
 // was parsed but ignored.
 func TestStartHTTP_TLS(t *testing.T) {
-	dev := NewDevice("d", "h", net.ParseIP("127.0.0.1"), "p", 1,
+	dev := NewComponent("d", "h", net.ParseIP("127.0.0.1"), "p", 1,
 		map[string]any{"msg": "ok"})
 	serveText(t, dev, "GET /ping", "application/json", `{"msg":"ok"}`)
 
@@ -116,13 +116,13 @@ func TestStartHTTP_TLS(t *testing.T) {
 
 // vroomWithCall is the shipped kestrel-vroom as the engine builds it, with the
 // call state the dial tests start from: idle, no id, no one on.
-func vroomWithCall(t *testing.T) *Device {
+func vroomWithCall(t *testing.T) *Component {
 	t.Helper()
 	e := shippedEngine(t)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "d", Hostname: "h", LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, "kestrel-vroom"), Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "d", Hostname: "h", LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, "kestrel-vroom"), Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	dev := e.Devices()[0]
+	dev := e.Components()[0]
 	state := dev.State()
 	state["status"].(map[string]any)["call"] = map[string]any{"id": "", "active": false, "participants": int64(0)}
 	dev.SetState(state, dev.Version+1)

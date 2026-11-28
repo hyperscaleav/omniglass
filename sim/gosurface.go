@@ -13,24 +13,24 @@ import (
 
 // The seams through which the protocol servers serve a Go-declared surface
 // (sim/surface, #2831) beside a family's own commands, routes and OIDs.
-// Attach before the device serves. A surface is a function of its family's
-// typed state; the device's state map only carries what a surface reports it
+// Attach before the component serves. A surface is a function of its family's
+// typed state; the component's state map only carries what a surface reports it
 // changed, so subscribers, the diff stream and the version see a command
 // a surface answers as they see any other write.
 
 // AttachCommands serves a Go-declared line-protocol surface on every
-// persistent face the device has, after the family's own commands.
-func (d *Device) AttachCommands(c surface.Commander) { d.goCommands = append(d.goCommands, c) }
+// persistent face the component has, after the family's own commands.
+func (d *Component) AttachCommands(c surface.Commander) { d.goCommands = append(d.goCommands, c) }
 
 // AttachRoute serves a Go-declared HTTP route, ahead of a family's own.
-func (d *Device) AttachRoute(r surface.Route) { d.goRoutes = append(d.goRoutes, r) }
+func (d *Component) AttachRoute(r surface.Route) { d.goRoutes = append(d.goRoutes, r) }
 
 // AttachOIDs serves Go-declared SNMP scalars beside a family's own.
-func (d *Device) AttachOIDs(oids ...surface.OID) { d.goOIDs = append(d.goOIDs, oids...) }
+func (d *Component) AttachOIDs(oids ...surface.OID) { d.goOIDs = append(d.goOIDs, oids...) }
 
 // runGoCommand answers a line from the attached Go surfaces and applies the
 // changes the reply reports, as a command's mutations are applied.
-func (d *Device) runGoCommand(cmd string) (CommandResult, bool, error) {
+func (d *Component) runGoCommand(cmd string) (CommandResult, bool, error) {
 	for _, c := range d.goCommands {
 		reply, ok := c.Handle(cmd)
 		if !ok {
@@ -48,7 +48,7 @@ func (d *Device) runGoCommand(cmd string) (CommandResult, bool, error) {
 			}
 			d.Version++
 			if d.DiffPublisher != nil {
-				d.DiffPublisher(StateChange{DeviceID: d.DeviceID, Version: d.Version, Diffs: diffs, Cause: "command:" + cmd})
+				d.DiffPublisher(StateChange{ComponentID: d.ComponentID, Version: d.Version, Diffs: diffs, Cause: "command:" + cmd})
 			}
 			d.fanoutToSessions(diffs)
 			d.mu.Unlock()
@@ -66,7 +66,7 @@ func (d *Device) runGoCommand(cmd string) (CommandResult, bool, error) {
 
 // serveGoRoute answers the request from an attached Go route, reporting
 // whether one matched.
-func (d *Device) serveGoRoute(w http.ResponseWriter, r *http.Request) bool {
+func (d *Component) serveGoRoute(w http.ResponseWriter, r *http.Request) bool {
 	for _, route := range d.goRoutes {
 		if r.Method != route.Method || r.URL.Path != route.Path {
 			continue
@@ -86,7 +86,7 @@ func (d *Device) serveGoRoute(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // goOID is the attached Go OID with this address, the leading dot optional.
-func (d *Device) goOID(oid string) (surface.OID, bool) {
+func (d *Component) goOID(oid string) (surface.OID, bool) {
 	oid = strings.TrimPrefix(oid, ".")
 	for _, o := range d.goOIDs {
 		if strings.TrimPrefix(o.OID, ".") == oid {
@@ -97,7 +97,7 @@ func (d *Device) goOID(oid string) (surface.OID, bool) {
 }
 
 // goOIDEntries turns the attached Go OIDs into agent entries.
-func (d *Device) goOIDEntries(port int, community, listenerAddr string) []*GoSNMPServer.PDUValueControlItem {
+func (d *Component) goOIDEntries(port int, community, listenerAddr string) []*GoSNMPServer.PDUValueControlItem {
 	items := make([]*GoSNMPServer.PDUValueControlItem, 0, len(d.goOIDs))
 	for _, o := range d.goOIDs {
 		o := o

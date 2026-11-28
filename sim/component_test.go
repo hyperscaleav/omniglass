@@ -10,7 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
-func TestDeviceServeHTTP(t *testing.T) {
+func TestComponentServeHTTP(t *testing.T) {
 	state := map[string]any{
 		"status": map[string]any{
 			"device": map[string]any{
@@ -33,9 +33,9 @@ func TestDeviceServeHTTP(t *testing.T) {
 		},
 	}
 
-	dev := NewDevice("test-id", "BOI-17C-415B-COD1", net.ParseIP("127.1.0.1"), "kestrel-vroom", 1, state)
+	dev := NewComponent("test-id", "BOI-17C-415B-COD1", net.ParseIP("127.1.0.1"), "kestrel-vroom", 1, state)
 
-	serveRoute(t, dev, "GET /status", func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+	serveRoute(t, dev, "GET /status", func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 		return spec.HTTPResponse{Body: map[string]any{
 			"model":  spec.String(d, "configuration.device.model"),
 			"uptime": spec.Int64(d, "status.device.uptime"),
@@ -96,8 +96,8 @@ func TestDeviceServeHTTP(t *testing.T) {
 	})
 }
 
-func TestDeviceSetState(t *testing.T) {
-	dev := NewDevice("test-id", "host", net.ParseIP("127.0.0.1"), "test", 1, map[string]any{"a": "b"})
+func TestComponentSetState(t *testing.T) {
+	dev := NewComponent("test-id", "host", net.ParseIP("127.0.0.1"), "test", 1, map[string]any{"a": "b"})
 
 	newState := map[string]any{"x": "y"}
 	dev.SetState(newState, 5)

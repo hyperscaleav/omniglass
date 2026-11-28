@@ -14,15 +14,15 @@ import (
 	"time"
 )
 
-// bookingService builds the shipped booking-service profile's device on a
+// bookingService builds the shipped booking-service profile's component on a
 // fixed clock.
-func bookingService(t *testing.T, at time.Time) *Device {
+func bookingService(t *testing.T, at time.Time) *Component {
 	t.Helper()
 	e := shippedEngine(t)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "hq-booking", Hostname: "hq-booking", LoopbackIP: "127.0.0.1", ProfileName: "booking-service", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "hq-booking", Hostname: "hq-booking", LoopbackIP: "127.0.0.1", ProfileName: "booking-service", Version: 1}}); err != nil {
 		t.Fatalf("load device: %v", err)
 	}
-	devs := e.Devices()
+	devs := e.Components()
 	if len(devs) != 1 {
 		t.Fatalf("engine built %d devices from the booking-service profile, want one", len(devs))
 	}
@@ -57,8 +57,8 @@ func TestPushFaceRendersTheBookingServiceBatch(t *testing.T) {
 	}
 }
 
-// A device whose profile has no push face renders nothing and never pushes.
-func TestADeviceWithNoPushFaceRendersNone(t *testing.T) {
+// A component whose profile has no push face renders nothing and never pushes.
+func TestAComponentWithNoPushFaceRendersNone(t *testing.T) {
 	d := uccPlatform(t)
 	if _, err := d.RenderPush("sys-1"); err == nil {
 		t.Error("the ucc platform rendered a push, but its profile declares no push face")

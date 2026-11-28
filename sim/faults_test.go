@@ -11,9 +11,9 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-func faultDevice(t *testing.T) *Device {
+func faultComponent(t *testing.T) *Component {
 	t.Helper()
-	dev := NewDevice("c1", "host", net.ParseIP("127.60.0.1"), "test", 1, map[string]any{
+	dev := NewComponent("c1", "host", net.ParseIP("127.60.0.1"), "test", 1, map[string]any{
 		"status": map[string]any{"device": map[string]any{"power": "on"}, "display": map[string]any{"input": "hdmi1"}},
 	})
 	dev.SetDefaults(map[string]any{
@@ -25,7 +25,7 @@ func faultDevice(t *testing.T) *Device {
 		return spec.HTTPRoute{
 			Match: match,
 			Sets:  []wire.Set{{Path: path, Field: field, Values: values}},
-			Handle: func(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+			Handle: func(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 				v, _ := r.Body[field].(string)
 				if !slices.Contains(values, v) {
 					return spec.HTTPResponse{Status: http.StatusBadRequest, Body: map[string]any{"error": "refused"}}
@@ -46,11 +46,11 @@ func faultDevice(t *testing.T) *Device {
 	return dev
 }
 
-// A device reads healthy until a quick set drives a path off its default, and
+// A component reads healthy until a quick set drives a path off its default, and
 // healthy again when the default is set back: the read the console's chip
-// shows (#2462), taken from the device, not from the browser.
+// shows (#2462), taken from the component, not from the browser.
 func TestFaultsAreThePathsSetAwayFromTheirDefaults(t *testing.T) {
-	dev := faultDevice(t)
+	dev := faultComponent(t)
 	if got := dev.Faults(); len(got) != 0 {
 		t.Fatalf("a fresh device has faults %+v", got)
 	}

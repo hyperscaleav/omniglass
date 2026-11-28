@@ -94,11 +94,11 @@ func TestOutpostLandsAnNVPPushOnEveryLane(t *testing.T) {
 	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: panelIP,
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: panelIP,
 		ProfileName: nvpProfile(t, store), Version: 1}}); err != nil {
 		t.Fatalf("serve the panel: %v", err)
 	}
-	panel := engine.Devices()[0]
+	panel := engine.Components()[0]
 	nvpPort := panelPort(t, panel, "tcp")
 	target := net.JoinHostPort(panelIP, fmt.Sprint(nvpPort))
 	lx := collection.NewLineExchanger()

@@ -11,19 +11,19 @@ import (
 )
 
 // offsetEngine is calEngine's twin on the engine's own clock (#2800): the
-// device's clock is not pinned, the engine's is offset.
-func offsetEngine(t *testing.T, seed int64, room calendar.Room, offset time.Duration) (*Engine, *Device) {
+// component's clock is not pinned, the engine's is offset.
+func offsetEngine(t *testing.T, seed int64, room calendar.Room, offset time.Duration) (*Engine, *Component) {
 	t.Helper()
 	e := shippedEngine(t)
 	e.SetClock(Clock{Offset: offset})
 	k := calTestKnobs()
 	e.SetCalendar(calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true }))
-	snap := DeviceSnapshot{DeviceID: "d-" + room.Room, Hostname: "d-" + room.Room, LoopbackIP: "127.0.0.1",
+	snap := ComponentSnapshot{ComponentID: "d-" + room.Room, Hostname: "d-" + room.Room, LoopbackIP: "127.0.0.1",
 		ProfileName: "boreal-edge", Product: "boreal-edge-86", Version: 1, SiteCode: room.Site, Building: room.Building, Room: room.Room}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	return e, e.Devices()[0]
+	return e, e.Components()[0]
 }
 
 // A booked meeting of the room, well in the future of real time, and an
@@ -93,7 +93,7 @@ func TestEngineClockOffsetMovesEveryCalendarFunc(t *testing.T) {
 }
 
 // The offset moves the simulated world's own time: an override's `now` stamp and
-// an uptime anchor read the device's clock, so a reboot or a start stays at
+// an uptime anchor read the component's clock, so a reboot or a start stays at
 // zero uptime whatever the offset. What Omniglass stamps and the node collects
 // on is real time, which the offset never reaches (#2800).
 func TestClockOffsetKeepsUptimeAndCollectionStampsReal(t *testing.T) {

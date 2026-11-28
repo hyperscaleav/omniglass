@@ -1,4 +1,4 @@
-// Package spectest is a small Go device family for tests (#2829): a display
+// Package spectest is a small Go component family for tests (#2829): a display
 // whose two sizes are rows of one table, served over HTTP and Telnet by Go
 // handlers. It proves the engine, the catalog and every consumer of the
 // simulator catalog treat a family's product as they treat a YAML profile's,
@@ -15,7 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "testfamily-display"
 
 // Row is the family's own typed model row.
@@ -46,7 +46,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Testfamily", Model: "Display", DeviceType: "display",
+			Manufacturer: "Testfamily", Model: "Display", ComponentType: "display",
 			Summary: "A display served by Go handlers",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -73,7 +73,7 @@ func Spec() spec.Spec {
 			{Match: "POST /api/power", Summary: "Switch the display on or off", Example: `{"power":"off"}`, Handle: power},
 		},
 		Surface: panelSurface,
-		Commands: []spec.Command{{Match: "status", Summary: "The display's power", Handle: func(d spec.Device) string {
+		Commands: []spec.Command{{Match: "status", Summary: "The display's power", Handle: func(d spec.Component) string {
 			return fmt.Sprintf("power=%v\n", d.Read("status.device.power"))
 		}}},
 	}
@@ -81,9 +81,9 @@ func Spec() spec.Spec {
 
 // panelSurface serves the shared NVP room surface (sim/surface/nvp) on the
 // panel face: the family keeps no typed copy of its own, so the surface's
-// accessors read the device's state and the engine applies what a command
+// accessors read the component's state and the engine applies what a command
 // reports it changed.
-func panelSurface(d spec.Device) spec.Surface {
+func panelSurface(d spec.Component) spec.Surface {
 	read := func(path string) func() string {
 		return func() string { v, _ := d.Read(path).(string); return v }
 	}
@@ -98,14 +98,14 @@ func panelSurface(d spec.Device) spec.Surface {
 	}
 }
 
-func info(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func info(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	row, _ := spec.Row[Row](d.Model())
 	fw, _ := d.Read("configuration.firmware.version").(string)
 	pw, _ := d.Read("status.device.power").(string)
 	return spec.JSON(Info{Product: row.Product, Diagonal: row.Diagonal, PowerW: row.PowerW, Power: pw, Host: d.Hostname(), Firmware: fw})
 }
 
-func power(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func power(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	want, _ := r.Body["power"].(string)
 	if want != "on" && want != "off" {
 		return spec.Failure(400, "power is on or off")

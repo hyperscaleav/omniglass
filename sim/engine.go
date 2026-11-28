@@ -18,35 +18,35 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// Engine manages all simulated devices for a site.
+// Engine manages all simulated components for a site.
 type Engine struct {
 	cat        *spec.Catalog
 	portMap    func(int) int // nil serves each profile port as declared
 	syncMu     sync.Mutex    // serializes Sync
-	mu         sync.Mutex    // guards devices and fleet
-	devices    []*Device
+	mu         sync.Mutex    // guards components and fleet
+	components []*Component
 	fleet      fleetState
-	failed     map[string]string // arrivals that failed to start, by device id, as they were tried; guarded by syncMu
+	failed     map[string]string // arrivals that failed to start, by component id, as they were tried; guarded by syncMu
 	seamMu     sync.RWMutex      // guards the observer seams below
 	logger     RequestLogger
 	reqPub     RequestPublisher
 	diffPub    DiffPublisher
 	hit        func(Hit)
 	sessionPub SessionEventPublisher
-	// obs counts what every device's faces were sent and how each request
-	// settled, kept by device id so a rebuilt device counts on.
+	// obs counts what every component's faces were sent and how each request
+	// settled, kept by component id so a rebuilt component counts on.
 	obs *endpointObservation
-	// cal is the lab calendar (#2757) devices read through their clock.
+	// cal is the lab calendar (#2757) components read through their clock.
 	cal atomic.Pointer[calendar.Calendar]
 	// clock is the simulated world's clock (#2800), real time unless set.
 	clock atomic.Pointer[Clock]
 	// world is the world the simulator holds (#2773), which a service reads
 	// to resolve a system to a room.
 	world atomic.Pointer[world.World]
-	// arb decides what each device suffers when several sources impair it
+	// arb decides what each component suffers when several sources impair it
 	// (#2799); its readers (a platform's offline listing) ask it.
 	arb *Arbiter
-	// rooms is the memo of room readings every device reads through (#2797).
+	// rooms is the memo of room readings every component reads through (#2797).
 	rooms roomMemo
 }
 
@@ -64,19 +64,19 @@ func NewEngineOver(cat *spec.Catalog) *Engine {
 }
 
 // Arbiter is the engine's impairment arbiter (#2799): the one writer to its
-// devices' override sets and to the network impairer.
+// components' override sets and to the network impairer.
 func (e *Engine) Arbiter() *Arbiter { return e.arb }
 
 // SetSessionPublisher attaches a publisher that receives every
 // SessionEvent (open / close / push) emitted by any persistent
-// interface across the engine's devices. Safe to call before or
-// after LoadDevices: any registries already built are updated
+// interface across the engine's components. Safe to call before or
+// after LoadComponents: any registries already built are updated
 // in place via SessionRegistry.SetBus, so callers don't need to
 // remember the order. Nil is safe (events are suppressed;
 // sessions still work).
 func (e *Engine) SetSessionPublisher(pub SessionEventPublisher) {
 	e.sessionPub = pub
-	for _, d := range e.devices {
+	for _, d := range e.components {
 		if reg := d.SSHSession(); reg != nil {
 			reg.SetBus(pub)
 		}
@@ -92,13 +92,13 @@ func (e *Engine) SetSessionPublisher(pub SessionEventPublisher) {
 	}
 }
 
-// roomKey groups devices that share a room, so a device's defaults can
+// roomKey groups components that share a room, so a component's defaults can
 // name a sibling in the same room via {room-device:<profile>} (e.g. a video
 // bar's paired touch panel). Mirrors the fleet compiler's seed-time
 // expansion so reset-to-defaults yields the same per-room identity.
 type roomKey struct{ site, building, room string }
 
-func roomPeers(snapshots []DeviceSnapshot) map[roomKey]map[string]string {
+func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
 	peersByRoom := make(map[roomKey]map[string]string)
 	for _, snap := range snapshots {
 		k := roomKey{snap.SiteCode, snap.Building, snap.Room}
@@ -117,12 +117,12 @@ func roomPeers(snapshots []DeviceSnapshot) map[roomKey]map[string]string {
 	return peersByRoom
 }
 
-// LoadDevices creates simulated devices from a fleet snapshot. Listeners
+// LoadComponents creates simulated components from a fleet snapshot. Listeners
 // start later, in StartAll.
-func (e *Engine) LoadDevices(snapshots []DeviceSnapshot) error {
+func (e *Engine) LoadComponents(snapshots []ComponentSnapshot) error {
 	peersByRoom := roomPeers(snapshots)
 	for _, snap := range snapshots {
-		dev, err := e.buildDevice(snap, peersByRoom)
+		dev, err := e.buildComponent(snap, peersByRoom)
 		if err != nil {
 			return err
 		}
@@ -130,22 +130,22 @@ func (e *Engine) LoadDevices(snapshots []DeviceSnapshot) error {
 			continue
 		}
 		e.mu.Lock()
-		e.devices = append(e.devices, dev)
+		e.components = append(e.components, dev)
 		e.mu.Unlock()
 	}
-	slog.Info("loaded devices", "count", len(e.Devices()))
+	slog.Info("loaded devices", "count", len(e.Components()))
 	return nil
 }
 
-// buildDevice turns one snapshot into a device with its routes, commands,
+// buildComponent turns one snapshot into a component with its routes, commands,
 // OIDs, sessions, behaviors and computed fields registered, and the engine's
 // observer seams installed. It starts nothing. A snapshot naming a profile
 // the catalog lacks yields (nil, nil).
-func (e *Engine) buildDevice(snap DeviceSnapshot, peersByRoom map[roomKey]map[string]string) (*Device, error) {
+func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]map[string]string) (*Component, error) {
 	def, ok := e.cat.Lookup(snap.ProfileName)
 	if !ok {
 		slog.Warn("unknown profile, skipping device",
-			"device", snap.DeviceID,
+			"device", snap.ComponentID,
 			"profile", snap.ProfileName,
 		)
 		return nil, nil
@@ -153,12 +153,12 @@ func (e *Engine) buildDevice(snap DeviceSnapshot, peersByRoom map[roomKey]map[st
 
 	ip := net.ParseIP(snap.LoopbackIP)
 	if ip == nil {
-		return nil, fmt.Errorf("invalid IP %q for device %q", snap.LoopbackIP, snap.DeviceID)
+		return nil, fmt.Errorf("invalid IP %q for device %q", snap.LoopbackIP, snap.ComponentID)
 	}
 
-	// The device's defaults carry its per-instance identity (hostname,
+	// The component's defaults carry its per-instance identity (hostname,
 	// serial and MAC from its id, address), so a reset to defaults keeps
-	// the identity the device started with.
+	// the identity the component started with.
 	peers := peersByRoom[roomKey{snap.SiteCode, snap.Building, snap.Room}]
 	defaults := wire.ExpandIdentityTokens(def.InitialState(), snap.SiteCode, snap.Building, snap.Room, peers)
 	if defaults == nil {
@@ -171,26 +171,26 @@ func (e *Engine) buildDevice(snap DeviceSnapshot, peersByRoom map[roomKey]map[st
 			model = r.Model
 		}
 	}
-	fleet.Enrich(defaults, snap.Hostname, snap.DeviceID, ip)
+	fleet.Enrich(defaults, snap.Hostname, snap.ComponentID, ip)
 	state := snap.State
 	if state == nil {
-		// A device listed without state (the server assigns devices, not
+		// A component listed without state (the server assigns components, not
 		// their state) starts from its defaults.
 		state = deepCopy(defaults)
 	}
-	dev := NewDevice(snap.DeviceID, snap.Hostname, ip, snap.ProfileName, snap.Version, state)
-	// The device reads time through the engine's simulated clock (#2800),
+	dev := NewComponent(snap.ComponentID, snap.Hostname, ip, snap.ProfileName, snap.Version, state)
+	// The component reads time through the engine's simulated clock (#2800),
 	// from the start, so its uptime anchor is seeded on the same clock its
 	// reads use.
 	dev.now = e.Now
 	dev.Product = snap.Product
 	dev.room = calendar.Room{Site: snap.SiteCode, Building: snap.Building, Room: snap.Room}
 	// Install the profile's defaults snapshot so templates and
-	// mutations on this device can read `{{ .Defaults.<path> }}` to
+	// mutations on this component can read `{{ .Defaults.<path> }}` to
 	// reset state paths to their declared defaults (used by reboot
 	// and factory-reset routes / CLI verbs). Identity tokens are
 	// expanded per room here too, so a reset restores the same
-	// room-specific account/peer the device was seeded with rather
+	// room-specific account/peer the component was seeded with rather
 	// than the raw profile template.
 	dev.SetDefaults(defaults)
 
@@ -202,11 +202,11 @@ func (e *Engine) buildDevice(snap DeviceSnapshot, peersByRoom map[roomKey]map[st
 	}
 
 	// A family's shared protocol surfaces (sim/surface) are built for this
-	// device and attached before it serves; the subjects they declare join
+	// component and attached before it serves; the subjects they declare join
 	// the persistent interface they are named for.
 	var famSubjects map[string][]surface.Subject
 	if g, ok := def.(spec.Served); ok && g.Handlers().Surface != nil {
-		sf := g.Handlers().Surface(goDevice{dev})
+		sf := g.Handlers().Surface(goComponent{dev})
 		for _, c := range sf.Commanders {
 			dev.AttachCommands(c)
 		}
@@ -300,21 +300,21 @@ func (e *Engine) port(declared int) int {
 	return e.portMap(declared)
 }
 
-// StartAll starts listeners for every interface each device declares.
+// StartAll starts listeners for every interface each component declares.
 // Dispatches to per-protocol Start<Proto> methods so new protocols can be
 // added in one place without touching the outer loop. Unknown protocols
 // (including icmp, which is answered by the kernel) are skipped. A listener
-// that fails to bind does not stop the rest: every device is started and the
-// failures come back joined, each naming its device.
+// that fails to bind does not stop the rest: every component is started and the
+// failures come back joined, each naming its component.
 func (e *Engine) StartAll() error {
 	var errs []error
-	for _, dev := range e.Devices() {
-		errs = append(errs, e.startDevice(dev))
+	for _, dev := range e.Components() {
+		errs = append(errs, e.startComponent(dev))
 	}
 	return errors.Join(errs...)
 }
 
-func (e *Engine) startDevice(dev *Device) error {
+func (e *Engine) startComponent(dev *Component) error {
 	def, ok := e.cat.Lookup(dev.ProfileName)
 	if !ok {
 		return nil
@@ -322,7 +322,7 @@ func (e *Engine) startDevice(dev *Device) error {
 	var errs []error
 	for _, iface := range def.Surfaces() {
 		if err := e.startInterface(dev, iface); err != nil {
-			errs = append(errs, fmt.Errorf("device %s: starting %s: %w", dev.DeviceID, iface.Protocol, err))
+			errs = append(errs, fmt.Errorf("device %s: starting %s: %w", dev.ComponentID, iface.Protocol, err))
 		}
 	}
 	dev.StartBehaviors()
@@ -331,39 +331,39 @@ func (e *Engine) startDevice(dev *Device) error {
 }
 
 // Sync makes the served fleet match snapshots, the way a running simulator
-// follows the server: a new device is built and started, a device no longer
-// listed is stopped, and a device whose address, profile or product changed
-// is restarted. A device unchanged on both sides keeps serving with its live
-// state. Every departing device stops before any arriving one starts, so an
-// address handed from one device to another (or swapped between two) is
-// free when it is bound. A device that fails to start is stopped and left
+// follows the server: a new component is built and started, a component no longer
+// listed is stopped, and a component whose address, profile or product changed
+// is restarted. A component unchanged on both sides keeps serving with its live
+// state. Every departing component stops before any arriving one starts, so an
+// address handed from one component to another (or swapped between two) is
+// free when it is bound. A component that fails to start is stopped and left
 // out, so it is not reported as served and the next Sync tries it again.
-// Failures are joined, each naming its device; the rest still serve. Calls
+// Failures are joined, each naming its component; the rest still serve. Calls
 // are serialized.
-func (e *Engine) Sync(snapshots []DeviceSnapshot) error {
+func (e *Engine) Sync(snapshots []ComponentSnapshot) error {
 	e.syncMu.Lock()
 	defer e.syncMu.Unlock()
 
 	e.mu.Lock()
-	current := make(map[string]*Device, len(e.devices))
-	for _, d := range e.devices {
-		current[d.DeviceID] = d
+	current := make(map[string]*Component, len(e.components))
+	for _, d := range e.components {
+		current[d.ComponentID] = d
 	}
 	e.mu.Unlock()
 
 	// Phase one: keep the unchanged, stop everything else that is leaving
 	// or changing.
-	kept := make(map[string]*Device, len(snapshots))
-	var arriving []DeviceSnapshot
+	kept := make(map[string]*Component, len(snapshots))
+	var arriving []ComponentSnapshot
 	for _, snap := range snapshots {
-		if d, ok := current[snap.DeviceID]; ok && d.LoopbackIP.String() == snap.LoopbackIP &&
+		if d, ok := current[snap.ComponentID]; ok && d.LoopbackIP.String() == snap.LoopbackIP &&
 			d.ProfileName == snap.ProfileName && d.Product == snap.Product {
-			kept[snap.DeviceID] = d
+			kept[snap.ComponentID] = d
 			continue
 		}
 		arriving = append(arriving, snap)
 	}
-	// The fleet is changing from here when a device may start or stop. Its
+	// The fleet is changing from here when a component may start or stop. Its
 	// generation advances below only for what did: an arrival that failed to
 	// start changed nothing served.
 	// An arrival that failed to start the way it was already tried binds
@@ -371,7 +371,7 @@ func (e *Engine) Sync(snapshots []DeviceSnapshot) error {
 	// (#1962).
 	changing := len(kept) != len(current)
 	for _, snap := range arriving {
-		if e.failed[snap.DeviceID] != attemptKey(snap) {
+		if e.failed[snap.ComponentID] != attemptKey(snap) {
 			changing = true
 		}
 	}
@@ -382,44 +382,44 @@ func (e *Engine) Sync(snapshots []DeviceSnapshot) error {
 	}
 	for id, d := range current {
 		if kept[id] == nil {
-			e.stopDevice(d)
+			e.stopComponent(d)
 		}
 	}
 
 	// Phase two: build and start the arrivals.
 	peersByRoom := roomPeers(snapshots)
-	started := make(map[string]*Device, len(arriving))
+	started := make(map[string]*Component, len(arriving))
 	var errs []error
 	for _, snap := range arriving {
-		dev, err := e.buildDevice(snap, peersByRoom)
+		dev, err := e.buildComponent(snap, peersByRoom)
 		if err != nil {
 			e.noteFailed(snap)
-			errs = append(errs, fmt.Errorf("device %s: %w", snap.DeviceID, err))
+			errs = append(errs, fmt.Errorf("device %s: %w", snap.ComponentID, err))
 			continue
 		}
 		if dev == nil {
 			continue
 		}
-		if err := e.startDevice(dev); err != nil {
-			e.stopDevice(dev)
+		if err := e.startComponent(dev); err != nil {
+			e.stopComponent(dev)
 			e.noteFailed(snap)
 			errs = append(errs, err)
 			continue
 		}
-		delete(e.failed, snap.DeviceID)
-		started[snap.DeviceID] = dev
+		delete(e.failed, snap.ComponentID)
+		started[snap.ComponentID] = dev
 	}
 
-	next := make([]*Device, 0, len(snapshots))
+	next := make([]*Component, 0, len(snapshots))
 	for _, snap := range snapshots {
-		if d := kept[snap.DeviceID]; d != nil {
+		if d := kept[snap.ComponentID]; d != nil {
 			next = append(next, d)
-		} else if d := started[snap.DeviceID]; d != nil {
+		} else if d := started[snap.ComponentID]; d != nil {
 			next = append(next, d)
 		}
 	}
 	e.mu.Lock()
-	e.devices = next
+	e.components = next
 	if e.fleet.generation == 0 || len(started) > 0 || len(kept) != len(current) {
 		e.fleet.generation++
 	}
@@ -429,23 +429,23 @@ func (e *Engine) Sync(snapshots []DeviceSnapshot) error {
 }
 
 // attemptKey is what a start attempt of a snapshot depends on.
-func attemptKey(s DeviceSnapshot) string {
-	return s.DeviceID + "|" + s.LoopbackIP + "|" + s.ProfileName + "|" + s.Product
+func attemptKey(s ComponentSnapshot) string {
+	return s.ComponentID + "|" + s.LoopbackIP + "|" + s.ProfileName + "|" + s.Product
 }
 
 // noteFailed remembers that a snapshot failed to start. Called under syncMu.
-func (e *Engine) noteFailed(s DeviceSnapshot) {
+func (e *Engine) noteFailed(s ComponentSnapshot) {
 	if e.failed == nil {
 		e.failed = map[string]string{}
 	}
-	e.failed[s.DeviceID] = attemptKey(s)
+	e.failed[s.ComponentID] = attemptKey(s)
 }
 
 // fleetState is which fleet the engine serves (#1895). The generation is zero
-// until the first Sync and advances each time a Sync changes the devices
-// served; changing holds while a Sync is stopping or starting devices. Two
+// until the first Sync and advances each time a Sync changes the components
+// served; changing holds while a Sync is stopping or starting components. Two
 // observations that read the same generation, neither of them changing, saw
-// one fleet throughout, so a request sent to a device between them reached a
+// one fleet throughout, so a request sent to a component between them reached a
 // bound face.
 type fleetState struct {
 	generation int64
@@ -453,11 +453,11 @@ type fleetState struct {
 }
 
 // startInterface dispatches one profile interface to the matching
-// per-protocol listener on the device, at the port the engine's port map
+// per-protocol listener on the component, at the port the engine's port map
 // asks for, and records the face with the address it bound. Returns nil
 // silently for protocols this simulator does not (yet) implement so
-// LoadDevices never blocks on declared-but-unimplemented interfaces.
-func (e *Engine) startInterface(dev *Device, iface wire.Interface) error {
+// LoadComponents never blocks on declared-but-unimplemented interfaces.
+func (e *Engine) startInterface(dev *Component, iface wire.Interface) error {
 	bound, err := e.bindInterface(dev, iface)
 	if err != nil || bound == nil {
 		return err
@@ -468,20 +468,20 @@ func (e *Engine) startInterface(dev *Device, iface wire.Interface) error {
 
 // bindInterface starts one interface's listener and returns the address it
 // bound, nil for an interface that binds nothing.
-func (e *Engine) bindInterface(dev *Device, iface wire.Interface) (net.Addr, error) {
+func (e *Engine) bindInterface(dev *Component, iface wire.Interface) (net.Addr, error) {
 	port := e.port(iface.Port)
 	switch iface.Protocol {
 	case "http":
 		// Auth is only enforced when the profile sets enforce: true.
 		// A profile may declare credentials for documentation
-		// without gating traffic, which keeps existing devices
+		// without gating traffic, which keeps existing components
 		// open-by-default until they opt in.
 		dev.HTTPAuth = httpAuthFromProfile(iface.Auth)
 		if iface.Events.Path != "" {
 			dev.SetEvents(iface.Events)
 		}
 		if iface.TLS {
-			// The device's own https identity (#902), the same on every
+			// The component's own https identity (#902), the same on every
 			// run, so a pinned https endpoint survives a restart.
 			return dev.startHTTPS(port)
 		}
@@ -499,14 +499,14 @@ func (e *Engine) bindInterface(dev *Device, iface wire.Interface) (net.Addr, err
 		return dev.startTelnet(port, iface.Auth.DefaultUser, iface.Auth.DefaultPassword, iface.Auth.Permissive)
 	case "tcp":
 		// Only persistent: true tcp interfaces actually start a
-		// listener; the LoadDevices path warned and skipped the
+		// listener; the LoadComponents path warned and skipped the
 		// non-persistent case, so the absence of a registry here
 		// is the same condition.
 		for _, reg := range dev.TCPSessions() {
 			if reg.cfg.Port == iface.Port {
 				if iface.TLS {
 					// The line protocol behind TLS (#1035), served with the
-					// device's own key, the profile's validity window.
+					// component's own key, the profile's validity window.
 					return dev.startTLSFace(port, reg, time.Duration(iface.TLSValidityDays)*24*time.Hour)
 				}
 				return dev.startTCPSession(port, reg, nil)
@@ -524,7 +524,7 @@ func (e *Engine) bindInterface(dev *Device, iface wire.Interface) (net.Addr, err
 		return dev.startUDP(port)
 	case "websocket":
 		// A control socket of its own (#1034), behind the face's own auth,
-		// over the device's https identity when it serves tls.
+		// over the component's https identity when it serves tls.
 		dev.SetWebSocket(iface.WebSocket, httpAuthFromProfile(iface.Auth))
 		return dev.StartWebSocket(port, iface.TLS)
 	case "icmp":
@@ -538,17 +538,17 @@ func (e *Engine) bindInterface(dev *Device, iface wire.Interface) (net.Addr, err
 	}
 }
 
-// StopAll stops all device listeners across every protocol and tears
-// down each device's behavior runner. Behaviors stop first so an
+// StopAll stops all component listeners across every protocol and tears
+// down each component's behavior runner. Behaviors stop first so an
 // in-flight tick is given a chance to finish under d.mu before the
 // listeners that share that lock teardown.
 func (e *Engine) StopAll() {
-	for _, dev := range e.Devices() {
-		e.stopDevice(dev)
+	for _, dev := range e.Components() {
+		e.stopComponent(dev)
 	}
 }
 
-func (e *Engine) stopDevice(dev *Device) {
+func (e *Engine) stopComponent(dev *Component) {
 	dev.StopPush()
 	dev.StopBehaviors()
 	dev.StopBehaviorOverrides()
@@ -561,32 +561,32 @@ func (e *Engine) stopDevice(dev *Device) {
 	dev.StopUDP()
 }
 
-// Devices returns the devices currently loaded.
-func (e *Engine) Devices() []*Device {
+// Components returns the components currently loaded.
+func (e *Engine) Components() []*Component {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return append([]*Device(nil), e.devices...)
+	return append([]*Component(nil), e.components...)
 }
 
-// SetLogger sets the RequestLogger every device reports through, including
-// devices added later by Sync.
+// SetLogger sets the RequestLogger every component reports through, including
+// components added later by Sync.
 func (e *Engine) SetLogger(logger RequestLogger) {
 	e.seamMu.Lock()
 	e.logger = logger
 	e.seamMu.Unlock()
 }
 
-// SetDiffPublisher sets the DiffPublisher every device ships its local mutate
-// batches through, including devices added later by Sync.
+// SetDiffPublisher sets the DiffPublisher every component ships its local mutate
+// batches through, including components added later by Sync.
 func (e *Engine) SetDiffPublisher(p DiffPublisher) {
 	e.seamMu.Lock()
 	e.diffPub = p
 	e.seamMu.Unlock()
 }
 
-// SetRequestPublisher sets the RequestPublisher every device reports through
+// SetRequestPublisher sets the RequestPublisher every component reports through
 // (today SNMP, whose request detail does not fit RequestLog), including
-// devices added later by Sync.
+// components added later by Sync.
 func (e *Engine) SetRequestPublisher(p RequestPublisher) {
 	e.seamMu.Lock()
 	e.reqPub = p
@@ -602,15 +602,15 @@ func (e *Engine) SetHitReporter(f func(Hit)) {
 	e.seamMu.Unlock()
 }
 
-// installSeams points a device's observer fields at adapters that read the
-// engine's current seams, so a seam set after a device starts serving reaches
+// installSeams points a component's observer fields at adapters that read the
+// engine's current seams, so a seam set after a component starts serving reaches
 // it without writing fields its listeners are reading.
-func (e *Engine) installSeams(dev *Device) {
+func (e *Engine) installSeams(dev *Component) {
 	dev.calSrc = e.Calendar
 	dev.worldSrc = e.World
 	dev.arbSrc = func() *Arbiter { return e.arb }
 	dev.memo = &e.rooms
-	dev.observe = e.obs.device(dev.DeviceID, dev.Hostname)
+	dev.observe = e.obs.component(dev.ComponentID, dev.Hostname)
 	dev.Logger = func(l RequestLog) {
 		e.seamMu.RLock()
 		logger, hit := e.logger, e.hit
@@ -645,9 +645,9 @@ func (e *Engine) installSeams(dev *Device) {
 
 // AddLoopbackIPs adds loopback IP addresses to the local network interface.
 // On Linux this adds to the "lo" interface.
-func AddLoopbackIPs(devices []*Device) error {
+func AddLoopbackIPs(components []*Component) error {
 	seen := make(map[string]bool)
-	for _, dev := range devices {
+	for _, dev := range components {
 		ipStr := dev.LoopbackIP.String()
 		if seen[ipStr] {
 			continue

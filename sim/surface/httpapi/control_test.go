@@ -11,7 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/surface"
 )
 
-// fake is the smallest device a control route runs against: a flat state, the
+// fake is the smallest component a control route runs against: a flat state, the
 // writes it was given, and defaults to reset to.
 type fake struct {
 	state    map[string]any
@@ -20,7 +20,7 @@ type fake struct {
 	now      time.Time
 }
 
-func (f *fake) DeviceID() string            { return "d" }
+func (f *fake) ComponentID() string         { return "d" }
 func (f *fake) Hostname() string            { return "d" }
 func (f *fake) IP() string                  { return "127.0.0.1" }
 func (f *fake) Model() spec.Model           { return spec.Model{} }
@@ -85,7 +85,7 @@ func powerControl() Control {
 	return Control{
 		Match: "POST /power", Summary: "Set power", Example: `{"power": "on"}`,
 		Fields: []Field{{Path: "p", Name: "power", Kind: Choice, Values: []string{"on", "off", "standby"}}},
-		Ack:    func(d spec.Device) any { return ack{true, spec.String(d, "p")} },
+		Ack:    func(d spec.Component) any { return ack{true, spec.String(d, "p")} },
 	}
 }
 
@@ -128,7 +128,7 @@ func TestControlChecksEveryFieldBeforeWritingAny(t *testing.T) {
 	c := Control{Match: "POST /x", Fields: []Field{
 		{Path: "p", Name: "power", Kind: Choice, Values: []string{"on"}},
 		{Path: "n", Name: "level", Kind: Number},
-	}, Ack: func(spec.Device) any { return ack{} }}
+	}, Ack: func(spec.Component) any { return ack{} }}
 	d := newFake()
 	if res := c.Route().Handle(d, spec.HTTPRequest{Body: map[string]any{"power": "on", "level": "loud"}}); res.Status != 400 || len(d.writes) != 0 {
 		t.Fatalf("a bad second field: %d, writes %+v", res.Status, d.writes)
@@ -141,7 +141,7 @@ func TestControlChecksEveryFieldBeforeWritingAny(t *testing.T) {
 func TestControlReadsNumbersAndFlagsAsTheTemplatesCoercedThem(t *testing.T) {
 	c := Control{Match: "POST /x", Fields: []Field{
 		{Path: "n", Name: "n", Kind: Number}, {Path: "m", Name: "m", Kind: Flag},
-	}, Ack: func(spec.Device) any { return ack{} }}
+	}, Ack: func(spec.Component) any { return ack{} }}
 	for _, tc := range []struct {
 		n, m  any
 		wantN any
@@ -174,17 +174,17 @@ func TestControlReadsNumbersAndFlagsAsTheTemplatesCoercedThem(t *testing.T) {
 func TestControlListsItsChoicesAsQuickSets(t *testing.T) {
 	r := Control{Match: "POST /x", Fields: []Field{
 		{Path: "p", Name: "power", Kind: Choice, Values: []string{"on", "off"}}, {Path: "n", Name: "n", Kind: Number},
-	}, Ack: func(spec.Device) any { return ack{} }}.Route()
+	}, Ack: func(spec.Component) any { return ack{} }}.Route()
 	if len(r.Sets) != 1 || r.Sets[0].Path != "p" || r.Sets[0].Field != "power" || !reflect.DeepEqual(r.Sets[0].Values, []string{"on", "off"}) {
 		t.Fatalf("sets = %+v, want only the choice", r.Sets)
 	}
 }
 
-func TestActionWritesTheDeviceClockAndItsDefaultsInOneChange(t *testing.T) {
+func TestActionWritesTheComponentClockAndItsDefaultsInOneChange(t *testing.T) {
 	d := newFake()
 	d.now = time.Unix(1000, 0)
 	d.state["n"], d.state["p"] = int64(5), "off"
-	r := Action{Match: "POST /reboot", Writes: func(d spec.Device) []surface.Change {
+	r := Action{Match: "POST /reboot", Writes: func(d spec.Component) []surface.Change {
 		return append([]surface.Change{{Path: "boot", Value: d.Now().Unix()}}, Reset(d, "n")...)
 	}, Ack: map[string]any{"action": "reboot"}}.Route()
 	res := r.Handle(d, spec.HTTPRequest{})
@@ -193,7 +193,7 @@ func TestActionWritesTheDeviceClockAndItsDefaultsInOneChange(t *testing.T) {
 	}
 }
 
-// A body the device could not read (not JSON, or JSON that is not an object)
+// A body the component could not read (not JSON, or JSON that is not an object)
 // is refused with a 400 that says so, and nothing is written: it is not the
 // same as an empty body, whose missing field is refused by name (#2845).
 func TestControlRefusesAnUnreadableBodyAndWritesNothing(t *testing.T) {
@@ -221,7 +221,7 @@ func TestATextFieldTakesOnlyAString(t *testing.T) {
 	c := Control{
 		Match:  "POST /api/webhook",
 		Fields: []Field{{Path: "u", Name: "url", Kind: Text}},
-		Ack:    func(d spec.Device) any { return map[string]any{"ok": true} },
+		Ack:    func(d spec.Component) any { return map[string]any{"ok": true} },
 	}
 	for _, tc := range []struct {
 		name, body string
@@ -256,10 +256,10 @@ func TestATextFieldTakesOnlyAString(t *testing.T) {
 // again takes the later value (#2834).
 func TestControlWritesItsAlsoChangesWithTheFieldsInOneChange(t *testing.T) {
 	c := Control{Match: "POST /x", Fields: []Field{{Path: "p", Name: "power", Kind: Choice, Values: []string{"on", "off"}}},
-		Also: func(_ spec.Device, w map[string]any) []surface.Change {
+		Also: func(_ spec.Component, w map[string]any) []surface.Change {
 			return []surface.Change{{Path: "n", Value: int64(len(w["p"].(string)))}, {Path: "p", Value: "typed-" + w["p"].(string)}}
 		},
-		Ack: func(spec.Device) any { return ack{} }}
+		Ack: func(spec.Component) any { return ack{} }}
 	d := newFake()
 	if res := c.Route().Handle(d, spec.HTTPRequest{Body: map[string]any{"power": "off"}}); res.Status != 0 || len(d.writes) != 1 || len(d.writes[0]) != 3 {
 		t.Fatalf("status %d, writes %+v: want one write of three", res.Status, d.writes)

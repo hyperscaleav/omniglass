@@ -14,12 +14,12 @@ import (
 )
 
 // StartSNMP binds an SNMPv2c listener on <LoopbackIP>:port. Handles GET
-// and GETNEXT against the device's OIDMap; WALK is a client-driven loop
+// and GETNEXT against the component's OIDMap; WALK is a client-driven loop
 // of GETNEXT calls so we do not need a separate path. The community is
 // strict (#821): the face answers its own alone, and any other meets the
 // silence a real v2c agent gives a wrong community; the refused community,
 // if one is set, is answered with authorizationError.
-func (d *Device) StartSNMP(port int, community string) error {
+func (d *Component) StartSNMP(port int, community string) error {
 	_, err := d.startSNMP(port, community)
 	return err
 }
@@ -27,7 +27,7 @@ func (d *Device) StartSNMP(port int, community string) error {
 // startSNMP binds and serves the SNMP agent and returns the address it bound.
 // It binds before it builds the agent, so the requests it reports carry the
 // port it bound.
-func (d *Device) startSNMP(port int, community string) (net.Addr, error) {
+func (d *Component) startSNMP(port int, community string) (net.Addr, error) {
 	addr := fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port)
 	udpAddr, err := net.ResolveUDPAddr("udp", addr)
 	if err != nil {
@@ -80,7 +80,7 @@ type snmpLoop struct {
 	community string
 	refused   string
 	// obs counts each datagram and how it settled; face is this socket.
-	obs  *deviceObservation
+	obs  *componentObservation
 	face *faceObservation
 }
 
@@ -158,15 +158,15 @@ func (l *snmpLoop) refusal(pkt *gosnmp.SnmpPacket) []byte {
 
 // SetSNMPRefusedCommunity sets the community the SNMP face answers with
 // authorizationError; it takes effect when the face next starts.
-func (d *Device) SetSNMPRefusedCommunity(c string) { d.snmpRefused = c }
+func (d *Component) SetSNMPRefusedCommunity(c string) { d.snmpRefused = c }
 
 // SNMPRequests counts the datagrams the SNMP face was sent: a test-harness
 // hook, so a test can prove a refused community is not sent again.
 // It reads the observation.
-func (d *Device) SNMPRequests() int64 { return d.Observed("snmp").Received }
+func (d *Component) SNMPRequests() int64 { return d.Observed("snmp").Received }
 
 // SNMPAddr is the address the SNMP face bound, nil before it starts.
-func (d *Device) SNMPAddr() net.Addr {
+func (d *Component) SNMPAddr() net.Addr {
 	if l, ok := d.snmpServer.(*snmpLoop); ok {
 		return l.conn.LocalAddr()
 	}
@@ -177,15 +177,15 @@ func (d *Device) SNMPAddr() net.Addr {
 func (l *snmpLoop) Shutdown() { _ = l.conn.Close() }
 
 // StopSNMP shuts down the SNMP listener.
-func (d *Device) StopSNMP() {
+func (d *Component) StopSNMP() {
 	if d.snmpServer != nil {
 		d.snmpServer.Shutdown()
 	}
 }
 
-// sortedOIDs returns the OIDs the device answers, in numeric
+// sortedOIDs returns the OIDs the component answers, in numeric
 // lexicographic order. Used so GETNEXT can walk them deterministically.
-func (d *Device) sortedOIDs() []string {
+func (d *Component) sortedOIDs() []string {
 	out := make([]string, 0, len(d.OIDMap))
 	for oid := range d.OIDMap {
 		out = append(out, oid)
@@ -209,8 +209,8 @@ func oidLess(a, b string) bool {
 	return len(as) < len(bs)
 }
 
-// buildOIDEntries turns the device's OID map into GoSNMPServer entries.
-// Each entry dereferences the device's live state when queried so values
+// buildOIDEntries turns the component's OID map into GoSNMPServer entries.
+// Each entry dereferences the component's live state when queried so values
 // reflect ongoing behavior changes. port and community are captured per
 // entry so the OnGet hook can publish a RequestEvent with full forensic
 // scope, operators searching the global log for an OID, a community
@@ -219,10 +219,10 @@ func oidLess(a, b string) bool {
 // GoSNMPServer's API hands us per-OID OnGet callbacks rather than per-
 // packet. So one inbound SNMP packet with N varbinds produces N events.
 // At typical collector scale (one OID per item, ~minute cadence) this is
-// sub-Hz per device, well within the SSE stream's headroom. SNMP
+// sub-Hz per component, well within the SSE stream's headroom. SNMP
 // bulkwalk would amplify (50 OIDs per packet → 50 events) but no
 // current consumer issues bulkwalk; revisit if that changes.
-func (d *Device) buildOIDEntries(sorted []string, port int, community string) []*GoSNMPServer.PDUValueControlItem {
+func (d *Component) buildOIDEntries(sorted []string, port int, community string) []*GoSNMPServer.PDUValueControlItem {
 	// Pre-compute the listener bind address once so the per-OID
 	// closure doesn't re-allocate on every probe. Carried as the
 	// event's LocalAddr since gosnmp's OnGet doesn't expose the source.
@@ -245,12 +245,12 @@ func (d *Device) buildOIDEntries(sorted []string, port int, community string) []
 	return items
 }
 
-// snmpValue resolves the device's current state at statePath and returns
+// snmpValue resolves the component's current state at statePath and returns
 // the typed value gosnmp expects for the declared OID Type. Return type
 // must exactly match asn1Type, the SNMP server will panic (and time
 // the client out) on a mismatch. Wrap helpers (Asn1OctetStringWrap etc.)
 // document the expected Go types per ASN.1 BER.
-func (d *Device) snmpValue(oid, statePath string, asn1Type gosnmp.Asn1BER) (interface{}, error) {
+func (d *Component) snmpValue(oid, statePath string, asn1Type gosnmp.Asn1BER) (interface{}, error) {
 	// ReadPath resolves computed fields (e.g. sysUpTime as elapsed-since-
 	// boot) ahead of stored state, taking d.mu internally.
 	v := d.ReadPath(statePath)
@@ -380,7 +380,7 @@ func (snmpLogger) Errorln(args ...interface{}) { slog.Error("snmp: " + fmt.Sprin
 
 // reportOID answers one OID read through get and publishes the request
 // event; the one path a mapped OID and a Go-declared OID both take.
-func (d *Device) reportOID(oid, statePath string, asn1Type gosnmp.Asn1BER, port int, community, listenerAddr string,
+func (d *Component) reportOID(oid, statePath string, asn1Type gosnmp.Asn1BER, port int, community, listenerAddr string,
 	get func() (interface{}, error)) (interface{}, error) {
 	start := time.Now()
 	val, err := get()
@@ -395,15 +395,15 @@ func (d *Device) reportOID(oid, statePath string, asn1Type gosnmp.Asn1BER, port 
 		// listener address because gosnmp doesn't expose the peer through
 		// OnGet; source labelling is left to the hit consumer.
 		d.RequestPublisher(RequestEvent{
-			DeviceID:   d.DeviceID,
-			Hostname:   d.Hostname,
-			Protocol:   "snmp",
-			Method:     "GET",
-			Port:       port,
-			Path:       oid,
-			Status:     status,
-			LocalAddr:  listenerAddr,
-			DurationMs: time.Since(start).Milliseconds(),
+			ComponentID: d.ComponentID,
+			Hostname:    d.Hostname,
+			Protocol:    "snmp",
+			Method:      "GET",
+			Port:        port,
+			Path:        oid,
+			Status:      status,
+			LocalAddr:   listenerAddr,
+			DurationMs:  time.Since(start).Milliseconds(),
 			Details: map[string]any{
 				"oid":        oid,
 				"value":      val,

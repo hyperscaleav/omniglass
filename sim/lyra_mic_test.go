@@ -28,23 +28,23 @@ const (
 	lyraKey        = "lyra-lab-key"
 )
 
-func startLyra(t *testing.T, name string) *Device {
+func startLyra(t *testing.T, name string) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: name + "-1", Hostname: name + "-1", LoopbackIP: ip, ProfileName: profileOf(t, e, name), Product: name, Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: name + "-1", Hostname: name + "-1", LoopbackIP: ip, ProfileName: profileOf(t, e, name), Product: name, Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceByProfile(t, e, profileOf(t, e, name))
+	d := componentByProfile(t, e, profileOf(t, e, name))
 	d.StopBehaviors() // hold the readings still between reads
 	return d
 }
 
 // lyraSNMP gets oids, rendering each as a collector reads it; an OID the
 // agent does not serve reads as "absent".
-func lyraSNMP(t *testing.T, d *Device, oids ...string) map[string]string {
+func lyraSNMP(t *testing.T, d *Component, oids ...string) map[string]string {
 	t.Helper()
 	g := &gosnmp.GoSNMP{
 		Target: d.LoopbackIP.String(), Port: uint16(facePort(t, d, "snmp")), Community: "public",
@@ -72,7 +72,7 @@ func lyraSNMP(t *testing.T, d *Device, oids ...string) map[string]string {
 	return out
 }
 
-func lyraDo(t *testing.T, d *Device, method, path, body string) (int, map[string]any) {
+func lyraDo(t *testing.T, d *Component, method, path, body string) (int, map[string]any) {
 	t.Helper()
 	req, _ := http.NewRequest(method, "http://"+faceAddr(t, d, "http-api")+path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")

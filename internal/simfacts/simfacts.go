@@ -127,7 +127,7 @@ func Of() (Facts, error) {
 func familyOf(s spec.Spec, dir string, seeded func(product string) (driver, componentType string)) Family {
 	f := Family{
 		Package: dir, Name: s.Name, Manufacturer: s.Identity.Manufacturer,
-		DeviceType: s.Identity.DeviceType, Summary: s.Identity.Summary,
+		DeviceType: s.Identity.ComponentType, Summary: s.Identity.Summary,
 		Interfaces: []Face{}, Models: []Model{},
 	}
 	for _, i := range s.Interfaces {

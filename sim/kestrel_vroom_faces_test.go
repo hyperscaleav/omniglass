@@ -26,10 +26,10 @@ func TestTheVRoomFamilyServesItsFeedAndControlSocket(t *testing.T) {
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "bar-1", Hostname: "bar-1", LoopbackIP: ip, ProfileName: profileOf(t, e, "kestrel-vroom"), Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "bar-1", Hostname: "bar-1", LoopbackIP: ip, ProfileName: profileOf(t, e, "kestrel-vroom"), Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.StopBehaviors()                                                                                                                    // hold the readings still
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // the sim's self-signed identity
 	api := "https://" + faceAddr(t, d, "http-api")

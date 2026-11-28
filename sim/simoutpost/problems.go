@@ -12,9 +12,9 @@ import (
 )
 
 // The problem executor (#2769) is the one place a scripted problem becomes
-// something a device does. A problem is a fact of the world on the lab
+// something a component does. A problem is a fact of the world on the lab
 // calendar: the executor reads the calendar through the clock, and for each
-// device a problem is active on (the room it sits in and the slot it fills,
+// component a problem is active on (the room it sits in and the slot it fills,
 // never its product) it applies the problem's impairment when the window opens
 // and removes it when the window closes:
 //
@@ -28,8 +28,8 @@ import (
 // "problem:<name>", and releases it when the window closes; the arbiter merges
 // them with the operator's and applies the result.
 //
-// Devices do not re-implement problems; omniglass is told nothing and learns
-// of a problem only by collecting from the device it broke.
+// Components do not re-implement problems; omniglass is told nothing and learns
+// of a problem only by collecting from the component it broke.
 
 // problemSource names the arbiter source one scripted problem registers as.
 const problemSource = "problem:"
@@ -47,7 +47,7 @@ type problemExecutor struct {
 	refused map[string]bool
 }
 
-// newProblemExecutor is nil for a world with no scripted problems: a device
+// newProblemExecutor is nil for a world with no scripted problems: a component
 // with no calendar, or a calendar with no problems, is untouched.
 func newProblemExecutor(w *world.World, cal *calendar.Calendar, arb *sim.Arbiter, clock func() time.Time, log *slog.Logger) *problemExecutor {
 	if w == nil || cal == nil || arb == nil || len(w.Problems) == 0 {
@@ -59,9 +59,9 @@ func newProblemExecutor(w *world.World, cal *calendar.Calendar, arb *sim.Arbiter
 	return &problemExecutor{cal: cal, w: w, arb: arb, clock: clock, log: log, held: map[string]bool{}, refused: map[string]bool{}}
 }
 
-// activeOn is the problems active now on the device: those of its room whose
+// activeOn is the problems active now on the component: those of its room whose
 // role is the slot it fills.
-func (x *problemExecutor) activeOn(d *sim.Device, now time.Time) []calendar.Entry {
+func (x *problemExecutor) activeOn(d *sim.Component, now time.Time) []calendar.Entry {
 	slot := x.w.SlotOf(d.Hostname)
 	if slot == "" {
 		return nil
@@ -80,10 +80,10 @@ func (x *problemExecutor) activeOn(d *sim.Device, now time.Time) []calendar.Entr
 // whether the simulator may apply network impairments; without it they are
 // refused with a log line, once per window (the pins still apply). It does not
 // settle: the arbiter's Settle applies.
-func (x *problemExecutor) reconcile(devices []*sim.Device, netOK bool) {
+func (x *problemExecutor) reconcile(components []*sim.Component, netOK bool) {
 	now := x.clock()
 	wants := map[string]map[string]sim.Want{}
-	for _, d := range devices {
+	for _, d := range components {
 		for _, e := range x.activeOn(d, now) {
 			prob, ok := e.AsProblem()
 			if !ok {
@@ -108,7 +108,7 @@ func (x *problemExecutor) reconcile(devices []*sim.Device, netOK bool) {
 			if wants[src] == nil {
 				wants[src] = map[string]sim.Want{}
 			}
-			wants[src][d.DeviceID] = w
+			wants[src][d.ComponentID] = w
 		}
 	}
 	for src, byDev := range wants {

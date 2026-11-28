@@ -88,7 +88,7 @@ func calendarTick() spec.Tick {
 	return spec.Tick{
 		Name: "rooms_calendar", Interval: bind.Seconds(15), OnStart: true,
 		Writes: []string{pathRooms, pathAnnounce, pathTold},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			world := spec.RoomsOf(d)
 			rooms := map[string]any{}
 			for _, s := range world.Served() {

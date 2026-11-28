@@ -13,15 +13,15 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// A family reports named events on its device's live feed (#2834): a route
+// A family reports named events on its component's live feed (#2834): a route
 // publishes one after the writes it follows, a tick names the events it reports
 // from the state its changes left, an event with no name is not the tick's, and
-// a route marked private is listed as one. A device whose face declares no feed
+// a route marked private is listed as one. A component whose face declares no feed
 // drops them.
 func eventFamily() spec.Spec {
 	return spec.Spec{
 		Name:     "testfamily-events",
-		Identity: spec.Identity{Manufacturer: "Testfamily", Model: "Events", DeviceType: "display", Summary: "A device that reports events"},
+		Identity: spec.Identity{Manufacturer: "Testfamily", Model: "Events", ComponentType: "display", Summary: "A device that reports events"},
 		Models:   []spec.Model{{Product: "tf-events-1", Model: "Events 1"}},
 		Interfaces: []wire.Interface{{
 			Name: "api", Protocol: "http", Port: 8081, Doc: wire.Doc{Summary: "API"},
@@ -29,19 +29,19 @@ func eventFamily() spec.Spec {
 		}},
 		State: map[string]any{"status": map[string]any{"count": 0}},
 		HTTP: []spec.HTTPRoute{
-			{Match: "POST /api/bump", Summary: "Count one", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+			{Match: "POST /api/bump", Summary: "Count one", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 				_ = d.Write("status.count", spec.Int(d, "status.count")+1)
 				d.Publish(spec.Event{Name: "bumped", Data: `{"count":` + spec.String(d, "status.count") + `}`})
 				return spec.Text("ok")
 			}},
-			{Match: "GET /api/secret", Summary: "Not advertised", Private: true, Handle: func(spec.Device, spec.HTTPRequest) spec.HTTPResponse { return spec.Text("shh") }},
+			{Match: "GET /api/secret", Summary: "Not advertised", Private: true, Handle: func(spec.Component, spec.HTTPRequest) spec.HTTPResponse { return spec.Text("shh") }},
 		},
 		Ticks: []spec.Tick{{
 			Name: "count_up", Interval: time.Minute, Writes: []string{"status.count"},
-			Run: func(d spec.Device, _ spec.TickContext) []surface.Change {
+			Run: func(d spec.Component, _ spec.TickContext) []surface.Change {
 				return []surface.Change{{Path: "status.count", Value: spec.Int(d, "status.count") + 10}}
 			},
-			Emit: func(d spec.Device, _ spec.TickContext) []spec.Event {
+			Emit: func(d spec.Component, _ spec.TickContext) []spec.Event {
 				if spec.Int(d, "status.count")%20 == 0 {
 					return []spec.Event{{Name: "round", Data: spec.String(d, "status.count")}}
 				}
@@ -53,11 +53,11 @@ func eventFamily() spec.Spec {
 
 func TestAFamilyReportsNamedEventsOnTheFeedAfterTheChangesTheyFollow(t *testing.T) {
 	e := familyEngine(t, eventFamily())
-	snap := DeviceSnapshot{DeviceID: "ev-1", Hostname: "ev-1", LoopbackIP: "127.0.0.1", ProfileName: "testfamily-events", Product: "tf-events-1", Version: 1}
-	if err := e.Sync([]DeviceSnapshot{snap}); err != nil {
+	snap := ComponentSnapshot{ComponentID: "ev-1", Hostname: "ev-1", LoopbackIP: "127.0.0.1", ProfileName: "testfamily-events", Product: "tf-events-1", Version: 1}
+	if err := e.Sync([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.StopBehaviors()
 	if d.events == nil {
 		t.Fatal("the device has no feed")
@@ -101,7 +101,7 @@ func TestARoutePrivateToTheFamilyIsListedAsPrivate(t *testing.T) {
 	}
 }
 
-func withCount(d *Device, n int) map[string]any {
+func withCount(d *Component, n int) map[string]any {
 	s := d.State()
 	s["status"].(map[string]any)["count"] = n
 	return s

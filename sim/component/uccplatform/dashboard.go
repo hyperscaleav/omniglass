@@ -26,16 +26,16 @@ var dashboard = template.Must(template.New("dashboard").Parse(dashboardTemplate)
 // dashboardRoom is one row of the page: a room's id, name and state.
 type dashboardRoom struct{ ID, Name, State string }
 
-// dashboardView is everything the page shows, read from the device when the page is
+// dashboardView is everything the page shows, read from the component when the page is
 // asked for. The template names no state path.
 type dashboardView struct {
 	Hostname string
 	Rooms    []dashboardRoom
-	// Script is the page's own script, never device data.
+	// Script is the page's own script, never component data.
 	Script template.JS
 }
 
-func viewOf(d spec.Device) dashboardView {
+func viewOf(d spec.Component) dashboardView {
 	v := dashboardView{Hostname: d.Hostname(), Script: template.JS(dashboardScript)}
 	rooms, _ := d.Read(pathRooms).(map[string]any)
 	ids := make([]string, 0, len(rooms))
@@ -59,7 +59,7 @@ func renderDashboard(v dashboardView) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func dashboardRoute(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func dashboardRoute(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	page, err := renderDashboard(viewOf(d))
 	if err != nil {
 		return spec.Failure(500, "template error")

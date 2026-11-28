@@ -178,9 +178,9 @@ func (h *eventHub) drop() int {
 	return n
 }
 
-// SetEvents gives the device's web server an events face. Call before the
+// SetEvents gives the component's web server an events face. Call before the
 // http faces start.
-func (d *Device) SetEvents(cfg wire.Events) {
+func (d *Component) SetEvents(cfg wire.Events) {
 	if cfg.Path == "" {
 		d.events = nil
 		return
@@ -188,8 +188,8 @@ func (d *Device) SetEvents(cfg wire.Events) {
 	d.events = newEventHub(cfg)
 }
 
-// EventStreams counts the event streams the device opened.
-func (d *Device) EventStreams() int {
+// EventStreams counts the event streams the component opened.
+func (d *Component) EventStreams() int {
 	if d.events == nil {
 		return 0
 	}
@@ -198,9 +198,9 @@ func (d *Device) EventStreams() int {
 	return d.events.opened
 }
 
-// EventStreamAttempts counts the requests for the device's event stream,
+// EventStreamAttempts counts the requests for the component's event stream,
 // the ones its auth gate refused included.
-func (d *Device) EventStreamAttempts() int64 {
+func (d *Component) EventStreamAttempts() int64 {
 	if d.events == nil {
 		return 0
 	}
@@ -209,7 +209,7 @@ func (d *Device) EventStreamAttempts() int64 {
 
 // DropEventStreams ends every connected event stream, as a restart would,
 // and reports how many.
-func (d *Device) DropEventStreams() int {
+func (d *Component) DropEventStreams() int {
 	if d.events == nil {
 		return 0
 	}
@@ -217,14 +217,14 @@ func (d *Device) DropEventStreams() int {
 }
 
 // isEventStream reports a request for the face's stream.
-func (d *Device) isEventStream(r *http.Request) bool {
+func (d *Component) isEventStream(r *http.Request) bool {
 	return d.events != nil && r.Method == http.MethodGet && r.URL.Path == d.events.cfg.Path
 }
 
 // serveEvents holds one stream open: the retry it asks for, the replay a
 // Last-Event-ID asks for, then every change until the client goes, the
 // console drops it, or it falls behind.
-func (d *Device) serveEvents(w http.ResponseWriter, r *http.Request) {
+func (d *Component) serveEvents(w http.ResponseWriter, r *http.Request) {
 	h := d.events
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -269,7 +269,7 @@ func (d *Device) serveEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // operateEventsDrop answers the console's drop of every stream.
-func (d *Device) operateEventsDrop() OperationResult {
+func (d *Component) operateEventsDrop() OperationResult {
 	n := d.DropEventStreams()
 	d.publishOperation("http", http.MethodPost, d.events.cfg.DropPath, http.StatusOK)
 	return OperationResult{Status: http.StatusOK, Body: fmt.Sprintf(`{"dropped":%d}`, n) + "\n"}

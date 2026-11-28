@@ -21,19 +21,19 @@ import (
 
 const ampToken = "polaris-lab-token"
 
-func startAmp(t *testing.T) *Device {
+func startAmp(t *testing.T) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "amp-1", Hostname: "amp-1", LoopbackIP: ip, ProfileName: "polaris-amp", Product: "polaris-amp-4100", Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "amp-1", Hostname: "amp-1", LoopbackIP: ip, ProfileName: "polaris-amp", Product: "polaris-amp-4100", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	return deviceByProfile(t, e, "polaris-amp")
+	return componentByProfile(t, e, "polaris-amp")
 }
 
-func ampSNMP(t *testing.T, d *Device, oids ...string) []gosnmp.SnmpPDU {
+func ampSNMP(t *testing.T, d *Component, oids ...string) []gosnmp.SnmpPDU {
 	t.Helper()
 	g := &gosnmp.GoSNMP{
 		Target: d.LoopbackIP.String(), Port: uint16(facePort(t, d, "snmp")), Community: "public",
@@ -59,7 +59,7 @@ func snmpText(v gosnmp.SnmpPDU) string {
 	return fmt.Sprint(gosnmp.ToBigInt(v.Value))
 }
 
-func ampPost(t *testing.T, d *Device, path, body string) map[string]any {
+func ampPost(t *testing.T, d *Component, path, body string) map[string]any {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, "http://"+faceAddr(t, d, "http-api")+path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -80,7 +80,7 @@ func ampPost(t *testing.T, d *Device, path, body string) map[string]any {
 }
 
 type ampStatus struct {
-	Device struct {
+	Component struct {
 		Model    string  `json:"model"`
 		Serial   string  `json:"serial"`
 		Firmware string  `json:"firmware"`
@@ -101,7 +101,7 @@ type ampStatus struct {
 	} `json:"channels"`
 }
 
-func ampGetStatus(t *testing.T, d *Device) ampStatus {
+func ampGetStatus(t *testing.T, d *Component) ampStatus {
 	t.Helper()
 	resp, err := authedGet("http://"+faceAddr(t, d, "http-api")+"/api/status", ampToken)
 	if err != nil {
@@ -139,8 +139,8 @@ func TestPolarisAmpServesItsStateOverSNMPAndHTTP(t *testing.T) {
 	d := startAmp(t)
 	d.StopBehaviors() // hold the readings still between the two reads
 	s := ampGetStatus(t, d)
-	if s.Device.Model != "Amp 4-100" {
-		t.Errorf("model = %q, want Amp 4-100", s.Device.Model)
+	if s.Component.Model != "Amp 4-100" {
+		t.Errorf("model = %q, want Amp 4-100", s.Component.Model)
 	}
 	if s.Amp.Power != "on" || s.Amp.Protect != "normal" {
 		t.Errorf("power/protect = %q/%q, want on/normal at rest", s.Amp.Power, s.Amp.Protect)

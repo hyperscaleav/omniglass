@@ -20,7 +20,7 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 		if !ok || res.Definition.ID() != Name {
 			t.Fatalf("%s resolves to %+v, want the %s family", r.Product, res.Definition, Name)
 		}
-		if res.Identity.Model != r.Model || res.Identity.DeviceType != "scheduling-panel" || res.Identity.Summary != r.Summary() {
+		if res.Identity.Model != r.Model || res.Identity.ComponentType != "scheduling-panel" || res.Identity.Summary != r.Summary() {
 			t.Errorf("%s: identity = %+v", r.Product, res.Identity)
 		}
 		f := spectest.NewFake(Spec(), r.Product)

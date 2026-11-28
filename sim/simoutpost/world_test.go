@@ -23,9 +23,9 @@ func worldFixture() *world.World {
 		Meetings: map[string]calendar.Knobs{"huddle": knobs},
 		Sites: []world.Site{{Name: "hq", Rooms: []world.Room{
 			{Name: "r1", Building: "tower", Standard: "huddle", System: "s1",
-				Devices: []world.Device{{Name: "r1-display-1", Product: "p", Profile: "pp"}}},
+				Components: []world.Component{{Name: "r1-display-1", Product: "p", Profile: "pp"}}},
 			{Name: "r2", Building: "annex", Standard: "huddle", System: "s2",
-				Devices: []world.Device{{Name: "r2-display-1", Product: "p", Profile: "pp"}}},
+				Components: []world.Component{{Name: "r2-display-1", Product: "p", Profile: "pp"}}},
 		}}},
 	}
 }
@@ -87,12 +87,12 @@ func TestARunWithAWorldFileInstallsTheCalendarItImplies(t *testing.T) {
 	}
 }
 
-// A pulled device the world names, by component name, is placed in the
+// A pulled component the world names, by component name, is placed in the
 // world's room; one it does not name keeps empty room fields. The world gives
-// every device a name of its own, so the lookup is exact.
-func TestAPulledDeviceTheWorldNamesIsPlacedAndOneItDoesNotIsNot(t *testing.T) {
+// every component a name of its own, so the lookup is exact.
+func TestAPulledComponentTheWorldNamesIsPlacedAndOneItDoesNotIsNot(t *testing.T) {
 	profileFor := func(string) (string, bool) { return "pp", true }
-	snaps, skips := plan([]collection.SimDevice{
+	snaps, skips := plan([]collection.SimComponent{
 		{ComponentID: "c1", Name: "r1-display-1", Product: "p", Address: "127.60.0.1"},
 		{ComponentID: "c2", Name: "r2-display-1", Product: "p", Address: "127.60.0.2"},
 		{ComponentID: "c3", Name: "r1-display-2", Product: "p", Address: "127.60.0.3"},
@@ -104,12 +104,12 @@ func TestAPulledDeviceTheWorldNamesIsPlacedAndOneItDoesNotIsNot(t *testing.T) {
 	type at struct{ site, building, room string }
 	want := map[string]at{"c1": {"hq", "tower", "r1"}, "c2": {"hq", "annex", "r2"}, "c3": {}, "c4": {}}
 	for _, s := range snaps {
-		if got := (at{s.SiteCode, s.Building, s.Room}); got != want[s.DeviceID] {
-			t.Errorf("%s placed at %+v, want %+v", s.DeviceID, got, want[s.DeviceID])
+		if got := (at{s.SiteCode, s.Building, s.Room}); got != want[s.ComponentID] {
+			t.Errorf("%s placed at %+v, want %+v", s.ComponentID, got, want[s.ComponentID])
 		}
 	}
 	// With no world, nothing is placed.
-	snaps, _ = plan([]collection.SimDevice{{ComponentID: "c1", Name: "r1-display-1", Product: "p", Address: "127.60.0.1"}}, profileFor, nil)
+	snaps, _ = plan([]collection.SimComponent{{ComponentID: "c1", Name: "r1-display-1", Product: "p", Address: "127.60.0.1"}}, profileFor, nil)
 	if s := snaps[0]; s.SiteCode != "" || s.Building != "" || s.Room != "" {
 		t.Errorf("with no world a device is placed at %+v", s)
 	}

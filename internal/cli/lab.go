@@ -1090,7 +1090,7 @@ func reenrollKeptScaleLab(ctx context.Context, out io.Writer, gw storage.Gateway
 		// none of them in a room.
 		w := worlds[outpost]
 		for _, d := range devices {
-			if _, placed := w.PlaceDevice(d.Name); !placed && w.Covered(d.Name) == nil {
+			if _, placed := w.PlaceComponent(d.Name); !placed && w.Covered(d.Name) == nil {
 				return notThisPlan(fmt.Sprintf("%s simulates %s, which the plan's world does not name", outpost, d.Name))
 			}
 		}

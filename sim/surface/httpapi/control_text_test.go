@@ -16,7 +16,7 @@ func textControl(pattern string) Control {
 	return Control{
 		Match:  "POST /say",
 		Fields: []Field{{Path: "p", Name: "say", Kind: Text, Pattern: pattern}},
-		Ack:    func(d spec.Device) any { return ack{true, spec.String(d, "p")} },
+		Ack:    func(d spec.Component) any { return ack{true, spec.String(d, "p")} },
 	}
 }
 

@@ -50,14 +50,14 @@ func (u *udpClient) recv(wait time.Duration) string {
 	return strings.TrimRight(string(buf[:n]), "\r\n")
 }
 
-func panelEngine(t *testing.T, ip string) (*Engine, *Device) {
+func panelEngine(t *testing.T, ip string) (*Engine, *Component) {
 	t.Helper()
 	e := newCatalogEngine(t)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: ip,
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: ip,
 		ProfileName: profileOf(t, e, "newtron-panel-7"), Product: "newtron-panel-7", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	return e, e.Devices()[0]
+	return e, e.Components()[0]
 }
 
 func TestPanelSpeaksNVPAsDatagrams(t *testing.T) {

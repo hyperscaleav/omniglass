@@ -1,13 +1,13 @@
 // Package kestrelvroom is the Kestrel VRoom video conferencing bar (#2834), a Go
-// device family of one model. The VRoom is Kestrel's all-in-one meeting-room
+// component family of one model. The VRoom is Kestrel's all-in-one meeting-room
 // video bar: codec, camera, microphone array and speakers in a single
 // horizontal bar under a display, and in the course the HTTP-JSON teaching
-// device: every datapoint a trainee monitors comes in over the HTTP JSON API
+// component: every datapoint a trainee monitors comes in over the HTTP JSON API
 // (app mode, UCC sign-in, touch-panel pairing, local presentation, recent
 // logs), and nowhere else. It also serves a web admin page, a live feed the page
 // updates from (server-sent events, with the named events its calls report) and
 // the control socket a room's touch panel drives it over. There is no SNMP,
-// SSH, Telnet or raw-TCP surface on this device.
+// SSH, Telnet or raw-TCP surface on this component.
 //
 // The private-API teaching point is the log route: GET /api/logs is not
 // advertised, but the web admin page's "Recent logs" card fetches it from its
@@ -40,7 +40,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its devices carry.
+// Name is the family's id, the profile name its components carry.
 const Name = "kestrel-bar"
 
 // Row is one model of the bar line.
@@ -142,7 +142,7 @@ func stateFor(r Row) map[string]any {
 	return map[string]any{
 		"status": map[string]any{
 			// boot_epoch anchors the read-derived uptime; 0 means unset, seeded
-			// to the device's start. The codec's own load (percent),
+			// to the component's start. The codec's own load (percent),
 			// temperature (C), fan (rpm) and memory in use (a fraction) are
 			// drifted by media_stats.
 			"device": map[string]any{"power": "on", "boot_epoch": 0, "cpu_load": 14, "temperature": 44.0, "fan_rpm": 2400, "memory_used": 0.42},
@@ -191,7 +191,7 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Kestrel", Model: "VRoom", DeviceType: "video-codec",
+			Manufacturer: "Kestrel", Model: "VRoom", ComponentType: "video-codec",
 			Summary: "Kestrel VRoom video conferencing bar",
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
@@ -247,7 +247,7 @@ func barCall() behave.CallParams {
 
 // callOf is the call the bar holds, as the primitives read it. The bar keeps
 // the call's id in status.call.id and its bookkeeping in status.sim.
-func callOf(d spec.Device) behave.CallState {
+func callOf(d spec.Component) behave.CallState {
 	return behave.CallState{
 		Active: spec.Bool(d, pathActive), ID: spec.String(d, pathCallID), Participants: spec.Int(d, pathParticipants),
 		Event: behave.CallEvent(spec.String(d, pathEvent)), IDPrev: spec.String(d, pathIDPrev), ParticipantsPrev: spec.Int(d, pathPeersPrev),
@@ -298,7 +298,7 @@ func callChanges(c behave.CallState, share behave.ShareState) []surface.Change {
 // callCycle is the bar's call following its room's meetings, a tick a minute: one
 // call per held meeting (none for a no-show), starting and ending at the first
 // tick on or after the meeting does, participants joining and leaving inside it
-// (never more than the meeting's actual, from the device's own draws), content
+// (never more than the meeting's actual, from the component's own draws), content
 // shared now and then. A meeting that starts as the last one ends moves the call
 // on in one tick (turn). With no calendar the bar keeps its own schedule, its
 // plan and slot bookkeeping. No tick is faster than 15 s, and a tick streams only
@@ -307,14 +307,14 @@ func callChanges(c behave.CallState, share behave.ShareState) []surface.Change {
 func callCycle() spec.Tick {
 	return spec.Tick{
 		Name: "call_cycle", Interval: bind.Seconds(60), OnStart: true, Writes: callWrites,
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			call := behave.FollowsCall(callOf(d), c.Room, c.Now, barCall(), c.Rand)
 			share := behave.ContentSharing(behave.ShareState{Sharing: spec.Bool(d, pathPresenting), Prev: spec.Bool(d, pathSharePrev)}, c.Room,
 				behave.CallSignals{Active: call.Active, Dialed: call.Dialed, Ended: call.Event == behave.EventEnd}, behave.DefaultShare, c.Rand)
 			call = behave.PlanOwnSchedule(call, c.Now, behave.DefaultStandalone, c.Rand)
 			return callChanges(call, share)
 		},
-		Emit: func(d spec.Device, _ spec.TickContext) []spec.Event {
+		Emit: func(d spec.Component, _ spec.TickContext) []spec.Event {
 			call := callOf(d)
 			id, n := call.ID, call.Participants
 			var out []spec.Event
@@ -353,7 +353,7 @@ func logLine(facility, severity, text string) spec.Event {
 func peopleCount() spec.Tick {
 	return spec.Tick{
 		Name: "people_count", Interval: bind.Seconds(30), OnStart: true, Writes: []string{pathPeople},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			peers := 0
 			if spec.Bool(d, pathActive) {
 				peers = spec.Int(d, pathParticipants)
@@ -369,8 +369,8 @@ func peopleCount() spec.Tick {
 func statusLog() spec.Tick {
 	return spec.Tick{
 		Name: "status_log", Interval: 15 * time.Minute,
-		Run: func(spec.Device, spec.TickContext) []surface.Change { return nil },
-		Emit: func(d spec.Device, _ spec.TickContext) []spec.Event {
+		Run: func(spec.Component, spec.TickContext) []surface.Change { return nil },
+		Emit: func(d spec.Component, _ spec.TickContext) []spec.Event {
 			call := "idle"
 			if spec.Bool(d, pathActive) {
 				call = "active"
@@ -405,7 +405,7 @@ func mediaStats() spec.Tick {
 	return spec.Tick{
 		Name: "media_stats", Interval: bind.Seconds(30),
 		Writes: []string{pathLoss, pathNetEvent, pathDegraded, pathJitter, pathBitrate, pathFrames, pathSpeaker, pathMic, pathCPU, pathTemp, pathFan, pathMemory},
-		Run: func(d spec.Device, c spec.TickContext) []surface.Change {
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			active, rng := spec.Bool(d, pathActive), c.Rand
 			drift := func(path string, band behave.Band, places int) float64 {
 				return behave.Drift(spec.Float(d, path), band, rng, behave.Places(places))
@@ -449,7 +449,7 @@ func mediaStats() spec.Tick {
 				{Path: pathCPU, Value: cpu}, {Path: pathTemp, Value: temp}, {Path: pathFan, Value: fan}, {Path: pathMemory, Value: memory},
 			}
 		},
-		Emit: func(d spec.Device, _ spec.TickContext) []spec.Event {
+		Emit: func(d spec.Component, _ spec.TickContext) []spec.Event {
 			loss := fmt.Sprintf("%.1f", 100*behave.Clamp(0, 1, spec.Float(d, pathLoss)))
 			switch spec.String(d, pathNetEvent) {
 			case "degraded":
@@ -508,7 +508,7 @@ func document(v any) spec.HTTPResponse {
 
 // appObject is the band the course datapoints are read from, broken out; the
 // status snapshot carries the same four.
-func appObject(d spec.Device) httpapi.Object {
+func appObject(d spec.Component) httpapi.Object {
 	return httpapi.Object{
 		{Key: "mode", Value: spec.String(d, pathAppMode)},
 		{Key: "ucc_signin", Value: spec.String(d, pathSignin)},
@@ -524,11 +524,11 @@ func noted(o httpapi.Object) httpapi.Object {
 	return o
 }
 
-func callObject(d spec.Device) httpapi.Object {
+func callObject(d spec.Component) httpapi.Object {
 	return httpapi.Object{{Key: "active", Value: spec.Bool(d, pathActive)}, {Key: "participants", Value: spec.Int64(d, pathParticipants)}}
 }
 
-func statusDocument(d spec.Device) []byte {
+func statusDocument(d spec.Component) []byte {
 	return httpapi.Annotated(httpapi.Object{
 		{Key: "device", Value: httpapi.Object{
 			{Key: "power", Value: spec.String(d, pathPower)},
@@ -564,7 +564,7 @@ func statusDocument(d spec.Device) []byte {
 }
 
 // recent is the log lines the private route serves.
-func recent(d spec.Device) []string {
+func recent(d spec.Component) []string {
 	var out []string
 	switch lines := d.Read(pathLogs).(type) {
 	case []any:
@@ -580,25 +580,25 @@ func recent(d spec.Device) []string {
 func routes() []spec.HTTPRoute {
 	return []spec.HTTPRoute{
 		{Match: "GET /", Summary: "Codec dashboard", Handle: dashboardRoute},
-		{Match: "GET /api/status", Summary: "Full status snapshot (app, call, audio, video)", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/status", Summary: "Full status snapshot (app, call, audio, video)", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return spec.HTTPResponse{ContentType: "application/json", Body: statusDocument(d)}
 		}},
-		{Match: "GET /api/app", Summary: "App mode, UCC sign-in, touch pairing, local presentation", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/app", Summary: "App mode, UCC sign-in, touch pairing, local presentation", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Annotated(noted(appObject(d)))}
 		}},
-		// The private route: recent device logs. Not advertised as a public API,
+		// The private route: recent component logs. Not advertised as a public API,
 		// but the web admin page's log card fetches it from its script, so the
 		// request is visible in the browser's network tab.
-		{Match: "GET /api/logs", Summary: "Recent device logs (private; undocumented direct-call route)", Private: true, Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/logs", Summary: "Recent device logs (private; undocumented direct-call route)", Private: true, Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Annotated(httpapi.Object{{Key: "recent", Value: recent(d), Noted: true}})}
 		}},
-		{Match: "GET /api/call", Summary: "Current call state", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/call", Summary: "Current call state", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(callDoc{spec.Bool(d, pathActive), spec.Int64(d, pathParticipants)})
 		}},
-		{Match: "GET /api/audio", Summary: "Audio state (volume, mute)", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/audio", Summary: "Audio state (volume, mute)", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(audioDoc{spec.Float(d, pathVolume), spec.Bool(d, pathMute), spec.Float(d, pathSpeaker)})
 		}},
-		{Match: "GET /api/system", Summary: "System unit info (serial, firmware, uptime)", Handle: func(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/system", Summary: "System unit info (serial, firmware, uptime)", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(systemDoc{
 				Model: spec.String(d, pathModel), Manufacturer: spec.String(d, pathMaker), Serial: spec.String(d, pathSerial), Firmware: spec.String(d, pathFirmware),
 				Revision: spec.String(d, pathRevision), Hostname: spec.String(d, pathHostname), Address: spec.String(d, pathAddress), MAC: spec.String(d, pathMAC),
@@ -608,28 +608,28 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/audio/volume", Summary: "Set speaker volume", Example: "{\"volume\": 50}\n",
 			Fields: []httpapi.Field{{Path: pathVolume, Name: "volume", Kind: httpapi.Number}, {Path: pathSpeaker, Name: "volume", Kind: httpapi.Number}},
-			Ack:    func(spec.Device) any { return ack{true} },
+			Ack:    func(spec.Component) any { return ack{true} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/audio/mute", Summary: "Set microphone mute", Example: "{\"mute\": true}\n",
 			Fields: []httpapi.Field{{Path: pathMute, Name: "mute", Kind: httpapi.Flag}},
-			Ack:    func(spec.Device) any { return ack{true} },
+			Ack:    func(spec.Component) any { return ack{true} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/video/camera", Summary: "Toggle camera privacy shutter", Example: "{\"camera_on\": true}\n",
 			Fields: []httpapi.Field{{Path: pathCamera, Name: "camera_on", Kind: httpapi.Flag}},
-			Ack:    func(spec.Device) any { return ack{true} },
+			Ack:    func(spec.Component) any { return ack{true} },
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/system/standby", Summary: "Set codec standby state", Example: "{\"power\": \"standby\"}\n",
 			Fields: []httpapi.Field{{Path: pathPower, Name: "power", Kind: httpapi.Choice, Values: []string{"on", "off", "standby"}}},
-			Ack:    func(d spec.Device) any { return powerAck{true, spec.String(d, pathPower)} },
+			Ack:    func(d spec.Component) any { return powerAck{true, spec.String(d, pathPower)} },
 		}.Route(),
 		{Match: "POST /api/call/dial", Summary: "Place a call (the room joins a meeting)", Example: "{\"id\": \"c9001\", \"participants\": 3}\n", Handle: dial},
 		{Match: "POST /api/call/disconnect", Summary: "Disconnect active call", Example: "{}", Handle: hangUp},
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot codec (clears call + uptime)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				return append([]surface.Change{
 					{Path: pathBootEpoch, Value: d.Now().Unix()}, {Path: pathActive, Value: false}, {Path: pathParticipants, Value: 0}, {Path: pathDialed, Value: false},
 				}, httpapi.Reset(d, pathMute, pathVolume, pathPresenting)...)
@@ -638,7 +638,7 @@ func routes() []spec.HTTPRoute {
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/factory-reset", Summary: "Factory reset (resets every status path to defaults)", Example: "{}",
-			Writes: func(d spec.Device) []surface.Change {
+			Writes: func(d spec.Component) []surface.Change {
 				out := []surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}, {Path: pathDialed, Value: false}}
 				return append(out, httpapi.Reset(d, pathPower, pathActive, pathParticipants, pathVolume, pathMute, pathSpeaker, pathCamera, pathResolution,
 					pathAppMode, pathSignin, pathTouch, pathPresenting)...)
@@ -705,7 +705,7 @@ func looked(text string) any {
 // CallSuccessful and CallDisconnect with the call's id, beside the state changes
 // the feed streams. The id is the caller's to choose, so a test or a demo names
 // the call it places.
-func dial(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func dial(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	id := httpapi.FieldText(r.Body["id"])
 	peers := r.Body["participants"]
 	if !truthy(peers) {
@@ -738,7 +738,7 @@ func dial(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
 // hangUp ends the call now, dialed or on the calendar, and the next tick marks
 // the meeting it ended as skipped, so the bar does not join it again; the room's
 // next meeting is joined as it comes.
-func hangUp(d spec.Device, _ spec.HTTPRequest) spec.HTTPResponse {
+func hangUp(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	err := d.WriteMany(
 		surface.Change{Path: pathActive, Value: false}, surface.Change{Path: pathParticipants, Value: 0}, surface.Change{Path: pathDialed, Value: false},
 		surface.Change{Path: pathDialTicks, Value: 0}, surface.Change{Path: pathHungup, Value: true},

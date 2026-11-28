@@ -16,20 +16,20 @@ import (
 // loadVRoom loads the shipped kestrel-vroom as the simulator does, with its
 // live feed in place and its behaviors compiled but not running, so a test
 // ticks them by hand.
-func loadVRoom(t *testing.T, id string) *Device {
+func loadVRoom(t *testing.T, id string) *Component {
 	t.Helper()
 	e := shippedEngine(t)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, "kestrel-vroom"), Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, "kestrel-vroom"), Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	dev := e.Devices()[0]
+	dev := e.Components()[0]
 	setFeed(t, e, dev, "kestrel-vroom")
 	return dev
 }
 
-// setFeed gives the device the live feed its product's http face declares, as
+// setFeed gives the component the live feed its product's http face declares, as
 // the engine does when the face starts.
-func setFeed(t *testing.T, e *Engine, dev *Device, product string) {
+func setFeed(t *testing.T, e *Engine, dev *Component, product string) {
 	t.Helper()
 	r, ok := e.cat.ForProduct(product)
 	if !ok {
@@ -43,10 +43,10 @@ func setFeed(t *testing.T, e *Engine, dev *Device, product string) {
 }
 
 // tickByName fires one tick of the named behavior.
-func tickByName(t *testing.T, d *Device, name string) {
+func tickByName(t *testing.T, d *Component, name string) {
 	t.Helper()
 	if !d.TickBehavior(name) {
-		t.Fatalf("%s has no behavior %q", d.DeviceID, name)
+		t.Fatalf("%s has no behavior %q", d.ComponentID, name)
 	}
 }
 
@@ -60,7 +60,7 @@ type stamped struct {
 // tick for minutes, its call stats twice a minute and its status line every
 // 15, returning every named event (changes left out) with the minute it came.
 // after, when set, is called with each minute once the cycle has ticked.
-func simulateDay(t *testing.T, d *Device, from time.Time, minutes int, after func(time.Time)) []stamped {
+func simulateDay(t *testing.T, d *Component, from time.Time, minutes int, after func(time.Time)) []stamped {
 	t.Helper()
 	at := from
 	d.SetClock(func() time.Time { return at })
@@ -90,18 +90,18 @@ func simulateDay(t *testing.T, d *Device, from time.Time, minutes int, after fun
 // loadVRoomIn loads the shipped kestrel-vroom placed in room, over the lab
 // calendar of the seed and the test knobs, as a lab's simulator does: its
 // behaviors compiled but not running, so a test ticks them by hand.
-func loadVRoomIn(t *testing.T, id string, room calendar.Room, seed int64) (*Device, *calendar.Calendar) {
+func loadVRoomIn(t *testing.T, id string, room calendar.Room, seed int64) (*Component, *calendar.Calendar) {
 	t.Helper()
 	k := calTestKnobs()
 	cal := calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true })
 	e := shippedEngine(t)
 	e.SetCalendar(cal)
-	snap := DeviceSnapshot{DeviceID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, "kestrel-vroom"), Version: 1,
+	snap := ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, "kestrel-vroom"), Version: 1,
 		SiteCode: room.Site, Building: room.Building, Room: room.Room}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	dev := e.Devices()[0]
+	dev := e.Components()[0]
 	setFeed(t, e, dev, "kestrel-vroom")
 	return dev, cal
 }
@@ -317,44 +317,44 @@ func TestTheVRoomsDayWithNoCalendarFollowsItsOwnSchedule(t *testing.T) {
 			switch ev.name {
 			case "call-started":
 				if inCall {
-					t.Fatalf("%s: a call started at %s inside call %s", d.DeviceID, ev.at.Format("15:04"), id)
+					t.Fatalf("%s: a call started at %s inside call %s", d.ComponentID, ev.at.Format("15:04"), id)
 				}
 				var body struct {
 					ID string `json:"id"`
 					N  int    `json:"participants"`
 				}
 				if err := json.Unmarshal([]byte(ev.data), &body); err != nil || body.ID == "" || body.N < 2 || body.N > 6 {
-					t.Fatalf("%s: call-started %q", d.DeviceID, ev.data)
+					t.Fatalf("%s: call-started %q", d.ComponentID, ev.data)
 				}
 				off := ev.at.Sub(ev.at.Truncate(15 * time.Minute))
 				if off > 6*time.Minute && off < 12*time.Minute {
-					t.Errorf("%s: a call started at %s, %s past a 15-minute boundary: outside its jitter", d.DeviceID, ev.at.Format("15:04"), off)
+					t.Errorf("%s: a call started at %s, %s past a 15-minute boundary: outside its jitter", d.ComponentID, ev.at.Format("15:04"), off)
 				}
 				inCall, started, id = true, ev.at, body.ID
 			case "call-ended":
 				if !inCall {
-					t.Fatalf("%s: a call ended at %s with none in progress", d.DeviceID, ev.at.Format("15:04"))
+					t.Fatalf("%s: a call ended at %s with none in progress", d.ComponentID, ev.at.Format("15:04"))
 				}
 				if length := ev.at.Sub(started); length < 5*time.Minute || length > 68*time.Minute {
-					t.Errorf("%s: call %s ran %s, want most of a 15 to 60 minute slot", d.DeviceID, id, length)
+					t.Errorf("%s: call %s ran %s, want most of a 15 to 60 minute slot", d.ComponentID, id, length)
 				}
 				busy += ev.at.Sub(started)
 				inCall = false
 			case "participant-joined", "participant-left":
 				if !inCall || !strings.Contains(ev.data, `"call_id":"`+id+`"`) {
-					t.Fatalf("%s: %s %q at %s outside call %s", d.DeviceID, ev.name, ev.data, ev.at.Format("15:04"), id)
+					t.Fatalf("%s: %s %q at %s outside call %s", d.ComponentID, ev.name, ev.data, ev.at.Format("15:04"), id)
 				}
 			case "log":
 				var line struct{ Severity, Facility, Text string }
 				if err := json.Unmarshal([]byte(ev.data), &line); err != nil || (line.Severity != "INFO" && line.Severity != "WARN") || !strings.HasPrefix(line.Facility, "kvroom.") || line.Text == "" {
-					t.Fatalf("%s: log line %q, want a severity, a kvroom facility and its text", d.DeviceID, ev.data)
+					t.Fatalf("%s: log line %q, want a severity, a kvroom facility and its text", d.ComponentID, ev.data)
 				}
 				// The uplink's lines are its transitions: degraded, then
 				// recovered, never the same twice running.
 				if line.Facility == "kvroom.net" {
 					degraded := line.Severity == "WARN"
 					if degraded == netDegraded {
-						t.Fatalf("%s: %q at %s repeats the uplink's state", d.DeviceID, line.Text, ev.at.Format("15:04"))
+						t.Fatalf("%s: %q at %s repeats the uplink's state", d.ComponentID, line.Text, ev.at.Format("15:04"))
 					}
 					netDegraded = degraded
 					perDay["net"]++
@@ -363,16 +363,16 @@ func TestTheVRoomsDayWithNoCalendarFollowsItsOwnSchedule(t *testing.T) {
 		}
 		shares = append(shares, busy.Hours()/24)
 		if share := busy.Hours() / 24; perDay["call-started"] < 8 || share < 0.15 || share > 0.75 {
-			t.Errorf("%s: %d calls, in a call %.0f%% of the day; want a room booking about half its slots", d.DeviceID, perDay["call-started"], share*100)
+			t.Errorf("%s: %d calls, in a call %.0f%% of the day; want a room booking about half its slots", d.ComponentID, perDay["call-started"], share*100)
 		}
 		occurrences := perDay["call-started"] + perDay["call-ended"] + perDay["participant-joined"] + perDay["participant-left"]
 		if perDay["log"] != occurrences+96+perDay["net"] {
-			t.Errorf("%s: %d log lines, want one per occurrence (%d), 96 status lines and the uplink's %d", d.DeviceID, perDay["log"], occurrences, perDay["net"])
+			t.Errorf("%s: %d log lines, want one per occurrence (%d), 96 status lines and the uplink's %d", d.ComponentID, perDay["log"], occurrences, perDay["net"])
 		}
 		if perDay["participant-joined"]+perDay["participant-left"] == 0 {
-			t.Errorf("%s: no participant moved all day", d.DeviceID)
+			t.Errorf("%s: no participant moved all day", d.ComponentID)
 		}
-		t.Logf("%s: %d calls, in a call %.0f%% of the day, %v", d.DeviceID, perDay["call-started"], busy.Hours()/24*100, perDay)
+		t.Logf("%s: %d calls, in a call %.0f%% of the day, %v", d.ComponentID, perDay["call-started"], busy.Hours()/24*100, perDay)
 		events += occurrences
 		logs += perDay["log"]
 		calls += perDay["call-started"]

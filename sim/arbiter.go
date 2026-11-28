@@ -12,12 +12,12 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// The impairment arbiter (#2799) decides what a simulated device suffers when
+// The impairment arbiter (#2799) decides what a simulated component suffers when
 // several sources want something of it at once: the operator's impairment route,
 // the scripted problems of the lab calendar (#2769) and, next, scenes (#2314).
 // Each source registers its wants under its own name and releases only its own;
 // the arbiter resolves them the same way every time and is the only writer to
-// the two seams that make a device suffer: the behavior-override set
+// the two seams that make a component suffer: the behavior-override set
 // (SetBehaviorOverrides, WritePath) and the network impairer.
 //
 // The resolution rules:
@@ -26,7 +26,7 @@ import (
 //   - for loss, latency and jitter the highest wanted, for a rate limit the
 //     lowest (the tightest);
 //   - for one state path the newest pin wins. A pin is as new as the moment its
-//     source first held that path on that device. The losers are kept, and as a
+//     source first held that path on that component. The losers are kept, and as a
 //     winner releases the next newest takes the path; when the last releases the
 //     path goes back to what it read before any pin held it.
 
@@ -35,11 +35,11 @@ type Pin struct {
 	Path, Value string
 }
 
-// Want is what one source asks of one device.
+// Want is what one source asks of one component.
 type Want struct {
 	// Impairment is the network's: unplugged, delay, jitter, loss, a rate limit.
 	Impairment impair.Impairment
-	// Since is when the source began wanting the device unplugged; zero is the
+	// Since is when the source began wanting the component unplugged; zero is the
 	// moment the arbiter first saw it.
 	Since time.Time
 	// Pins hold state paths. A path held twice by one source is held by the last.
@@ -49,22 +49,22 @@ type Want struct {
 func (w Want) empty() bool { return w.Impairment == (impair.Impairment{}) && len(w.Pins) == 0 }
 
 // NetSink is what applies the network's resolved wants: the simulator's
-// impairer. It is called with the served devices (component id to address) and
-// the resolved impairment of each device that has one.
+// impairer. It is called with the served components (component id to address) and
+// the resolved impairment of each component that has one.
 type NetSink interface {
 	Reconcile(served map[string]netip.Addr, wants map[string]impair.Impairment)
 }
 
-// pinHeld is one source's pin on one path of one device.
+// pinHeld is one source's pin on one path of one component.
 type pinHeld struct {
 	source, value string
 	seq           uint64
 }
 
-// applied is what the arbiter last wrote for one path of one device.
+// applied is what the arbiter last wrote for one path of one component.
 type applied struct{ source, value string }
 
-type pathKey struct{ device, path string }
+type pathKey struct{ component, path string }
 
 type devState struct {
 	prev    map[string]any     // path -> what it read before any pin held it
@@ -75,17 +75,17 @@ type devState struct {
 type Arbiter struct {
 	clock func() time.Time
 
-	// settleMu serializes Settle and Shutdown, which call into devices and the
+	// settleMu serializes Settle and Shutdown, which call into components and the
 	// sink; mu guards the wants and is never held across such a call, since a
-	// device that reads the arbiter (Offline) holds its own lock when it does.
+	// component that reads the arbiter (Offline) holds its own lock when it does.
 	settleMu sync.Mutex
 	mu       sync.Mutex
-	wants    map[string]map[string]Want // source -> device id -> want
+	wants    map[string]map[string]Want // source -> component id -> want
 	since    map[string]map[string]time.Time
-	pinSeq   map[string]map[pathKey]uint64 // source -> (device, path) -> seq
+	pinSeq   map[string]map[pathKey]uint64 // source -> (component, path) -> seq
 	next     uint64
 	devs     map[string]*devState
-	hostID   map[string]string // hostname -> device id, as of the last settle
+	hostID   map[string]string // hostname -> component id, as of the last settle
 	derived  []derivation
 	sink     NetSink
 }
@@ -119,7 +119,7 @@ func (a *Arbiter) SetNet(s NetSink) {
 }
 
 // Derive registers a reader-side derivation: a source whose unplugged-ness the
-// world can compute for any listed device, served by this simulator or not (the
+// world can compute for any listed component, served by this simulator or not (the
 // scripted problems on the calendar are derived this way, central by
 // derivation). Registering a name again replaces it.
 func (a *Arbiter) Derive(name string, fn func(l world.Listing, now time.Time) (since int64, unplugged bool)) {
@@ -134,8 +134,8 @@ func (a *Arbiter) Derive(name string, fn func(l world.Listing, now time.Time) (s
 	a.derived = append(a.derived, derivation{name, fn})
 }
 
-// Set replaces everything source wants, by device id: devices left out, and a
-// device given an empty want, are released. Other sources are untouched.
+// Set replaces everything source wants, by component id: components left out, and a
+// component given an empty want, are released. Other sources are untouched.
 // Nothing is applied until Settle.
 func (a *Arbiter) Set(source string, wants map[string]Want) {
 	a.mu.Lock()
@@ -222,7 +222,7 @@ func (a *Arbiter) Sources() []string {
 	return out
 }
 
-// resolveNet folds every source's network wants for one device.
+// resolveNet folds every source's network wants for one component.
 func resolveNet(ws []impair.Impairment) impair.Impairment {
 	var out impair.Impairment
 	for _, w := range ws {
@@ -237,7 +237,7 @@ func resolveNet(ws []impair.Impairment) impair.Impairment {
 	return out
 }
 
-// Resolved is the network each device with a want suffers now, by device id.
+// Resolved is the network each component with a want suffers now, by component id.
 func (a *Arbiter) Resolved() map[string]impair.Impairment {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -260,7 +260,7 @@ func (a *Arbiter) resolvedLocked() map[string]impair.Impairment {
 	return out
 }
 
-// pinsOn is the pins held on one device, newest first within a path.
+// pinsOn is the pins held on one component, newest first within a path.
 func (a *Arbiter) winnersLocked(id string) map[string]pinHeld {
 	best := map[string]pinHeld{}
 	for source, byDev := range a.wants {
@@ -278,22 +278,22 @@ func (a *Arbiter) winnersLocked(id string) map[string]pinHeld {
 	return best
 }
 
-// Settle writes what the wants resolve to: each device's pins through the
+// Settle writes what the wants resolve to: each component's pins through the
 // override seam, each path put back when its last pin releases, and the network
-// to the sink. It returns the resolved network by device id. Devices not
+// to the sink. It returns the resolved network by component id. Components not
 // listed are forgotten.
-func (a *Arbiter) Settle(devices []*Device) (map[string]impair.Impairment, []error) {
+func (a *Arbiter) Settle(components []*Component) (map[string]impair.Impairment, []error) {
 	a.settleMu.Lock()
 	defer a.settleMu.Unlock()
-	errs := a.settlePins(devices)
+	errs := a.settlePins(components)
 	a.mu.Lock()
 	net, sink := a.resolvedLocked(), a.sink
 	a.mu.Unlock()
 	if sink != nil {
 		served := map[string]netip.Addr{}
-		for _, d := range devices {
+		for _, d := range components {
 			if ip, ok := netip.AddrFromSlice(d.LoopbackIP.To4()); ok {
-				served[d.DeviceID] = ip
+				served[d.ComponentID] = ip
 			}
 		}
 		sink.Reconcile(served, net)
@@ -303,7 +303,7 @@ func (a *Arbiter) Settle(devices []*Device) (map[string]impair.Impairment, []err
 
 // Shutdown releases every source and puts every pinned path back, for a
 // simulator that stops. The network is the sink's to clear.
-func (a *Arbiter) Shutdown(devices []*Device) []error {
+func (a *Arbiter) Shutdown(components []*Component) []error {
 	a.settleMu.Lock()
 	defer a.settleMu.Unlock()
 	a.mu.Lock()
@@ -311,25 +311,25 @@ func (a *Arbiter) Shutdown(devices []*Device) []error {
 	a.since = map[string]map[string]time.Time{}
 	a.pinSeq = map[string]map[pathKey]uint64{}
 	a.mu.Unlock()
-	return a.settlePins(devices)
+	return a.settlePins(components)
 }
 
-func (a *Arbiter) settlePins(devices []*Device) []error {
+func (a *Arbiter) settlePins(components []*Component) []error {
 	var errs []error
 	live := map[string]bool{}
-	hosts := make(map[string]string, len(devices))
-	for _, d := range devices {
-		live[d.DeviceID] = true
-		hosts[d.Hostname] = d.DeviceID
+	hosts := make(map[string]string, len(components))
+	for _, d := range components {
+		live[d.ComponentID] = true
+		hosts[d.Hostname] = d.ComponentID
 	}
 	a.mu.Lock()
 	a.hostID = hosts
 	a.mu.Unlock()
-	for _, d := range devices {
+	for _, d := range components {
 		a.mu.Lock()
-		want := a.winnersLocked(d.DeviceID)
+		want := a.winnersLocked(d.ComponentID)
 		a.mu.Unlock()
-		errs = append(errs, a.settleDevice(d, want)...)
+		errs = append(errs, a.settleComponent(d, want)...)
 	}
 	for id := range a.devs { // only Settle and Shutdown touch devs, under settleMu
 		if !live[id] {
@@ -339,14 +339,14 @@ func (a *Arbiter) settlePins(devices []*Device) []error {
 	return errs
 }
 
-func (a *Arbiter) settleDevice(d *Device, want map[string]pinHeld) []error {
-	st := a.devs[d.DeviceID]
+func (a *Arbiter) settleComponent(d *Component, want map[string]pinHeld) []error {
+	st := a.devs[d.ComponentID]
 	if st == nil {
 		if len(want) == 0 {
 			return nil
 		}
 		st = &devState{prev: map[string]any{}, applied: map[string]applied{}}
-		a.devs[d.DeviceID] = st
+		a.devs[d.ComponentID] = st
 	}
 	same := len(want) == len(st.applied)
 	for path, h := range want {
@@ -356,7 +356,7 @@ func (a *Arbiter) settleDevice(d *Device, want map[string]pinHeld) []error {
 	}
 	if same {
 		if len(want) == 0 {
-			delete(a.devs, d.DeviceID)
+			delete(a.devs, d.ComponentID)
 		}
 		return nil
 	}
@@ -403,7 +403,7 @@ func (a *Arbiter) settleDevice(d *Device, want map[string]pinHeld) []error {
 	}
 	st.applied = next
 	if len(next) == 0 {
-		delete(a.devs, d.DeviceID)
+		delete(a.devs, d.ComponentID)
 	}
 	return errs
 }
@@ -412,7 +412,7 @@ func (a *Arbiter) settleDevice(d *Device, want map[string]pinHeld) []error {
 // anything else is undone within it.
 const pinInterval = 10 * time.Second
 
-// Offline says whether the listed device is unplugged now, and since when
+// Offline says whether the listed component is unplugged now, and since when
 // (unix seconds, the earliest of the sources that have it so): any source
 // registered with the arbiter, or any derivation. It is what the meeting
 // platform's listing reads, so an operator's unplug reads the same as a

@@ -15,7 +15,7 @@ import (
 // Both go through the one bind path; only the port asked for differs.
 func EphemeralPorts(int) int { return 0 }
 
-// Face is one listener a device serves: the profile interface it realizes and
+// Face is one listener a component serves: the profile interface it realizes and
 // the address it bound.
 type Face struct {
 	Name     string         // the profile interface's name
@@ -25,18 +25,18 @@ type Face struct {
 	Addr     netip.AddrPort // the address bound: under EphemeralPorts, its port is the kernel's pick
 }
 
-// Faces returns the faces the engine started on the device, in profile
+// Faces returns the faces the engine started on the component, in profile
 // order, each with the address it bound. A face stopped later keeps its
 // entry: a test can check its address went dark, or start it again on the
 // same port to model an outage the client recovers from.
-func (d *Device) Faces() []Face {
+func (d *Component) Faces() []Face {
 	d.faceMu.Lock()
 	defer d.faceMu.Unlock()
 	return append([]Face(nil), d.faces...)
 }
 
 // Face returns the face realizing the named profile interface.
-func (d *Device) Face(name string) (Face, bool) {
+func (d *Component) Face(name string) (Face, bool) {
 	d.faceMu.Lock()
 	defer d.faceMu.Unlock()
 	for _, f := range d.faces {
@@ -47,7 +47,7 @@ func (d *Device) Face(name string) (Face, bool) {
 	return Face{}, false
 }
 
-func (d *Device) addFace(f Face) {
+func (d *Component) addFace(f Face) {
 	d.faceMu.Lock()
 	d.faces = append(d.faces, f)
 	d.faceMu.Unlock()

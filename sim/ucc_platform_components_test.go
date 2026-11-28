@@ -13,10 +13,10 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// uccDeviceWorld is a meeting platform account over a world of three rooms and
-// the devices in them: a bar, a codec, a controller and a display each, the
+// uccComponentWorld is a meeting platform account over a world of three rooms and
+// the components in them: a bar, a codec, a controller and a display each, the
 // display the one a meeting platform does not list. The ids are the world's.
-func uccDeviceWorld(t *testing.T, at *time.Time, problems ...calendar.ProblemSpec) (*Device, []world.Listing) {
+func uccComponentWorld(t *testing.T, at *time.Time, problems ...calendar.ProblemSpec) (*Component, []world.Listing) {
 	t.Helper()
 	k := calTestKnobs()
 	e := shippedEngine(t)
@@ -40,17 +40,17 @@ func uccDeviceWorld(t *testing.T, at *time.Time, problems ...calendar.ProblemSpe
 			{"video-bar", "bar", "2.7.3"}, {"codec", "codec", "2.7.3"}, {"touch-control", "controller", "4.1.2"}, {"main-display", "", "9.9"},
 		} {
 			name := sys + "-" + dv.slot + "-1"
-			r.Devices = append(r.Devices, world.Device{Name: name, Slot: dv.slot, ID: "dev-" + name, Product: dv.slot, Platform: dv.platform, Firmware: dv.fw})
+			r.Components = append(r.Components, world.Component{Name: name, Slot: dv.slot, ID: "dev-" + name, Product: dv.slot, Platform: dv.platform, Firmware: dv.fw})
 		}
 		site.Rooms = append(site.Rooms, r)
 		svc.Covers = append(svc.Covers, world.Cover{System: sys, Site: "hq", Building: "tower", Room: n})
 	}
 	w.Sites, w.Services = []world.Site{site}, []world.Service{svc}
 	e.SetWorld(w)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "ucc-hq", Hostname: "ucc-hq", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "ucc-hq", Hostname: "ucc-hq", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.SetClock(func() time.Time { return *at })
 	return d, w.Listed("ucc-hq")
 }
@@ -61,15 +61,15 @@ type uccListed struct {
 	LastSeen                         int64  `json:"last_seen"`
 }
 
-// walkDevices reads the device list a page of n at a time, following each
+// walkComponents reads the component list a page of n at a time, following each
 // answer's token to the last.
-func walkDevices(t *testing.T, d *Device, n int) (out []uccListed, pages int) {
+func walkComponents(t *testing.T, d *Component, n int) (out []uccListed, pages int) {
 	t.Helper()
 	token := ""
 	for {
 		var doc struct {
-			Devices       []uccListed
-			NextPageToken string `json:"next_page_token"`
+			Components    []uccListed `json:"devices"`
+			NextPageToken string      `json:"next_page_token"`
 		}
 		path := fmt.Sprintf("/api/devices?page_size=%d", n)
 		if token != "" {
@@ -78,10 +78,10 @@ func walkDevices(t *testing.T, d *Device, n int) (out []uccListed, pages int) {
 		if err := json.Unmarshal(uccCall(t, d, http.MethodGet, path, ""), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if len(doc.Devices) > n {
-			t.Fatalf("a page of %d holds %d devices", n, len(doc.Devices))
+		if len(doc.Components) > n {
+			t.Fatalf("a page of %d holds %d devices", n, len(doc.Components))
 		}
-		out = append(out, doc.Devices...)
+		out = append(out, doc.Components...)
 		pages++
 		if token = doc.NextPageToken; token == "" {
 			return out, pages
@@ -92,19 +92,19 @@ func walkDevices(t *testing.T, d *Device, n int) (out []uccListed, pages int) {
 	}
 }
 
-// The platform's device list is the world's (#2790): paged, every device of
+// The platform's component list is the world's (#2790): paged, every component of
 // the rooms the account covers that a meeting platform manages appears once,
 // in id order, carrying the world's id, name, room, kind and firmware, whatever
-// the size of the page, beside the devices the platform holds that no room
+// the size of the page, beside the components the platform holds that no room
 // places; a display, which a meeting platform does not list, appears nowhere.
-func TestTheUCCPlatformListsTheWorldsDevicesPaged(t *testing.T) {
+func TestTheUCCPlatformListsTheWorldsComponentsPaged(t *testing.T) {
 	at := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
-	d, listed := uccDeviceWorld(t, &at)
+	d, listed := uccComponentWorld(t, &at)
 	if len(listed) != 9 {
 		t.Fatalf("the world lists %d devices, want 3 rooms of 3", len(listed))
 	}
 	for _, size := range []int{1, 2, 4, 11, 300} {
-		got, pages := walkDevices(t, d, size)
+		got, pages := walkComponents(t, d, size)
 		if want := (len(listed) + 2 + size - 1) / size; pages != want {
 			t.Errorf("page size %d took %d pages, want %d", size, pages, want)
 		}
@@ -139,12 +139,12 @@ func TestTheUCCPlatformListsTheWorldsDevicesPaged(t *testing.T) {
 	}
 }
 
-// A device the platform holds goes offline and online by the platform's own
+// A component the platform holds goes offline and online by the platform's own
 // route, and each change posts device.status.changed naming the room and the
-// device by id, signed as every post is.
-func TestTheUCCPlatformPostsADeviceStatusChange(t *testing.T) {
+// component by id, signed as every post is.
+func TestTheUCCPlatformPostsAComponentStatusChange(t *testing.T) {
 	at := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
-	d, _ := uccDeviceWorld(t, &at)
+	d, _ := uccComponentWorld(t, &at)
 	var c caught
 	sub, _ := json.Marshal(map[string]string{"url": c.server(t).URL, "scheme": "hmac", "secret": "ucc-lab-signing-key"})
 	uccCall(t, d, http.MethodPost, "/api/webhooks", string(sub))
@@ -173,8 +173,8 @@ func TestTheUCCPlatformPostsADeviceStatusChange(t *testing.T) {
 	if b := got["room.participant.left"]; b["room_id"] != "zr-huddle-north" || b["participants"] != float64(2) {
 		t.Errorf("left post = %v", b)
 	}
-	// A route's `now` is the device's clock (#2800), the one pinned here.
-	devs, _ := walkDevices(t, d, 300)
+	// A route's `now` is the component's clock (#2800), the one pinned here.
+	devs, _ := walkComponents(t, d, 300)
 	for _, g := range devs {
 		if g.ID == "zd-spare-bar" && (g.Status != "offline" || g.LastSeen != at.Unix()) {
 			t.Errorf("the held bar reads %+v after going offline", g)
@@ -185,20 +185,20 @@ func TestTheUCCPlatformPostsADeviceStatusChange(t *testing.T) {
 	}
 }
 
-// #2769: a device a scripted problem has unplugged reads offline on the
-// platform's devices list for as long as the problem is on the calendar, last
-// seen when it began, and its room reads offline when the dark device is its
+// #2769: a component a scripted problem has unplugged reads offline on the
+// platform's components list for as long as the problem is on the calendar, last
+// seen when it began, and its room reads offline when the dark component is its
 // codec or its bar; a pinned or lossy problem, a problem on another role and a
 // problem's own end change nothing of the sort. The reading is the calendar's,
-// not the unplugged device's own state: the listed device is never served.
-func TestAnUnpluggedDeviceReadsOfflineOnThePlatform(t *testing.T) {
+// not the unplugged component's own state: the listed component is never served.
+func TestAnUnpluggedComponentReadsOfflineOnThePlatform(t *testing.T) {
 	open := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	problem := func(name, role string, imp calendar.Impairment) calendar.ProblemSpec {
 		return calendar.ProblemSpec{Name: name, Cadence: "daily", At: "10:00", For: time.Hour,
 			Scope: calendar.Scope{Rooms: []string{"hq-r2"}, Role: role}, Impairment: imp}
 	}
-	statuses := func(d *Device) (map[string]uccListed, map[string]string) {
-		devs, _ := walkDevices(t, d, 50)
+	statuses := func(d *Component) (map[string]uccListed, map[string]string) {
+		devs, _ := walkComponents(t, d, 50)
 		byName := map[string]uccListed{}
 		for _, g := range devs {
 			byName[g.Name] = g
@@ -216,7 +216,7 @@ func TestAnUnpluggedDeviceReadsOfflineOnThePlatform(t *testing.T) {
 		return byName, st
 	}
 	at := open.Add(-time.Minute)
-	d, _ := uccDeviceWorld(t, &at,
+	d, _ := uccComponentWorld(t, &at,
 		problem("codec-dark", "codec", calendar.Impairment{Unplugged: true}),
 		problem("touch-slow", "touch-control", calendar.Impairment{LossPct: 40}))
 	tick := func() { d.TickBehavior("rooms_calendar") }
@@ -254,21 +254,21 @@ func TestAnUnpluggedDeviceReadsOfflineOnThePlatform(t *testing.T) {
 	}
 }
 
-// #2799: the platform asks the arbiter, not the calendar alone, so a device an
-// operator unplugged reads offline on its devices list and takes its room's
+// #2799: the platform asks the arbiter, not the calendar alone, so a component an
+// operator unplugged reads offline on its components list and takes its room's
 // status with it, and plugging it back in clears both.
 func TestAnOperatorsUnplugReadsOfflineOnThePlatform(t *testing.T) {
 	at := time.Date(2026, 11, 26, 10, 5, 0, 0, time.UTC)
-	d, _ := uccDeviceWorld(t, &at)
+	d, _ := uccComponentWorld(t, &at)
 	d.TickBehavior("rooms_calendar")
 	arb := d.arbSrc()
-	codec := NewDevice("dev-hq-r2-codec-1", "hq-r2-codec-1", net.IPv4(127, 0, 0, 2), "test-profile", 1, map[string]any{})
-	arb.Set("operator", map[string]Want{codec.DeviceID: {Impairment: impair.Impairment{Unplugged: true}}})
-	if _, errs := arb.Settle([]*Device{codec}); len(errs) != 0 {
+	codec := NewComponent("dev-hq-r2-codec-1", "hq-r2-codec-1", net.IPv4(127, 0, 0, 2), "test-profile", 1, map[string]any{})
+	arb.Set("operator", map[string]Want{codec.ComponentID: {Impairment: impair.Impairment{Unplugged: true}}})
+	if _, errs := arb.Settle([]*Component{codec}); len(errs) != 0 {
 		t.Fatal(errs)
 	}
 	d.TickBehavior("rooms_calendar")
-	devs, _ := walkDevices(t, d, 50)
+	devs, _ := walkComponents(t, d, 50)
 	status := map[string]string{}
 	for _, g := range devs {
 		status[g.Name] = g.Status
@@ -282,5 +282,34 @@ func TestAnOperatorsUnplugReadsOfflineOnThePlatform(t *testing.T) {
 	arb.Release("operator")
 	if d.roomOffline("hq-r2") {
 		t.Error("the room still reads offline after the operator plugged the codec back in")
+	}
+}
+
+// The rename of the simulator's own words to component moved no wire key: the
+// UCC platform's list is still {"devices": [...], "next_page_token": ...} with
+// the platform's own item keys (#2860).
+func TestTheUCCPlatformListKeepsItsWireKeys(t *testing.T) {
+	at := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
+	d, _ := uccComponentWorld(t, &at)
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(uccCall(t, d, http.MethodGet, "/api/devices?page_size=1", ""), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"devices", "next_page_token"} {
+		if _, ok := doc[key]; !ok {
+			t.Errorf("the list lost its %q key: %v", key, doc)
+		}
+	}
+	if _, ok := doc["components"]; ok {
+		t.Error("the list grew a components key; the platform's wire says devices")
+	}
+	var items []map[string]any
+	if err := json.Unmarshal(doc["devices"], &items); err != nil || len(items) == 0 {
+		t.Fatalf("devices: %v, %v", items, err)
+	}
+	for _, key := range []string{"id", "name", "room_id", "type", "status", "firmware", "last_seen"} {
+		if _, ok := items[0][key]; !ok {
+			t.Errorf("a listed device lost its %q key: %v", key, items[0])
+		}
 	}
 }

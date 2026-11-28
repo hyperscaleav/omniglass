@@ -15,18 +15,18 @@ import (
 	"time"
 )
 
-// StartUDP binds a bare echo responder on the device's loopback IP:port.
+// StartUDP binds a bare echo responder on the component's loopback IP:port.
 // Echoes every inbound datagram back to the sender. Useful as a minimal
 // proof of UDP reachability and for vendor-specific request/response
 // protocols where the caller already controls both sides of the wire.
-func (d *Device) StartUDP(port int) error {
+func (d *Component) StartUDP(port int) error {
 	_, err := d.startUDP(port)
 	return err
 }
 
 // startUDP binds and serves the UDP echo responder and returns the address
 // it bound.
-func (d *Device) startUDP(port int) (net.Addr, error) {
+func (d *Component) startUDP(port int) (net.Addr, error) {
 	addr := fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port)
 	conn, err := net.ListenPacket("udp", addr)
 	if err != nil {
@@ -60,15 +60,15 @@ func (d *Device) startUDP(port int) (net.Addr, error) {
 			}
 			if d.Logger != nil {
 				d.Logger(RequestLog{
-					DeviceID:  d.DeviceID,
-					Hostname:  d.Hostname,
-					Protocol:  "udp",
-					Port:      port,
-					Method:    "ECHO",
-					Path:      fmt.Sprintf("%d bytes", n),
-					Remote:    from.String(),
-					LocalAddr: addr,
-					Status:    200,
+					ComponentID: d.ComponentID,
+					Hostname:    d.Hostname,
+					Protocol:    "udp",
+					Port:        port,
+					Method:      "ECHO",
+					Path:        fmt.Sprintf("%d bytes", n),
+					Remote:      from.String(),
+					LocalAddr:   addr,
+					Status:      200,
 				})
 			}
 		}
@@ -78,7 +78,7 @@ func (d *Device) startUDP(port int) (net.Addr, error) {
 
 // StopUDP closes every UDP face: the echo responders and the datagram
 // faces, with their sources' sessions.
-func (d *Device) StopUDP() {
+func (d *Component) StopUDP() {
 	d.udpMu.Lock()
 	conns, faces := d.udpConns, d.udpFaces
 	d.udpConns, d.udpFaces = nil, nil
@@ -93,7 +93,7 @@ func (d *Device) StopUDP() {
 
 // AttachUDPSession adds a datagram face's session registry, one per
 // persistent udp interface (#1037).
-func (d *Device) AttachUDPSession(r *SessionRegistry) {
+func (d *Component) AttachUDPSession(r *SessionRegistry) {
 	d.udpMu.Lock()
 	defer d.udpMu.Unlock()
 	d.udpSessions = append(d.udpSessions, r)
@@ -101,16 +101,16 @@ func (d *Device) AttachUDPSession(r *SessionRegistry) {
 
 // UDPSessions returns every datagram face's session registry, in attach
 // order.
-func (d *Device) UDPSessions() []*SessionRegistry {
+func (d *Component) UDPSessions() []*SessionRegistry {
 	d.udpMu.Lock()
 	defer d.udpMu.Unlock()
 	return append([]*SessionRegistry(nil), d.udpSessions...)
 }
 
 // SetDatagramLoss sets the share of datagrams every datagram face on the
-// device drops, in percent, each way, and restarts the seeded counts, so the
+// component drops, in percent, each way, and restarts the seeded counts, so the
 // same datagrams on a fresh face meet the same fates.
-func (d *Device) SetDatagramLoss(pct int) {
+func (d *Component) SetDatagramLoss(pct int) {
 	d.udpMu.Lock()
 	faces := append([]*udpFace(nil), d.udpFaces...)
 	d.udpMu.Unlock()
@@ -120,9 +120,9 @@ func (d *Device) SetDatagramLoss(pct int) {
 }
 
 // DatagramSources returns the source addresses every datagram face on the
-// device holds a session for, sorted: a test-harness hook, as the TLS ones
+// component holds a session for, sorted: a test-harness hook, as the TLS ones
 // are, for a test that must address the outpost's own socket.
-func (d *Device) DatagramSources() []string {
+func (d *Component) DatagramSources() []string {
 	d.udpMu.Lock()
 	faces := append([]*udpFace(nil), d.udpFaces...)
 	d.udpMu.Unlock()
@@ -184,9 +184,9 @@ func (l *datagramLoss) drop(dir string, payload []byte) bool {
 	return binary.BigEndian.Uint64(sum[:8])%100 < uint64(l.pct)
 }
 
-// lossSeed derives a face's loss seed from the device and the face.
-func lossSeed(deviceID, face string) string {
-	return "omniglass-sim-udp-loss\x00" + deviceID + "\x00" + face
+// lossSeed derives a face's loss seed from the component and the face.
+func lossSeed(componentID, face string) string {
+	return "omniglass-sim-udp-loss\x00" + componentID + "\x00" + face
 }
 
 // udpFace serves a persistent udp interface: the line protocol as
@@ -195,7 +195,7 @@ func lossSeed(deviceID, face string) string {
 // are its commands, each reply and push goes back as one datagram, and a
 // source that subscribes is the destination its pushes are sent to.
 type udpFace struct {
-	d    *Device
+	d    *Component
 	conn *net.UDPConn
 	reg  *SessionRegistry
 	port int
@@ -229,7 +229,7 @@ func (s *udpSource) end() {
 }
 
 // startUDPFace binds a datagram face and returns the address it bound.
-func (d *Device) startUDPFace(port int, reg *SessionRegistry, name string, lossPct int) (net.Addr, error) {
+func (d *Component) startUDPFace(port int, reg *SessionRegistry, name string, lossPct int) (net.Addr, error) {
 	addr := fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port)
 	laddr, err := net.ResolveUDPAddr("udp", addr)
 	if err != nil {
@@ -240,7 +240,7 @@ func (d *Device) startUDPFace(port int, reg *SessionRegistry, name string, lossP
 		return nil, fmt.Errorf("listening on %s: %w", addr, err)
 	}
 	f := &udpFace{d: d, conn: conn, reg: reg, port: boundPort(conn.LocalAddr()),
-		loss: newDatagramLoss(lossSeed(d.DeviceID, name), lossPct), sources: map[string]*udpSource{}}
+		loss: newDatagramLoss(lossSeed(d.ComponentID, name), lossPct), sources: map[string]*udpSource{}}
 	f.face = d.observe.face(strconv.Itoa(f.port), obsUDP)
 	reg.setPort(f.port)
 	d.udpMu.Lock()

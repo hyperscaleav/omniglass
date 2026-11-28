@@ -49,7 +49,7 @@ func TestLabCalendarRouteMatchesWhatTheRoomsDeviceActsOut(t *testing.T) {
 	// and the simulator loads it for its devices.
 	dir := filepath.Join(t.TempDir(), "world")
 	w := labCalWorld()
-	w.Sites[0].Rooms[0].Devices = []world.Device{{Name: "sys-a-cam-1", Product: "cam", Profile: "kestrel-gaze-p2"}}
+	w.Sites[0].Rooms[0].Components = []world.Component{{Name: "sys-a-cam-1", Product: "cam", Profile: "kestrel-gaze-p2"}}
 	if _, err := lab.WriteWorlds(dir, map[string]*world.World{"o": w}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,11 +74,11 @@ func TestLabCalendarRouteMatchesWhatTheRoomsDeviceActsOut(t *testing.T) {
 	e := shipped.Engine(t)
 	e.SetCalendar(sw.Calendar())
 	e.SetWorld(sw)
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "sys-a-cam-1", Hostname: "sys-a-cam-1", LoopbackIP: "127.0.0.1",
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "sys-a-cam-1", Hostname: "sys-a-cam-1", LoopbackIP: "127.0.0.1",
 		ProfileName: "kestrel-gaze", Version: 1, SiteCode: "hq", Building: "tower", Room: "r101"}}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	at := day
 	d.SetClock(func() time.Time { return at })
 

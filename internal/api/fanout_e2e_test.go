@@ -100,10 +100,10 @@ func TestFanOutEndToEnd(t *testing.T) {
 	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "ucc-plat", Hostname: "ucc-plat", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: platProfile, Version: 1}}); err != nil {
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "ucc-plat", Hostname: "ucc-plat", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: platProfile, Version: 1}}); err != nil {
 		t.Fatalf("serve the ucc platform: %v", err)
 	}
-	plat := engine.Devices()[0]
+	plat := engine.Components()[0]
 	operate := func(path string, body any) {
 		t.Helper()
 		b, _ := json.Marshal(body)

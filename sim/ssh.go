@@ -19,12 +19,12 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// StartSSH binds an SSH server on the device's loopback IP:port.
+// StartSSH binds an SSH server on the component's loopback IP:port.
 //
 // Default posture is strict: a client must present the configured
 // defaultUser and defaultPassword to authenticate. Set permissive to
 // true to accept any user and password, which is useful for tests or
-// fixture profiles that intentionally model an open device.
+// fixture profiles that intentionally model an open component.
 //
 // Backwards-compatibility fallback: if defaultPassword is empty and
 // permissive is false, the listener falls back to the legacy
@@ -38,16 +38,16 @@ import (
 // Inbound commands are routed through Device.RunCommand against the
 // profile-declared Commands. Unknown commands return a one-line error
 // and a non-zero exit status.
-func (d *Device) StartSSH(port int, defaultUser, defaultPassword string, permissive bool) error {
+func (d *Component) StartSSH(port int, defaultUser, defaultPassword string, permissive bool) error {
 	_, err := d.startSSH(port, defaultUser, defaultPassword, permissive)
 	return err
 }
 
 // startSSH binds and serves the SSH listener and returns the address it
 // bound.
-func (d *Device) startSSH(port int, defaultUser, defaultPassword string, permissive bool) (net.Addr, error) {
+func (d *Component) startSSH(port int, defaultUser, defaultPassword string, permissive bool) (net.Addr, error) {
 	if d.sshHostKey == nil {
-		k, err := deviceSSHHostKey(d.DeviceID)
+		k, err := componentSSHHostKey(d.ComponentID)
 		if err != nil {
 			return nil, fmt.Errorf("host key: %w", err)
 		}
@@ -107,7 +107,7 @@ func (d *Device) startSSH(port int, defaultUser, defaultPassword string, permiss
 }
 
 // StopSSH closes the SSH listener and every connection it accepted.
-func (d *Device) StopSSH() {
+func (d *Component) StopSSH() {
 	if d.sshListener != nil {
 		d.sshListener.Close()
 	}
@@ -115,9 +115,9 @@ func (d *Device) StopSSH() {
 
 // serveSSHConn completes the SSH handshake then handles session
 // channels. Anything other than `exec` is rejected, except when the
-// device has an SSH SessionRegistry bound, in that case `shell`
+// component has an SSH SessionRegistry bound, in that case `shell`
 // channels open a persistent session.
-func (d *Device) serveSSHConn(conn net.Conn, cfg *ssh.ServerConfig, face *faceObservation) {
+func (d *Component) serveSSHConn(conn net.Conn, cfg *ssh.ServerConfig, face *faceObservation) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 
@@ -165,12 +165,12 @@ func (d *Device) serveSSHConn(conn net.Conn, cfg *ssh.ServerConfig, face *faceOb
 }
 
 // serveSSHSession handles a single session channel. Responds to `exec`
-// requests by running the command through the device's command table.
-// When the device has a SessionRegistry bound (persistent: true),
+// requests by running the command through the component's command table.
+// When the component has a SessionRegistry bound (persistent: true),
 // `shell` requests open a long-lived shell session; otherwise `shell`
 // is rejected. `pty-req` is accepted as a no-op when shell is enabled
 // so clients that always pair them still negotiate cleanly.
-func (d *Device) serveSSHSession(ch ssh.Channel, reqs <-chan *ssh.Request, remote string, face *faceObservation) {
+func (d *Component) serveSSHSession(ch ssh.Channel, reqs <-chan *ssh.Request, remote string, face *faceObservation) {
 	defer ch.Close()
 	persistent := d.sshSession != nil
 	for req := range reqs {
@@ -244,16 +244,16 @@ func (d *Device) serveSSHSession(ch ssh.Channel, reqs <-chan *ssh.Request, remot
 					status = 500
 				}
 				d.Logger(RequestLog{
-					DeviceID:   d.DeviceID,
-					Hostname:   d.Hostname,
-					Protocol:   "ssh",
-					Port:       d.sshPort(),
-					Method:     "EXEC",
-					Path:       cmd,
-					Remote:     remote,
-					LocalAddr:  fmt.Sprintf("%s:%d", d.LoopbackIP.String(), d.sshPort()),
-					Status:     status,
-					DurationMs: elapsed.Milliseconds(),
+					ComponentID: d.ComponentID,
+					Hostname:    d.Hostname,
+					Protocol:    "ssh",
+					Port:        d.sshPort(),
+					Method:      "EXEC",
+					Path:        cmd,
+					Remote:      remote,
+					LocalAddr:   fmt.Sprintf("%s:%d", d.LoopbackIP.String(), d.sshPort()),
+					Status:      status,
+					DurationMs:  elapsed.Milliseconds(),
 				})
 			}
 			return
@@ -269,7 +269,7 @@ func (d *Device) serveSSHSession(ch ssh.Channel, reqs <-chan *ssh.Request, remot
 // via the registry's bus. Buffered reader normalizes line termination
 // so shellsession sees one command per line whether the client sends
 // CR, LF, or CRLF.
-func (d *Device) runSSHShell(ch ssh.Channel, remote string) {
+func (d *Component) runSSHShell(ch ssh.Channel, remote string) {
 	reg := d.sshSession
 	sess, err := reg.Open(remote)
 	if err != nil {
@@ -287,13 +287,13 @@ func (d *Device) runSSHShell(ch ssh.Channel, remote string) {
 
 // SSHPasswordTries counts the passwords the ssh face was sent, right or
 // wrong: a test reads how often a credential was tried (#1060).
-func (d *Device) SSHPasswordTries() int64 { return d.sshPasswordTries.Load() }
+func (d *Component) SSHPasswordTries() int64 { return d.sshPasswordTries.Load() }
 
-// RotateSSHHostKey replaces the device's SSH host key; the next StartSSH
-// serves the new one. A real device's key changes when it is replaced or
+// RotateSSHHostKey replaces the component's SSH host key; the next StartSSH
+// serves the new one. A real component's key changes when it is replaced or
 // reimaged, or when something sits in the middle: the collector's pin must
 // notice (#1032).
-func (d *Device) RotateSSHHostKey() error {
+func (d *Component) RotateSSHHostKey() error {
 	k, err := generateHostKey()
 	if err != nil {
 		return err
@@ -302,8 +302,8 @@ func (d *Device) RotateSSHHostKey() error {
 	return nil
 }
 
-// SSHHostKey is the device's current SSH host key, nil before StartSSH.
-func (d *Device) SSHHostKey() ssh.PublicKey {
+// SSHHostKey is the component's current SSH host key, nil before StartSSH.
+func (d *Component) SSHHostKey() ssh.PublicKey {
 	if d.sshHostKey == nil {
 		return nil
 	}
@@ -312,7 +312,7 @@ func (d *Device) SSHHostKey() ssh.PublicKey {
 
 // sshPort derives the port number the SSH listener bound to. This is a
 // best-effort read off the listener address.
-func (d *Device) sshPort() int {
+func (d *Component) sshPort() int {
 	if d.sshListener == nil {
 		return 22
 	}
@@ -324,12 +324,12 @@ func (d *Device) sshPort() int {
 
 // generateHostKey produces an ephemeral ed25519 host key. Demo posture,
 // the client ignores host key verification with InsecureIgnoreHostKey.
-// deviceSSHHostKey is the device's ssh host key, derived from its id (#1370)
+// componentSSHHostKey is the component's ssh host key, derived from its id (#1370)
 // as its https key is, so a key an outpost pinned on first use survives a
-// simulator restart, as a real device keeps its key across a reboot. A
-// rotation (a reimaged device) draws a random one.
-func deviceSSHHostKey(deviceID string) (ssh.Signer, error) {
-	seed := sha256.Sum256([]byte("omniglass-sim-ssh\x00" + deviceID))
+// simulator restart, as a real component keeps its key across a reboot. A
+// rotation (a reimaged component) draws a random one.
+func componentSSHHostKey(componentID string) (ssh.Signer, error) {
+	seed := sha256.Sum256([]byte("omniglass-sim-ssh\x00" + componentID))
 	return ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(seed[:]))
 }
 

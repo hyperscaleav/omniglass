@@ -14,7 +14,7 @@ import (
 // The Boreal displays and projectors follow their room's meetings (#2768):
 // the lab calendar says a room is in use, and the panel wakes for it and
 // sleeps after it. Every reading is derived from the calendar through the
-// device's clock; nothing here consults Omniglass.
+// component's clock; nothing here consults Omniglass.
 
 const (
 	// meetingLead and meetingTail are the profiles' wake-ahead and sleep-after,
@@ -33,23 +33,23 @@ func dayKnobs() calendar.Knobs {
 	return k
 }
 
-// borealEngine is an engine over the shipped catalog with one device of the
+// borealEngine is an engine over the shipped catalog with one component of the
 // product in roomHQ on a pinned clock and a calendar of the knobs.
-func borealEngine(t *testing.T, product string, seed int64, k calendar.Knobs, at *time.Time) *Device {
+func borealEngine(t *testing.T, product string, seed int64, k calendar.Knobs, at *time.Time) *Component {
 	t.Helper()
 	e := shippedEngine(t)
 	e.SetCalendar(calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true }))
-	snap := DeviceSnapshot{DeviceID: "d-1", Hostname: "d-1", LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, product), Product: product, Version: 1,
+	snap := ComponentSnapshot{ComponentID: "d-1", Hostname: "d-1", LoopbackIP: "127.0.0.1", ProfileName: profileOf(t, e, product), Product: product, Version: 1,
 		SiteCode: roomHQ.Site, Building: roomHQ.Building, Room: roomHQ.Room}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.SetClock(pinned(at))
 	return d
 }
 
-// wantAwake is the calendar's own answer, computed with no device: the panel
+// wantAwake is the calendar's own answer, computed with no component: the panel
 // is awake from two minutes before a booked meeting nobody skips (at the
 // start for a walk-in) until five minutes after its end; a no-show wakes
 // nothing.
@@ -73,7 +73,7 @@ func calOf(seed int64, k calendar.Knobs) *calendar.Calendar {
 	return calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true })
 }
 
-func setPath(t *testing.T, d *Device, path string, v any) {
+func setPath(t *testing.T, d *Component, path string, v any) {
 	t.Helper()
 	s := d.State()
 	cur := s
@@ -165,7 +165,7 @@ func TestBorealEdgeIsUnchangedByANoShow(t *testing.T) {
 	}
 }
 
-// A device whose room has no calendar is left as it was: nothing to follow.
+// A component whose room has no calendar is left as it was: nothing to follow.
 func TestBorealEdgeWithNoCalendarKeepsItsState(t *testing.T) {
 	at := time.Date(2026, 11, 3, 3, 0, 0, 0, time.UTC)
 	d := borealEngine(t, "boreal-edge-86", 1, dayKnobs(), &at)

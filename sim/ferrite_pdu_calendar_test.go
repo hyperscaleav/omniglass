@@ -10,8 +10,8 @@ import (
 )
 
 // The Ferrite PDU's outlets follow the room's day (#2777): what a rack draws
-// is a pure function of which of the room's devices the lab calendar says are
-// awake, read through the device's clock, never from the devices themselves.
+// is a pure function of which of the room's components the lab calendar says are
+// awake, read through the component's clock, never from the components themselves.
 // The levels below are the profile's fixed outlet-to-device map, in mA.
 const (
 	videoStandby, videoAwake, videoCall = 150, 700, 950 // outlet 1: displays, video bar, codec
@@ -20,7 +20,7 @@ const (
 )
 
 // wantOutlets is the calendar's own answer for the four outlets at t,
-// computed with no device: the room is awake by the displays' rule (wantAwake)
+// computed with no component: the room is awake by the displays' rule (wantAwake)
 // and in a call when a meeting someone attends is running.
 func wantOutlets(cal *calendar.Calendar, room calendar.Room, t time.Time) [4]int {
 	call := false
@@ -37,7 +37,7 @@ func wantOutlets(cal *calendar.Calendar, room calendar.Room, t time.Time) [4]int
 	return [4]int{v, p, a, 0}
 }
 
-func outlets(t *testing.T, d *Device) (o [4]int, total int) {
+func outlets(t *testing.T, d *Component) (o [4]int, total int) {
 	t.Helper()
 	for i := range o {
 		f, _, err := toFloat(d.ReadPath(fmt.Sprintf("status.outlets.%d.current_ma", i)))

@@ -11,7 +11,7 @@ import (
 )
 
 // The room phase (#2797): one derived reading of a room, computed once per
-// room per second however many devices read it. A processor, a panel, a
+// room per second however many components read it. A processor, a panel, a
 // display, a bar and a PDU in one room read the same RoomState, so the wake
 // lead, the cooldown tail and the sharing stretch live once per standard in
 // the meeting knobs (calendar.Timing) and a profile carries none of them.
@@ -20,7 +20,7 @@ import (
 const roomMemoLimit = 1 << 14
 
 // roomMemoKey names one reading: the calendar and world it was read through,
-// the room and the second. A test that swaps a device's calendar or world
+// the room and the second. A test that swaps a component's calendar or world
 // reads a fresh entry, never a stale one.
 type roomMemoKey struct {
 	cal  *calendar.Calendar
@@ -42,7 +42,7 @@ type roomMemoEntry struct {
 }
 
 // roomMemo is the engine-level memo of room readings: the room state and the
-// booked-meetings reading (calendar_bookings.go). A device standing alone has
+// booked-meetings reading (calendar_bookings.go). A component standing alone has
 // its own.
 type roomMemo struct {
 	mu sync.Mutex
@@ -76,8 +76,8 @@ func (r *roomMemo) entry(k roomMemoKey) *roomMemoEntry {
 	return e
 }
 
-// roomMemo is the memo the device reads through: its engine's, or its own.
-func (d *Device) roomMemo() *roomMemo {
+// roomMemo is the memo the component reads through: its engine's, or its own.
+func (d *Component) roomMemo() *roomMemo {
 	if d.memo != nil {
 		return d.memo
 	}
@@ -85,10 +85,10 @@ func (d *Device) roomMemo() *roomMemo {
 	return d.ownMemo
 }
 
-// roomState is the room's state at the device's clock, from the memo. A room
-// that is the zero key, or a device with no calendar, reads an idle room with
+// roomState is the room's state at the component's clock, from the memo. A room
+// that is the zero key, or a component with no calendar, reads an idle room with
 // no calendar.
-func (d *Device) roomState(room calendar.Room) calendar.RoomState {
+func (d *Component) roomState(room calendar.Room) calendar.RoomState {
 	c := d.calendarSrc()
 	if c == nil || room == (calendar.Room{}) {
 		return calendar.RoomState{Phase: calendar.PhaseIdle, Occupancy: calendar.PhaseIdle}
@@ -107,11 +107,11 @@ func (d *Device) roomState(room calendar.Room) calendar.RoomState {
 	return e.state
 }
 
-// bookingsRead is the device's room's booked meetings at its clock as a Go
+// bookingsRead is the component's room's booked meetings at its clock as a Go
 // family's tick reads them (spec.TickContext.Bookings): the typed form of the
 // `bookings` template function, memoized per room per second beside it. A
-// device in no room, or with no calendar, reads a free and empty room.
-func (d *Device) bookingsRead() behave.Bookings {
+// component in no room, or with no calendar, reads a free and empty room.
+func (d *Component) bookingsRead() behave.Bookings {
 	c, room := d.calendarSrc(), d.room
 	if c == nil || room == (calendar.Room{}) {
 		return behave.Bookings{State: behave.StateFree}

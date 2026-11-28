@@ -36,26 +36,26 @@ func TestPlanFor(t *testing.T) {
 	a := netip.MustParseAddr("127.60.0.3")
 	b := netip.MustParseAddr("127.60.0.1")
 	c := netip.MustParseAddr("127.60.0.2")
-	p := PlanFor([]Device{
+	p := PlanFor([]Component{
 		{Addr: a, Impairment: Impairment{LatencyMs: 100, LossPct: 10}},
 		{Addr: b},
 		{Addr: c, Impairment: Impairment{Unplugged: true, LatencyMs: 50}},
 	})
-	// Every served device, sorted, so ping can tell devices from empty addresses.
-	if got := addrs(p.Devices); got != "127.60.0.1 127.60.0.2 127.60.0.3" {
+	// Every served component, sorted, so ping can tell components from empty addresses.
+	if got := addrs(p.Components); got != "127.60.0.1 127.60.0.2 127.60.0.3" {
 		t.Errorf("devices = %s", got)
 	}
 	if got := addrs(p.Unplugged); got != "127.60.0.2" {
 		t.Errorf("unplugged = %s", got)
 	}
-	// An unplugged device is dark, so shaping it would be moot.
+	// An unplugged component is dark, so shaping it would be moot.
 	if len(p.Shaped) != 1 || p.Shaped[0].Addr != a || p.Shaped[0].LatencyMs != 100 || p.Shaped[0].LossPct != 10 {
 		t.Errorf("shaped = %+v, want only the degraded device", p.Shaped)
 	}
-	if !p.Equal(PlanFor([]Device{{Addr: b}, {Addr: c, Impairment: Impairment{Unplugged: true, LatencyMs: 50}}, {Addr: a, Impairment: Impairment{LatencyMs: 100, LossPct: 10}}})) {
+	if !p.Equal(PlanFor([]Component{{Addr: b}, {Addr: c, Impairment: Impairment{Unplugged: true, LatencyMs: 50}}, {Addr: a, Impairment: Impairment{LatencyMs: 100, LossPct: 10}}})) {
 		t.Error("the same devices in another order planned differently")
 	}
-	if p.Equal(PlanFor([]Device{{Addr: a}, {Addr: b}, {Addr: c}})) {
+	if p.Equal(PlanFor([]Component{{Addr: a}, {Addr: b}, {Addr: c}})) {
 		t.Error("a plan with impairments equals one without")
 	}
 }

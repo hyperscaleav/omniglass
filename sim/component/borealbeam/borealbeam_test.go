@@ -23,13 +23,13 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 		if !ok || res.Definition.ID() != Name {
 			t.Fatalf("%s resolves to %+v", r.Product, res.Definition)
 		}
-		if res.Identity.Model != r.Model || res.Identity.DeviceType != "projector" || res.Identity.Summary == "" {
+		if res.Identity.Model != r.Model || res.Identity.ComponentType != "projector" || res.Identity.Summary == "" {
 			t.Errorf("%s: identity = %+v", r.Product, res.Identity)
 		}
 		f := spectest.NewFake(Spec(), r.Product)
 		var doc statusDoc
-		if err := json.Unmarshal(statusRoute(f, spec.HTTPRequest{}).Body.([]byte), &doc); err != nil || doc.Device.Model != r.Model || doc.Device.Firmware != r.Firmware {
-			t.Errorf("%s: status = %+v (%v)", r.Product, doc.Device, err)
+		if err := json.Unmarshal(statusRoute(f, spec.HTTPRequest{}).Body.([]byte), &doc); err != nil || doc.Component.Model != r.Model || doc.Component.Firmware != r.Firmware {
+			t.Errorf("%s: status = %+v (%v)", r.Product, doc.Component, err)
 		}
 		if doc.Projector.LightSourceHours != r.LightSourceHours {
 			t.Errorf("%s: light source hours %v, row says %v", r.Product, doc.Projector.LightSourceHours, r.LightSourceHours)

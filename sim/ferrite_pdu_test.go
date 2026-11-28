@@ -33,22 +33,22 @@ func ferriteOutletOID(column, n int) string {
 	return fmt.Sprintf("1.3.6.1.4.1.55560.2.1.%d.%d", column, n)
 }
 
-func startPDU(t *testing.T) *Device {
+func startPDU(t *testing.T) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: "pdu-1", Hostname: "pdu-1", LoopbackIP: ip, ProfileName: "ferrite-pdu-4c", Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: "pdu-1", Hostname: "pdu-1", LoopbackIP: ip, ProfileName: "ferrite-pdu-4c", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceByProfile(t, e, "ferrite-pdu-4c")
+	d := componentByProfile(t, e, "ferrite-pdu-4c")
 	d.StopBehaviors() // hold the readings still between reads
 	return d
 }
 
 // pduSNMP gets oids as text; an OID the agent does not serve reads "absent".
-func pduSNMP(t *testing.T, d *Device, oids ...string) map[string]string {
+func pduSNMP(t *testing.T, d *Component, oids ...string) map[string]string {
 	t.Helper()
 	g := &gosnmp.GoSNMP{
 		Target: d.LoopbackIP.String(), Port: uint16(facePort(t, d, "snmp")), Community: "public",
@@ -91,7 +91,7 @@ type pduDocument struct {
 }
 
 // pduRequest is a request to the PDU's JSON face, with its lab login.
-func pduRequest(t *testing.T, d *Device, method, path string) (int, []byte) {
+func pduRequest(t *testing.T, d *Component, method, path string) (int, []byte) {
 	t.Helper()
 	req, _ := http.NewRequest(method, "http://"+faceAddr(t, d, "http-api")+path, strings.NewReader("{}"))
 	req.SetBasicAuth("ferrite", "ferrite")
@@ -186,7 +186,7 @@ func TestFerritePDUDocumentIsReadOnly(t *testing.T) {
 }
 
 // pduSwitch posts body to the PDU's outlet control route as user/password.
-func pduSwitch(t *testing.T, d *Device, password, body string) (int, []byte) {
+func pduSwitch(t *testing.T, d *Component, password, body string) (int, []byte) {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, "http://"+faceAddr(t, d, "http-api")+"/api/outlets/state", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -202,7 +202,7 @@ func pduSwitch(t *testing.T, d *Device, password, body string) (int, []byte) {
 
 // pduTickLoad runs one load_drift step, the behavior that zeroes an off
 // outlet's current and sums the total.
-func pduTickLoad(t *testing.T, d *Device) {
+func pduTickLoad(t *testing.T, d *Component) {
 	t.Helper()
 	if !d.TickBehavior("load_drift") {
 		t.Fatalf("no load_drift behavior; have %v", d.Behaviors())
@@ -210,7 +210,7 @@ func pduTickLoad(t *testing.T, d *Device) {
 }
 
 // pduOutput reads outlet n (numbered from 1) from the status document.
-func pduOutput(t *testing.T, d *Device, n int) (state, current int) {
+func pduOutput(t *testing.T, d *Component, n int) (state, current int) {
 	t.Helper()
 	code, body := pduRequest(t, d, http.MethodGet, "/pdu.json")
 	if code != http.StatusOK {

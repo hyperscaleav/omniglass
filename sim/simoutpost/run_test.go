@@ -83,11 +83,11 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestRunServesTheOutpostsDevicesAndFollowsChanges is the run mode's loop: a
-// simulator holding an outpost's credential serves the devices placed on that
-// outpost, its hits reach the server, a device added on the server starts
-// serving without a restart, and a device removed goes dark.
-func TestRunServesTheOutpostsDevicesAndFollowsChanges(t *testing.T) {
+// TestRunServesTheOutpostsComponentsAndFollowsChanges is the run mode's loop: a
+// simulator holding an outpost's credential serves the components placed on that
+// outpost, its hits reach the server, a component added on the server starts
+// serving without a restart, and a component removed goes dark.
+func TestRunServesTheOutpostsComponentsAndFollowsChanges(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server")
 	}
@@ -115,7 +115,7 @@ func TestRunServesTheOutpostsDevicesAndFollowsChanges(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 	product, port := simulatedProduct(t, ctx, conn)
-	addDevice := func(name, ip string) string {
+	addComponent := func(name, ip string) string {
 		t.Helper()
 		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
 			t.Fatal(err)
@@ -130,9 +130,9 @@ func TestRunServesTheOutpostsDevicesAndFollowsChanges(t *testing.T) {
 		return target
 	}
 	// The run mode binds each face at its profile's port, lifted, on the
-	// address the endpoint targets: fixed ports, so each device takes an
+	// address the endpoint targets: fixed ports, so each component takes an
 	// address no other test process holds.
-	first := addDevice("sim-one", simtest.ClaimLoopback(t))
+	first := addComponent("sim-one", simtest.ClaimLoopback(t))
 
 	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
 	if err != nil {
@@ -162,10 +162,10 @@ func TestRunServesTheOutpostsDevicesAndFollowsChanges(t *testing.T) {
 	}
 	eventually(t, "the hit to reach the server", func() bool {
 		st, ok := busSrv.SimStatus("edge-s")
-		return ok && st.Devices[oneID].Count > 0 && st.Serving[oneID] && st.Capabilities.PortOffset == runPortShift
+		return ok && st.Components[oneID].Count > 0 && st.Serving[oneID] && st.Capabilities.PortOffset == runPortShift
 	})
 
-	second := addDevice("sim-two", simtest.ClaimLoopback(t))
+	second := addComponent("sim-two", simtest.ClaimLoopback(t))
 	eventually(t, "the added device to answer without a restart", func() bool { return answers(second) })
 
 	if _, err := conn.Exec(ctx, `delete from endpoint where name = 'sim-one-tcp'`); err != nil {

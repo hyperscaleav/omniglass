@@ -15,7 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 )
 
-// The Meridian signal devices' faces (#895): the MX 84 presentation switcher
+// The Meridian signal components' faces (#895): the MX 84 presentation switcher
 // and the XL-1 AV extender, each its own profile (a switcher and an extender
 // are different kinds of component), answering SNMP on the Meridian arc. The
 // switcher reports its routed input and the signal on each input and takes a
@@ -34,23 +34,23 @@ const (
 
 var meridianInputs = []string{"hdmi1", "hdmi2", "hdmi3", "dp1"}
 
-func startMeridian(t *testing.T, name string) *Device {
+func startMeridian(t *testing.T, name string) *Component {
 	t.Helper()
 	ip := simtest.ClaimLoopback(t)
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
-	if err := e.Sync([]DeviceSnapshot{{DeviceID: name + "-1", Hostname: name + "-1", LoopbackIP: ip, ProfileName: profileOf(t, e, name), Product: name, Version: 1}}); err != nil {
+	if err := e.Sync([]ComponentSnapshot{{ComponentID: name + "-1", Hostname: name + "-1", LoopbackIP: ip, ProfileName: profileOf(t, e, name), Product: name, Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	d := deviceByProfile(t, e, profileOf(t, e, name))
+	d := componentByProfile(t, e, profileOf(t, e, name))
 	d.StopBehaviors() // hold the readings still between reads
 	return d
 }
 
 // meridianSNMP gets oids, rendering each as a collector reads it; an OID the
 // agent does not serve reads as "absent".
-func meridianSNMP(t *testing.T, d *Device, oids ...string) map[string]string {
+func meridianSNMP(t *testing.T, d *Component, oids ...string) map[string]string {
 	t.Helper()
 	g := &gosnmp.GoSNMP{
 		Target: d.LoopbackIP.String(), Port: uint16(facePort(t, d, "snmp")), Community: "public",
@@ -78,8 +78,8 @@ func meridianSNMP(t *testing.T, d *Device, oids ...string) map[string]string {
 	return out
 }
 
-// meridianSet writes a state path on the device, as a scenario does.
-func meridianSet(t *testing.T, d *Device, path string, value any) {
+// meridianSet writes a state path on the component, as a scenario does.
+func meridianSet(t *testing.T, d *Component, path string, value any) {
 	t.Helper()
 	st := d.State()
 	if err := SetPath(st, path, value); err != nil {
@@ -88,7 +88,7 @@ func meridianSet(t *testing.T, d *Device, path string, value any) {
 	d.SetState(st, time.Now().UnixNano())
 }
 
-func meridianDo(t *testing.T, d *Device, method, path, body string) (int, map[string]any) {
+func meridianDo(t *testing.T, d *Component, method, path, body string) (int, map[string]any) {
 	t.Helper()
 	req, _ := http.NewRequest(method, "http://"+faceAddr(t, d, "http-api")+path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")

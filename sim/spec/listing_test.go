@@ -31,10 +31,10 @@ func (verbs) Handle(line string) (surface.Reply, bool) {
 }
 
 func listingFamily() spec.Spec {
-	say := func(spec.Device) string { return "" }
+	say := func(spec.Component) string { return "" }
 	return spec.Spec{
 		Name:     "listing-family",
-		Identity: spec.Identity{Manufacturer: "Acme", Model: "L1", DeviceType: "display"},
+		Identity: spec.Identity{Manufacturer: "Acme", Model: "L1", ComponentType: "display"},
 		Interfaces: []wire.Interface{
 			{Name: "shell", Protocol: "ssh", Port: 22, Persistent: true},
 			{Name: "line", Protocol: "tcp", Port: 5000, Persistent: true},
@@ -45,7 +45,7 @@ func listingFamily() spec.Spec {
 			{Match: "show", Summary: "Show it", Face: "shell", Handle: say},
 			{Match: "everywhere", Handle: say},
 		},
-		Surface: func(spec.Device) spec.Surface {
+		Surface: func(spec.Component) spec.Surface {
 			return spec.Surface{Commanders: []surface.Commander{verbs{}}, ListedOn: "line"}
 		},
 	}

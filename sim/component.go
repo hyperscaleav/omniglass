@@ -1,8 +1,8 @@
-// Package sim implements the device simulation engine.
+// Package sim implements the component simulation engine.
 //
-// It manages a collection of simulated devices, each with its own state,
+// It manages a collection of simulated components, each with its own state,
 // per-protocol listeners, and template-based response rendering. Every
-// interface declared in the device profile (HTTP, SNMP, SSH, Telnet, UDP)
+// interface declared in the component profile (HTTP, SNMP, SSH, Telnet, UDP)
 // gets its own listener; unknown protocols are skipped with a log line.
 package sim
 
@@ -38,17 +38,17 @@ import (
 const requestBodyLimit = 1 << 20 // 1 MiB
 
 // RequestLog describes a single inbound request served by a simulated
-// device. Emitted through Device.Logger (if set) for the sim run mode's
+// component. Emitted through Device.Logger (if set) for the sim run mode's
 // hit reporter to consume. Protocol tags the listener that
 // observed the request ("http", "ssh", "telnet"); the HTTP listener is
 // the default when empty for backward compatibility with older loggers.
 type RequestLog struct {
-	DeviceID string
-	Hostname string
-	Protocol string
-	Port     int
-	Method   string
-	Path     string
+	ComponentID string
+	Hostname    string
+	Protocol    string
+	Port        int
+	Method      string
+	Path        string
 	// Remote is the raw peer address ("host:port") at the listener.
 	// Resolving it to an operator-facing source label is left to the
 	// hit consumer.
@@ -93,9 +93,9 @@ type RequestLogger func(RequestLog)
 // applied locally. DiffPublisher receives one per successful mutate
 // batch so a consumer can mirror the simulator's in-memory state.
 type StateChange struct {
-	DeviceID string
-	Version  int64
-	Diffs    map[string]any
+	ComponentID string
+	Version     int64
+	Diffs       map[string]any
 	// Cause attributes the change to its trigger so the console
 	// can surface "what caused this" in the SOURCE column.
 	// Conventional values:
@@ -132,13 +132,13 @@ type DiffPublisher func(StateChange)
 // want to forensically inspect, body, headers, OID list, response
 // values. The console renders this behind click-to-expand.
 type RequestEvent struct {
-	DeviceID string
-	Hostname string
-	Protocol string
-	Method   string
-	Port     int
-	Path     string
-	Status   int
+	ComponentID string
+	Hostname    string
+	Protocol    string
+	Method      string
+	Port        int
+	Path        string
+	Status      int
 	// Remote is the raw peer address. Set by callers that know the
 	// peer (SSH/Telnet sessions know via net.Conn); left empty by
 	// callers that don't (gosnmp's OnGet hides the peer). Source
@@ -160,7 +160,7 @@ type RequestPublisher func(RequestEvent)
 
 // HTTPAuthMode names a supported HTTP auth scheme. Empty string means
 // no auth: every request is accepted, matching the legacy behavior of
-// every device profile that did not declare an HTTP gate.
+// every component profile that did not declare an HTTP gate.
 type HTTPAuthMode string
 
 const (
@@ -211,7 +211,7 @@ const (
 // applies to HTTPAuthHeader and defaults to "X-API-Key".
 //
 // PublicPaths lists exact request paths the gate should let through
-// regardless of credentials. Used by header-auth devices to expose a
+// regardless of credentials. Used by header-auth components to expose a
 // dashboard or token-acquisition page that JavaScript can call after
 // to populate Authorization for the rest of the API. Empty means
 // every path is gated.
@@ -235,9 +235,9 @@ type HTTPAuth struct {
 	ExpirePath string
 }
 
-// Device represents a single simulated device with per-protocol listeners.
-type Device struct {
-	DeviceID    string
+// Component represents a single simulated component with per-protocol listeners.
+type Component struct {
+	ComponentID string
 	Hostname    string
 	LoopbackIP  net.IP
 	Port        int // primary HTTP port, populated by StartHTTP
@@ -266,21 +266,21 @@ type Device struct {
 	// HTTPAuth gates the HTTP listener. Zero value = no gate.
 	HTTPAuth HTTPAuth
 
-	// now is the clock source. Defaults to time.Now in NewDevice; tests
+	// now is the clock source. Defaults to time.Now in NewComponent; tests
 	// swap it via SetClock to make elapsed computed fields deterministic.
 	now func() time.Time
 
-	// room is where the device sits and calSrc reaches the engine's lab
-	// calendar (#2757); both stay zero on a device standing alone.
+	// room is where the component sits and calSrc reaches the engine's lab
+	// calendar (#2757); both stay zero on a component standing alone.
 	room   calendar.Room
 	calSrc func() *calendar.Calendar
-	// worldSrc reaches the engine's world (#2773), nil on a device standing
+	// worldSrc reaches the engine's world (#2773), nil on a component standing
 	// alone.
 	worldSrc func() *world.World
-	// arbSrc reaches the engine's impairment arbiter (#2799), nil on a device
+	// arbSrc reaches the engine's impairment arbiter (#2799), nil on a component
 	// standing alone.
 	arbSrc func() *Arbiter
-	// memo is the engine's memo of room readings (#2797), nil on a device
+	// memo is the engine's memo of room readings (#2797), nil on a component
 	// standing alone, which keeps its own.
 	memo        *roomMemo
 	ownMemo     *roomMemo
@@ -290,7 +290,7 @@ type Device struct {
 	state map[string]any
 
 	// defaults is a read-only snapshot of the profile's `defaults:` block,
-	// installed by the engine via SetDefaults after NewDevice returns.
+	// installed by the engine via SetDefaults after NewComponent returns.
 	// Templates that want to reset a state path to its declared default
 	// reach it via `{{ .Defaults.status.device.uptime }}` on the
 	// templateData passed into every render. Read-only by convention: the
@@ -298,17 +298,17 @@ type Device struct {
 	defaults map[string]any
 	// setPaths are the state paths the profile's routes set from a request
 	// body, in the order first declared; Faults reads them. Set while the
-	// profile loads, before the device serves.
+	// profile loads, before the component serves.
 	setPaths []string
 
 	routes   []routeEntry
 	commands []commandEntry
-	// fam is what the device's Go family answers in Go (#2829), nil for a
-	// device standing alone (a test's).
+	// fam is what the component's Go family answers in Go (#2829), nil for a
+	// component standing alone (a test's).
 	fam *goHandlers
 
 	// The Go-declared surfaces (sim/surface, #2831), attached before the
-	// device serves; see gosurface.go.
+	// component serves; see gosurface.go.
 	goCommands []surface.Commander
 	goRoutes   []surface.Route
 	goOIDs     []surface.OID
@@ -338,13 +338,13 @@ type Device struct {
 	// rand is the per-device math/rand source used by the behavior
 	// runner's randStep helper. Lazily initialized on the first
 	// AddBehaviorFromProfile call so non-behavior tests don't pay for
-	// it. Seeded from the device id so a multi-device fleet produces
+	// it. Seeded from the component id so a multi-device fleet produces
 	// deterministic, individually phased random walks across runs.
-	rand *deviceRand
+	rand *componentRand
 
 	// observe counts what each face was sent and how it settled (see
-	// observe.go); never nil for a device built by NewDevice.
-	observe *deviceObservation
+	// observe.go); never nil for a component built by NewComponent.
+	observe *componentObservation
 	// beforeRoute, when set, runs before an http request is routed: a
 	// test holds a request in flight with it.
 	beforeRoute func(*http.Request)
@@ -365,10 +365,10 @@ type Device struct {
 	// authorizationError (#821): one the agent knows and refuses.
 	snmpRefused string
 	sshListener net.Listener
-	// tlsID is the key and certificate the device's tls line face serves
+	// tlsID is the key and certificate the component's tls line face serves
 	// (#1035), derived from its id so it is the same on every run.
 	tlsID tlsIdentity
-	// httpRefusals counts the requests the device's auth gate refused
+	// httpRefusals counts the requests the component's auth gate refused
 	// (401), so a test tells a gated collector (no credentialed request)
 	// from a retrying one; the requests themselves are observed (observe).
 	httpRefusals atomic.Int64
@@ -384,19 +384,19 @@ type Device struct {
 	// events is the http face's server-sent events stream (#1038), nil for
 	// none.
 	events *eventHub
-	// ws is the device's websocket face (#1034), nil without one.
+	// ws is the component's websocket face (#1034), nil without one.
 	ws *wsFace
 	// httpDigestAnswers counts the requests that answered a digest face's
 	// challenge, right or wrong.
 	httpDigestAnswers atomic.Int64
-	// httpsID is the key and certificate the device's https faces serve
+	// httpsID is the key and certificate the component's https faces serve
 	// (#902): an ECDSA key derived from its id, so it is the same on every
 	// run and a pinned https endpoint survives a simulator restart.
 	httpsID tlsIdentity
-	// sshHostKey is the device's SSH host key, derived from its id on the
+	// sshHostKey is the component's SSH host key, derived from its id on the
 	// first StartSSH (#1370), so it is the same on every run, as a real
-	// device keeps its key; a test rotates it to model a replaced or
-	// reimaged device (#1032).
+	// component keeps its key; a test rotates it to model a replaced or
+	// reimaged component (#1032).
 	sshHostKey ssh.Signer
 	// telnetSilentReject makes the telnet login hang up on a wrong password
 	// with no text (#1056).
@@ -429,16 +429,16 @@ type Device struct {
 }
 
 // applyExternalDiffs writes an externally applied diff batch into the
-// device's local state, advances Version, and runs the per-device
+// component's local state, advances Version, and runs the per-device
 // session fanout so any subscribed shells see the change. It is the
 // entry point for external writes (a future control path, e.g.
-// impairments, issue #889), where someone other than the device wrote
+// impairments, issue #889), where someone other than the component wrote
 // to its state.
 //
 // Unlike the HTTP-route and command mutate paths, this does not
 // re-publish via DiffPublisher: the diff already came from outside,
 // re-publishing would create an echo loop.
-func (d *Device) applyExternalDiffs(diffs map[string]any, newVersion int64) error {
+func (d *Component) applyExternalDiffs(diffs map[string]any, newVersion int64) error {
 	if len(diffs) == 0 {
 		return nil
 	}
@@ -456,10 +456,10 @@ func (d *Device) applyExternalDiffs(diffs map[string]any, newVersion int64) erro
 }
 
 // CommandList returns the match strings of every command currently
-// registered on the device. Used by the persistent-shell loop's
+// registered on the component. Used by the persistent-shell loop's
 // built-in `help` verb to enumerate what an operator can type.
 // Order matches registration order.
-func (d *Device) CommandList() []string {
+func (d *Component) CommandList() []string {
 	out := make([]string, 0, len(d.commands))
 	for _, c := range d.commands {
 		out = append(out, c.Match)
@@ -471,10 +471,10 @@ func (d *Device) CommandList() []string {
 }
 
 // fanoutToSessions delivers a mutate batch's diffs to every active
-// session subscription on this device. Caller MUST hold the device's
+// session subscription on this component. Caller MUST hold the component's
 // write lock; the registry's Fanout reads from `diffs` and the
-// session Out channel without re-entering Device methods.
-func (d *Device) fanoutToSessions(diffs map[string]any) {
+// session Out channel without re-entering Component methods.
+func (d *Component) fanoutToSessions(diffs map[string]any) {
 	if d.events != nil {
 		d.events.fanout(diffs)
 	}
@@ -499,19 +499,19 @@ func (d *Device) fanoutToSessions(diffs map[string]any) {
 // flipping it from exec-only to persistent shell mode. Call before
 // StartSSH so the first inbound channel finds the registry. Idempotent;
 // passing nil unbinds the registry.
-func (d *Device) AttachSSHSession(r *SessionRegistry) { d.sshSession = r }
+func (d *Component) AttachSSHSession(r *SessionRegistry) { d.sshSession = r }
 
 // AttachTelnetSession installs a SessionRegistry on the Telnet listener,
 // flipping it from one-shot to persistent shell mode. Same lifecycle
 // rules as AttachSSHSession.
-func (d *Device) AttachTelnetSession(r *SessionRegistry) { d.telnetSession = r }
+func (d *Component) AttachTelnetSession(r *SessionRegistry) { d.telnetSession = r }
 
 // AttachTCPSession adds a raw-TCP session registry, one per persistent
-// tcp interface (a device may declare several, each on its own port with
+// tcp interface (a component may declare several, each on its own port with
 // its own framing and commands). Raw TCP has no fallback "one-shot" mode:
 // a listener exists solely to serve its registry's sessions. Passing nil
 // unbinds them all.
-func (d *Device) AttachTCPSession(r *SessionRegistry) {
+func (d *Component) AttachTCPSession(r *SessionRegistry) {
 	d.tcpMu.Lock()
 	defer d.tcpMu.Unlock()
 	if r == nil {
@@ -522,13 +522,13 @@ func (d *Device) AttachTCPSession(r *SessionRegistry) {
 }
 
 // SSHSession returns the SSH session registry (may be nil).
-func (d *Device) SSHSession() *SessionRegistry { return d.sshSession }
+func (d *Component) SSHSession() *SessionRegistry { return d.sshSession }
 
 // TelnetSession returns the Telnet session registry (may be nil).
-func (d *Device) TelnetSession() *SessionRegistry { return d.telnetSession }
+func (d *Component) TelnetSession() *SessionRegistry { return d.telnetSession }
 
 // TCPSession returns the first raw-TCP session registry (may be nil).
-func (d *Device) TCPSession() *SessionRegistry {
+func (d *Component) TCPSession() *SessionRegistry {
 	if rs := d.TCPSessions(); len(rs) > 0 {
 		return rs[0]
 	}
@@ -536,7 +536,7 @@ func (d *Device) TCPSession() *SessionRegistry {
 }
 
 // TCPSessions returns every raw-TCP session registry, in attach order.
-func (d *Device) TCPSessions() []*SessionRegistry {
+func (d *Component) TCPSessions() []*SessionRegistry {
 	d.tcpMu.Lock()
 	defer d.tcpMu.Unlock()
 	return append([]*SessionRegistry(nil), d.tcpSessions...)
@@ -715,15 +715,15 @@ type CommandResult struct {
 }
 
 // templateData is the data an override's expression renders over: the
-// device's state and its identity. Defaults is a read-only view of the
-// device's default state, so an expression can put a path back to what the
+// component's state and its identity. Defaults is a read-only view of the
+// component's default state, so an expression can put a path back to what the
 // family declared without repeating the literal.
 type templateData struct {
-	State    map[string]any
-	Defaults map[string]any
-	Hostname string
-	DeviceID string
-	IP       string
+	State       map[string]any
+	Defaults    map[string]any
+	Hostname    string
+	ComponentID string
+	IP          string
 }
 
 // requestContext is the current HTTP request, as the family's handler reads it. Body is the JSON-parsed request body (nil on empty or
@@ -736,8 +736,8 @@ type requestContext struct {
 }
 
 // templateFuncs are the helpers an override's expression has in every
-// device: the clock and a path lookup. behaviorFuncs adds the numeric,
-// scheduling and seeded-random helpers per device.
+// component: the clock and a path lookup. behaviorFuncs adds the numeric,
+// scheduling and seeded-random helpers per component.
 var templateFuncs = template.FuncMap{
 	// now returns the current Unix epoch in seconds, so an expression can
 	// re-anchor an elapsed field: "{{ now }}".
@@ -753,35 +753,35 @@ var templateFuncs = template.FuncMap{
 	},
 }
 
-// NewDevice creates a simulated device from snapshot data.
-func NewDevice(deviceID, hostname string, ip net.IP, profileName string, version int64, state map[string]any) *Device {
-	return &Device{
-		DeviceID:    deviceID,
+// NewComponent creates a simulated component from snapshot data.
+func NewComponent(componentID, hostname string, ip net.IP, profileName string, version int64, state map[string]any) *Component {
+	return &Component{
+		ComponentID: componentID,
 		Hostname:    hostname,
 		LoopbackIP:  ip,
 		ProfileName: profileName,
 		Version:     version,
 		state:       state,
 		now:         time.Now,
-		// A device standing alone observes into its own row; the engine
+		// A component standing alone observes into its own row; the engine
 		// points it at the engine's before it serves (installSeams).
-		observe: newEndpointObservation().device(deviceID, hostname),
+		observe: newEndpointObservation().component(componentID, hostname),
 	}
 }
 
-// SetClock overrides the device's clock source. Tests use it to make
+// SetClock overrides the component's clock source. Tests use it to make
 // elapsed computed fields and the wall clock a behavior reads (#2754)
 // deterministic; production never calls it, so
-// d.now stays time.Now. Safe to call only before the device starts
+// d.now stays time.Now. Safe to call only before the component starts
 // serving (the engine installs computed fields and starts listeners on a
 // single goroutine).
-func (d *Device) SetClock(now func() time.Time) {
+func (d *Component) SetClock(now func() time.Time) {
 	d.now = now
 }
 
-// clock returns the device's clock, defaulting to time.Now for devices
-// constructed without going through NewDevice (older test fixtures).
-func (d *Device) clock() time.Time {
+// clock returns the component's clock, defaulting to time.Now for components
+// constructed without going through NewComponent (older test fixtures).
+func (d *Component) clock() time.Time {
 	if d.now == nil {
 		return time.Now()
 	}
@@ -790,9 +790,9 @@ func (d *Device) clock() time.Time {
 
 // AddElapsed registers a read-derived uptime and seeds its anchor: if the
 // Since path is absent or non-positive the anchor is set to "now" so a
-// freshly-booted device reads ~0 uptime and counts up from there. The engine
-// calls this once per device at startup, before StartBehaviors.
-func (d *Device) AddElapsed(e spec.Elapsed) error {
+// freshly-booted component reads ~0 uptime and counts up from there. The engine
+// calls this once per component at startup, before StartBehaviors.
+func (d *Component) AddElapsed(e spec.Elapsed) error {
 	d.computed = append(d.computed, e)
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -806,7 +806,7 @@ func (d *Device) AddElapsed(e spec.Elapsed) error {
 
 // computedLocked returns the resolved value for path if path names a
 // declared computed field. Caller must hold d.mu (read or write).
-func (d *Device) computedLocked(path string) (any, bool) {
+func (d *Component) computedLocked(path string) (any, bool) {
 	for i := range d.computed {
 		if d.computed[i].Path == path {
 			return d.evalComputedLocked(&d.computed[i]), true
@@ -816,14 +816,14 @@ func (d *Device) computedLocked(path string) (any, bool) {
 }
 
 // evalComputedLocked computes one field's current value. Caller holds d.mu.
-func (d *Device) evalComputedLocked(c *spec.Elapsed) any {
+func (d *Component) evalComputedLocked(c *spec.Elapsed) any {
 	return c.At(toInt64(lookupStatePath(d.state, c.Since)), d.clock())
 }
 
 // ReadPath resolves a single state path, preferring a computed field over
 // stored state. Used by scalar read surfaces (SNMP, session pumps) so
 // they observe the same derived value as the snapshot.
-func (d *Device) ReadPath(path string) any {
+func (d *Component) ReadPath(path string) any {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	if v, ok := d.computedLocked(path); ok {
@@ -837,31 +837,31 @@ func (d *Device) ReadPath(path string) any {
 // (the snapshot and the HTTP/command render) so derived values appear
 // under their natural keys without ever being written to real state.
 // Caller holds d.mu.
-func (d *Device) resolvedStateCopyLocked() map[string]any {
+func (d *Component) resolvedStateCopyLocked() map[string]any {
 	s := deepCopy(d.state)
 	for i := range d.computed {
 		c := &d.computed[i]
 		if err := SetPath(s, c.Path, d.evalComputedLocked(c)); err != nil {
 			slog.Warn("overlaying computed field failed",
-				"device", d.DeviceID, "path", c.Path, "error", err)
+				"device", d.ComponentID, "path", c.Path, "error", err)
 		}
 	}
 	return s
 }
 
-// SetDefaults installs the profile's `defaults:` snapshot on the device
+// SetDefaults installs the profile's `defaults:` snapshot on the component
 // for templates to reach via `{{ .Defaults.<path> }}`. The engine calls
-// this once after NewDevice returns; the value is treated as read-only
-// thereafter. Kept off the NewDevice signature so adding the field
+// this once after NewComponent returns; the value is treated as read-only
+// thereafter. Kept off the NewComponent signature so adding the field
 // doesn't ripple through every test fixture and call site.
-func (d *Device) SetDefaults(defaults map[string]any) {
+func (d *Component) SetDefaults(defaults map[string]any) {
 	d.defaults = defaults
 }
 
-// State returns a snapshot of the device's current state, with any
+// State returns a snapshot of the component's current state, with any
 // computed fields resolved into the copy so observers (a consumer of
 // the diff stream's snapshot, for one) see derived values like uptime.
-func (d *Device) State() map[string]any {
+func (d *Component) State() map[string]any {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	if len(d.computed) == 0 {
@@ -870,8 +870,8 @@ func (d *Device) State() map[string]any {
 	return d.resolvedStateCopyLocked()
 }
 
-// SetState replaces the device's state (used for reconciliation).
-func (d *Device) SetState(state map[string]any, version int64) {
+// SetState replaces the component's state (used for reconciliation).
+func (d *Component) SetState(state map[string]any, version int64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.state = state
@@ -879,14 +879,14 @@ func (d *Device) SetState(state map[string]any, version int64) {
 }
 
 // ServeHTTP handles an incoming HTTP request by matching against routes.
-func (d *Device) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (d *Component) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.serveHTTP(w, r, nil)
 }
 
 // httpFace is the handler of one http listener, so the observation knows
 // which face a request reached.
 type httpFace struct {
-	d    *Device
+	d    *Component
 	face *faceObservation
 }
 
@@ -901,7 +901,7 @@ func httpOutcome(r *http.Request, rec *statusRecorder) Outcome {
 	return outcomeForStatus(rec.status)
 }
 
-func (d *Device) serveHTTP(w http.ResponseWriter, r *http.Request, face *faceObservation) {
+func (d *Component) serveHTTP(w http.ResponseWriter, r *http.Request, face *faceObservation) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, bodyCap: httpBodyCaptureCap}
 	// A request for the event stream is a request until it opens the
@@ -950,7 +950,7 @@ func (d *Device) serveHTTP(w http.ResponseWriter, r *http.Request, face *faceObs
 			respBody = cp
 		}
 		d.Logger(RequestLog{
-			DeviceID:    d.DeviceID,
+			ComponentID: d.ComponentID,
 			Hostname:    d.Hostname,
 			Protocol:    "http",
 			Port:        d.Port,
@@ -1014,9 +1014,9 @@ func (d *Device) serveHTTP(w http.ResponseWriter, r *http.Request, face *faceObs
 	// service check completes the TCP+TLS
 	// handshake and then sends `HEAD /` to confirm the server is
 	// alive, without this fallback every probe logged HEAD / 404.
-	// A real device's web admin would answer the root with a redirect
+	// A real component's web admin would answer the root with a redirect
 	// or splash page; we don't model that, so a bare 200 OK is the
-	// cheapest correct behavior. Only kicks in when the device
+	// cheapest correct behavior. Only kicks in when the component
 	// profile didn't define its own "/" route.
 	if r.URL.Path == "/" && (r.Method == http.MethodHead || r.Method == http.MethodGet) {
 		rec.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -1067,17 +1067,17 @@ func parseRequestContext(r *http.Request) requestContext {
 	return ctx
 }
 
-// StartHTTP starts the device's HTTP listener on its loopback IP. When
+// StartHTTP starts the component's HTTP listener on its loopback IP. When
 // tlsCert is non-nil the listener serves HTTPS; otherwise it serves
 // plain HTTP. Port 0 takes a free port from the kernel (HTTPAddrs reads it).
-func (d *Device) StartHTTP(port int, tlsCert *tls.Certificate) error {
+func (d *Component) StartHTTP(port int, tlsCert *tls.Certificate) error {
 	_, err := d.startHTTP(port, tlsCert)
 	return err
 }
 
-// startHTTPS binds one https listener under the device's https identity
+// startHTTPS binds one https listener under the component's https identity
 // (#902) and returns the address it bound.
-func (d *Device) startHTTPS(port int) (net.Addr, error) {
+func (d *Component) startHTTPS(port int) (net.Addr, error) {
 	cfg, err := d.httpsServerConfig(0)
 	if err != nil {
 		return nil, fmt.Errorf("https identity: %w", err)
@@ -1087,7 +1087,7 @@ func (d *Device) startHTTPS(port int) (net.Addr, error) {
 
 // startHTTP binds and serves one HTTP listener and returns the address it
 // bound; a certificate serves it behind TLS.
-func (d *Device) startHTTP(port int, tlsCert *tls.Certificate) (net.Addr, error) {
+func (d *Component) startHTTP(port int, tlsCert *tls.Certificate) (net.Addr, error) {
 	var cfg *tls.Config
 	if tlsCert != nil {
 		cfg = &tls.Config{Certificates: []tls.Certificate{*tlsCert}}
@@ -1097,7 +1097,7 @@ func (d *Device) startHTTP(port int, tlsCert *tls.Certificate) (net.Addr, error)
 
 // startHTTPWith binds and serves one HTTP listener, behind TLS when cfg is
 // set, and returns the address it bound.
-func (d *Device) startHTTPWith(port int, tlsCfg *tls.Config) (net.Addr, error) {
+func (d *Component) startHTTPWith(port int, tlsCfg *tls.Config) (net.Addr, error) {
 	addr := fmt.Sprintf("%s:%d", d.LoopbackIP.String(), port)
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -1109,7 +1109,7 @@ func (d *Device) startHTTPWith(port int, tlsCfg *tls.Config) (net.Addr, error) {
 	face := d.observe.face(strconv.Itoa(d.Port), obsHTTP)
 	srv := &http.Server{Handler: httpFace{d: d, face: face},
 		// The server's own complaints (a TLS port check that never shakes
-		// hands, a client gone mid-request) are routine for a device a
+		// hands, a client gone mid-request) are routine for a component a
 		// collector probes: debug, not a line per probe.
 		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
 		// Each connection reaches StateNew once and then exactly one of
@@ -1151,36 +1151,36 @@ func (d *Device) startHTTPWith(port int, tlsCfg *tls.Config) (net.Addr, error) {
 	return lis.Addr(), nil
 }
 
-// HTTPRequests counts the requests the device's http faces were sent.
+// HTTPRequests counts the requests the component's http faces were sent.
 // It reads the observation: every request plus every stream opened.
-func (d *Device) HTTPRequests() int64 {
+func (d *Component) HTTPRequests() int64 {
 	c := d.Observed("http")
 	return c.Received + c.StreamsOpened
 }
 
 // HTTPCredentialRefusals counts the refused requests that carried an
 // Authorization header.
-func (d *Device) HTTPCredentialRefusals() int64 { return d.httpCredentialRefusals.Load() }
+func (d *Component) HTTPCredentialRefusals() int64 { return d.httpCredentialRefusals.Load() }
 
-// HTTPRefusals counts the requests the device's http auth gate refused.
-func (d *Device) HTTPRefusals() int64 { return d.httpRefusals.Load() }
+// HTTPRefusals counts the requests the component's http auth gate refused.
+func (d *Component) HTTPRefusals() int64 { return d.httpRefusals.Load() }
 
-// HTTPAddrs returns the bound address of each HTTP listener the device is
+// HTTPAddrs returns the bound address of each HTTP listener the component is
 // serving, in start order.
-func (d *Device) HTTPAddrs() []net.Addr {
+func (d *Component) HTTPAddrs() []net.Addr {
 	d.httpMu.Lock()
 	defer d.httpMu.Unlock()
 	return append([]net.Addr(nil), d.httpAddrs...)
 }
 
-// StopHTTP closes every HTTP listener the device started and the
-// connections they hold, so a stopped device stops answering clients that
+// StopHTTP closes every HTTP listener the component started and the
+// connections they hold, so a stopped component stops answering clients that
 // kept a connection alive. Every port is released by the time it returns,
 // so a rebuild can bind the same address straight after (#946): the
 // server's Close only reaches listeners its serve goroutine has already
 // taken up, so the sockets are closed here directly and the serve
 // goroutines are awaited.
-func (d *Device) StopHTTP() {
+func (d *Component) StopHTTP() {
 	d.httpMu.Lock()
 	servers, listeners := d.httpServers, d.httpListeners
 	d.httpServers, d.httpListeners, d.httpAddrs = nil, nil, nil
@@ -1194,13 +1194,13 @@ func (d *Device) StopHTTP() {
 	d.httpServing.Wait()
 }
 
-// RunCommand looks up cmd against the device's registered commands and
+// RunCommand looks up cmd against the component's registered commands and
 // returns a CommandResult. ok=false means no matching command; callers
 // decide how to respond (SSH sends exit-status 127, telnet writes an
 // unknown-command banner). Exact match only. A command the family lists
 // answers with its Go handler, else the attached surfaces answer, and the
 // result carries the subscription verb a persistent session acts on.
-func (d *Device) RunCommand(cmd string) (result CommandResult, ok bool, err error) {
+func (d *Component) RunCommand(cmd string) (result CommandResult, ok bool, err error) {
 	cmd = strings.TrimSpace(cmd)
 	for _, ce := range d.commands {
 		if ce.Match == cmd {

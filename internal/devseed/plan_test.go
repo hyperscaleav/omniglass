@@ -705,7 +705,7 @@ func TestSeedPlanOnboardsEveryComponentUnderTheWorldsName(t *testing.T) {
 	want := 0
 	for _, w := range worlds {
 		for _, r := range w.Sites[0].Rooms {
-			want += len(r.Devices)
+			want += len(r.Components)
 		}
 		for _, svc := range w.Services {
 			if svc.Webhook || svc.Polled {
@@ -734,7 +734,7 @@ func TestSeedPlanOnboardsEveryComponentUnderTheWorldsName(t *testing.T) {
 			if c.name != d.Name {
 				t.Fatalf("the list names %s, the component is %s", d.Name, c.name)
 			}
-			place, ok := w.PlaceDevice(d.Name)
+			place, ok := w.PlaceComponent(d.Name)
 			if !ok {
 				// A webhook sender sits at its site, in no room: it is a service.
 				if c.room == s.Name && w.Covered(d.Name) != nil {

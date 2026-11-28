@@ -17,20 +17,20 @@ import (
 // id, singly at a meeting's start and end and all at once in a batched
 // report, each signed as the server checks it. A room id the account has not
 // seen joins it, which is how the lab hears an unbound room.
-func uccPlatform(t *testing.T) *Device {
+func uccPlatform(t *testing.T) *Component {
 	t.Helper()
 	e := shippedEngine(t)
-	if err := e.LoadDevices([]DeviceSnapshot{{DeviceID: "ucc-plat-1", Hostname: "ucc-plat-1", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{{ComponentID: "ucc-plat-1", Hostname: "ucc-plat-1", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
 		t.Fatalf("load device: %v", err)
 	}
-	devs := e.Devices()
+	devs := e.Components()
 	if len(devs) != 1 {
 		t.Fatalf("engine built %d devices from the ucc-platform profile, want one", len(devs))
 	}
 	return devs[0]
 }
 
-func uccCall(t *testing.T, d *Device, method, path, body string) []byte {
+func uccCall(t *testing.T, d *Component, method, path, body string) []byte {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
@@ -53,7 +53,7 @@ type uccRooms struct {
 	}
 }
 
-func readRooms(t *testing.T, d *Device) map[string]string {
+func readRooms(t *testing.T, d *Component) map[string]string {
 	t.Helper()
 	var r uccRooms
 	if err := json.Unmarshal(uccCall(t, d, http.MethodGet, "/api/rooms", ""), &r); err != nil {

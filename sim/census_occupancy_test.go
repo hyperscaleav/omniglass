@@ -9,21 +9,21 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/calendar/caltest"
 )
 
-// censusDevice is the shipped tessellate-census-c1 in a room, its clock pinned
+// censusComponent is the shipped tessellate-census-c1 in a room, its clock pinned
 // and the lab calendar of the seed on its engine (#2766): the profile's own
 // occupancy behavior, exactly as authored.
-func censusDevice(t *testing.T, seed int64, room calendar.Room, at *time.Time) (*Device, *calendar.Calendar, *Engine) {
+func censusComponent(t *testing.T, seed int64, room calendar.Room, at *time.Time) (*Component, *calendar.Calendar, *Engine) {
 	t.Helper()
 	e := shippedEngine(t)
 	k := calTestKnobs()
 	cal := calendar.New(seed, func(calendar.Room) (calendar.Knobs, bool) { return k, true })
 	e.SetCalendar(cal)
-	snap := DeviceSnapshot{DeviceID: "census-" + room.Room, Hostname: "census-" + room.Room, LoopbackIP: "127.0.0.1",
+	snap := ComponentSnapshot{ComponentID: "census-" + room.Room, Hostname: "census-" + room.Room, LoopbackIP: "127.0.0.1",
 		ProfileName: "tessellate-census-c1", Version: 1, SiteCode: room.Site, Building: room.Building, Room: room.Room}
-	if err := e.LoadDevices([]DeviceSnapshot{snap}); err != nil {
+	if err := e.LoadComponents([]ComponentSnapshot{snap}); err != nil {
 		t.Fatal(err)
 	}
-	d := e.Devices()[0]
+	d := e.Components()[0]
 	d.SetClock(pinned(at))
 	return d, cal, e
 }
@@ -36,7 +36,7 @@ func censusDevice(t *testing.T, seed int64, room calendar.Room, at *time.Time) (
 func TestCensusOccupancyFollowsTheLabCalendar(t *testing.T) {
 	room := calendar.Room{Site: "hq", Building: "tower", Room: "r101"}
 	at := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
-	d, cal, _ := censusDevice(t, 7, room, &at)
+	d, cal, _ := censusComponent(t, 7, room, &at)
 	const name = "occupancy_drift"
 
 	var outside, noShow, held, walkIn, steppedOut, full int
@@ -107,7 +107,7 @@ func TestCensusOccupancyFollowsTheLabCalendar(t *testing.T) {
 // consistent with it.
 func TestCensusOccupancyWalksWithoutACalendar(t *testing.T) {
 	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	d, _, e := censusDevice(t, 7, calendar.Room{Site: "hq", Building: "tower", Room: "r101"}, &at)
+	d, _, e := censusComponent(t, 7, calendar.Room{Site: "hq", Building: "tower", Room: "r101"}, &at)
 	e.SetCalendar(nil)
 	valid := map[string]bool{"increased": true, "decreased": true, "steady": true}
 	seen := map[int64]bool{}

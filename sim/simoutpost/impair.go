@@ -15,7 +15,7 @@ type applier interface {
 }
 
 // impairer keeps the network matching what the arbiter resolved: on every
-// settle it plans the served devices with their requested impairments and applies
+// settle it plans the served components with their requested impairments and applies
 // the plan when it changed (and after a failed apply). Without NET_ADMIN it
 // applies nothing and says why.
 type impairer struct {
@@ -34,17 +34,17 @@ func newImpairer(ap applier, netAdmin bool) *impairer {
 	return m
 }
 
-// Reconcile takes the served devices (component id to address) and the
+// Reconcile takes the served components (component id to address) and the
 // impairments the arbiter resolved, by component id. The arbiter (sim.Arbiter,
 // #2799) is its only caller: it is the sim.NetSink.
 func (m *impairer) Reconcile(served map[string]netip.Addr, wants map[string]impair.Impairment) {
 	if !m.netAdmin {
 		return
 	}
-	devs := make([]impair.Device, 0, len(served))
+	devs := make([]impair.Component, 0, len(served))
 	var impaired []string
 	for id, addr := range served {
-		d := impair.Device{Addr: addr}
+		d := impair.Component{Addr: addr}
 		if w, ok := wants[id]; ok {
 			d.Impairment = w
 			if w.Unplugged || d.Impairment.Shaped() {

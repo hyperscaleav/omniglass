@@ -37,7 +37,7 @@ func roomRecord(id string, room map[string]any) string {
 // in-meeting or offline; its meeting is always present, empty when there is none, and
 // its booking is the booked slot that holds it now, which a no-show leaves in place
 // while the room reads available.
-func roomsRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
+func roomsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	rooms, _ := d.Read(pathRooms).(map[string]any)
 	ids := make([]string, 0, len(rooms))
 	for id := range rooms {
@@ -52,7 +52,7 @@ func roomsRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.PagedDocument("rooms", records, 1, next)}
 }
 
-// listed is a device the account lists: its record and the id it is paged by.
+// listed is a component the account lists: its record and the id it is paged by.
 type listed struct {
 	id, name, room, kind, status, firmware string
 	lastSeen                               int64
@@ -63,11 +63,11 @@ func (l listed) record() string {
 		quote(l.id), quote(l.name), quote(l.room), quote(l.kind), quote(l.status), quote(l.firmware), l.lastSeen)
 }
 
-// devices is every device on the account in id order: the devices of the rooms the
+// components is every component on the account in id order: the components of the rooms the
 // world covers (online and seen now, or offline and seen since the arbiter had them
 // unplugged) and the ones the platform holds that no room places (as it holds them,
 // seen now when it holds none).
-func devices(d spec.Device) []listed {
+func components(d spec.Component) []listed {
 	now := d.Now().Unix()
 	var out []listed
 	known := map[string]bool{}
@@ -79,7 +79,7 @@ func devices(d spec.Device) []listed {
 		}
 		out = append(out, item)
 	}
-	held, _ := d.Read(pathDevices).(map[string]any)
+	held, _ := d.Read(pathComponents).(map[string]any)
 	for id, v := range held {
 		if known[id] {
 			continue
@@ -96,9 +96,9 @@ func devices(d spec.Device) []listed {
 	return out
 }
 
-// devicesRoute lists the account's devices, token-paged like its rooms, in id order.
-func devicesRoute(d spec.Device, r spec.HTTPRequest) spec.HTTPResponse {
-	all := devices(d)
+// componentsRoute lists the account's components, token-paged like its rooms, in id order.
+func componentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
+	all := components(d)
 	ids := make([]string, len(all))
 	byID := map[string]listed{}
 	for i, l := range all {

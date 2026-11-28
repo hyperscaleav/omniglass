@@ -24,7 +24,7 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 		if !ok || res.Definition.ID() != Name {
 			t.Fatalf("%s resolves to %+v, want the %s family", r.Product, res.Definition, Name)
 		}
-		if res.Identity.Model != r.Model || res.Identity.DeviceType != "touchpanel" || res.Identity.Summary != r.Summary() {
+		if res.Identity.Model != r.Model || res.Identity.ComponentType != "touchpanel" || res.Identity.Summary != r.Summary() {
 			t.Errorf("%s: identity = %+v", r.Product, res.Identity)
 		}
 		f := spectest.NewFake(Spec(), r.Product)
@@ -105,15 +105,15 @@ func TestTheStatusDocumentCarriesThePanelAndNotTheRoom(t *testing.T) {
 	_ = f.Write(pathScene, "vc")
 	body := statusRoute(f, spec.HTTPRequest{}).Body.([]byte)
 	var doc struct {
-		Device struct{ Model, Serial, Firmware string }
-		Panel  struct {
+		Component struct{ Model, Serial, Firmware string } `json:"device"`
+		Panel     struct {
 			Brightness float64
 			Occupancy  bool
 			Awake      bool
 			Page       string
 		}
 	}
-	if err := json.Unmarshal(body, &doc); err != nil || doc.Device.Model != "Panel 7" || doc.Panel.Brightness != 85 || doc.Panel.Page != "idle" {
+	if err := json.Unmarshal(body, &doc); err != nil || doc.Component.Model != "Panel 7" || doc.Panel.Brightness != 85 || doc.Panel.Page != "idle" {
 		t.Fatalf("status = %s (%v)", body, err)
 	}
 	if strings.Contains(string(body), "vc") || strings.Contains(string(body), "scene") {
@@ -146,9 +146,9 @@ func TestTheConfigVersionIsOnlyInTheDashboardAsABlob(t *testing.T) {
 	}
 }
 
-// The dashboard is html/template: what a device says of itself is escaped, and
-// the script and the markup comment are the page's own, never device data.
-func TestDashboardEscapesWhatTheDeviceSays(t *testing.T) {
+// The dashboard is html/template: what a component says of itself is escaped, and
+// the script and the markup comment are the page's own, never component data.
+func TestDashboardEscapesWhatTheComponentSays(t *testing.T) {
 	f := spectest.NewFake(Spec(), "newtron-panel-7")
 	f.Host = `<b>x</b>&"`
 	_ = f.Write(pathScene, `"><script>`)
@@ -252,5 +252,24 @@ func TestThePanelFollowsItsMeeting(t *testing.T) {
 		if awake, page := step(tc.room); awake != tc.awake || page != tc.page {
 			t.Errorf("%s: awake %v page %q, want %v and %q", tc.name, awake, page, tc.awake, tc.page)
 		}
+	}
+}
+
+// The rename of the simulator's own words to component moved no wire key: the
+// status document still names the identity block "device", as the real panel
+// does (#2860).
+func TestTheStatusDocumentKeepsItsWireKeys(t *testing.T) {
+	f := spectest.NewFake(Spec(), "newtron-panel-7")
+	var doc map[string]map[string]any
+	if err := json.Unmarshal(statusRoute(f, spec.HTTPRequest{}).Body.([]byte), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"device", "panel"} {
+		if _, ok := doc[key]; !ok {
+			t.Errorf("the status document lost its %q key: %v", key, doc)
+		}
+	}
+	if _, ok := doc["component"]; ok {
+		t.Error("the status document grew a component key; the product's wire says device")
 	}
 }

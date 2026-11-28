@@ -31,7 +31,7 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 		if r.Product != fmt.Sprintf("boreal-edge-%d", r.Diagonal) {
 			t.Errorf("%s: the product is not named for its %d-inch diagonal", r.Product, r.Diagonal)
 		}
-		if res.Identity.Model != fmt.Sprintf("Edge %d", r.Diagonal) || res.Identity.Manufacturer != "Boreal" || res.Identity.DeviceType != "display" {
+		if res.Identity.Model != fmt.Sprintf("Edge %d", r.Diagonal) || res.Identity.Manufacturer != "Boreal" || res.Identity.ComponentType != "display" {
 			t.Errorf("%s: identity = %+v", r.Product, res.Identity)
 		}
 		if !strings.Contains(res.Identity.Summary, fmt.Sprintf("%d-inch", r.Diagonal)) {
@@ -47,7 +47,7 @@ func TestEveryRowIsAProductThatReportsItself(t *testing.T) {
 }
 
 // A 98-inch reports itself as one: in its status document, its dashboard's
-// title, bar and device card, and the SNMP sysDescr, never as another size.
+// title, bar and component card, and the SNMP sysDescr, never as another size.
 func TestEverySizeReportsItsOwnModelEverywhere(t *testing.T) {
 	for _, r := range Rows {
 		t.Run(r.Product, func(t *testing.T) {
@@ -56,8 +56,8 @@ func TestEverySizeReportsItsOwnModelEverywhere(t *testing.T) {
 
 			var status statusDoc
 			res := statusRoute(f, spec.HTTPRequest{})
-			if err := json.Unmarshal(res.Body.([]byte), &status); err != nil || status.Device.Model != want {
-				t.Errorf("status model = %q (%v), want %q", status.Device.Model, err, want)
+			if err := json.Unmarshal(res.Body.([]byte), &status); err != nil || status.Component.Model != want {
+				t.Errorf("status model = %q (%v), want %q", status.Component.Model, err, want)
 			}
 
 			page := string(dashboardRoute(f, spec.HTTPRequest{}).Body.([]byte))
@@ -85,9 +85,9 @@ func TestEverySizeReportsItsOwnModelEverywhere(t *testing.T) {
 	}
 }
 
-// The dashboard is html/template: what a device says of itself is escaped, and
-// the script is the page's own, never device data.
-func TestDashboardEscapesWhatTheDeviceSays(t *testing.T) {
+// The dashboard is html/template: what a component says of itself is escaped, and
+// the script is the page's own, never component data.
+func TestDashboardEscapesWhatTheComponentSays(t *testing.T) {
 	f := spectest.NewFake(Spec(), "boreal-edge-55")
 	f.Host = `<b>x</b>&"`
 	page := string(dashboardRoute(f, spec.HTTPRequest{}).Body.([]byte))
@@ -101,7 +101,7 @@ func TestDashboardEscapesWhatTheDeviceSays(t *testing.T) {
 
 // The dashboard follows the state: asleep, muted and on another input it shows
 // each.
-func TestDashboardShowsTheDevicesState(t *testing.T) {
+func TestDashboardShowsTheComponentsState(t *testing.T) {
 	f := spectest.NewFake(Spec(), "boreal-edge-75")
 	rest := string(dashboardRoute(f, spec.HTTPRequest{}).Body.([]byte))
 	if !strings.Contains(rest, `<span class="pill on">on</span>`) || !strings.Contains(rest, `<option value="hdmi1" selected>`) || !strings.Contains(rest, "Mute audio") {
