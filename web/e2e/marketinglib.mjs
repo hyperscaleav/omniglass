@@ -640,13 +640,15 @@ export function lapseSpeed(real, lapse) {
 }
 
 /**
- * The size a loop renders at: the viewport at RENDER_SCALE. The camera works
- * in viewport pixels; the render scales the whole stage up to this.
+ * The size a loop renders at, the viewport at RENDER_SCALE, and the scale the
+ * scene applies to reach it. The camera works in viewport pixels and the scene
+ * scales its whole stage by `scale`, so the two travel together: a size without
+ * its scale renders the capture in a corner, a scale without its size crops it.
  * @param {Viewport} vp
- * @returns {Viewport}
+ * @returns {Viewport & { scale: number }}
  */
 export function renderSize(vp) {
-  return { width: vp.width * RENDER_SCALE, height: vp.height * RENDER_SCALE };
+  return { width: vp.width * RENDER_SCALE, height: vp.height * RENDER_SCALE, scale: RENDER_SCALE };
 }
 
 /**

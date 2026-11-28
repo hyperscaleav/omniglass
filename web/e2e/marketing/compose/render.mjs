@@ -12,7 +12,7 @@
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAMERA, RENDER_SCALE, cameraTrack, lapseBadges, renderSize } from '../../marketinglib.mjs';
+import { CAMERA, cameraTrack, lapseBadges, renderSize } from '../../marketinglib.mjs';
 
 // Revideo reports usage to its maintainers unless told not to; a capture run
 // sends nothing anywhere.
@@ -50,7 +50,7 @@ const made = `${process.pid}-${basename(out)}`;
 mkdirSync('out', { recursive: true });
 const file = await renderVideo({
   projectFile: './src/project.tsx',
-  variables: { src: `/${staged}`, width: viewport.width, height: viewport.height, duration, moves, badges, dim: CAMERA.dim, scale: RENDER_SCALE },
+  variables: { src: `/${staged}`, width: viewport.width, height: viewport.height, duration, moves, badges, dim: CAMERA.dim, scale: size.scale },
   settings: {
     outFile: /** @type {`${string}.mp4`} */ (made),
     outDir: './out',

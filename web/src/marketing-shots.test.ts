@@ -817,7 +817,14 @@ describe("a loop's own maximum", () => {
 
 describe("the size a loop renders at (#2868)", () => {
   it("is twice the viewport, the pixels the frames were taken at, so a retina desktop sees no upscale", () => {
-    expect(renderSize({ width: 1440, height: 900 })).toEqual({ width: 2880, height: 1800 });
+    expect(renderSize({ width: 1440, height: 900 })).toEqual({ width: 2880, height: 1800, scale: 2 });
+  });
+
+  it("carries the scale the scene applies, so the stage fills the render exactly", () => {
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+      const r = renderSize(vp);
+      expect([r.width / r.scale, r.height / r.scale]).toEqual([vp.width, vp.height]);
+    }
   });
 
   it("budgets about 2 Mbps for that size: 4 MB a 15 second loop", () => {
