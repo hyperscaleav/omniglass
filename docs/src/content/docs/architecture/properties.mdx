@@ -81,6 +81,39 @@ A driver's extract spec names the instance with a `name[instance]` suffix
 name, and the instance rides into the column, one series per port.
 :::
 
+:::design[The instance names the row and its observer is its source (ADR-2877), tracked in #2877]
+The stamping above changes to the split the original design had
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+`instance` says which value of the key a row is (a port, an outlet, a channel, a static suffix, or
+empty for the owner's own value), and an observed value's observer is named in `source` on every lane:
+the endpoint whose task collected it, `<conduit component>/<endpoint>` for a fanned value. The
+property lane keys an observed series on `source` as the metric lane already does, so two observers of
+one row stay two perspectives that never overwrite each other. A plain driver value lands at the empty
+instance, and a one-time backfill moves today's endpoint-named series there with the endpoint in
+`source`; a probe key keeps its endpoint as its instance, since its value is about the endpoint.
+
+**A table row's instance is its declared name**: a column of the same row the driver declares
+(`ifName` on IF-MIB), else the row index. Two rows sharing a name in one read land as
+`<name>#<index>` with a fault. A read is capped at 10,000 rows by default (100,000 at most) and an
+owner at 4,096 instances per key; either cap reached is a fault that names it, never a silent
+truncation.
+
+**A table instance is live, missing, or ended:**
+
+- **Live** while complete reads of its table see it. Owner-level reads, reconciliation and settlement
+  count live instances only.
+- **Missing since T** after one complete read without it, last observed at the read before. Its own
+  series stays readable. A failed, faulted or capped read changes no instance; it marks the table stale.
+- **Ended** when its table's expiry passes (7 days after last observed by default), when an operator
+  ends it early (audited), or when its endpoint or table goes away. Retention then drops its series.
+
+A row that returns, missing or ended, resumes its series under the same instance. A static instance
+(`name[instance]`) is live while its driver's spec emits it and is never missing. A current-value read
+gives each instance its `presence`, `last_observed_at` and `missing_since`, with `missing_count`
+beside `instance_count`, and the console shows a key with several instances as a table, missing rows
+dimmed with when they end.
+:::
+
 ### The has-a-value-now razor (sample vs event)
 
 A sample records a value; an event records an occurrence. "Input is 1" is a value, so a property.

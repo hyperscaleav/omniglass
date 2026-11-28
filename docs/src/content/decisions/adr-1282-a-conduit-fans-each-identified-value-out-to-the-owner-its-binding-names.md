@@ -53,6 +53,10 @@ refs: [1282, 456, 1024, 510, 422, 161]
      [fusion](/architecture/properties/#fusion) tells perspectives apart. The cost is stated: an
      owner-level property fed by two conduits is one transition-only series, so a flip between their
      values writes a row each time, revisited if a consumer needs a series per conduit.
+     **Amended (#2877, design, not built):** the `source` stamp becomes the general rule for every
+     observed value, not this lane's exception, and the property lane keys an observed series on
+     `source`, so two conduits feeding one key on one owner are two series rather than one that
+     flips ([ADR-2877](#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
   7. **Unmatched values are kept** (decision 5). An identity the conduit has no binding for lands on
      no owner and is upserted into `unbound_identity` (one row per conduit, key and value: a count,
      first and last heard, the keys it carried, held by their types' uuids and read by

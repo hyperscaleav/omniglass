@@ -23,7 +23,11 @@ refs: [456, 430, 1020]
      conduit fans out to another owner is observed at the empty instance, its observer named in
      `source` as `<conduit component>/<endpoint>`, since the conduit's endpoint is no endpoint of
      that owner and would read as a retired observer
-     ([ADR-1282](#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)). *Declared*: the operator. Every
+     ([ADR-1282](#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)).
+     **Amended (#2877, design, not built):** an observed value's observer moves out of `instance`
+     into `source` on every lane, the instance naming the row (a port, an outlet) and a plain driver
+     value landing at the empty instance by a one-time backfill
+     ([ADR-2877](#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)). *Declared*: the operator. Every
      shipped route (a component's, a system's and a location's properties) declares owner-level,
      the empty instance, and a per-instance declaration waits for a surface that addresses
      instances; the one declared row already written under an endpoint is a key pin
@@ -46,6 +50,11 @@ refs: [456, 430, 1020]
      that still exists but whose driver's current spec no longer emits the key (#1217), and a native
      probe key stays live on its own endpoint. When driver-named instances land (#430), the liveness rule must cover them too, since
      an instance naming no transport would then no longer mean a series no lane writes.
+     **Amended (#2877, design, not built):** an observed series is live when its `source` names an
+     endpoint the owner still has whose driver still emits the key, and a table row's instance when
+     complete reads of its table still see it; one missing from a complete read is missing, and it
+     ends after its table's expiry, by an audited operator end, or with its endpoint or table
+     ([ADR-2877](#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
   4. **Reconciliation** (want, told, is): `is` resolves across every observed instance,
      worst-case. Drift is any observed instance disagreeing with want; `is` is then the newest
      disagreeing value, else the newest agreeing one, and the read names the instance it came from
