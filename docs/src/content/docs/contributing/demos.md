@@ -486,7 +486,8 @@ omnibot's answer that cannot be told faster without faking it, or the page's tea
 loop allowed past 15 seconds earns that rate for its length, so a 60 second one may weigh 16 MB), with a
 WebP poster. A loop renders at twice its viewport (2880x1800 for the usual 1440x900), the pixels its
 frames were taken at, so a retina desktop showing it at the page's width sees no upscale, and its budget
-is about 2 Mbps at that size (#2868); the recorder re-encodes a loop smaller until it fits, and a loop
+is about 2 Mbps at that size (#2868). A loop whose frames come back at any other size (a capture at
+CSS pixels, which every zoom would stretch) fails the run, naming the size it got (#2876). The recorder re-encodes a loop smaller until it fits, and a loop
 that cannot fit, or is too short or too long, fails the run naming the shot and the limit. A step may
 not `press: Escape`: it swaps the view with no pointer on screen to show why, so the shot clicks the
 drawer's Back or Close button instead, and the camera follows the pointer there.

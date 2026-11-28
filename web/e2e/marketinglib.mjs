@@ -652,6 +652,42 @@ export function renderSize(vp) {
 }
 
 /**
+ * A JPEG's size, from its start-of-frame header (baseline or progressive), or
+ * null when the bytes are not a JPEG.
+ * @param {Uint8Array} b
+ * @returns {Viewport | null}
+ */
+export function jpegSize(b) {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let i = 2; i + 9 < b.length; ) {
+    if (b[i] !== 0xff) return null;
+    const marker = b[i + 1];
+    const len = (b[i + 2] << 8) | b[i + 3];
+    if (marker === 0xc0 || marker === 0xc2) return { width: (b[i + 7] << 8) | b[i + 8], height: (b[i + 5] << 8) | b[i + 6] };
+    i += 2 + len;
+  }
+  return null;
+}
+
+/**
+ * Why a loop's frames are not fit to render, or null. They must be at the
+ * render's size: a frame taken at CSS pixels (a capture session without the
+ * page's scale, #2876) scaled up to it reads soft, and every zoom stretches
+ * it further.
+ * @param {string} id
+ * @param {Uint8Array} first the loop's first frame
+ * @param {Viewport} vp
+ * @returns {string | null}
+ */
+export function frameSizeProblem(id, first, vp) {
+  const got = jpegSize(first);
+  if (!got) return `shot ${id}: its first frame is not a JPEG`;
+  const want = renderSize(vp);
+  if (got.width === want.width && got.height === want.height) return null;
+  return `shot ${id}: its frames were captured at ${got.width}x${got.height}, not the ${want.width}x${want.height} it renders at`;
+}
+
+/**
  * The byte budget of a loop allowed `maxSeconds`: LOOP_MAX_BYTES up to 15
  * seconds, the same rate beyond, so a 60 second teaser may weigh 16 MB.
  * @param {number} maxSeconds
