@@ -112,6 +112,13 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the rule an operator's own type comes to shadow: %v", err)
 	}
+	// A criterion that does not lower (a short form on a non-string value)
+	// is left as it is, never replaced by {"expr": null}.
+	odd, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "pump-odd",
+		SampleKey: "outlet-4-state", Fire: rules.Criteria{Expr: `value == "off"`}, Severity: "high"}, all)
+	if err != nil {
+		t.Fatalf("create the rule whose criterion will not lower: %v", err)
+	}
 	other, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "hot",
 		SampleKey: "temperature", Fire: rules.Criteria{Expr: `value > 50`}, Severity: "high"}, all)
 	if err != nil {
@@ -119,6 +126,7 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	}
 	d.rollBack(t)
 	conn := d.conn
+	mustExec(t, conn, `update event_rule set fire_criteria = '{"op": "eq", "value": 1}'::jsonb where id = $1::uuid`, odd.ID)
 	at := func(h int) time.Time { return time.Date(2026, 11, 28, h, 0, 0, 0, time.UTC) }
 	prop := func(key, instance, provenance, source, value string, ts time.Time) {
 		t.Helper()
@@ -185,11 +193,12 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	}
 	// The rules read outlet-state at their outlet's instance.
 	ruleSQL := `select name || ' ' || sample_key || ' ' || coalesce(fire_criteria->>'expr', fire_criteria::text) || ' | ' ||
-		coalesce(clear_criteria->>'expr', '') || ' v' || version from event_rule where name in ('amp-off', 'video-off', 'dsp-off', 'hot')`
+		coalesce(clear_criteria->>'expr', '') || ' v' || version from event_rule where name in ('amp-off', 'video-off', 'dsp-off', 'hot', 'pump-odd')`
 	if got, want := sortedCopy(snapshotRows(t, conn, ruleSQL, true)), []string{
 		`amp-off outlet-state instance == "3" && (value == "off") | instance == "3" && (value == "on") v` + itoa(int64(exprRule.Version+1)),
 		`dsp-off outlet-2-state value == "off" |  v` + itoa(int64(shadowed.Version)),
 		`hot temperature value > 50 |  v` + itoa(int64(other.Version)),
+		`pump-odd outlet-state {"op": "eq", "value": 1} |  v` + itoa(int64(odd.Version+1)),
 		`video-off outlet-state instance == "1" && (value == "off") |  v` + itoa(int64(shortRule.Version+1)),
 	}; !slices.Equal(got, want) {
 		t.Errorf("rules after the backfill:\n got %v\nwant %v", got, want)

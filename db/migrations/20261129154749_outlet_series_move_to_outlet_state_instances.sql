@@ -92,9 +92,10 @@ $$;
 
 UPDATE public.event_rule r SET
   sample_key = 'outlet-state',
-  fire_criteria = coalesce(jsonb_build_object('expr', 'instance == "' || m.instance || '" && (' || pg_temp.og_outlet_expr(r.fire_criteria) || ')'), r.fire_criteria),
-  clear_criteria = CASE WHEN r.clear_criteria IS NULL THEN NULL
-    ELSE coalesce(jsonb_build_object('expr', 'instance == "' || m.instance || '" && (' || pg_temp.og_outlet_expr(r.clear_criteria) || ')'), r.clear_criteria) END,
+  fire_criteria = CASE WHEN pg_temp.og_outlet_expr(r.fire_criteria) IS NULL THEN r.fire_criteria
+    ELSE jsonb_build_object('expr', 'instance == "' || m.instance || '" && (' || pg_temp.og_outlet_expr(r.fire_criteria) || ')') END,
+  clear_criteria = CASE WHEN r.clear_criteria IS NULL OR pg_temp.og_outlet_expr(r.clear_criteria) IS NULL THEN r.clear_criteria
+    ELSE jsonb_build_object('expr', 'instance == "' || m.instance || '" && (' || pg_temp.og_outlet_expr(r.clear_criteria) || ')') END,
   version = r.version + 1
 FROM og_outlet_rule m WHERE r.id = m.id;
 
