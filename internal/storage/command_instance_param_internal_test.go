@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A command type that acts on one instance names the param that carries it
@@ -84,5 +85,29 @@ func TestInstanceFromParams(t *testing.T) {
 				t.Fatalf("instance = %q (%v), want %q", got, err, tc.want)
 			}
 		})
+	}
+}
+
+// A named instance is judged on its newest live observation from any
+// observer, none when it has none; an absent instance's reason clause names
+// it and when, in UTC, and a present one adds nothing.
+func TestNewestAtAndAbsentInstanceWords(t *testing.T) {
+	t.Parallel()
+	vals := []CurrentValue{{Instance: "2", Source: "snmp"}, {Instance: "3", Source: "push"}, {Instance: "3", Source: "snmp"}}
+	if got := newestAt("3", vals); got == nil || got.Source != "push" {
+		t.Fatalf("newestAt 3 = %+v, want the newest, from push", got)
+	}
+	if got := newestAt("4", vals); got != nil {
+		t.Fatalf("newestAt 4 = %+v, want none", got)
+	}
+	at := time.Date(2026, 11, 29, 14, 2, 30, 0, time.FixedZone("MST", -7*3600))
+	if got := absentInstanceWords("3", instanceAbsentMissing, at); got != "instance 3 missing since 2026-11-29 21:02 UTC, so its last reading does not count" {
+		t.Fatalf("missing words = %q", got)
+	}
+	if got := absentInstanceWords("3", instanceAbsentEnded, at); !strings.HasPrefix(got, "instance 3 ended at 2026-11-29 21:02 UTC") {
+		t.Fatalf("ended words = %q", got)
+	}
+	if got := absentInstanceWords("3", "", at); got != "" {
+		t.Fatalf("present words = %q, want none", got)
 	}
 }

@@ -232,6 +232,18 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			if o, err = p.observationOutcome(ctx, q, ct, pc.id, verdict, intended, observed); err != nil {
 				return err
 			}
+			// A named instance with no live reading may be one a complete
+			// read no longer sees: its stale reading did not count, so the
+			// reason says so (the architect's ruling of 2026-11-29, #2890).
+			if instance, source := observerSeries(pc.instance); o.status == "timed-out" && instance != "" && source == "" {
+				state, at, err := instanceAbsence(ctx, q, ownerKind, arc, instance)
+				if err != nil {
+					return err
+				}
+				if words := absentInstanceWords(instance, state, at); words != "" {
+					o.reason = words + "; " + o.reason
+				}
+			}
 		}
 		if err := recordOutcome(ctx, q, pc.id, o, now); err != nil {
 			return err
@@ -264,7 +276,11 @@ type observationReads struct {
 // judgedObservation is the observation a command is judged against
 // (ADR-0456). A command with a series (commandSeriesSQL: its own instance,
 // or the endpoint it was dispatched over) reads that series alone and never
-// another. One with none is an owner-level intent: it reads every observed
+// another. A named instance counts only while it is live (ADR-2877 point 6,
+// the architect's ruling of 2026-11-29 on #2890): its newest live reading,
+// from whichever observer, read through the one liveness test the
+// owner-level reads apply, so a table row a complete read no longer sees
+// (missing) or one that ended settles nothing on its last reading. One with none is an owner-level intent: it reads every observed
 // instance of its target and is judged on the one that agrees, else the
 // newest (agreeingValue).
 func (p *PG) judgedObservation(ctx context.Context, q querier, ct *CommandType, ownerKind, arc, series string, intended *CurrentValue, reads *observationReads) (*CurrentValue, error) {
@@ -272,21 +288,97 @@ func (p *PG) judgedObservation(ctx context.Context, q querier, ct *CommandType, 
 		if observed, seen := reads.on[series]; seen {
 			return observed, nil
 		}
-		observed, err := p.latestTargetValue(ctx, q, ct, ownerKind, arc, series, "observed")
-		if err != nil {
-			return nil, err
+		var observed *CurrentValue
+		if instance, source := observerSeries(series); source == "" {
+			if err := reads.readLive(ctx, p, q, ct, ownerKind, arc); err != nil {
+				return nil, err
+			}
+			observed = newestAt(instance, reads.every)
+		} else {
+			var err error
+			if observed, err = p.latestTargetValue(ctx, q, ct, ownerKind, arc, series, "observed"); err != nil {
+				return nil, err
+			}
 		}
 		reads.on[series] = observed
 		return observed, nil
 	}
-	if !reads.readEvery {
-		every, err := p.latestObservedTargetValues(ctx, q, ct, ownerKind, arc)
-		if err != nil {
-			return nil, err
-		}
-		reads.every, reads.readEvery = every, true
+	if err := reads.readLive(ctx, p, q, ct, ownerKind, arc); err != nil {
+		return nil, err
 	}
 	return agreeingValue(intended, reads.every), nil
+}
+
+// readLive reads every live instance's current observation of the target
+// once per settle-check (latestObservedTargetValues).
+func (r *observationReads) readLive(ctx context.Context, p *PG, q querier, ct *CommandType, ownerKind, arc string) error {
+	if r.readEvery {
+		return nil
+	}
+	every, err := p.latestObservedTargetValues(ctx, q, ct, ownerKind, arc)
+	if err != nil {
+		return err
+	}
+	r.every, r.readEvery = every, true
+	return nil
+}
+
+// newestAt is the newest live observation at one instance, from whichever
+// observer; values is newest first, as latestObservedTargetValues returns
+// it. Nil when the instance has no live observation. Pure.
+func newestAt(instance string, values []CurrentValue) *CurrentValue {
+	for i := range values {
+		if values[i].Instance == instance {
+			return &values[i]
+		}
+	}
+	return nil
+}
+
+// The states a named instance with no live row can be in (instanceAbsence).
+const (
+	instanceAbsentMissing = "missing"
+	instanceAbsentEnded   = "ended"
+)
+
+// instanceAbsence is whether a component's instance is a table row no
+// complete read sees now: missing since when (instanceHeldSinceSQL, the one
+// test the alarm hold applies), else ended at when, every row of it on the
+// component's endpoints having ended. Empty for an instance with a live row,
+// or one no table reads (a static or a pushed instance). Only a component
+// has endpoints, so any other owner's instance is never absent.
+func instanceAbsence(ctx context.Context, q querier, ownerKind, arc, instance string) (string, time.Time, error) {
+	if ownerKind != "component" {
+		return "", time.Time{}, nil
+	}
+	var missing, ended *time.Time
+	if err := q.QueryRow(ctx, `select `+instanceHeldSinceSQL("$1::uuid", "$2")+`,
+		(select max(ti.ended_at) from endpoint e join table_instance ti on ti.endpoint_id = e.id
+			where e.component = $1::uuid and ti.instance = $2 having bool_and(ti.ended_at is not null))`,
+		arc, instance).Scan(&missing, &ended); err != nil {
+		return "", time.Time{}, fmt.Errorf("storage: is instance %s missing: %w", instance, err)
+	}
+	switch {
+	case missing != nil:
+		return instanceAbsentMissing, missing.UTC(), nil
+	case ended != nil:
+		return instanceAbsentEnded, ended.UTC(), nil
+	}
+	return "", time.Time{}, nil
+}
+
+// absentInstanceWords is the clause a settlement reason gains for a command
+// on an absent instance (instanceAbsence), in the alarm hold's spelling of
+// the time; empty for a present one. Pure.
+func absentInstanceWords(instance, state string, at time.Time) string {
+	when := at.UTC().Format("2006-01-02 15:04") + " UTC"
+	switch state {
+	case instanceAbsentMissing:
+		return fmt.Sprintf("instance %s missing since %s, so its last reading does not count", instance, when)
+	case instanceAbsentEnded:
+		return fmt.Sprintf("instance %s ended at %s, so its last reading does not count", instance, when)
+	}
+	return ""
 }
 
 // observerSeries splits a series commandSeriesSQL names into the instance
