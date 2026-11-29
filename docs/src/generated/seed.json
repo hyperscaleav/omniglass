@@ -466,7 +466,7 @@
    "name": "link-state",
    "data_type": "string",
    "label": "Link State",
-   "description": "Whether the link between a signal device and its far end (an extender's cable run to its transmitter) is up or down, as the device reports it."
+   "description": "Whether a link is up or down, as the component at its end reports it: a signal device's link to its far end (an extender's cable run to its transmitter), or a network switch's port, one instance per port named by its ifName."
   },
   {
    "name": "playback-state",
@@ -1356,6 +1356,27 @@
    "precision": 2,
    "label": "Current",
    "description": "The total current a component reports drawing, in amperes."
+  },
+  {
+   "name": "link-speed",
+   "data_type": "int",
+   "unit": "Mbps",
+   "label": "Link Speed",
+   "description": "The rate a link reports it negotiated, in megabits per second (a switch port's, one instance per port); 0 when the link is down."
+  },
+  {
+   "name": "port-poe-power",
+   "data_type": "float",
+   "unit": "W",
+   "precision": 1,
+   "label": "Port PoE Power",
+   "description": "The power a network switch reports delivering to the component on one of its ports, in watts, one instance per port; 0 when nothing is powered."
+  },
+  {
+   "name": "port-error-count",
+   "data_type": "int",
+   "label": "Port Errors",
+   "description": "The frames one port of a network switch reports received in error and sent in error since it started, one instance per port, a counter that only rises until the switch restarts."
   },
   {
    "name": "poe-power",
@@ -3958,7 +3979,7 @@
    "label": "Gantry PoE SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 3
   },
   {
    "id": "ferrite-pdu-api",

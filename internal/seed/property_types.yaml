@@ -251,7 +251,11 @@ property_types:
     data_type: string
     validation: { enum: [up, down] }
     label: Link State
-    description: Whether the link between a signal device and its far end (an extender's cable run to its transmitter) is up or down, as the device reports it.
+    description: >-
+      Whether a link is up or down, as the component at its end reports it: a
+      signal device's link to its far end (an extender's cable run to its
+      transmitter), or a network switch's port, one instance per port named by
+      its ifName.
   - name: playback-state
     data_type: string
     validation: { enum: [playing, paused, stopped] }

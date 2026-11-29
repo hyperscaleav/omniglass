@@ -454,6 +454,7 @@
       "product": "gantry-poe-8",
       "polls": [
         "5m0s",
+        "30s",
         "30s"
       ],
       "measured": false,

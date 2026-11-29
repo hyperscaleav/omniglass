@@ -369,12 +369,21 @@ drivers:
     version: "1.0.0"
     spec:
       version: 1
-      # The Gantry PoE 8 over v2c, a rack network switch: identity and the
-      # chassis' health. The chassis sits on the Gantry enterprise arc
-      # (1.3.6.1.4.1.55570): .1 the chassis (cpu in percent, temperature, fan,
-      # PoE milliwatts delivered, the budget used in thousandths), identity at
-      # .5. The switch also serves its port table, its LLDP neighbor table and
-      # its forwarding table; no poll reads them yet.
+      # The Gantry PoE line over v2c (#2892), a rack network switch in 8, 24
+      # and 48 ports: identity, the chassis' health and each port. The chassis
+      # sits on the Gantry enterprise arc (1.3.6.1.4.1.55570): .1 the chassis
+      # (cpu in percent, temperature, fan, PoE milliwatts delivered, the budget
+      # used in thousandths), identity at .5.
+      #
+      # The ports are a table (ADR-2877 point 3): the ports poll walks
+      # ifOperStatus and ifXTable's ifName and ifHighSpeed beside the arc's
+      # port columns (.2.1.1 the PoE draw in milliwatts, .2.1.2 the frames in
+      # error, received and sent), joined by the port's ifIndex, and each row
+      # is one instance named by its ifName (never ifDescr, which vendors
+      # repeat, nor ifAlias, which is operator text). A model's port count is
+      # the rows it serves, so one driver reads every model. The switch also
+      # serves its LLDP neighbor table and its forwarding table, which no poll
+      # reads (#2875 does).
       transport: snmp
       inputs:
         - { name: host, kind: string, required: true }
@@ -405,6 +414,22 @@ drivers:
             - { name: fan-speed, extract: { oid: "1.3.6.1.4.1.55570.1.3.0" } }
             - { name: poe-power, extract: { oid: "1.3.6.1.4.1.55570.1.4.0" }, transform: { scale: 0.001 } }
             - { name: poe-power-budget-ratio, extract: { oid: "1.3.6.1.4.1.55570.1.5.0" }, transform: { scale: 0.001 } }
+        - name: ports
+          schedule: { every: 30s }
+          request:
+            walk:
+              columns:
+                - "1.3.6.1.2.1.31.1.1.1.1"
+                - "1.3.6.1.2.1.2.2.1.8"
+                - "1.3.6.1.2.1.31.1.1.1.15"
+                - "1.3.6.1.4.1.55570.2.1.1"
+                - "1.3.6.1.4.1.55570.2.1.2"
+          instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }
+          emits:
+            - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+            - { name: link-speed, extract: { oid: "1.3.6.1.2.1.31.1.1.1.15" } }
+            - { name: port-poe-power, extract: { oid: "1.3.6.1.4.1.55570.2.1.1" }, transform: { scale: 0.001 } }
+            - { name: port-error-count, extract: { oid: "1.3.6.1.4.1.55570.2.1.2" } }
   - id: ferrite-pdu-api
     label: Ferrite PDU API
     version: "1.0.0"
