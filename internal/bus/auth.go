@@ -58,6 +58,9 @@ type Store interface {
 	// ReconcileEventRules heals rule state that disagrees with a series'
 	// newest sample, reading samples past from.
 	ReconcileEventRules(ctx context.Context, st *storage.RuleReconcileState) error
+	// EndTableInstances ends the table rows past their table's expiry, and
+	// those of tables no longer read, as of now (#2887).
+	EndTableInstances(ctx context.Context, now time.Time) (storage.TableInstanceEnds, error)
 	// DrainCalcPending serves up to limit pending calc rule marks (#996),
 	// returning how many it served.
 	DrainCalcPending(ctx context.Context, limit int) (storage.CalcDrain, error)

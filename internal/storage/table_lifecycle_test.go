@@ -138,3 +138,106 @@ func TestACappedOrFailedReadChangesNoRowAndMarksTheTableStale(t *testing.T) {
 		t.Fatalf("f2 absent from the complete read: want missing, got %+v", x)
 	}
 }
+
+// ends runs the expiry sweep as of now and fails on an error.
+func (r *tableRig) ends(t *testing.T, now time.Time) storage.TableInstanceEnds {
+	t.Helper()
+	n, err := r.gw.EndTableInstances(r.ctx, now)
+	if err != nil {
+		t.Fatalf("end table instances as of %v: %v", now, err)
+	}
+	return n
+}
+
+func TestAMissingRowEndsAtItsTablesExpiryAndAReturningRowResumesItsSeries(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	r.read(t, map[string]float64{"f1": 1210}, "f1")
+	f2 := r.row(t, "f2")
+	now := time.Now()
+
+	// Six days on, inside the 7 day default: nothing ends.
+	if n := r.ends(t, now.Add(6*24*time.Hour)); n.Expired != 0 {
+		t.Fatalf("six days after f2 was last observed: want nothing ended, got %+v", n)
+	}
+	if x := r.row(t, "f2"); x.endedAt != nil {
+		t.Fatalf("f2 inside its expiry: want missing, got %+v", x)
+	}
+
+	// Eight days on: f2 ended at its expiry, f1 (live) untouched.
+	if n := r.ends(t, now.Add(8*24*time.Hour)); n.Expired != 1 {
+		t.Fatalf("eight days on: want f2 alone ended, got %+v", n)
+	}
+	x := r.row(t, "f2")
+	if x.endedAt == nil || x.endReason == nil || *x.endReason != "expired" || !x.endedAt.Equal(f2.lastObserved.Add(7*24*time.Hour)) {
+		t.Fatalf("f2 past its expiry: want ended expired at %v, got %+v", f2.lastObserved.Add(7*24*time.Hour), x)
+	}
+	if x := r.row(t, "f1"); x.endedAt != nil || x.missingSince != nil {
+		t.Fatalf("f1, live: want untouched, got %+v", x)
+	}
+	if m := r.fanSpeed(t); m.InstanceCount != 1 || m.Instance != "f1" {
+		t.Fatalf("f2 ended: want f1 alone live, got %+v", m)
+	}
+
+	// f2 returns after it ended: live again on the series it had.
+	r.read(t, map[string]float64{"f1": 1220, "f2": 1600}, "f1", "f2")
+	if x := r.row(t, "f2"); x.endedAt != nil || x.endReason != nil || x.missingSince != nil {
+		t.Fatalf("f2 back after it ended: want live, got %+v", x)
+	}
+	if m := r.fanSpeed(t); m.InstanceCount != 2 {
+		t.Fatalf("f2 back: want two live instances, got %+v", m)
+	}
+	var series, samples int
+	if err := r.conn.QueryRow(r.ctx, `select count(distinct s.id), count(m.*) from metric_series s join metric m on m.series_id = s.id
+		where s.owner_id = $1::uuid and s.instance = 'f2'`, r.comp).Scan(&series, &samples); err != nil || series != 1 || samples != 2 {
+		t.Fatalf("f2's series: %d series holding %d samples (%v), want the one series it resumed, holding both", series, samples, err)
+	}
+}
+
+func TestATableDeclaresItsOwnExpiry(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	spec := []byte(`{"version": 1, "transport": "http",
+		"inputs": [{"name": "host", "kind": "string", "required": true}],
+		"polls": [{"name": "fans", "schedule": {"every": "30s"}, "request": {"path": "/fans"},
+			"records": "fans", "instance": {"jsonpath": "id"}, "expiry": "1h",
+			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
+	if _, err := r.gw.UpdateDriver(r.ctx, "", r.drv.ID, storage.DriverPatch{Spec: spec}); err != nil {
+		t.Fatalf("declare an expiry: %v", err)
+	}
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	r.read(t, map[string]float64{"f1": 1210}, "f1")
+	if n := r.ends(t, time.Now().Add(30*time.Minute)); n.Expired != 0 {
+		t.Fatalf("half an hour into a 1h expiry: want nothing ended, got %+v", n)
+	}
+	if n := r.ends(t, time.Now().Add(2*time.Hour)); n.Expired != 1 {
+		t.Fatalf("two hours into a 1h expiry: want f2 ended, got %+v", n)
+	}
+}
+
+func TestARowEndsWhenItsDriverStopsReadingTheTable(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	r.read(t, map[string]float64{"f1": 1210}, "f1")
+	plain := []byte(`{"version": 1, "transport": "http",
+		"inputs": [{"name": "host", "kind": "string", "required": true}],
+		"polls": [{"name": "fans", "schedule": {"every": "30s"}, "request": {"path": "/fans"},
+			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
+	if _, err := r.gw.UpdateDriver(r.ctx, "", r.drv.ID, storage.DriverPatch{Spec: plain}); err != nil {
+		t.Fatalf("read no table: %v", err)
+	}
+	now := time.Now()
+	if n := r.ends(t, now); n.TableGone != 2 {
+		t.Fatalf("a poll that reads no table: want both its rows ended, got %+v", n)
+	}
+	for _, in := range []string{"f1", "f2"} {
+		if x := r.row(t, in); x.endedAt == nil || x.endReason == nil || *x.endReason != "table_gone" {
+			t.Fatalf("%s: want ended, its table gone, got %+v", in, x)
+		}
+	}
+	if n := r.ends(t, now); n.TableGone != 0 || n.Expired != 0 {
+		t.Fatalf("a second sweep: want nothing more ended, got %+v", n)
+	}
+}

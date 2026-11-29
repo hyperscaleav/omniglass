@@ -39,6 +39,9 @@ func (f fakeStore) DrainCalcPending(context.Context, int) (storage.CalcDrain, er
 func (f fakeStore) ReconcileEventRules(context.Context, *storage.RuleReconcileState) error {
 	return nil
 }
+func (f fakeStore) EndTableInstances(context.Context, time.Time) (storage.TableInstanceEnds, error) {
+	return storage.TableInstanceEnds{}, nil
+}
 func (f fakeStore) OutpostSimDevices(context.Context, string, scope.Set) ([]storage.SimDevice, error) {
 	return nil, nil
 }

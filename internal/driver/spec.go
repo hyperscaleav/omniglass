@@ -385,7 +385,52 @@ type Poll struct {
 	Records  string        `json:"records,omitempty"`
 	Identity *IdentitySpec `json:"identity,omitempty"`
 	Instance *Extract      `json:"instance,omitempty"`
-	Emits    []Emit        `json:"emits"`
+	// Expiry is how long after a missing row of the poll's table was last
+	// observed it ends (#2887, ADR-2877 point 4): a duration, a minute to a
+	// year, declared only on a poll that reads a table; DefaultTableExpiry
+	// when absent.
+	Expiry string `json:"expiry,omitempty"`
+	Emits  []Emit `json:"emits"`
+}
+
+// The bounds of a table's expiry (ADR-2877 point 4, current-best): seven
+// days when a table declares none, the age-out the unbound-identity and
+// unclaimed-source inboxes hold to, and a minute to a year when it does.
+const (
+	DefaultTableExpiry = 7 * 24 * time.Hour
+	MinTableExpiry     = time.Minute
+	MaxTableExpiry     = 365 * 24 * time.Hour
+)
+
+// ReadsTable reports whether the poll reads a table on its own component
+// (#2886, #2853): records with no identity, or an snmp walk.
+func (p Poll) ReadsTable() bool {
+	return (p.Records != "" && p.Identity == nil) || p.Request.Walk != nil
+}
+
+// ExpiryOr is the poll's table expiry: the declared one, else
+// DefaultTableExpiry, and the default on a malformed value too (Validate
+// refuses those, so a validated spec never reads one).
+func (p Poll) ExpiryOr() time.Duration {
+	if d, err := time.ParseDuration(p.Expiry); err == nil && d >= MinTableExpiry && d <= MaxTableExpiry {
+		return d
+	}
+	return DefaultTableExpiry
+}
+
+// validateExpiry holds a poll's expiry to its shape. Pure.
+func validateExpiry(p Poll) error {
+	if p.Expiry == "" {
+		return nil
+	}
+	if !p.ReadsTable() {
+		return fmt.Errorf("driver: poll %q declares an expiry and reads no table: an expiry says when a missing row of a table ends, so declare it on a poll reading records with no identity, or a walk", p.Name)
+	}
+	d, err := time.ParseDuration(p.Expiry)
+	if err != nil || d < MinTableExpiry || d > MaxTableExpiry {
+		return fmt.Errorf("driver: poll %q expiry %q is not a duration of %v to %v (e.g. 168h)", p.Name, p.Expiry, MinTableExpiry, MaxTableExpiry)
+	}
+	return nil
 }
 
 // IdentitySpec is a function's identity (#1386, ADR-1282): the match key (a
@@ -749,6 +794,9 @@ func (s *Spec) Validate(cat Catalog) error {
 			return err
 		}
 		if err := validateTable(p); err != nil {
+			return err
+		}
+		if err := validateExpiry(p); err != nil {
 			return err
 		}
 		if err := validateIdentity("poll", p.Name, p.Identity, p.Records, p.Emits, cat); err != nil {

@@ -1207,6 +1207,9 @@ func (UnimplementedGateway) SweepEventRules(context.Context, time.Time) error { 
 func (UnimplementedGateway) ReconcileEventRules(context.Context, *RuleReconcileState) error {
 	return nil
 }
+func (UnimplementedGateway) EndTableInstances(context.Context, time.Time) (TableInstanceEnds, error) {
+	return TableInstanceEnds{}, nil
+}
 func (UnimplementedGateway) UpsertEventRule(context.Context, EventRuleSpec) error { return nil }
 func (UnimplementedGateway) ResolveSampleKey(context.Context, string) (SampleKeyRef, error) {
 	return SampleKeyRef{}, ErrSampleKeyNotFound

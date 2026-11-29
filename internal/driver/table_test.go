@@ -289,3 +289,45 @@ func TestADuplicateLongNameStaysWithinAnInstancesBounds(t *testing.T) {
 		}
 	}
 }
+
+// A table's expiry (#2887, ADR-2877 point 4): how long after a missing row
+// was last observed it ends, declared on the table's poll, 7 days when
+// absent. Only a poll that reads a table declares one, and it is a duration
+// of a minute to a year.
+func TestATableDeclaresItsExpiry(t *testing.T) {
+	s := tableHTTPSpec()
+	p := &s.Polls[len(s.Polls)-1]
+	if got := p.ExpiryOr(); got != 7*24*time.Hour {
+		t.Fatalf("an undeclared expiry = %v, want the 7 day default", got)
+	}
+	p.Expiry = "36h"
+	if err := s.Validate(identityCatalog()); err != nil {
+		t.Fatalf("a table poll with an expiry refused: %v", err)
+	}
+	if got := p.ExpiryOr(); got != 36*time.Hour {
+		t.Fatalf("a declared expiry = %v, want 36h", got)
+	}
+	for _, c := range []struct {
+		name, expiry string
+		mutate       func(*driver.Poll)
+		want         string
+	}{
+		{"not a duration", "a week", nil, "expiry"},
+		{"under a minute", "30s", nil, "expiry"},
+		{"over a year", "8761h", nil, "expiry"},
+		{"on a poll that reads no table", "36h", func(p *driver.Poll) { p.Records, p.Instance = "", nil }, "reads no table"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := tableHTTPSpec()
+			p := &s.Polls[len(s.Polls)-1]
+			p.Expiry = c.expiry
+			if c.mutate != nil {
+				c.mutate(p)
+			}
+			err := s.Validate(identityCatalog())
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "expiry") {
+				t.Fatalf("expiry %q = %v, want a refusal naming %q", c.expiry, err, c.want)
+			}
+		})
+	}
+}
