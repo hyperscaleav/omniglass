@@ -409,28 +409,10 @@
    "description": "Whether a component is on, off, or in standby. A settable state: the set-power command tells the component which to enter, and its report settles it."
   },
   {
-   "name": "outlet-1-state",
+   "name": "outlet-state",
    "data_type": "string",
-   "label": "Outlet 1 State",
-   "description": "Whether the first outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-2-state",
-   "data_type": "string",
-   "label": "Outlet 2 State",
-   "description": "Whether the second outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-3-state",
-   "data_type": "string",
-   "label": "Outlet 3 State",
-   "description": "Whether the third outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-4-state",
-   "data_type": "string",
-   "label": "Outlet 4 State",
-   "description": "Whether the fourth outlet of a power conditioner is switched on or off, as the component reports it."
+   "label": "Outlet State",
+   "description": "Whether one outlet of a power conditioner is switched on or off, as the component reports it. One instance per outlet, named by its number as the component numbers it (outlet 3 is instance 3)."
   },
   {
    "name": "mute",
@@ -3945,7 +3927,7 @@
    "label": "Ferrite PDU SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 3
   },
   {
    "id": "ferrite-pdu-api",

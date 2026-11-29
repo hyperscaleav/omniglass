@@ -326,6 +326,13 @@ drivers:
       # at .1, and an outlet table at .2.1.<column>.<outlet> (column 2 the state,
       # 3 the current). Identity sits at .5, sysDescr and sysUpTime are MIB-II's.
       # Read only: ferrite-pdu-api switches an outlet (#1653).
+      #
+      # The outlets are a table (#2891, ADR-2877 points 3 and 10): the outlets
+      # poll walks the state column, and each row is one instance of
+      # outlet-state named by its outlet number, the row's index, which is
+      # physical (the outlet's name is operator text, not its identity). An
+      # outlet the agent stops serving goes missing after the next complete
+      # walk, and one it gains is collected with no driver edit.
       transport: snmp
       inputs:
         - { name: host, kind: string, required: true }
@@ -346,20 +353,17 @@ drivers:
               - "1.3.6.1.2.1.1.3.0"
               - "1.3.6.1.4.1.55560.1.1.0"
               - "1.3.6.1.4.1.55560.1.2.0"
-              - "1.3.6.1.4.1.55560.2.1.2.1"
-              - "1.3.6.1.4.1.55560.2.1.2.2"
-              - "1.3.6.1.4.1.55560.2.1.2.3"
-              - "1.3.6.1.4.1.55560.2.1.2.4"
           emits:
             - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
             # The agent reports millivolts and milliamps; the canon is volts and amperes.
             - { name: voltage, extract: { oid: "1.3.6.1.4.1.55560.1.1.0" }, transform: { scale: 0.001 } }
             - { name: current, extract: { oid: "1.3.6.1.4.1.55560.1.2.0" }, transform: { scale: 0.001 } }
-            # One property per outlet until they collect as outlet-state instances (#2891).
-            - { name: outlet-1-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.1" } }
-            - { name: outlet-2-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.2" } }
-            - { name: outlet-3-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.3" } }
-            - { name: outlet-4-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.4" } }
+        - name: outlets
+          schedule: { every: 30s }
+          request:
+            walk: { columns: ["1.3.6.1.4.1.55560.2.1.2"] }
+          emits:
+            - { name: outlet-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2" } }
   - id: ferrite-pdu-api
     label: Ferrite PDU API
     version: "1.0.0"

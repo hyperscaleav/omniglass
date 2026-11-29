@@ -21,8 +21,8 @@ import (
 // raw-tcp feed). outlet-off on outlet 2, issued through the API, switches
 // the simulated outlet; its delivery closes both of the sensor's gates with
 // disrupted before it sends, so a run now on the sensor is answered with that
-// reason and sends nothing; and the PDU's next status poll reads
-// outlet-2-state off. The PDU's own endpoints are not held: it switched the
+// reason and sends nothing; and the PDU's next walk of its outlet table reads
+// outlet-state[2] off. The PDU's own endpoints are not held: it switched the
 // outlet and stays up.
 func TestSwitchingAnOutletOffHoldsWhatItFeeds(t *testing.T) {
 	t.Parallel()
@@ -66,7 +66,7 @@ func TestSwitchingAnOutletOffHoldsWhatItFeeds(t *testing.T) {
 	s.setDisruption("outlet-off", 60*time.Second, 120*time.Second)
 	s.runOutpostReporting("edge-outlet", time.Second)
 
-	s.waitFor("power-1", outlets.Name, "outlet-2-state", is("on"), "outlet 2 on, as the PDU starts")
+	s.waitForAt("power-1", "outlet-state", "2", is("on"), "outlet 2 on, as the PDU starts")
 	s.waitMetric("sensor-1", web.Name, probekeys.PollDuration, func(v float64) bool { return v > 0 }, "a positive mean poll time")
 	s.waitFor("sensor-1", feed.Name, probekeys.EndpointReachable, is("up"), "up: the feed's port answered")
 
@@ -102,7 +102,7 @@ func TestSwitchingAnOutletOffHoldsWhatItFeeds(t *testing.T) {
 		t.Errorf("run now on the fed sensor = %d %s, want 409 naming %q", code, body, want)
 	}
 
-	s.waitFor("power-1", outlets.Name, "outlet-2-state", is("off"), "outlet 2 off, as the next status poll reads it")
+	s.waitForAt("power-1", "outlet-state", "2", is("off"), "outlet 2 off, as the next walk of the outlet table reads it")
 	for _, ep := range []*storage.Endpoint{outlets, switcher} {
 		if v := s.latest("power-1", ep.Name, probekeys.EndpointRejection); strings.HasPrefix(v, "disrupted ") {
 			t.Errorf("the PDU's %s rejection = %q; the PDU switched the outlet and is not held", ep.Name, v)
