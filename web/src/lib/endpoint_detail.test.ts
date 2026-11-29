@@ -74,14 +74,14 @@ describe("paramRows", () => {
 
 describe("pollRows", () => {
   const metric = (over: Partial<EffectiveMetric>): EffectiveMetric => ({
-    data_type: "float", from_contract: true, instance: "", source: "", instance_count: 0, is_sampled: false, metric_type_id: "m", metric_type_name: "x", required: false, ...over,
+    data_type: "float", from_contract: true, instance: "", source: "", instance_count: 0, missing_count: 0, is_sampled: false, metric_type_id: "m", metric_type_name: "x", required: false, ...over,
   });
   const metrics: EffectiveMetric[] = [
     metric({ metric_type_name: "cpu-load", unit: "percent", instance: "", source: "ssh", instance_count: 1, is_sampled: true, value: 12.5, sample_value: 12.5 }),
     metric({ metric_type_name: "uptime", unit: "s", instance: "", source: "tcp", instance_count: 1, is_sampled: true, value: 9 }),
     metric({
       metric_type_name: "poll-duration", unit: "ms", instance: "ssh", instance_count: 2, is_sampled: true, value: 41,
-      instances: [{ endpoint: true, instance: "ssh", source: "ssh", ts: "2026-11-23T10:00:00Z", value: 41 }, { endpoint: true, instance: "tcp", source: "tcp", ts: "2026-11-23T09:00:00Z", value: 7 }],
+      instances: [{ endpoint: true, presence: "live", instance: "ssh", source: "ssh", ts: "2026-11-23T10:00:00Z", value: 41 }, { endpoint: true, presence: "live", instance: "tcp", source: "tcp", ts: "2026-11-23T09:00:00Z", value: 7 }],
     }),
   ];
   it("gives each poll its interval, last read values and duration", () => {
@@ -113,7 +113,7 @@ describe("pollRows", () => {
     };
     const fanMetrics = [metric({
       metric_type_name: "fan-speed", unit: "rpm", instance: "exhaust", source: "ssh", instance_count: 2, is_sampled: true, value: 1400,
-      instances: [{ endpoint: false, instance: "exhaust", source: "ssh", ts: "2026-11-23T10:00:00Z", value: 1400 }, { endpoint: false, instance: "intake", source: "ssh", ts: "2026-11-23T09:59:00Z", value: 1200 }],
+      instances: [{ endpoint: false, presence: "live", instance: "exhaust", source: "ssh", ts: "2026-11-23T10:00:00Z", value: 1400 }, { endpoint: false, presence: "live", instance: "intake", source: "ssh", ts: "2026-11-23T09:59:00Z", value: 1200 }],
     })];
     const [row] = pollRows(fans, "ssh", fanMetrics, [], null);
     expect(row.reads).toEqual([{ name: "fan-speed[intake]", value: 1200, unit: "rpm" }, { name: "fan-speed[exhaust]", value: 1400, unit: "rpm" }]);

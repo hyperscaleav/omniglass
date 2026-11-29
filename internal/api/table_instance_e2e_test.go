@@ -179,3 +179,75 @@ func TestAnOperatorEndsAnInstanceEarlyAudited(t *testing.T) {
 		t.Fatalf("ge-0/0/1 seen again after an operator ended it: want live, ended_at %v (%v)", ending, err)
 	}
 }
+
+type metricInstanceWire struct {
+	Instance       string          `json:"instance"`
+	Source         string          `json:"source"`
+	Value          json.RawMessage `json:"value"`
+	Presence       string          `json:"presence"`
+	LastObservedAt *time.Time      `json:"last_observed_at"`
+	MissingSince   *time.Time      `json:"missing_since"`
+}
+
+type metricWire struct {
+	MetricTypeName string               `json:"metric_type_name"`
+	Value          json.RawMessage      `json:"value"`
+	Instance       string               `json:"instance"`
+	InstanceCount  int                  `json:"instance_count"`
+	MissingCount   int                  `json:"missing_count"`
+	Instances      []metricInstanceWire `json:"instances"`
+}
+
+func (f *tableFixture) metric(t *testing.T, tok, name string) metricWire {
+	t.Helper()
+	var body struct {
+		Metrics []metricWire `json:"metrics"`
+	}
+	if err := json.Unmarshal(f.c.do(tok, http.MethodGet, "/components/"+f.comp+"/metrics", nil, http.StatusOK), &body); err != nil {
+		t.Fatalf("decode metrics: %v", err)
+	}
+	for _, m := range body.Metrics {
+		if m.MetricTypeName == name {
+			return m
+		}
+	}
+	t.Fatalf("metric %s not in the read", name)
+	return metricWire{}
+}
+
+func TestTheMetricReadNamesEachInstancesPresence(t *testing.T) {
+	t.Parallel()
+	f := newTableFixture(t)
+	f.read(t, map[string]float64{"p1": 1200, "p2": 1400, "p3": 900}, "p1", "p2", "p3")
+	f.read(t, map[string]float64{"p1": 1210}, "p1")
+	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "p3"), nil, http.StatusOK)
+
+	m := f.metric(t, f.viewer, "fan-speed")
+	if m.InstanceCount != 1 || m.MissingCount != 1 || m.Instance != "p1" || string(m.Value) != "1210" {
+		t.Fatalf("one live, one missing, one ended: want the value p1's alone (1210), one live and one missing counted, got %+v", m)
+	}
+	by := map[string]metricInstanceWire{}
+	for _, in := range m.Instances {
+		by[in.Instance] = in
+	}
+	if len(by) != 3 {
+		t.Fatalf("want every instance listed with its presence, got %+v", m.Instances)
+	}
+	if p1 := by["p1"]; p1.Presence != "live" || p1.LastObservedAt == nil || p1.MissingSince != nil {
+		t.Fatalf("p1: %+v", p1)
+	}
+	p2 := by["p2"]
+	if p2.Presence != "missing" || p2.MissingSince == nil || p2.LastObservedAt == nil || !p2.MissingSince.After(*p2.LastObservedAt) || string(p2.Value) != "1400" {
+		t.Fatalf("p2: want missing since the read after it was last observed, its last value kept, got %+v", p2)
+	}
+	if p3 := by["p3"]; p3.Presence != "ended" || p3.LastObservedAt == nil {
+		t.Fatalf("p3: %+v", p3)
+	}
+
+	// All of them missing: nothing live to show, the instances still listed.
+	f.read(t, nil)
+	m = f.metric(t, f.viewer, "fan-speed")
+	if m.InstanceCount != 0 || m.MissingCount != 2 || len(m.Instances) != 3 {
+		t.Fatalf("an empty read: want none live, two missing, all three listed, got %+v", m)
+	}
+}

@@ -4501,11 +4501,11 @@ components:
           description: "The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled"
           type: string
         instance_count:
-          description: How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading is not counted); the shown sample is the newest of them. 0 when nothing is sampled
+          description: How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled
           format: int64
           type: integer
         instances:
-          description: Each live instance's latest sample, newest first; present only when instance_count is above 1, so a single-instance metric carries none
+          description: "Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present only when there is more than one, so a single-instance metric carries none"
           items:
             $ref: "#/components/schemas/MetricInstanceBody"
           type:
@@ -4523,6 +4523,10 @@ components:
         metric_type_name:
           description: The catalog metric name
           type: string
+        missing_count:
+          description: "How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample"
+          format: int64
+          type: integer
         required:
           description: Whether the contract requires the metric; always false off-contract
           type: boolean
@@ -4552,6 +4556,7 @@ components:
         - instance
         - source
         - instance_count
+        - missing_count
       type: object
     EffectivePropertyBody:
       additionalProperties: false
@@ -8068,6 +8073,21 @@ components:
         instance:
           description: "The instance: which value of the metric it is, empty for the owner's own value"
           type: string
+        last_observed_at:
+          description: When a complete read of its table last saw the row; absent for a value that is no table's row
+          format: date-time
+          type: string
+        missing_since:
+          description: When the first complete read of its table without the row arrived; absent while it is live and for a value that is no table's row
+          format: date-time
+          type: string
+        presence:
+          description: live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
+          enum:
+            - live
+            - missing
+            - ended
+          type: string
         source:
           description: "Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint>"
           type: string
@@ -8083,6 +8103,7 @@ components:
         - value
         - ts
         - endpoint
+        - presence
       type: object
     MetricSampleBody:
       additionalProperties: false

@@ -1344,6 +1344,18 @@
       "name": "stale_since",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "refused_instances",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "refused_digest",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
      }
     ]
    },

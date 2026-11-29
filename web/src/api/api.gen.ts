@@ -1829,11 +1829,29 @@ export type ComponentDependencyBody = {
   upstream_id: string;
 };
 
+/**
+ * live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
+ */
+export type MetricInstanceBodyPresence = typeof MetricInstanceBodyPresence[keyof typeof MetricInstanceBodyPresence];
+
+
+export const MetricInstanceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  ended: 'ended',
+} as const;
+
 export type MetricInstanceBody = {
   /** True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key */
   endpoint: boolean;
   /** The instance: which value of the metric it is, empty for the owner's own value */
   instance: string;
+  /** When a complete read of its table last saw the row; absent for a value that is no table's row */
+  last_observed_at?: string;
+  /** When the first complete read of its table without the row arrived; absent while it is live and for a value that is no table's row */
+  missing_since?: string;
+  /** live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read */
+  presence: MetricInstanceBodyPresence;
   /** Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint> */
   source: string;
   /** When that sample was taken */
@@ -1851,10 +1869,10 @@ export type EffectiveMetricBody = {
   from_contract: boolean;
   /** The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled */
   instance: string;
-  /** How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading is not counted); the shown sample is the newest of them. 0 when nothing is sampled */
+  /** How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled */
   instance_count: number;
   /**
-     * Each live instance's latest sample, newest first; present only when instance_count is above 1, so a single-instance metric carries none
+     * Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present only when there is more than one, so a single-instance metric carries none
      * @nullable
      */
   instances?: MetricInstanceBody[] | null;
@@ -1866,6 +1884,8 @@ export type EffectiveMetricBody = {
   metric_type_id: string;
   /** The catalog metric name */
   metric_type_name: string;
+  /** How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample */
+  missing_count: number;
   /** Whether the contract requires the metric; always false off-contract */
   required: boolean;
   /** The series' latest sample; omitted when none has arrived */
