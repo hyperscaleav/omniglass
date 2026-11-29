@@ -1847,10 +1847,9 @@ func (p *PG) rejudgeSeries(ctx context.Context, c ruleCandidate, releaseEmpty bo
 // on a series that already agrees that changes nothing. With release, a
 // series left with no live sample lets go of what the rule holds on it (its
 // firing, the alarm with it, carrying cause, and its streak), audited as
-// actorID, and it reports that it did; but never while a row of its
-// instance on the component's endpoints has not ended, since a row that is
-// missing holds its alarm (#2888, ADR-2877 point 5) and a live one is not
-// gone.
+// actorID, and it reports that it did; but never while its instance is
+// missing (instanceHeld), since a missing row holds its alarm (#2888,
+// ADR-2877 point 5).
 func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, o *ruleOwner, instance string, release bool, cause clearCause) (bool, error) {
 	newest, err := p.newestSamples(ctx, tx, r.SampleLane, r.SampleKey, o.comp.ID, instance)
 	if err != nil {
@@ -1860,7 +1859,7 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		if !release {
 			return false, nil
 		}
-		if unended, err := instanceUnended(ctx, tx, o.comp.ID, instance); err != nil || unended {
+		if held, err := instanceHeld(ctx, tx, o.comp.ID, instance); err != nil || held {
 			return false, err
 		}
 		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {

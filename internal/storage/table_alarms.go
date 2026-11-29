@@ -121,18 +121,19 @@ func endpointGoneCause(endpoint string) clearCause {
 	return clearCause{ClearReasonEndpointGone, "endpoint " + endpoint + " deleted"}
 }
 
-// instanceUnended reports whether a row of instance on the component's
-// endpoints has not ended: live, or missing and so holding its alarm.
-func instanceUnended(ctx context.Context, tx pgx.Tx, componentID, instance string) (bool, error) {
+// instanceHeld reports whether the component's instance is missing
+// (instanceHeldSinceSQL), so an alarm on it is held. A live row is not a
+// hold: a series with a live row and no live sample (every sample refused
+// since) is released as any series with no observer is.
+func instanceHeld(ctx context.Context, tx pgx.Tx, componentID, instance string) (bool, error) {
 	if instance == "" {
 		return false, nil
 	}
-	var unended bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
-		where e.component = $1::uuid and ti.instance = $2 and ti.ended_at is null)`, componentID, instance).Scan(&unended); err != nil {
-		return false, fmt.Errorf("storage: whether instance %s of %s has ended: %w", instance, componentID, err)
+	var held bool
+	if err := tx.QueryRow(ctx, `select `+instanceHeldSinceSQL("$1::uuid", "$2")+` is not null`, componentID, instance).Scan(&held); err != nil {
+		return false, fmt.Errorf("storage: whether instance %s of %s is missing: %w", instance, componentID, err)
 	}
-	return unended, nil
+	return held, nil
 }
 
 // ruleHeld is one place a rule holds something on a component: a firing, or
@@ -244,13 +245,18 @@ func (p *PG) releaseSeries(ctx context.Context, actorID string, h ruleHeld, caus
 	return released, tx.Commit(ctx)
 }
 
-// heldOn is the rules (enabled, locked FOR SHARE in id order) holding a
+// heldOn is the rules (enabled, locked FOR UPDATE in id order) holding a
 // firing or an open alarm on the component, with each instance they hold
 // it at, every series lock taken in order, and the component's health
 // lock after them: the lock order every rule path takes, entered before the
 // endpoint delete that removes an observer (DeleteEndpoint), so the delete
 // never holds the endpoint's row while waiting on a lock an ingest holding
-// that row's key share already has.
+// that row's key share already has. FOR UPDATE, as a rule write and a
+// component's reselect take them (reselectCandidates): an ingest holds the
+// rules it judges FOR SHARE and then takes its series locks in its samples'
+// order, so under a share lock the delete's sorted series locks could cross
+// a batch's and deadlock; FOR UPDATE waits for that batch to commit, and a
+// batch after it waits for the delete, which then sees what it landed.
 func (p *PG) heldOn(ctx context.Context, tx pgx.Tx, componentID string) ([]EventRule, [][]string, error) {
 	rows, err := tx.Query(ctx, `select h.rule_id::text, h.instance from `+heldRulesSQL()+` h(rule_id, component_id, instance)
 		where h.component_id = $1::uuid order by 1, 2`, componentID)
@@ -268,7 +274,7 @@ func (p *PG) heldOn(ctx context.Context, tx pgx.Tx, componentID string) ([]Event
 	for _, h := range held {
 		ids = append(ids, h.ruleID)
 	}
-	rrows, err := tx.Query(ctx, `select `+eventRuleCols+` from event_rule where id = any($1::uuid[]) and enabled order by id for share`, slices.Compact(ids))
+	rrows, err := tx.Query(ctx, `select `+eventRuleCols+` from event_rule where id = any($1::uuid[]) and enabled order by id for update`, slices.Compact(ids))
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: lock the rules held on %s: %w", componentID, err)
 	}

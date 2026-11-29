@@ -138,9 +138,9 @@ and retention (#2887), and point 5's held alarm and its clear on the instance's 
      release a crash cut off. An operator's `:end` releases its instance after its commit, audited as
      the operator. Deleting an endpoint releases, in its transaction, the series it alone observed
      (a live sample of its, a probe key's instance naming it, or a row of its tables), with the reason
-     `endpoint_gone`; a series another observer still speaks for is re-judged by that observer, and a
-     series whose instance has a row not ended elsewhere is never released, by this or by the boot
-     heal of a retired series.
+     `endpoint_gone`, its rules taken FOR UPDATE as a rule write takes them; a series another observer
+     still speaks for is re-judged by that observer, and a series whose instance is missing elsewhere
+     is never released, by this or by the boot heal of a retired series.
   6. **Reads count live instances** (ruled, ADR-0456 point 3 carried forward). An owner-level read,
      reconciliation's `is` and settlement reduce over live instances only; a missing or ended
      instance's series stays readable on its own. Liveness no longer infers the observer from the
