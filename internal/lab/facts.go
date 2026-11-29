@@ -23,6 +23,8 @@ type Facts struct {
 	Volumes      []FactVolume  `json:"volumes"`
 	Walkthroughs []Walkthrough `json:"walkthroughs"`
 	Cadences     []FactCadence `json:"cadences"`
+	// SmokeGap is why the smoke rung is the size it is (#2892).
+	SmokeGap SmokeGap `json:"smoke_gap"`
 }
 
 // FactService is one row of the topology table.
@@ -177,6 +179,9 @@ func FactsJSON(walkthroughs fs.FS) ([]byte, error) {
 			report = (time.Duration(c.ReportSeconds) * time.Second).String()
 		}
 		f.Cadences = append(f.Cadences, FactCadence{Name: c.Name, Heartbeat: c.Heartbeat, ProbeEvery: c.ProbeEvery, WorklistEvery: c.WorklistEvery, ReportEvery: report, ClosedLoopBracket: c.ClosedLoopBracket, For: c.For})
+	}
+	if f.SmokeGap, err = SmokeGapFacts(); err != nil {
+		return nil, err
 	}
 	names, err := fs.Glob(walkthroughs, "*.yaml")
 	if err != nil {

@@ -1,0 +1,24 @@
+---
+// Why the smoke rung is the size it is, rendered from the shipped measuring
+// manifest (docs/src/generated/lab.json's smoke_gap, written by make gen via
+// cmd/labgen from internal/lab's SmokeGapFacts, #2892): the sizes just under
+// it that drop products, and which. Generated, so a product added to the
+// divisible conference room cannot leave the count behind.
+import facts from '../generated/lab.json';
+
+const g = facts.smoke_gap;
+if (!g || !g.drops.length || !g.products.length) {
+  throw new Error('LabSmokeGap: lab.json has no smoke_gap; run make gen');
+}
+const words = (ns: (number | string)[]) =>
+  ns.length === 1 ? `${ns[0]}` : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`;
+---
+
+<p>
+  {g.smoke} is the smallest round size past the last one that drops a product the corporate manifest
+  names: {words(g.drops)} drop the headquarters' divisible conference room and the {g.products.length}
+  products only it carries ({g.products.map((p, i) => (<><code>{p}</code>{i < g.products.length - 1 ? ', ' : ''}</>))}),
+  and every size from {g.seeds_from} up, through each rung of the ladder, seeds them all. A unit test
+  (<code>TestCorporateSmokeSizeSeedsEveryProduct</code>) pins it, so a manifest edit that breaks the
+  coverage fails there rather than in a lab.
+</p>

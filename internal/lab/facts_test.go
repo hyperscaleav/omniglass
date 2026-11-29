@@ -146,3 +146,26 @@ steps:
 		t.Fatalf("setup facts = %+v, want the one create", f.Walkthroughs)
 	}
 }
+
+// The smoke size's reason is generated (#2892): the sizes just under it that
+// drop products, and which, read from the shipped manifest. The lab guide's
+// sentence once said three products while the room carried thirteen.
+func TestSmokeGapNamesWhatTheSizesBelowDrop(t *testing.T) {
+	g, err := SmokeGapFacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Smoke != SmokeSystems {
+		t.Errorf("smoke = %d, want %d", g.Smoke, SmokeSystems)
+	}
+	if !reflect.DeepEqual(g.Drops, []int{16, 17}) || g.SeedsFrom != 18 {
+		t.Errorf("drops %v, seeds every product from %d; want [16 17] and 18", g.Drops, g.SeedsFrom)
+	}
+	want := map[string]bool{"polaris-dsp-16": true, "polaris-amp-4100": true, "lyra-hx-1": true, "gantry-poe-8": true}
+	for _, p := range g.Products {
+		delete(want, p)
+	}
+	if len(want) > 0 {
+		t.Errorf("products %v lack %v", g.Products, want)
+	}
+}

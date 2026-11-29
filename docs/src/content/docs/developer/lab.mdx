@@ -9,6 +9,7 @@ sidebar:
 ---
 
 import CollectionMethods from '../../../components/CollectionMethods.astro';
+import LabSmokeGap from '../../../components/LabSmokeGap.astro';
 import LabTopology from '../../../components/LabTopology.astro';
 import PerfGateFigures from '../../../components/PerfGateFigures.astro';
 
@@ -445,11 +446,7 @@ with a corporate fleet, and it is never a measurement basis.
 | `make perf-check` ([checking against the baseline](#checking-against-the-baseline)) | corporate, at the rung (`300` or `1000` systems) its baseline states | refuses a run of another scenario, size or device set as invalid |
 | the soak ([a soak run](#a-soak-run)) | corporate, 3,000 systems | the goal size, held for days, then judged by the platform's own alarms |
 
-20 is the smallest round size past the last one that drops a product the corporate manifest names:
-16 and 17 drop the headquarters' divisible conference room and its three products, and every size from
-18 up, through each rung of the ladder, seeds them all. A unit test
-(`TestCorporateSmokeSizeSeedsEveryProduct`) pins it, so a manifest edit that breaks the coverage fails
-there rather than in a lab.
+<LabSmokeGap />
 
 A scale lab stamps its scenario and size on its containers as labels (`omniglass.lab.scenario`,
 `omniglass.lab.systems`), and every measure reads them from the lab rather than from its own flags, so
