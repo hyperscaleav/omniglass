@@ -237,9 +237,16 @@ point 9's declared instance param with its settlement on the named instance from
       only a read of a table emitting the target confirms it, a through row counts when written
       after the command's intended row (the database's order, not the outpost's clock), a driver
       edit or delete that would leave a custom type's delayed target unread as a table is refused,
-      and an outlet type kept for an operator's driver becomes theirs (local, not official). As
-      shipped the PDU's 30 s walk usually misses the simulated 5 s reboot's off, so most reboots
-      time out saying so; the cadence is the architect's to set.
+      and an outlet type kept for an operator's driver becomes theirs (local, not official). **A
+      settle watch** (the architect's ruling of 2026-11-29 under #2891): a delivered command with a
+      target and a window carries each task that emits its target on the component's endpoints on
+      the delivering outpost, which the outpost reads every second (never below the poll's
+      `min_interval`, a new optional poll field no slower than its schedule) until issue plus the
+      window, beside its own cadence, one watch per task shared by the commands that ask (the later
+      end, the faster interval), one due per task so a watch read never doubles a scheduled one.
+      The reads land through the normal batch as complete reads, so confirmation and the through
+      check are unchanged and the shipped 30 s walk sees the 5 s reboot's off. The outpost learns
+      nothing of settlement, so a watch reads to its end.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`
       fans out as ADR-1282 has it; one with an `instance` and no identity is a table on its own
       component. A poll carrying both is refused in this epic.

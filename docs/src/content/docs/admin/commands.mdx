@@ -107,8 +107,10 @@ visible to every reader; the write gates decide who may change it.
   maps one of the param's values to the value it intends, one it must be seen passing through since
   issue, and its own delay; the shipped `set-outlet` maps `reboot` to `on` through `off` after 10 s,
   so a reboot never settles on the outlet's reading from before it, and one whose off the walk
-  missed times out saying so (as shipped the walk is every 30 s against the simulated PDU's 5 s cycle,
-  so most do). A delay also needs an instance param, and a driver edit or delete that would leave a
+  missed times out saying so. While a command is unsettled its outpost reads the poll that emits its
+  target every second (a **settle watch**, never faster than the poll's `min_interval`) until its
+  window closes, so the shipped 30 s walk still sees a 5 s reboot's off. A delay also needs an
+  instance param, and a driver edit or delete that would leave a
   custom type's delayed target unread as a table is refused (422 or 409) naming the type.
 - A disruptive command type can hold only for some of its issues (#2891, through the API): its
   **hold condition** (`disruptive_when`, `{"param": <name>, "in": [<values>]}`) names a param the

@@ -233,10 +233,17 @@ through** since issue, and its own delay: `set-outlet`'s `reboot` intends `on` t
 delay past the PDU's 5 s cycle. Such a command settles only when its value matches, the instance was
 confirmed after the delay and the through value was seen; it never settles on a reading from before
 it, and past its window it times out naming what was missing (`no "off" observed since issue, so the
-cycle it passes through was not seen`). A walk slower than the PDU's cycle misses the off, and then the
-reboot times out with that reason rather than settle on the old `on`: the shipped `ferrite-pdu-snmp`
-walks every 30 s and the simulated PDU's cycle is 5 s, so as shipped most reboots time out this way,
-though the outlet did cycle. A delay needs an `instance_param` (a complete read confirms one row),
+cycle it passes through was not seen`).
+
+**A settle watch reads fast while a command is unsettled** (#2891). A delivered command with a target
+and a window carries a watch: each poll that emits its target on the component's endpoints on the
+delivering outpost, which the outpost reads every second (never faster than the poll's
+`min_interval`) beside its own cadence until the command's window closes, then the poll returns to
+its schedule. One watch reads a poll however many commands ask for it, the later end and the faster
+interval holding, and a watch read and a scheduled one never fall at one instant. Its reads are
+complete reads like any other, landing through the same batch, so the shipped 30 s walk sees a 5 s
+reboot's off and settles it within seconds. The outpost learns nothing of settlement, so a watch
+reads to its window's end. A delay needs an `instance_param` (a complete read confirms one row),
 only a read of a table that emits the target confirms it (not another table's row of the same
 name), the through value counts when its row was written after the command's intended row (the
 database's order, not the observer's clock), and a driver edit or delete that would leave a custom

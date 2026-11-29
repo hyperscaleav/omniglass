@@ -143,6 +143,12 @@ table's `expiry` has passed since it was last observed: a duration on the poll, 
 A component holds at most 4,096 instances of a key from its tables; a read's new rows past that are
 refused with a fault naming `max_instances`.
 
+A poll may declare `min_interval`, the fastest a **settle watch** may read it (#2891): while a
+delivered command whose target the poll emits is unsettled, the outpost reads the poll every second
+until the command's window closes, never faster than this. A duration above zero and no slower than
+the poll's own `schedule`; absent, a watch reads every second. A device that cannot take a read a
+second declares its floor here (`min_interval: 5s`).
+
 An snmp poll reads a table by declaring **`walk`** on its request: `columns`, the column OIDs of one
 table whose rows share an index, each walked by GETBULK to the end of its subtree; `max_repetitions`,
 the OIDs one GETBULK asks for (25 when absent, at most 100); and `max_rows`, the row cap (10,000 when
