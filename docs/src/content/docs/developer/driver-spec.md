@@ -104,6 +104,39 @@ polls:
       - { name: "fan-speed[intake]", extract: { regex: "INTAKE (\\d+)" } }
       - { name: "fan-speed[exhaust]", extract: { regex: "EXHAUST (\\d+)" } }
 ```
+A poll that reads `records` with no `identity` reads a **table** on its own component: each element
+of the array is a row, and each row is an instance of every emit's type, the endpoint that read it in
+`source` ([records and identity](/admin/drivers/#records-and-identity-one-answer-about-many-owners) is the
+fan-out an `identity` makes instead). `instance: { jsonpath: <field> }` names each row by a field of
+its own record; with no `instance`, a row is named by its index in the read (`0`, `1`, ...).
+
+```yaml
+polls:
+  - name: fans
+    schedule: { every: 30s }
+    request: { path: /fans }
+    records: fans
+    instance: { jsonpath: id }
+    emits:
+      - { name: fan-speed, extract: { jsonpath: rpm } }
+```
+
+Polled against `{"fans":[{"id":"intake","rpm":1200},{"id":"exhaust","rpm":1400}]}`, that poll lands
+`fan-speed` at instance `intake` and at instance `exhaust` on the component. A row whose declared name
+is missing, empty, carries a control character or more than 256 bytes, or names a transport, lands at
+its index instead, and the run reports one fault counting such rows. Two rows sharing a name in one
+read land as `<name>#<index>` (`lag#0`, `lag#2`) with a fault naming the duplicate; the read still
+counts as complete. The save refuses a poll declaring both `identity` and `instance`, naming both, an
+`instance` with no `records`, an `instance` read by anything but one `jsonpath`, and a table emit with
+a `name[instance]` suffix (the row is its instance).
+
+A row instance is **live** while the latest complete read of its table saw it: a read that no longer
+lists `exhaust` takes exhaust out of every owner-level read, its history kept, and a later read that
+lists it again resumes its series. An empty array is a complete read of no rows. A read that fails, or
+holds more records than a read may (2048, or a paged poll's `max_records`), changes nothing about
+which rows are live. A spec that stops reading the table, or stops emitting the key, keeps none of its
+rows live. How long a row the read lacks is kept before it ends is
+[still being built](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner).
 A spec may declare a **session** block, the auth step the held session runs before anything rides
 it ([auth and rejection](/architecture/collection/#auth-and-rejection)). `session.login` is a login
 dialog: its `steps` each wait for a prompt (`expect`, a `prefix` or `regex` that may match a prompt

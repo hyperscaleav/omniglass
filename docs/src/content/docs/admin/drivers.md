@@ -131,8 +131,9 @@ Polled against `{"rooms":[{"id":"r1","state":"in-call"},{"id":"r2","state":"idle
 function yields two `call-state` values, one naming room `r1` and one naming `r2`. An element with
 no `id` lands nothing while the others land; however many elements miss, the run reports one fault
 counting them and naming the first ten. At most 2048 elements are read from one answer, and one
-fault says how many past that were not. A function reading `records` must declare an `identity`
-unless it emits only log lines. Log lines carry no
+fault says how many past that were not. A listener reading `records` must declare an `identity`
+unless it emits only log lines; a poll reading `records` with no `identity` reads a table on its own
+component instead (a table, one instance per row; see [the driver spec](/developer/driver-spec/)). Log lines carry no
 identity and land as before. A save refuses a key that is not a registered property type, an
 extract the transport cannot read, and `records` on anything but a JSON body. A
 [preview](#check-preview-and-run-a-poll-now) shows each sample's identity.
