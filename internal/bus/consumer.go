@@ -602,7 +602,7 @@ func declaredShortfall(t *delivery.Tally, stamp delivery.Stamp, ev *ogv1.Telemet
 const maxTableRows = driver.HardMaxPagedRecords
 
 // tableReadOf is a group's complete table read (#2886) as the gateway
-// records it, at the group's observation time, or nil when it carries none.
+// records it (at its arrival), or nil when it carries none.
 // A read naming more rows than any read may, or a row name no instance may
 // be (empty, untrimmed, too long, a control character), is not the
 // outpost's word on its table: it is dropped with a warning, its samples
@@ -623,11 +623,7 @@ func tableReadOf(g *ogv1.TaskGroup, outpost string) *storage.TableReadWrite {
 			return nil
 		}
 	}
-	var at time.Time
-	if g.GetTs() != nil {
-		at = g.GetTs().AsTime()
-	}
-	return &storage.TableReadWrite{ReadAt: at, Instances: rows}
+	return &storage.TableReadWrite{Instances: rows}
 }
 
 const tableReadRefusedLog = "table read refused: the rows it names are not a read's, the table's latest read stands"

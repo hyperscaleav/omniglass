@@ -38,11 +38,11 @@ type IngestGroup struct {
 	TableRead *TableReadWrite
 }
 
-// TableReadWrite is one complete table read: when it was read (its group's
-// observation time; zero stamps the transaction's) and the instance of every
-// row it saw, none for an empty table.
+// TableReadWrite is one complete table read: the instance of every row it
+// saw, none for an empty table. Its time is its arrival, the batch
+// transaction's clock, since an outpost's clock may run ahead or step back
+// and the outpost lane lands each publisher's batches in order.
 type TableReadWrite struct {
-	ReadAt    time.Time
 	Instances []string
 }
 

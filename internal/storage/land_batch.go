@@ -334,48 +334,52 @@ type tableRead struct {
 }
 
 // tableReads is the table reads the batch records: each group's, but a
-// refused group's, in batch order.
+// refused group's, and of two reads of one task in one batch (a run now
+// beside a scheduled run) only the later, in batch order.
 func (b IngestBatch) tableReads(refused []GroupRefusal) []tableRead {
 	skip := make(map[int]bool, len(refused))
 	for _, r := range refused {
 		skip[r.Index] = true
 	}
+	at := map[string]int{}
 	var out []tableRead
 	for i, g := range b.Groups {
-		if !skip[i] && g.TableRead != nil && g.TaskID != "" {
-			out = append(out, tableRead{task: g.TaskID, read: *g.TableRead})
+		if skip[i] || g.TableRead == nil || g.TaskID == "" {
+			continue
 		}
+		if j, ok := at[g.TaskID]; ok {
+			out[j].read = *g.TableRead
+			continue
+		}
+		at[g.TaskID] = len(out)
+		out = append(out, tableRead{task: g.TaskID, read: *g.TableRead})
 	}
 	return out
 }
 
 // recordTableReads records each complete table read (#2886): the table (its
-// task's endpoint and function) read at the read's time, and each row it saw
-// last observed then, so a row is live while its last observed time is its
-// table's latest read. A read older than the table's latest (a redelivery,
-// a slow outpost) changes nothing: the latest read is the table's word.
+// task's endpoint and function) read now, the batch's arrival, and each row
+// it saw last observed then, so a row is live while its last observed time
+// is its table's latest read. Arrival orders the reads: the outpost lane
+// lands one publisher's batches in order, and an outpost's own clock may run
+// ahead (a read it future-dated would otherwise outrank every later one).
 func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 	for _, r := range reads {
-		var at *time.Time
-		if !r.read.ReadAt.IsZero() {
-			at = &r.read.ReadAt
-		}
 		instances := r.read.Instances
 		if instances == nil {
 			instances = []string{}
 		}
 		if _, err := tx.Exec(ctx, `with t as (
 				insert into table_read (endpoint_id, function_name, read_at)
-				select k.endpoint_id, k.spec->>'function', coalesce($2::timestamptz, now()) from task k
+				select k.endpoint_id, k.spec->>'function', now() from task k
 					where k.id = $1 and coalesce(k.spec->>'function', '') <> ''
 				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at
-					where table_read.read_at <= excluded.read_at
 				returning endpoint_id, function_name, read_at)
 			insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
 			select t.endpoint_id, t.function_name, i.instance, t.read_at from t,
-				(select distinct instance from unnest($3::text[]) as u(instance)) i
+				(select distinct instance from unnest($2::text[]) as u(instance)) i
 			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at`,
-			r.task, at, instances); err != nil {
+			r.task, instances); err != nil {
 			return fmt.Errorf("storage: land batch: record table read of task %s: %w", r.task, err)
 		}
 	}

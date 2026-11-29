@@ -69,8 +69,9 @@ JSON table read with the live state of its rows and point 11's refusal (#2886).
      rows. A complete read is one that reached its records and was not capped; an emit that faults
      on a row, an empty name and a duplicate do not make it incomplete, since the row was still seen.
      The outpost sends a complete read's rows in its task group's `table_read`, and the server keeps
-     which rows each table's latest complete read saw (`table_read`, `table_instance`, a read older
-     than the latest changing nothing); a row is live while that read saw it and its poll still reads
+     which rows each table's latest complete read saw (`table_read`, `table_instance`, the reads
+     ordered by their arrival, since the outpost lane lands a publisher's batches in order and an
+     outpost's clock may run ahead); a row is live while that read saw it and its poll still reads
      records with no identity emitting the key (driverEmitsSQL). A row the read lacks keeps its last
      observed time, which #2887 grows into missing and ended. A listener's records still need an
      identity: a pushed message is no complete read of a table.

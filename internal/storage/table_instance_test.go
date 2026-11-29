@@ -95,7 +95,7 @@ func (r *tableRig) read(t *testing.T, rows map[string]float64, order ...string) 
 	ts := r.base.Add(time.Duration(r.seq) * time.Minute)
 	w := storage.OutpostWriter(r.comp, "http")
 	w.Outpost = r.outpost
-	g := storage.IngestGroup{TaskID: r.task, Writer: w, TableRead: &storage.TableReadWrite{ReadAt: ts, Instances: order}}
+	g := storage.IngestGroup{TaskID: r.task, Writer: w, TableRead: &storage.TableReadWrite{Instances: order}}
 	for _, in := range order {
 		g.Metrics = append(g.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: r.comp, Key: "fan-speed",
 			Instance: in, Source: "http", Value: rows[in], TS: ts})
@@ -144,17 +144,43 @@ func TestARowIsLiveWhileTheLatestCompleteReadContainsIt(t *testing.T) {
 	}
 }
 
-// A read that lands after a newer one (a redelivery, a slow outpost) is not
-// the table's latest, and leaves the latest's rows as they were.
-func TestAnOlderReadDoesNotReplaceTheLatest(t *testing.T) {
+// Reads are ordered by their arrival, the server's clock, never by the time
+// an outpost stamped (#2886 review): an outpost whose clock ran a day ahead
+// must not freeze its table once the clock is corrected, its later reads
+// judged older than the one it future-dated.
+func TestAFutureDatedReadDoesNotFreezeTheTable(t *testing.T) {
 	t.Parallel()
 	r := newTableRig(t)
-	r.seq = 5
+	r.seq = 24 * 60 // a day past the rig's base, the outpost's clock ahead
 	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
-	r.seq = 1
-	r.read(t, map[string]float64{"f1": 1100}, "f1")
-	if m := r.fanSpeed(t); m.InstanceCount != 2 {
-		t.Fatalf("an older read of f1 alone after a newer one of both: want 2 live instances, got %+v", m)
+	r.seq = 1 // the clock corrected
+	r.read(t, map[string]float64{"f1": 1210}, "f1")
+	if m := r.fanSpeed(t); m.InstanceCount != 1 || m.Instance != "f1" {
+		t.Fatalf("a read of f1 alone after a future-dated read of both: want f1 alone live, got %+v", m)
+	}
+}
+
+// Two reads of one table in one batch (a run now beside a scheduled run):
+// the later is the table's word, and a row only the earlier saw is not live.
+func TestTheLaterOfTwoReadsInOneBatchStands(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	w := storage.OutpostWriter(r.comp, "http")
+	w.Outpost = r.outpost
+	group := func(rows ...string) storage.IngestGroup {
+		g := storage.IngestGroup{TaskID: r.task, Writer: w, TableRead: &storage.TableReadWrite{Instances: rows}}
+		for _, in := range rows {
+			g.Metrics = append(g.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: r.comp, Key: "fan-speed",
+				Instance: in, Source: "http", Value: 1000, TS: r.base})
+		}
+		return g
+	}
+	res, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "two-reads", Groups: []storage.IngestGroup{group("f1", "f2"), group("f1")}})
+	if err != nil || !res.Landed {
+		t.Fatalf("land: %+v %v", res, err)
+	}
+	if m := r.fanSpeed(t); m.InstanceCount != 1 || m.Instance != "f1" {
+		t.Fatalf("a read of both then one of f1 in one batch: want f1 alone live, got %+v", m)
 	}
 }
 
