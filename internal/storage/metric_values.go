@@ -48,7 +48,8 @@ type EffectiveMetric struct {
 	// (#2887, ADR-2877 point 4): a complete read of their table no longer
 	// saw them and they have not ended. Instances then lists every instance,
 	// live, missing and ended, each with its presence, whenever there is more
-	// than one; InstanceCount and the shown sample stay the live ones'.
+	// than one or any is not live; InstanceCount and the shown sample stay the
+	// live ones'.
 	MissingCount int
 	// Source names who observed the shown sample (ADR-2877): the endpoint
 	// whose task collected it, a push sender, a fanned value's
@@ -225,7 +226,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			select metric_type_id,
 			       (count(*) filter (where presence = '`+PresenceLive+`'))::int as instance_count,
 			       (count(*) filter (where presence = '`+PresenceMissing+`'))::int as missing_count,
-			       case when count(*) > 1 then jsonb_agg(jsonb_build_object('instance', instance, 'source', observer, 'value', value, 'ts', ts,
+			       case when count(*) > 1 or bool_or(presence <> '`+PresenceLive+`') then jsonb_agg(jsonb_build_object('instance', instance, 'source', observer, 'value', value, 'ts', ts,
 			           'endpoint', is_endpoint, 'presence', presence, 'last_observed_at', last_observed_at, 'missing_since', missing_since)
 			         order by (presence = '`+PresenceLive+`') desc, (presence = '`+PresenceMissing+`') desc, ts desc, id desc) end as instances
 			from (select * from live union all select * from held) x group by metric_type_id

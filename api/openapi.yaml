@@ -4505,7 +4505,7 @@ components:
           format: int64
           type: integer
         instances:
-          description: "Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present only when there is more than one, so a single-instance metric carries none"
+          description: "Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"
           items:
             $ref: "#/components/schemas/MetricInstanceBody"
           type:

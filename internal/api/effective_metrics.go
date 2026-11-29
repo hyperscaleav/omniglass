@@ -36,7 +36,7 @@ type effectiveMetricBody struct {
 	Source         string               `json:"source" doc:"Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"`
 	InstanceCount  int                  `json:"instance_count" doc:"How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled"`
 	MissingCount   int                  `json:"missing_count" doc:"How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample"`
-	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present only when there is more than one, so a single-instance metric carries none"`
+	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"`
 }
 
 // metricInstanceBody is one live instance's latest sample of a metric.

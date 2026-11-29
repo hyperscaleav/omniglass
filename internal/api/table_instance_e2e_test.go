@@ -251,3 +251,17 @@ func TestTheMetricReadNamesEachInstancesPresence(t *testing.T) {
 		t.Fatalf("an empty read: want none live, two missing, all three listed, got %+v", m)
 	}
 }
+
+// A key whose one instance has gone missing still names it, so a reader
+// learns which row is missing and since when.
+func TestAKeysOnlyInstanceMissingIsStillListed(t *testing.T) {
+	t.Parallel()
+	f := newTableFixture(t)
+	f.read(t, map[string]float64{"p1": 1200}, "p1")
+	f.read(t, nil)
+	m := f.metric(t, f.viewer, "fan-speed")
+	if m.InstanceCount != 0 || m.MissingCount != 1 || len(m.Instances) != 1 || m.Instances[0].Instance != "p1" ||
+		m.Instances[0].Presence != "missing" || m.Instances[0].MissingSince == nil {
+		t.Fatalf("p1, the only row, missing: want it listed as missing, got %+v", m)
+	}
+}

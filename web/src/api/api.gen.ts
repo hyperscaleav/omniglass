@@ -1872,7 +1872,7 @@ export type EffectiveMetricBody = {
   /** How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled */
   instance_count: number;
   /**
-     * Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present only when there is more than one, so a single-instance metric carries none
+     * Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none
      * @nullable
      */
   instances?: MetricInstanceBody[] | null;
