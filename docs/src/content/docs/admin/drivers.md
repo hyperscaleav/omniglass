@@ -216,6 +216,7 @@ polls:
     request:
       walk: { columns: ["1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.2.2.1.8"] }   # ifName, ifOperStatus
     instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }                           # rows named by ifName
+    row: port                                                             # what one row is
     emits:
       - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
 ```
@@ -236,6 +237,12 @@ rows exist only when it read every column to its end: past the cap it lands the 
 fault names the cap, and a timeout is a fault naming the column. A `get` beside the `walk` reads its
 scalars as a second read in the same poll. The full field list is in
 [the driver spec](/developer/driver-spec/).
+
+`row` says what one row of the table is, as an operator counts them: the console names the table's
+first column by it, counts its rows in it (*24 ports live, 2 missing*) and uses it in the remove
+confirm and the alarm rule's field. It is optional, one lowercase word of at most 20 letters (`port`,
+`outlet`, `channel`); a poll that declares none reads as **Instance**. The shipped drivers declare
+`row: port` on `gantry-poe-snmp`'s `ports` and `row: outlet` on `ferrite-pdu-snmp`'s `outlets`.
 
 ## Check, preview, and run a poll now
 

@@ -385,13 +385,21 @@ Some keys hold several values on one component: a power conditioner's **outlet s
 outlet; a switch's ports; a mixer's channels. Each value is an **instance**, named by the row of the
 table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever endpoint reads it, or
 by the driver itself when it declares a fixed set (`fan-speed[intake]`, `fan-speed[exhaust]`). A
-component's **Overview** draws each such key as its own table, under the **Vitals**: one row per
-instance with its value, when a read of its table last saw it (for a value no table reads, when a
-state last changed or a number was last sampled), and its recent series as a sparkline
-(a state's last day as steps, a number's last hour), the live rows first in the order you count them
-(outlet 2 before outlet 10). The key then leaves **What it is**, **Vitals** and the **Metrics**
-charts (on Overview and on Timeline), so it is read only there: one value for the whole component
-would be a single port's or outlet's, standing in for all of them. The (i) beside the table's name says what an instance is. A probe's reading per endpoint
+component's **Overview** draws **one table per table read**, under the **Vitals**: every key one poll
+reads is a column of the same table, one row per instance. A PoE switch's ports read as **Port | Link
+State | Link Speed | Port PoE Power | Port Error Count | Last observed**, each cell that key's latest
+value with its unit; a PDU, whose outlet poll reads one key, shows **Outlet | Value | Last observed**
+and each row's sparkline beside it. The first column, the count (*3 outlets live, 1 missing*), the
+remove's confirm and the alarm rule's field are named by the noun the driver gives one row of that read
+(`row: outlet`, `row: port`), and say **Instance** when it gives none. Last observed is when a read of
+the table last saw the row (for a value no table reads, when a state last changed or a number was last
+sampled). On a table of several columns, the chevron beside a row's name opens it in place to each
+key's recent series as a sparkline (a state's last day as steps, a number's last hour), so one port's
+history is a click away; each column header carries its own **Alarm on this**. Live rows come first,
+in the order you count them (outlet 2 before outlet 10). The keys then leave **What it is**, **Vitals**
+and the **Metrics** charts (on Overview and on Timeline), so they are read only there: one value for
+the whole component
+would be a single port's or outlet's, standing in for all of them. The (i) beside the table's name says what one row is. A probe's reading per endpoint
 (the round trip to each of a component's endpoints) is not a table: it stays in **Vitals**, the newest
 shown and the rest a click away, as are the platform's own per-route figures.
 
@@ -405,12 +413,13 @@ leaves the table; its history stays readable. A row a later read sees again is l
 had, missing or ended. An alarm on a missing instance is held, not cleared, until the row returns or
 ends ([alarms](/operator/alarms/)).
 
-**End a missing row yourself** when you know it is gone for good (an outlet removed, a port
-decommissioned): **End** on its row, with `component:update`, asks first, then ends it now rather than
-at its expiry and clears any alarm held on it. It ends the row, not one key of it: every table read
-from the same row loses it (a switch port's link state, speed and power alike). The end is audited
-on the component. Someone who may
-only read the component sees the rows and no **End**. From the CLI the same read and end are
+**Remove a missing row yourself** when you know it is gone for good (an outlet removed, a port
+decommissioned): **Remove** on its row, with `component:update`, asks first (*Remove outlet 3 from the
+list? Its history stays, and it returns if the PDU reports it again.*), then takes it out of the table
+now rather than at its expiry and clears any alarm held on it. It removes the whole row, every column
+of it. Its lifecycle reads **ended** (the reason `operator`), its history stays, and a later read that
+reports it brings it back live. The remove is audited on the component. Someone who may only read the
+component sees the rows and no **Remove**. From the CLI the same read and remove are
 `omniglass component instance list <component>` (`--key` for one key) and `omniglass component
 instance delete <component> <instance>`; over the API, `GET /components/{name}/instances` (`?key=` for one key) and
 `DELETE /components/{name}/instances/{instance}`.

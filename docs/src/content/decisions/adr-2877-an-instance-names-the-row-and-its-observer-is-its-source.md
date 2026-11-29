@@ -335,4 +335,17 @@ the Consequences' instance read and console instance table (#2889).
     tables** (the architect's ruling of 2026-11-29 under #2889, narrowing "a key with more than one
     instance"): only a key read as a table (a records or walk poll) or declared with static instances
     is drawn as an instance table; a probe key's per-endpoint instances and the self-monitoring
-    components' per-route metrics stay in Vitals, spread by endpoint as #1020 built it.
+    components' per-route metrics stay in Vitals, spread by endpoint as #1020 built it. **Amended (#2889,
+    the architect's rulings of 2026-11-29 on #2910):** the console draws **one table per table read**,
+    not one per key: the keys one poll emits (a static key: the poll declaring it) are one table, a row
+    per instance and a column per key, each row of a several-column table opening in place to its
+    keys' sparklines. A poll may declare `row`, the noun one row is (a lowercase word of at most 20
+    letters, on a poll that names rows), exposed on the instance read as each key's `polls[].row`; the
+    console names the first column, the counts, the confirm and the rule editor's field by it, and says
+    "Instance" when none is declared. The operator action reads **Remove** ("its history stays, and it
+    returns if the device reports it again"), and the route is a soft delete, `DELETE
+    /components/{name}/instances/{instance}`, following the alarm clear (`DELETE
+    /components/{name}/alarms/{id}`, which keeps its row) for consistency with the API's AIP standard
+    methods; it replaces `POST .../{instance}:end`, which shipped in no release and goes with no alias.
+    The lifecycle keeps its words: the row's presence becomes `ended`, its reason `operator`, audited as
+    `end_instance`.

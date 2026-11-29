@@ -143,6 +143,14 @@ table's `expiry` has passed since it was last observed: a duration on the poll, 
 A component holds at most 4,096 instances of a key from its tables; a read's new rows past that are
 refused with a fault naming `max_instances`.
 
+A poll that names rows may declare `row`, the noun one row is (`row: port`, `row: outlet`): the
+console names the table's first column, its counts, its remove confirm and the alarm rule's
+instance field by it, and says **Instance** when a poll declares none. The instance read lists it per
+key, on each poll that emits the key (`polls[].row`), and draws the keys one poll emits as one table, a
+column each. The save refuses a `row` that is not one lowercase word of at most 20 letters (a to z
+alone), and one on a poll that names no rows: a poll that reads no table and declares no static
+instance (`name[instance]`). A poll of static instances may declare one too (`row: fan`).
+
 A poll may declare `min_interval`, the fastest a **settle watch** may read it (#2891): while a
 delivered command whose target the poll emits is unsettled, the outpost reads the poll every second
 until the command's window closes, never faster than this. A duration above zero and no slower than

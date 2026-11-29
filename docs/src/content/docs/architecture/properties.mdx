@@ -176,11 +176,17 @@ the observer of it (`source`) and every live observer (`sources`), and for a tab
 `ends_at` (last observed plus the expiry, a missing row's end unless it returns). Live instances come
 first in natural order (outlet 2 before outlet 10), then the missing; an **ended instance is left
 out**, its history readable through the samples reads, a divergence from the design's filter
-(#2889). Each key names its tables with their expiry, latest complete read and `stale_since`. The
+(#2889). Each key names its tables with their expiry, latest complete read and `stale_since`, and
+its `polls`: each poll of the component's endpoints that emits it, with the noun the poll's driver
+gives one row (`row: outlet`, `row: port`, absent when none). The keys come in the order their table
+reads lay them out (by the first poll emitting each, a poll's keys as it emits them). The
 read classifies through the owner-level reads' own liveness test, so a row it lists as live is one
-they reduce over. The console draws each key as an **instance table** on the component's Overview,
-missing rows dimmed with when they end, an operator's **End** on a missing row behind a confirm, and
-the rule editor names one instance (`instance == "N" && (...)`) from the same read
+they reduce over. The console draws **one table per table read** on the component's Overview: the
+keys one poll emits (a static key: the poll declaring it) are its columns, a row per instance, the
+first column and the counts named by the row noun, else **Instance**; a row of a several-column table
+opens in place to each key's sparkline. Missing rows are dimmed with when they end, an operator's
+**Remove** on a missing row (the soft `DELETE`, the lifecycle's `ended`) behind a confirm, and
+the rule editor names one instance (`instance == "N" && (...)`), its field labelled by the noun, from the same read
 ([working with an entity](/operator/entities/#a-keys-instances)). A run sample carries its
 `instance`, so a poll preview tells a table's rows apart.
 
