@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 )
 
 // TestLabFactsMatchCommitted is the drift gate for the lab guide's generated
@@ -149,7 +152,7 @@ steps:
 
 // The smoke size's reason is generated (#2892): the sizes just under it that
 // drop products, and which, read from the shipped manifest. The lab guide's
-// sentence once said three products while the room carried thirteen.
+// sentence once said three products while the room carried many more.
 func TestSmokeGapNamesWhatTheSizesBelowDrop(t *testing.T) {
 	g, err := SmokeGapFacts()
 	if err != nil {
@@ -161,11 +164,30 @@ func TestSmokeGapNamesWhatTheSizesBelowDrop(t *testing.T) {
 	if !reflect.DeepEqual(g.Drops, []int{16, 17}) || g.SeedsFrom != 18 {
 		t.Errorf("drops %v, seeds every product from %d; want [16 17] and 18", g.Drops, g.SeedsFrom)
 	}
-	want := map[string]bool{"polaris-dsp-16": true, "polaris-amp-4100": true, "lyra-hx-1": true, "gantry-poe-8": true}
-	for _, p := range g.Products {
-		delete(want, p)
+	// What the sizes below drop is every product the divisible conference
+	// room alone carries, read from the shipped manifest, never pinned here.
+	m, err := scenario.Shipped(MeasureScenario)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(want) > 0 {
-		t.Errorf("products %v lack %v", g.Products, want)
+	elsewhere := map[string]bool{}
+	var only []string
+	for _, st := range m.Standards {
+		for _, ref := range st.Products {
+			if st.Name.Name != "divisible-conference" {
+				elsewhere[ref.Name] = true
+			}
+		}
+	}
+	for _, st := range m.Standards {
+		for _, ref := range st.Products {
+			if st.Name.Name == "divisible-conference" && !elsewhere[ref.Name] && !slices.Contains(only, ref.Name) {
+				only = append(only, ref.Name)
+			}
+		}
+	}
+	slices.Sort(only)
+	if len(only) == 0 || !reflect.DeepEqual(g.Products, only) {
+		t.Errorf("products %v, want the divisible conference room's own %v", g.Products, only)
 	}
 }
