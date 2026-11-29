@@ -146,6 +146,10 @@ type Request struct {
 	// walks every page in one poll and reads the function's records out of
 	// all of them. Absent, the request is one page.
 	Paginate *Pagination `json:"paginate,omitempty"`
+	// Walk is an snmp poll's table read (#2853): the columns of one table
+	// the engine walks, each row an instance of every emit reading a column.
+	// Beside a get, the walk and the get are two reads in one task.
+	Walk *Walk `json:"walk,omitempty"`
 }
 
 // The retry defaults and bound (#1037). A poll or the request rung re-asks
@@ -237,7 +241,7 @@ func (r *Reply) Fails(line string) bool {
 
 // Empty reports whether the request says nothing at all.
 func (r Request) Empty() bool {
-	return len(r.Get) == 0 && r.Line == "" && r.Path == "" && !r.hasHTTPFields()
+	return len(r.Get) == 0 && r.Walk == nil && r.Line == "" && r.Path == "" && !r.hasHTTPFields()
 }
 
 // Extract locates one emitted value in a response: exactly one of the
@@ -753,6 +757,9 @@ func (s *Spec) Validate(cat Catalog) error {
 		if p.Records != "" && (!IsHTTP(s.Transport) || p.Request.FormatOf() != FormatJSON) {
 			return fmt.Errorf("driver: poll %q declares records, which read an array out of a JSON body; a %s answer is not one (records ride an http poll of format json)", p.Name, pollAnswer(s.Transport, p.Request))
 		}
+		if p.Request.Walk != nil && s.Transport != "snmp" {
+			return fmt.Errorf("driver: poll %q declares a walk, which reads an snmp table; a %s poll has none (walk rides an snmp poll)", p.Name, s.Transport)
+		}
 		if p.Request.Paginate != nil && p.Records == "" {
 			return fmt.Errorf("driver: poll %q paginates, which gathers the records of every page; declare records, the array each page carries", p.Name)
 		}
@@ -904,6 +911,9 @@ func (s *Spec) Validate(cat Catalog) error {
 		if c.Request.Empty() {
 			return fmt.Errorf("driver: command binding %q has an empty request", c.CommandType)
 		}
+		if c.Request.Walk != nil {
+			return fmt.Errorf("driver: command binding %q declares a walk, which only an snmp poll reads", c.CommandType)
+		}
 		if c.Transform != nil {
 			if err := validateCommandTransform(c.CommandType, *c.Transform); err != nil {
 				return err
@@ -1000,9 +1010,14 @@ func validateTable(p Poll) error {
 	if p.Identity != nil && p.Instance != nil {
 		return fmt.Errorf("driver: poll %q declares both identity and instance: an identity fans each record out to its owner's own value, and an instance names each record as a row of a table on the poll's own component; declare one (ADR-2877 point 11)", p.Name)
 	}
+	if p.Instance != nil && p.Request.Walk != nil {
+		// A walk's rows are named by one of its columns (#2853), checked
+		// with the walk's shape (validateWalk).
+		return nil
+	}
 	if p.Instance != nil {
 		if p.Records == "" {
-			return fmt.Errorf("driver: poll %q declares an instance and no records: an instance names each record of a table, so declare records, the array of rows", p.Name)
+			return fmt.Errorf("driver: poll %q declares an instance and no records: an instance names each record of a table, so declare records, the array of rows (or, over snmp, a walk)", p.Name)
 		}
 		if p.Instance.JSONPath == "" || p.Instance.count() != 1 {
 			return fmt.Errorf("driver: poll %q instance reads a row's name by one jsonpath into its record (instance: { jsonpath: <field> })", p.Name)
@@ -1432,8 +1447,8 @@ func checkPollShape(tr string, p Poll) error {
 	}
 	switch tr {
 	case "snmp":
-		if len(p.Request.Get) == 0 {
-			return fmt.Errorf("driver: snmp poll %q needs a get request (the scalar OIDs to read)", p.Name)
+		if len(p.Request.Get) == 0 && p.Request.Walk == nil {
+			return fmt.Errorf("driver: snmp poll %q needs a get request (the scalar OIDs to read) or a walk (a table's columns)", p.Name)
 		}
 		for _, em := range p.Emits {
 			if (em.Log != nil || em.Extract.empty()) && em.Message == nil {
@@ -1444,6 +1459,9 @@ func checkPollShape(tr string, p Poll) error {
 			if l.ex.OID == "" {
 				return fmt.Errorf("driver: snmp poll %q emit %q must locate by oid", p.Name, l.emit)
 			}
+		}
+		if err := validateWalk(p); err != nil {
+			return err
 		}
 	case "http", "https":
 		// The request is checked whole by validateHTTPRequest; here each
