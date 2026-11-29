@@ -179,21 +179,32 @@ recompute.
   since the firing did not move; the alarm's audit rows name the editor.
 
 **A rule's alarm is identified by the rule's uuid and the sample's instance**: its dedup key is
-`rule:<uuid>[:<instance>]`, so a per-endpoint input holds one alarm per endpoint, and one recovering
-clears only its own. Every path that reads a rule's alarms matches on `raised_by_rule_id` plus that
-instance (#977), so an alarm a replica from before #977 keyed by the rule's name still counts during a
-rolling upgrade, and a key never matches another rule's alarm.
+`rule:<uuid>[:<instance>]`, so a per-instance input holds one alarm per instance (per endpoint for a
+probe key, whose instance is its endpoint), and one recovering clears only its own. A plain driver
+value is the component's own, at the empty instance
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
+so its alarm is keyed `rule:<uuid>`. Every path that reads a rule's alarms matches on
+`raised_by_rule_id` plus that instance (#977), so an alarm a replica from before #977 keyed by the
+rule's name still counts during a rolling upgrade, and a key never matches another rule's alarm.
+
+**Each observer of an instance is judged on its own series.** Two endpoints observing one value are
+two series of one instance (their `source`), so a sample is stale only against its own observer's
+newer one, and the rule reduces across the instance's live observers worst-case: any observer firing
+holds the instance firing (and keeps a pending fire streak), and the instance clears once every
+observer clears. The sweep and the reconcile pass read each observer's newest sample the same way.
+
+When plain values moved to the empty instance (#2885), a rule alarm open on an endpoint-named series
+closed with the reason "re-keyed by ADR-2877", audited as the platform and shown on its timeline, its
+firing and streak gone; the rule raised it afresh on the new key at the series' next sample. Closed
+alarms kept their keys.
 
 :::design[An alarm on a missing instance is held, then cleared when the instance ends (ADR-2877), tracked in #2877]
 Once an instance names the row and its observer is its `source`
 ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
-a rule on `port-link-state` holds one alarm per port, keyed by the port, and a plain driver value's
-alarm is keyed at the empty instance. An open alarm whose instance goes missing from a complete read
+a rule on `port-link-state` holds one alarm per port, keyed by the port. An open alarm whose instance goes missing from a complete read
 of its table is held and annotated ("instance missing since 14:02"), never resolved by the absence.
 When the instance ends (its table's expiry, an operator's end, or its endpoint or table gone), its
 firings end and the alarm clears with that reason, so a deleted endpoint's alarm no longer stays open.
-The criteria's `instance` binding then means which value of the key, and a `source` binding names the
-observer.
 :::
 
 **A hand clear holds until the rule clears and fires again.** Firing is the firing row, not the alarm, so
@@ -246,9 +257,12 @@ index, so a finished day costs a few index pages
 ### Criteria are expressions
 
 Criteria are [expressions](/architecture/expressions/) at the **criteria** site (#957), stored as
-`{"expr": "..."}`, with four bindings: `value` (a metric's number, or a property's value typed by its
-data type), `key`, `instance` (the sample's endpoint, empty when none) and `component` (its `name` and
-`type`). A metric's criteria may also read `window` and `age`
+`{"expr": "..."}`, with five bindings: `value` (a metric's number, or a property's value typed by its
+data type), `key`, `instance` (which value of the key, a port or an outlet, empty for the component's
+own; a probe key's is its endpoint), `source` (the observer: the endpoint whose task collected it, a
+push sender, `<conduit>/<endpoint>`) and `component` (its `name` and `type`). A rule watching one
+endpoint's plain value names it as the source (`source == "http"`); the move to the empty instance
+rewrote a criterion naming an endpoint as the instance to name it as the source (#2885). A metric's criteria may also read `window` and `age`
 ([below](#a-trend-rule-reads-a-window-not-a-sample)). A criterion must yield true or false; one that
 does not compile is refused at write (a 422 naming the criteria, line and column). A rule with no clear
 criteria clears on `!(fire)`.

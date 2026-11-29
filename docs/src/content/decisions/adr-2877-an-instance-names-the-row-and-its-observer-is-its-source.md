@@ -11,7 +11,8 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
   *ruled* are the architect's; points marked *current-best* are this record's recommendation, settled
   by the review of this record before any build, and open to change in it. The
   pages carry it behind design fences until the epic's slices land; the observer half of points 1 and
-  6 (`source` keyed and read as the observer, the push lane's check on `source`) is built (#2884).
+  6 (`source` keyed and read as the observer, the push lane's check on `source`) is built (#2884),
+  and so is point 2 with its backfill (#2885).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -36,6 +37,21 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      the empty instance with its endpoint in `source`, so the empty instance is the component's value
      everywhere and `source` says who saw it. A one-time data migration rewrites today's
      endpoint-named observed instances, with alarm keys and rules following (Consequences).
+     **Amended (#2885, as built, the architect's ruling of 2026-11-29 on #2877):** no production
+     installs exist, so the migration (`20261129014821`) carries history and rebuilds derived state
+     rather than merging it. Each observed non-probe series a component holds at an instance naming a
+     transport is rewritten in place to the empty instance with that endpoint in `source` (a push
+     sender's name there is replaced, since the instance was what named the observer); metric series
+     the rewrite lands on one key fold onto the lowest, their samples, declared rows, trend hours and
+     blocks kept. A rule alarm open on a moved series closes with the reason "re-keyed by ADR-2877",
+     audited as the platform, its firings and streaks go, and the rule raises afresh on the new key at
+     the next sample; closed alarms keep their keys, and the boot recomputes the health a closed alarm
+     held. With the move, an instance naming a transport is live only on a probe key, and the push
+     lane refuses one on any other key. The rule evaluator gains the `source` binding and judges each
+     observer of an instance on its own series, reducing worst-case (any observer firing holds the
+     instance firing), so alarms stay keyed by instance as the Consequences have them; a reconciliation
+     names its `is`'s observer beside its instance (`is_source`), and the metrics read names its shown
+     sample's (`source`).
   3. **A table row's instance is its declared name** (ruled): a declared column of the same row,
      else the row index. *Current-best:* an SNMP driver declares the column (the shipped IF-MIB
      drivers declare `ifName`, never `ifDescr`, which vendors repeat, or `ifAlias`, which is operator
@@ -133,7 +149,8 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
     their series (to the empty instance, or to `:N` for the outlets), and rules naming
     `outlet-N-state` are rewritten to `outlet-state` with `instance == "N"`. Two endpoints firing one
     rule on one component today hold two alarms that the move would key alike, so the backfill must
-    say which survives; the build slice settles it. Both the retired catalog names and the changed
+    say which survives; the build slice settles it (#2885: neither, every open alarm on a moved series
+    closes and its rule raises afresh, point 2's amendment). Both the retired catalog names and the changed
     meaning of `instance` are a BREAKING CHANGE.
   - **The rule criteria** bind `instance` as which value of the key, no longer the sample's endpoint,
     and gain a `source` binding naming the observer (current-best), so a rule written against
