@@ -2,7 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -83,6 +86,298 @@ func recordAlarmHolds(ctx context.Context, tx pgx.Tx, task string) error {
 		where (o.since is not null and o.last is distinct from '`+auditVerbHold+`')
 		   or (o.since is null and o.last = '`+auditVerbHold+`')`, task); err != nil {
 		return fmt.Errorf("storage: land batch: record the holds of the alarms on the table of task %s: %w", task, err)
+	}
+	return nil
+}
+
+// clearCause is why a rule's alarm cleared when it was not its rule's
+// clearing sample: the reason its clear's audit row carries, and the
+// sentence the alarm's timeline reads. The zero cause is a plain clear.
+type clearCause struct{ reason, message string }
+
+// ClearReasonEndpointGone is the reason an alarm on a series clears with
+// when the endpoint observing it is deleted (#2888); the other reasons an
+// instance's end gives are its end_reason (EndReasonExpired,
+// EndReasonOperator, EndReasonTableGone).
+const ClearReasonEndpointGone = "endpoint_gone"
+
+// instanceEndCause is the cause an alarm on instance clears with when the
+// instance ended for reason (a table_instance end_reason). Pure.
+func instanceEndCause(reason, instance string) clearCause {
+	switch reason {
+	case EndReasonExpired:
+		return clearCause{reason, "instance " + instance + " expired"}
+	case EndReasonOperator:
+		return clearCause{reason, "instance " + instance + " ended by an operator"}
+	case EndReasonTableGone:
+		return clearCause{reason, "instance " + instance + "'s table is no longer read"}
+	}
+	return clearCause{reason, "instance " + instance + " ended"}
+}
+
+// endpointGoneCause is the cause an alarm clears with when the endpoint
+// named observed its series and was deleted. Pure.
+func endpointGoneCause(endpoint string) clearCause {
+	return clearCause{ClearReasonEndpointGone, "endpoint " + endpoint + " deleted"}
+}
+
+// instanceUnended reports whether a row of instance on the component's
+// endpoints has not ended: live, or missing and so holding its alarm.
+func instanceUnended(ctx context.Context, tx pgx.Tx, componentID, instance string) (bool, error) {
+	if instance == "" {
+		return false, nil
+	}
+	var unended bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
+		where e.component = $1::uuid and ti.instance = $2 and ti.ended_at is null)`, componentID, instance).Scan(&unended); err != nil {
+		return false, fmt.Errorf("storage: whether instance %s of %s has ended: %w", instance, componentID, err)
+	}
+	return unended, nil
+}
+
+// ruleHeld is one place a rule holds something on a component: a firing, or
+// an open alarm (one with no firing behind it, raised by an older binary).
+type ruleHeld struct {
+	ruleID, component, instance string
+}
+
+// heldRulesSQL is every (rule, component, instance) a rule holds a firing
+// or an open alarm at, as the relation held(rule_id, component_id,
+// instance).
+func heldRulesSQL() string {
+	return `(select f.rule_id, f.component_id, f.instance from event_rule_firing f
+		union
+		select a.raised_by_rule_id, a.component_id, ` + ruleKeyInstanceSQL("a.dedup_key") + ` from alarm a
+		where a.cleared_at is null and a.raised_by_rule_id is not null and a.dedup_key like 'rule:%')`
+}
+
+// endedHeld is a place a rule holds something on an instance that has
+// ended, with the reason of its latest end.
+type endedHeld struct {
+	ruleHeld
+	reason string
+}
+
+// releaseEndedInstances lets go of what the rules hold on every instance
+// that has ended (#2888, ADR-2877 point 5): a rule's firing or open alarm on
+// an instance whose rows on the component's endpoints have all ended (one
+// ended row, none not ended) ends, its alarm clearing with the latest end's
+// reason, audited as actorID ("" the platform). With component and instance
+// set it is one instance's (an operator's end); else every instance's (the
+// expiry sweep's, which also catches up an end whose release a crash cut
+// off). Each series is its own transaction, under the lock order every rule
+// path takes (the rule's row, then the series lock), and re-judged there
+// (judgeSeriesTx): a series still observed elsewhere is judged by that
+// observer instead, and one whose row came back is left to it. One series
+// that cannot be released is logged and passed, the next sweep retrying it.
+// It returns how many series it released.
+func (p *PG) releaseEndedInstances(ctx context.Context, actorID, component, instance string) (int64, error) {
+	rows, err := p.pool.Query(ctx, `select distinct on (h.rule_id, h.component_id, h.instance)
+			h.rule_id::text, h.component_id::text, h.instance, ti.end_reason
+		from `+heldRulesSQL()+` h(rule_id, component_id, instance)
+		join endpoint e on e.component = h.component_id
+		join table_instance ti on ti.endpoint_id = e.id and ti.instance = h.instance and ti.ended_at is not null
+		where h.instance <> '' and ($1::uuid is null or (h.component_id = $1::uuid and h.instance = $2))
+		  and not exists (select 1 from endpoint oe join table_instance o on o.endpoint_id = oe.id
+			where oe.component = h.component_id and o.instance = h.instance and o.ended_at is null)
+		order by h.rule_id, h.component_id, h.instance, ti.ended_at desc`, nullIfEmpty(component), instance)
+	if err != nil {
+		return 0, fmt.Errorf("storage: read the rules held on ended instances: %w", err)
+	}
+	ended, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (endedHeld, error) {
+		var h endedHeld
+		return h, row.Scan(&h.ruleID, &h.component, &h.instance, &h.reason)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("storage: read the rules held on ended instances: %w", err)
+	}
+	var released int64
+	for _, h := range ended {
+		ok, err := p.releaseSeries(ctx, actorID, h.ruleHeld, instanceEndCause(h.reason, h.instance))
+		if err != nil {
+			slog.Warn("a rule held on an ended instance could not be released; the next sweep retries it",
+				"facility", "rules", "rule", h.ruleID, "component", h.component, "instance", h.instance, "error", err.Error())
+			continue
+		}
+		if ok {
+			released++
+		}
+	}
+	return released, nil
+}
+
+// releaseSeries re-judges one series a rule holds on an ended instance, in
+// its own transaction, releasing it with cause when nothing observes it.
+func (p *PG) releaseSeries(ctx context.Context, actorID string, h ruleHeld, cause clearCause) (bool, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("storage: begin release series: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `set local lock_timeout = '2s'`); err != nil {
+		return false, err
+	}
+	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where id = $1 for share`, h.ruleID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("storage: release series: reread rule %s: %w", h.ruleID, err)
+	}
+	if !r.Enabled {
+		return false, nil
+	}
+	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, h.component, h.instance)); err != nil {
+		return false, err
+	}
+	o, err := newRuleMatcher(p, nil).ownerFacts(ctx, tx, h.component)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	released, err := p.judgeSeriesTx(ctx, tx, actorID, r, o, h.instance, true, cause)
+	if err != nil {
+		return false, err
+	}
+	return released, tx.Commit(ctx)
+}
+
+// heldOn is the rules (enabled, locked FOR SHARE in id order) holding a
+// firing or an open alarm on the component, with each instance they hold
+// it at, every series lock taken in order, and the component's health
+// lock after them: the lock order every rule path takes, entered before the
+// endpoint delete that removes an observer (DeleteEndpoint), so the delete
+// never holds the endpoint's row while waiting on a lock an ingest holding
+// that row's key share already has.
+func (p *PG) heldOn(ctx context.Context, tx pgx.Tx, componentID string) ([]EventRule, [][]string, error) {
+	rows, err := tx.Query(ctx, `select h.rule_id::text, h.instance from `+heldRulesSQL()+` h(rule_id, component_id, instance)
+		where h.component_id = $1::uuid order by 1, 2`, componentID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("storage: read the rules held on %s: %w", componentID, err)
+	}
+	held, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ruleHeld, error) {
+		h := ruleHeld{component: componentID}
+		return h, row.Scan(&h.ruleID, &h.instance)
+	})
+	if err != nil || len(held) == 0 {
+		return nil, nil, err
+	}
+	ids := make([]string, 0, len(held))
+	for _, h := range held {
+		ids = append(ids, h.ruleID)
+	}
+	rrows, err := tx.Query(ctx, `select `+eventRuleCols+` from event_rule where id = any($1::uuid[]) and enabled order by id for share`, slices.Compact(ids))
+	if err != nil {
+		return nil, nil, fmt.Errorf("storage: lock the rules held on %s: %w", componentID, err)
+	}
+	var rs []EventRule
+	for rrows.Next() {
+		r, err := scanEventRule(rrows)
+		if err != nil {
+			rrows.Close()
+			return nil, nil, err
+		}
+		rs = append(rs, r)
+	}
+	rrows.Close()
+	if err := rrows.Err(); err != nil {
+		return nil, nil, err
+	}
+	insts := make([][]string, len(rs))
+	for i, r := range rs {
+		for _, h := range held {
+			if h.ruleID == r.ID {
+				insts[i] = append(insts[i], h.instance)
+			}
+		}
+	}
+	keys := []string{}
+	for i, r := range rs {
+		for _, in := range insts[i] {
+			keys = append(keys, ruleSeriesLockKey(r.ID, componentID, in))
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if err := lockAdvisory(ctx, tx, k); err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(rs) > 0 {
+		if err := lockHealthOwner(ctx, tx, "component", componentID); err != nil {
+			return nil, nil, err
+		}
+	}
+	return rs, insts, nil
+}
+
+// observedBy keeps, of the series heldOn returned, the ones the endpoint
+// (by uuid and name) observes now (a live sample of its, a probe key's
+// instance naming it, or a row of its tables not ended, a missing one
+// included), read before the endpoint is deleted: the series its delete can
+// leave with no observer. A series nothing of the endpoint's speaks for is
+// no business of this delete.
+func (p *PG) observedBy(ctx context.Context, tx pgx.Tx, componentID, endpointID, endpoint string, rs []EventRule, insts [][]string) ([]EventRule, [][]string, error) {
+	var outR []EventRule
+	var outI [][]string
+	for i, r := range rs {
+		var kept []string
+		for _, in := range insts[i] {
+			newest, err := p.newestSamples(ctx, tx, r.SampleLane, r.SampleKey, componentID, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			if in == endpoint || slices.ContainsFunc(newest, func(s seriesSample) bool { return s.observer == endpoint }) {
+				kept = append(kept, in)
+				continue
+			}
+			var row bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from table_instance where endpoint_id = $1::uuid and instance = $2 and ended_at is null)`,
+				endpointID, in).Scan(&row); err != nil {
+				return nil, nil, fmt.Errorf("storage: whether endpoint %s reads instance %s: %w", endpoint, in, err)
+			}
+			if row {
+				kept = append(kept, in)
+			}
+		}
+		if len(kept) > 0 {
+			outR, outI = append(outR, r), append(outI, kept)
+		}
+	}
+	return outR, outI, nil
+}
+
+// releaseDeletedObserver re-judges, in the endpoint delete's transaction and
+// after it, each series of the endpoint's component a rule held and the
+// endpoint observed (heldOn locked them, observedBy chose them): one the deleted endpoint alone observed has no live sample
+// left, so its firing ends and its alarm clears with the endpoint gone,
+// audited as the deleter; one another observer still speaks for is judged
+// by it; and one whose instance still has a row on another endpoint (a
+// missing row, holding its alarm) is left alone.
+func (p *PG) releaseDeletedObserver(ctx context.Context, tx pgx.Tx, actorID, componentID, endpoint string, rs []EventRule, insts [][]string) error {
+	if len(rs) == 0 {
+		return nil
+	}
+	m := newRuleMatcher(p, nil)
+	o, err := m.ownerFacts(ctx, tx, componentID)
+	if err != nil {
+		return err
+	}
+	for i, r := range rs {
+		picked, err := m.selects(ctx, tx, r, o)
+		if err != nil {
+			return err
+		}
+		if !picked {
+			continue
+		}
+		for _, in := range insts[i] {
+			if _, err := p.judgeSeriesTx(ctx, tx, actorID, r, o, in, true, endpointGoneCause(endpoint)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

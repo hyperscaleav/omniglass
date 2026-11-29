@@ -1156,7 +1156,9 @@ var hostKeyFingerprint = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 
 // DeleteEndpoint removes an endpoint by id with the read/action split (through
 // the owning component) and in-transaction audit. Its derived tasks cascade-delete
-// with it (task.interface_id ON DELETE CASCADE).
+// with it (task.interface_id ON DELETE CASCADE), and so do its tables' rows; a
+// rule's firing and alarm on a series it alone observed end with it, the alarm
+// clearing with the endpoint gone (#2888).
 func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, action scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -1167,6 +1169,22 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 	before, err := resolveEndpointScoped(ctx, tx, ref, read, action)
 	if err != nil {
 		return err
+	}
+	// The rules held on the component's series this endpoint observes, locked
+	// before the delete (heldOn says why), so the series it alone observed
+	// let go of their firings and alarms after it (#2888, ADR-2877 point 5),
+	// rather than staying open with nothing left to clear them.
+	var (
+		rs    []EventRule
+		insts [][]string
+	)
+	if before.ComponentID != nil {
+		if rs, insts, err = p.heldOn(ctx, tx, *before.ComponentID); err != nil {
+			return err
+		}
+		if rs, insts, err = p.observedBy(ctx, tx, *before.ComponentID, before.ID, before.Name, rs, insts); err != nil {
+			return err
+		}
 	}
 	if err := deleteWebhookToken(ctx, tx, actorID, before.ID); err != nil {
 		return err
@@ -1179,6 +1197,11 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "endpoint", before.ID, before, nil); err != nil {
 		return err
+	}
+	if before.ComponentID != nil {
+		if err := p.releaseDeletedObserver(ctx, tx, actorID, *before.ComponentID, before.Name, rs, insts); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete endpoint: %w", err)

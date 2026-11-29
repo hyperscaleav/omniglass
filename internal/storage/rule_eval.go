@@ -266,7 +266,7 @@ func ruleAlarmOn(ruleID, instance string) string {
 // name key), and returns its id ("" when none was open). Should both be open
 // (an older replica raised beside this one), both resolve, and the uuid
 // key's id is returned.
-func (p *PG) clearRuleAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string) (string, error) {
+func (p *PG) clearRuleAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, cause clearCause) (string, error) {
 	rows, err := tx.Query(ctx, `select a.dedup_key from alarm a where a.component_id = $1::uuid and a.cleared_at is null and `+
 		ruleAlarmOn("$2::uuid", "$3")+` order by (a.dedup_key = $4) desc, a.raised_at`, comp.ID, r.ID, instance, ruleDedupKey(r.ID, instance))
 	if err != nil {
@@ -288,7 +288,7 @@ func (p *PG) clearRuleAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, r 
 	id := r.ID
 	first := ""
 	for _, k := range keys {
-		alarmID, err := p.clearAlarmByDedupTx(ctx, tx, actorID, comp, k, &id)
+		alarmID, err := p.clearAlarmByDedupTx(ctx, tx, actorID, comp, k, &id, cause)
 		if err != nil {
 			return "", err
 		}
@@ -844,7 +844,7 @@ func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compon
 	case rules.Fire:
 		return p.startFiring(ctx, tx, r, comp, instance, s)
 	case rules.Clear:
-		return p.endFiring(ctx, tx, "", r, comp, instance, s)
+		return p.endFiring(ctx, tx, "", r, comp, instance, s, clearCause{})
 	}
 	return nil
 }
@@ -887,19 +887,20 @@ func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 }
 
 // endFiring clears a rule on a component and
-// instance (#949): it deletes the firing row, resolves the alarm the rule
+// instance (#949), the alarm's clear carrying cause when it has one (an
+// instance that ended, #2888): it deletes the firing row, resolves the alarm the rule
 // holds there, and writes the clear event carrying it when the rule has a
 // clear type. The clear event is written only when a firing row was
 // deleted: an alarm open with no row (raised by an older binary, which wrote
 // no fire event either; firingInForce counts it as in force) is resolved
 // with no event, so its episode never has an end without a start.
-func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample) error {
+func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample, cause clearCause) error {
 	tag, err := tx.Exec(ctx, `delete from event_rule_firing where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 		r.ID, comp.ID, instance)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s clear on %s: %w", r.Name, comp.Name, err)
 	}
-	alarmID, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, comp, instance)
+	alarmID, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, comp, instance, cause)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s clear on %s: %w", r.Name, comp.Name, err)
 	}
@@ -1166,7 +1167,7 @@ func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r E
 				continue
 			}
 		}
-		if _, err := p.clearAlarmByDedupTx(ctx, tx, actorID, &o.comp, a.dedup, &id); err != nil {
+		if _, err := p.clearAlarmByDedupTx(ctx, tx, actorID, &o.comp, a.dedup, &id, clearCause{}); err != nil {
 			return err
 		}
 	}
@@ -1208,7 +1209,7 @@ func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r Even
 		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 			return err
 		}
-		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, edgeSample{}); err != nil {
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, edgeSample{}, clearCause{}); err != nil {
 			return err
 		}
 	}
@@ -1281,7 +1282,7 @@ func (p *PG) settleSeverity(ctx context.Context, tx pgx.Tx, actorID string, old,
 			if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 				return err
 			}
-			if _, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, &o.comp, c.instance); err != nil {
+			if _, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, &o.comp, c.instance, clearCause{}); err != nil {
 				return err
 			}
 		}
@@ -1835,34 +1836,50 @@ func (p *PG) rejudgeSeries(ctx context.Context, c ruleCandidate, releaseEmpty bo
 	if err != nil || !picked {
 		return err
 	}
-	newest, err := p.newestSamples(ctx, tx, r.SampleLane, r.SampleKey, c.component, c.instance)
-	if err != nil {
-		return err
-	}
-	if len(newest) == 0 {
-		if !releaseEmpty {
-			return nil
-		}
-		if err := p.endFiring(ctx, tx, "", r, &o.comp, c.instance, edgeSample{}); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
-			r.ID, c.component, c.instance); err != nil {
-			return fmt.Errorf("storage: rule %s release streak on %s: %w", r.Name, c.component, err)
-		}
-		return tx.Commit(ctx)
-	}
-	history, err := p.ruleHistory(ctx, tx, r, c.component, c.instance)
-	if err != nil {
-		return err
-	}
-	action, _, value := p.decideObservers(r, o, c.instance, observerValues(newest), history)
-	now, err := dbNow(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if err := p.stepRule(ctx, tx, r, &o.comp, c.instance, action, now, sampled(value), nil); err != nil {
+	if _, err := p.judgeSeriesTx(ctx, tx, "", r, o, c.instance, releaseEmpty, clearCause{}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// judgeSeriesTx judges one series of a rule on a component as though its
+// newest samples had just arrived, under the series lock the caller holds:
+// on a series that already agrees that changes nothing. With release, a
+// series left with no live sample lets go of what the rule holds on it (its
+// firing, the alarm with it, carrying cause, and its streak), audited as
+// actorID, and it reports that it did; but never while a row of its
+// instance on the component's endpoints has not ended, since a row that is
+// missing holds its alarm (#2888, ADR-2877 point 5) and a live one is not
+// gone.
+func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, o *ruleOwner, instance string, release bool, cause clearCause) (bool, error) {
+	newest, err := p.newestSamples(ctx, tx, r.SampleLane, r.SampleKey, o.comp.ID, instance)
+	if err != nil {
+		return false, err
+	}
+	if len(newest) == 0 {
+		if !release {
+			return false, nil
+		}
+		if unended, err := instanceUnended(ctx, tx, o.comp.ID, instance); err != nil || unended {
+			return false, err
+		}
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
+			r.ID, o.comp.ID, instance); err != nil {
+			return false, fmt.Errorf("storage: rule %s release streak on %s: %w", r.Name, o.comp.Name, err)
+		}
+		return true, nil
+	}
+	history, err := p.ruleHistory(ctx, tx, r, o.comp.ID, instance)
+	if err != nil {
+		return false, err
+	}
+	action, _, value := p.decideObservers(r, o, instance, observerValues(newest), history)
+	now, err := dbNow(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	return false, p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
 }

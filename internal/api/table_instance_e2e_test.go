@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/jackc/pgx/v5"
@@ -264,4 +265,79 @@ func TestAKeysOnlyInstanceMissingIsStillListed(t *testing.T) {
 		m.Instances[0].Presence != "missing" || m.Instances[0].MissingSince == nil {
 		t.Fatalf("p1, the only row, missing: want it listed as missing, got %+v", m)
 	}
+}
+
+type heldAlarmWire struct {
+	ID                   string     `json:"id"`
+	Instance             string     `json:"instance"`
+	Active               bool       `json:"active"`
+	InstanceMissingSince *time.Time `json:"instance_missing_since"`
+}
+
+// alarmOn is the component's alarm on instance, cleared ones included.
+func (f *tableFixture) alarmOn(t *testing.T, tok, instance string) heldAlarmWire {
+	t.Helper()
+	var body struct {
+		Alarms []heldAlarmWire `json:"alarms"`
+	}
+	if err := json.Unmarshal(f.c.do(tok, http.MethodGet, "/components/"+f.comp+"/alarms?include_cleared=true", nil, http.StatusOK), &body); err != nil {
+		t.Fatalf("decode alarms: %v", err)
+	}
+	for _, a := range body.Alarms {
+		if a.Instance == instance {
+			return a
+		}
+	}
+	t.Fatalf("no alarm on %s among %+v", instance, body.Alarms)
+	return heldAlarmWire{}
+}
+
+// An alarm on a port that goes missing reads held over the API, and an
+// operator's :end of the port clears it with that reason on its timeline
+// (#2888, ADR-2877 point 5).
+func TestAnOperatorsEndClearsTheHeldAlarmOnTheInstance(t *testing.T) {
+	t.Parallel()
+	f := newTableFixture(t)
+	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{Name: "port-hot", SampleKey: "fan-speed",
+		Fire: rulesGT(1300), Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		scope.Set{All: true}); err != nil {
+		t.Fatalf("create the port-hot rule: %v", err)
+	}
+	f.read(t, map[string]float64{"ge-0/0/1": 1200, "ge-0/0/2": 1400}, "ge-0/0/1", "ge-0/0/2")
+	f.read(t, map[string]float64{"ge-0/0/1": 1210}, "ge-0/0/1")
+
+	held := f.alarmOn(t, f.viewer, "ge-0/0/2")
+	if !held.Active || held.InstanceMissingSince == nil {
+		t.Fatalf("ge-0/0/2 missing: want its alarm open and annotated, got %+v", held)
+	}
+
+	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusOK)
+	cleared := f.alarmOn(t, f.viewer, "ge-0/0/2")
+	if cleared.ID != held.ID || cleared.Active || cleared.InstanceMissingSince != nil {
+		t.Fatalf("ge-0/0/2 ended: want the held alarm cleared, got %+v", cleared)
+	}
+	var timeline struct {
+		Entries []struct {
+			What    string `json:"what"`
+			Actor   string `json:"actor"`
+			Message string `json:"message"`
+		} `json:"entries"`
+	}
+	raw := f.c.do(f.viewer, http.MethodGet, "/components/"+f.comp+"/alarms/"+held.ID+":timeline", nil, http.StatusOK)
+	if err := json.Unmarshal(raw, &timeline); err != nil {
+		t.Fatalf("decode timeline: %v", err)
+	}
+	var hold, clear bool
+	for _, e := range timeline.Entries {
+		hold = hold || (e.What == "hold" && e.Message != "")
+		clear = clear || (e.What == "clear" && e.Actor == "operator-here" && e.Message == "instance ge-0/0/2 ended by an operator")
+	}
+	if !hold || !clear {
+		t.Fatalf("the timeline: want the hold, and the clear by the operator naming the end, got %s", raw)
+	}
+}
+
+func rulesGT(v float64) rules.Criteria {
+	b, _ := json.Marshal(v)
+	return rules.Criteria{Op: "gt", Value: b}
 }

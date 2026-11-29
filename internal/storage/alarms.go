@@ -888,7 +888,11 @@ func (p *PG) activeAlarmsFor(ctx context.Context, q txQuerier, componentIDs []st
 // the caller's transaction. It returns the cleared alarm's id, which the
 // rule's clear event carries (#949). No open alarm of that dedup key is not
 // an error: there is nothing to clear, nothing is written, and the id is "".
-func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, dedupKey string, ruleID *string) (string, error) {
+//
+// A clear with a cause (an instance that ended, #2888) carries its reason
+// and the sentence the alarm's timeline reads (the image's Message) in its
+// audit row, as the re-key's closes do (RekeyedReason).
+func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, dedupKey string, ruleID *string, cause clearCause) (string, error) {
 	var alarmID string
 	var cleared time.Time
 	err := tx.QueryRow(ctx, `
@@ -902,8 +906,11 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	if err != nil {
 		return "", fmt.Errorf("storage: clear alarm %s on %q: %w", dedupKey, component.Name, err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil},
-		map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared, "raised_by_rule_id": ruleID}); err != nil {
+	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared, "raised_by_rule_id": ruleID}
+	if cause.reason != "" {
+		image["reason"], image["Message"] = cause.reason, cause.message
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return "", err
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {

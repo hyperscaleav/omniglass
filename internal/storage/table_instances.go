@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -41,6 +42,10 @@ const (
 type TableInstanceEnds struct {
 	Expired   int64
 	TableGone int64
+	// Released counts the rule series on an ended instance the sweep let
+	// go of (#2888): each firing ended and its alarm cleared with the end's
+	// reason.
+	Released int64
 }
 
 // readsTableSQL is whether the driver row d (an alias) still reads the
@@ -112,6 +117,14 @@ func (p *PG) EndTableInstances(ctx context.Context, now time.Time) (TableInstanc
 		}
 		out.Expired += tag.RowsAffected()
 	}
+	// What the rules hold on an instance now ended lets go, its alarm
+	// clearing with the end's reason (#2888): this pass's ends, and any an
+	// earlier pass or an operator's end left unreleased.
+	released, err := p.releaseEndedInstances(ctx, "", "", "")
+	if err != nil {
+		return out, err
+	}
+	out.Released = released
 	return out, nil
 }
 
@@ -242,6 +255,16 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit end instance: %w", err)
+	}
+	// The rules held on the instance let go, its alarms clearing with the
+	// operator's end, audited as the operator (#2888). After the end's
+	// commit, in transactions of their own, under the rule paths' lock order
+	// (the end holds the instance's rows, which an ingest judging the
+	// instance takes after its series lock); a release that fails is the
+	// expiry sweep's to retry, the end standing.
+	if _, err := p.releaseEndedInstances(ctx, actorID, compID, instance); err != nil {
+		slog.Warn("an ended instance's rules could not be released; the expiry sweep retries them",
+			"facility", "rules", "component", compID, "instance", instance, "error", err.Error())
 	}
 	return &EndedInstance{Instance: instance, EndedAt: now, EndReason: EndReasonOperator, LastObservedAt: lastObserved}, nil
 }

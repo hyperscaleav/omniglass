@@ -706,7 +706,7 @@ const (
 )
 
 // startInstanceEnd runs the table row expiry sweep on a goroutine of its
-// own: once at start (a restart ends what came due while it was down) and
+// own (it also lets go of what the rules hold on an ended instance, #2888): once at start (a restart ends what came due while it was down) and
 // every tableInstanceSweepEvery after. A failed pass is logged and the next
 // retries it; a row ended a minute late costs nothing.
 func (s *Server) startInstanceEnd() {
@@ -723,8 +723,9 @@ func (s *Server) startInstanceEnd() {
 			done()
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("table row expiry sweep failed", "facility", "collection", "error", err.Error())
-			} else if n.Expired+n.TableGone > 0 {
-				slog.Info("table rows ended", "facility", "collection", "expired", n.Expired, "table_gone", n.TableGone)
+			} else if n.Expired+n.TableGone+n.Released > 0 {
+				slog.Info("table rows ended", "facility", "collection", "expired", n.Expired, "table_gone", n.TableGone,
+					"rules_released", n.Released)
 			}
 			select {
 			case <-ctx.Done():
