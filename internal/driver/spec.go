@@ -1072,16 +1072,23 @@ func validateEmit(family, fn string, em Emit, cat Catalog) error {
 		// worklist would deliver it back as the pin (#1035 review). The
 		// writer-class ruling decides it (ADR-0161), the one the push lane
 		// and the gateway read.
-		if err := emittable(em.Name); err != nil {
+		// A trailing name[instance] suffix names which value of the key the
+		// emit is (#1252): the catalog holds the bare name, so every check
+		// below is the bare name's.
+		name, _, err := SplitEmitName(em.Name)
+		if err != nil {
+			return fmt.Errorf("driver: %s %q emit %q %w", family, fn, em.Name, err)
+		}
+		if err := emittable(name); err != nil {
 			return fmt.Errorf("driver: %s %q may not emit %w", family, fn, err)
 		}
 		if cat != nil {
-			l, ok := cat.LaneOf(em.Name)
+			l, ok := cat.LaneOf(name)
 			if !ok {
-				return fmt.Errorf("driver: %s %q emits %q, which no catalog holds", family, fn, em.Name)
+				return fmt.Errorf("driver: %s %q emits %q, which no catalog holds", family, fn, name)
 			}
-			if c := cat.WriterClass(em.Name); c != writerclass.Collected {
-				return fmt.Errorf("driver: %s %q may not emit %q: %s", family, fn, em.Name, writerclass.Refusal(c, em.Name, writerclass.Outpost, ""))
+			if c := cat.WriterClass(name); c != writerclass.Collected {
+				return fmt.Errorf("driver: %s %q may not emit %q: %s", family, fn, name, writerclass.Refusal(c, name, writerclass.Outpost, ""))
 			}
 			lane = l
 		}
@@ -1149,11 +1156,47 @@ func validateEmit(family, fn string, em Emit, cat Catalog) error {
 		}
 	}
 	if lane == LaneEvent && cat != nil {
-		if err := checkPayloadSchema(what, em, cat.EventPayloadSchema(em.Name)); err != nil {
+		name, _, _ := SplitEmitName(em.Name)
+		if err := checkPayloadSchema(what, em, cat.EventPayloadSchema(name)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// SplitEmitName parses an emit's name (#1252, ADR-2877 point 1): a trailing
+// `name[instance]` suffix names which value of the key the emit is (a fan, a
+// port, a channel), the bare name the catalog key it lands under; a name with
+// no bracket is the key's own value, its instance empty. The name splits on
+// its last `[`, which the closing `]` must end; the bare name and the
+// instance are each non-empty and hold no bracket of their own, so a nested
+// or unmatched bracket is refused. An instance may not name a transport: an
+// endpoint is a value's observer, named in source, never one of its
+// instances. The error reads after the emit it names. Pure.
+func SplitEmitName(name string) (string, string, error) {
+	open := strings.LastIndex(name, "[")
+	if open < 0 {
+		if strings.Contains(name, "]") {
+			return "", "", fmt.Errorf("has a ] with no [: an instance suffix is name[instance], at the end of the name")
+		}
+		return name, "", nil
+	}
+	if !strings.HasSuffix(name, "]") {
+		return "", "", fmt.Errorf("has a [ its name does not close with a ]: an instance suffix is name[instance], at the end of the name")
+	}
+	bare, instance := name[:open], name[open+1:len(name)-1]
+	switch {
+	case bare == "":
+		return "", "", fmt.Errorf("names an instance and no key: an instance suffix is name[instance], the key before the bracket")
+	case instance == "":
+		return "", "", fmt.Errorf("names an empty instance: write name[instance], or the bare name for the key's own value")
+	case strings.ContainsAny(bare, "[]") || strings.Contains(instance, "]"):
+		return "", "", fmt.Errorf("nests or repeats its brackets: an instance suffix is one name[instance], at the end of the name")
+	}
+	if _, ok := transport.ByName(instance); ok {
+		return "", "", fmt.Errorf("names the transport %q as its instance: an endpoint is a value's observer, its source, never one of its instances", instance)
+	}
+	return bare, instance, nil
 }
 
 // attributeName is the shape of an attribute's name: a JSON key an operator

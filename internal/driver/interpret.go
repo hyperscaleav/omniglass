@@ -29,9 +29,12 @@ import (
 // so interpretation never consults a catalog. A log line's lane is "log" and
 // it has no name. The fields beside the extract (#1145) are omitted when
 // unset, so a spec that declares none bakes to the bytes it always did and
-// its task keeps its content hash.
+// its task keeps its content hash. Name is the catalog key, the bare name of
+// an emit authored `name[instance]` (#1252), and Instance its suffix, empty
+// for the key's own value.
 type BakedEmit struct {
 	Name       string           `json:"name,omitempty"`
+	Instance   string           `json:"instance,omitempty"`
 	Lane       string           `json:"lane"`
 	Extract    Extract          `json:"extract,omitzero"`
 	Transform  *Transform       `json:"transform,omitempty"`
@@ -128,7 +131,10 @@ func HTTPPayload(body []byte, req *Request) Payload {
 // them. Clamped marks a payload time ahead of arrival past the window,
 // landed at arrival instead.
 type Emitted struct {
-	Name       string
+	Name string
+	// Instance is the emit's authored instance (#1252), which the outpost
+	// carries on the wire; empty for the key's own value and a log line.
+	Instance   string
 	Lane       string
 	Value      float64
 	Text       string
@@ -303,7 +309,7 @@ func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int) ([
 		if landed {
 			e.Emit, e.Record = i, record
 			if em.Lane != LaneLog {
-				e.Identity = id
+				e.Instance, e.Identity = em.Instance, id
 			}
 			out = append(out, e)
 		}
@@ -417,6 +423,9 @@ func recordPayload(rec []byte) Payload {
 func (em BakedEmit) label() string {
 	if em.Lane == LaneLog && em.Name == "" {
 		return "log"
+	}
+	if em.Instance != "" {
+		return em.Name + "[" + em.Instance + "]"
 	}
 	return em.Name
 }
