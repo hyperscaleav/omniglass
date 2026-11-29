@@ -38,7 +38,9 @@ is a metric
 ([ADR-1592](/architecture/decisions/#adr-1592-a-probes-state-is-a-transition-only-property-not-a-metric-row)).
 
 A **sample** is one timestamped reading, `(owner, type, instance, ts, value, provenance, source,
-lineage)`. A **series** is one stream of them, `(type, owner, instance, provenance)`. Which lane a
+lineage)`. A **series** is one stream of them, `(type, owner, instance, provenance, source)`: an
+observed value's observer is its `source`, so two observers of one value are two series
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)). Which lane a
 name belongs to is decided by catalog membership alone: `volume` is a metric because `metric_type`
 holds it
 ([ADR-0079](/architecture/decisions/#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus)).
@@ -58,19 +60,31 @@ holds one row per measurement (`fan-speed`), and an `instance` text column, empt
 discriminates. Each provenance has exactly one stamper
 ([ADR-0456](/architecture/decisions/#adr-0456-an-instance-names-which-value-of-one-key-on-one-owner-a-row-is-and-an-owner-level-read-reduces-across-every-instance)):
 
-- **observed**: the observer. An outpost-lane sample is stamped with the name of the endpoint whose
-  task collected it, so two endpoints reporting one name stay two series. A push names an endpoint
-  of its owner, or lands owner-level; naming anything else is a 422 that lists the owner's endpoints.
-  A value a conduit fans out to another owner lands owner-level, its observer named in `source`
+- **observed**: an outpost-lane sample is stamped with the name of the endpoint whose task collected
+  it, in both `instance` (until plain values move to the empty instance, below) and `source`. The
+  observer is `source`, on every lane: the property lane keys an observed series' transition guard
+  and its reads on it as the metric lane keys its series rows, so two endpoints reporting one value
+  are two perspectives and neither overwrites the other. A push names its observer in the batch's
+  `source`: an endpoint of the owner, or the sender's own name (a cloud service), and a source naming
+  a transport the owner has no endpoint of is a 422 that lists the owner's endpoints. Its
+  `instance` names which value of the key it is, or none for the owner's own; one naming a
+  transport is still read as that endpoint's, so it must be one of the owner's. A value a conduit
+  fans out to another owner lands owner-level, its observer named in `source` as
+  `<conduit>/<endpoint>`
   ([ADR-1282](/architecture/decisions/#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)).
 - **declared**: owner-level, the empty instance, on every shipped route.
 - **intended**: the command's instance, empty for an owner-level command.
 - **calculated** and **health**: always the empty instance. An entity has one health.
 
-A question about the owner reduces across every **live** instance of the key; a question naming an
-instance reads that series alone. An instance is not live once its endpoint is deleted, or once its
-driver's current spec no longer emits the key, so a frozen last reading never stands against the
-owner forever. [Reconciliation](#reconciliation-want-told-is) reduces worst-case,
+A question about the owner reduces across every **live** instance of the key and every live source of
+each; a question naming an instance reads that instance alone, newest across its sources. Liveness
+reads the observer from `source`: a series is not live once the endpoint its source names is
+deleted, or once that endpoint's driver no longer emits the key, so a frozen last reading never
+stands against the owner forever. A fanned value is live while the conduit's endpoint exists, its
+driver still emits the key, and the conduit's binding for the owner exists, so unbinding an identity
+retires what it last fanned out. A source naming no transport (a push sender's own name) stays
+live, and a probe key, whose value is about its endpoint, also ends with the endpoint its instance
+names. [Reconciliation](#reconciliation-want-told-is) reduces worst-case,
 [command settlement](/architecture/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)
 reduces any-instance-agrees, and a current-value read shows the newest live value and says which
 instance it came from, with `instance_count` and each instance's latest beside it.
@@ -82,15 +96,13 @@ name, and the instance rides into the column, one series per port.
 :::
 
 :::design[The instance names the row and its observer is its source (ADR-2877), tracked in #2877]
-The stamping above changes to the split the original design had
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+The stamping above finishes the split the original design had
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
+whose observer half (`source` keyed and read as the observer) is built.
 `instance` says which value of the key a row is (a port, an outlet, a channel, a static suffix, or
-empty for the owner's own value), and an observed value's observer is named in `source` on every lane:
-the endpoint whose task collected it, `<conduit component>/<endpoint>` for a fanned value. The
-property lane keys an observed series on `source` as the metric lane already does, so two observers of
-one row stay two perspectives that never overwrite each other. A plain driver value lands at the empty
-instance, and a one-time backfill moves today's endpoint-named series there with the endpoint in
-`source`; a probe key keeps its endpoint as its instance, since its value is about the endpoint.
+empty for the owner's own value). A plain driver value lands at the empty instance, and a one-time
+backfill moves today's endpoint-named series there with the endpoint in `source`; a probe key keeps
+its endpoint as its instance, since its value is about the endpoint.
 
 **A table row's instance is its declared name**: a column of the same row the driver declares
 (`ifName` on IF-MIB), else the row index. Two rows sharing a name in one read land as

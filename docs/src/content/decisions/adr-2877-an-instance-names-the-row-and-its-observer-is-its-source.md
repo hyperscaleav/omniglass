@@ -9,8 +9,9 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
 - **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [metrics and properties](/architecture/properties/), [alarms and actions](/architecture/alarms-actions/), [commands](/architecture/commands/)
 - **Decision:** (#2877, the architect's rulings of 2026-11-28 on the research proposal.) Points marked
   *ruled* are the architect's; points marked *current-best* are this record's recommendation, settled
-  by the review of this record before any build, and open to change in it. None of it is built: the
-  pages carry it behind design fences until the epic's slices land.
+  by the review of this record before any build, and open to change in it. The
+  pages carry it behind design fences until the epic's slices land; the observer half of points 1 and
+  6 (`source` keyed and read as the observer, the push lane's check on `source`) is built (#2884).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -22,7 +23,15 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      This amends ADR-0456 point 2 (the observed stamper) and ADR-1282's `source` stamp. *Current-best:*
      a probe key (`icmp-reachable`, `tcp-connect-time`) keeps its endpoint as its instance, since its
      value is about the endpoint rather than observed by it, and the push lane's check that a named
-     instance is an endpoint of its owner becomes a check on `source`.
+     instance is an endpoint of its owner becomes a check on `source`. **Amended (#2884, as built):** the
+     check holds a source that names a transport (one claiming an endpoint of the owner, which an
+     endpoint is named by) to an endpoint the owner has, and lets a source naming no transport land:
+     a push sender's own name (`webex-cloud`) is how the lane has always named a cloud observer, and
+     liveness keeps such a source live, so refusing it would break every such sender for nothing.
+     Until #2885 moves plain values to the empty instance, liveness also keeps ADR-0456's test of an
+     instance naming a transport, which is what a probe key's endpoint-named instance needs after it,
+     and the push lane still refuses an instance naming a transport the owner has no endpoint of, so
+     it never lands a row no read shows; any other instance lands.
   2. **Plain driver values move to the empty instance** (ruled). An un-instanced driver emit lands at
      the empty instance with its endpoint in `source`, so the empty instance is the component's value
      everywhere and `source` says who saw it. A one-time data migration rewrites today's
