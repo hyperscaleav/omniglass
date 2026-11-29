@@ -724,7 +724,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value from (
 			select distinct on (s.component_id, s.instance, %[5]s) s.component_id::text as component_id, s.instance, s.source,
 				%[5]s as observer, %[1]s as value, s.provenance, s.source_conduit_id
-			from %[2]s s join %[3]s t on t.id = s.%[4]s_id
+			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
 			order by s.component_id, s.instance, %[5]s, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
