@@ -56,7 +56,11 @@ and retention (#2887).
      observer of an instance on its own series, reducing worst-case (any observer firing holds the
      instance firing), so alarms stay keyed by instance as the Consequences have them; a reconciliation
      names its `is`'s observer beside its instance (`is_source`), and the metrics read names its shown
-     sample's (`source`).
+     sample's (`source`). **Amended (#2877, as built):** the reduction alone hid what each observer saw,
+     so an endpoint's page lost a value another endpoint of its component read more recently. Where some
+     instance has more than one live observer, the metrics read and the reconciliation also list
+     `observers`, each live observer's latest of each live instance (`instance`, `source`, `value`,
+     `ts`, `endpoint`), newest first; the shown value and `is` stay the reductions.
   3. **A table row's instance is its declared name** (ruled): a declared column of the same row,
      else the row index. *Current-best:* an SNMP driver declares the column (the shipped IF-MIB
      drivers declare `ifName`, never `ifDescr`, which vendors repeat, or `ifAlias`, which is operator

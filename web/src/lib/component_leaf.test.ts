@@ -286,6 +286,24 @@ describe("the leaf's dispatch facts (#786)", () => {
   // #2887: the read lists missing and ended table rows beside the live ones;
   // the card's spread is the live series alone, until the instance table
   // (#2889) shows the rest.
+  // Two endpoints observe one instance (ADR-2877): one instance, two
+  // observers. The row spreads over the observers, naming the one shown.
+  it("vitalRows spreads over the observers of a key's one instance", () => {
+    const rows = vitalRows([
+      {
+        metric_type_name: "volume", data_type: "float", from_contract: true, required: false, is_sampled: true, value: 0.5, metric_type_id: "m",
+        instance: "", source: "wss", instance_count: 1, missing_count: 0,
+        observers: [{ instance: "", source: "wss", value: 0.5, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "", source: "https", value: 0.4, ts: "2026-10-28T10:00:01Z", endpoint: true }],
+      },
+    ]);
+    expect(rows[0].spread).toEqual({
+      shown: "wss",
+      count: 2,
+      instances: [{ instance: "wss", value: 0.5, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "https", value: 0.4, ts: "2026-10-28T10:00:01Z", endpoint: true }],
+    });
+    expect(spreadSummary(rows[0].spread!)).toBe("latest of 2 endpoints (wss)");
+  });
+
   it("vitalRows spreads over the live instances alone", () => {
     const rows = vitalRows([
       {

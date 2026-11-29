@@ -37,6 +37,28 @@ type effectiveMetricBody struct {
 	InstanceCount  int                  `json:"instance_count" doc:"How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled"`
 	MissingCount   int                  `json:"missing_count" doc:"How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample"`
 	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"`
+	Observers      []observerBody       `json:"observers,omitempty" required:"false" doc:"Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer"`
+}
+
+// observerBody is one live observer's latest reading of one instance of a
+// key, a line of a read's observers list.
+type observerBody struct {
+	Instance string          `json:"instance" doc:"The instance observed: which value of the key it is, empty for the owner's own value"`
+	Source   string          `json:"source" doc:"The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value"`
+	Value    json.RawMessage `json:"value" doc:"That observer's latest reading of the instance"`
+	TS       time.Time       `json:"ts" doc:"When that reading was taken"`
+	Endpoint bool            `json:"endpoint" doc:"True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value"`
+}
+
+func toObserverBodies(in []storage.ObserverSample) []observerBody {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]observerBody, len(in))
+	for i, o := range in {
+		out[i] = observerBody{Instance: o.Instance, Source: o.Source, Value: o.Value, TS: o.TS, Endpoint: o.Endpoint}
+	}
+	return out
 }
 
 // metricInstanceBody is one live instance's latest sample of a metric.
@@ -71,6 +93,7 @@ func toEffectiveMetricBody(e *storage.EffectiveMetric) effectiveMetricBody {
 		InstanceCount:  e.InstanceCount,
 		MissingCount:   e.MissingCount,
 		Instances:      toMetricInstanceBodies(e.Instances),
+		Observers:      toObserverBodies(e.Observers),
 	}
 }
 
