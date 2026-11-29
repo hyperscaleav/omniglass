@@ -389,8 +389,9 @@ component's **Overview** draws each such key as its own table, under the **Vital
 instance with its value, when a read of its table last saw it (for a value no table reads, when it
 last changed), and its recent series as a sparkline
 (a state's last day as steps, a number's last hour), the live rows first in the order you count them
-(outlet 2 before outlet 10). The key then leaves **What it is** and **Vitals**, so it is read only
-there. The (i) beside the table's name says what an instance is. A probe's reading per endpoint
+(outlet 2 before outlet 10). The key then leaves **What it is**, **Vitals** and the **Metrics**
+charts (on Overview and on Timeline), so it is read only there: one value for the whole component
+would be a single port's or outlet's, standing in for all of them. The (i) beside the table's name says what an instance is. A probe's reading per endpoint
 (the round trip to each of a component's endpoints) is not a table: it stays in **Vitals**, the newest
 shown and the rest a click away, as are the platform's own per-route figures.
 

@@ -25,14 +25,18 @@ import Tooltip from "./ui/Tooltip";
 // range, and the detail-body refactor or a dashboard moves it unchanged. The
 // grid answers its container's width (container queries), not the window's,
 // so the same grid is one column in a drawer and two or three on a page.
-export default function MetricsGrid(props: { kind: "components" | "systems"; id: string; range: TimeRange }) {
+//
+// omit names metrics the page draws elsewhere: a component's instance-table
+// keys (#2889), whose owner-level value is one row of the table and matches
+// no instance as the component's own.
+export default function MetricsGrid(props: { kind: "components" | "systems"; id: string; range: TimeRange; omit?: ReadonlySet<string> }) {
   const metricsQ = useQuery(() => ({
     queryKey: props.kind === "components" ? effectiveMetricsKey(props.id) : systemMetricsKey(props.id),
     queryFn: () => (props.kind === "components" ? effectiveMetrics(props.id) : systemMetrics(props.id)),
     refetchInterval: LEAF_POLL_MS,
   }));
   // Every metric declared or reporting, sampled or not.
-  const metrics = createMemo(() => (metricsQ.data ?? []).filter((m) => m.from_contract || m.is_sampled));
+  const metrics = createMemo(() => (metricsQ.data ?? []).filter((m) => (m.from_contract || m.is_sampled) && !props.omit?.has(m.metric_type_name)));
   // Cards are kept by metric name, never by the objects a poll hands back
   // (each poll is fresh): a card, its chart and a focused chart's focus
   // survive the next poll, as the leaf's vitals rows do (#1059).

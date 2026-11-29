@@ -363,7 +363,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
                   <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" id={oid} range={range()} />}</Show>
-                  <MetricsGrid kind="components" id={id()} range={range()} />
+                  <MetricsGrid kind="components" id={id()} range={range()} omit={instanceKeys()} />
                 </div>
               </CursorProvider>
             </Show>
@@ -607,7 +607,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             </KeyedFor>
             {/* Seam: each endpoint row below is what #2436's shared
                 endpoint body takes over. */}
-            <MetricsGrid kind="components" id={id()} range={range()} />
+            <MetricsGrid kind="components" id={id()} range={range()} omit={instanceKeys()} />
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
               <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-base-content/60">No endpoint declared yet, so nothing collects from this component.</p>}>

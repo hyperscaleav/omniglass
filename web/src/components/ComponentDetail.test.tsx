@@ -416,4 +416,36 @@ describe("which keys are drawn as instance tables", () => {
     expect(screen.getByTestId("vital-icmp-rtt-avg")).toBeTruthy();
     expect(screen.getByTestId("vital-spread-icmp-rtt-avg").textContent).toContain("latest of 2 endpoints");
   });
+
+  // A table key's owner-level metric is one row of the table, not the
+  // component's own value: the PoE switch drew "PoE Power 64.28" under Metrics,
+  // a card matching no single port. Its rows are the instance table's.
+  it("leaves a table key out of the Metrics grid, on Overview and on Timeline", async () => {
+    const power: ComponentKeyInstances = {
+      key: "poe-power", lane: "metric", label: "PoE Power", data_type: "float", table: true, static: false,
+      tables: [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }],
+      instances: [
+        { instance: "ge1", value: 6.2, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
+        { instance: "ge2", value: 58.08, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
+      ],
+    };
+    const qc = seed();
+    qc.setQueryData([...componentInstancesKey(CID)], [power]);
+    qc.setQueryData([...effectiveMetricsKey(CID)], [
+      { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false, instance: "" },
+      { metric_type_name: "poe-power", label: "PoE Power", data_type: "float", value: 64.28, is_sampled: true, from_contract: true, required: false, instance: "ge2", instance_count: 2 },
+    ]);
+    qc.setQueryData([...metricSeriesKey("components", CID, "poe-power", 1), 500], []);
+    mountPage(`/web/components/${CID}`, qc);
+    await screen.findByTestId("instances-poe-power");
+    const grid = await screen.findByTestId("metrics-grid");
+    expect(within(grid).getByTestId("metric-card-icmp-rtt-avg")).toBeTruthy();
+    expect(within(grid).queryByTestId("metric-card-poe-power")).toBeNull();
+    cleanup();
+    mountPage(`/web/components/${CID}?tab=timeline`, qc);
+    const timeline = await screen.findByTestId("timeline-tab");
+    const tgrid = await within(timeline).findByTestId("metrics-grid");
+    expect(within(tgrid).getByTestId("metric-card-icmp-rtt-avg")).toBeTruthy();
+    expect(within(tgrid).queryByTestId("metric-card-poe-power")).toBeNull();
+  });
 });

@@ -328,7 +328,7 @@ the Consequences' instance read and console instance table (#2889).
     table's `stale_since`. **Ended instances are left out** of the read and the table, not put behind
     a filter (the slice's scope, #2889): an ended row is gone from the component and its history stays
     on the samples reads. The table sits on the component's Overview with a sparkline per row, the
-    key leaving the identity and vitals cards, and an operator with `component:update` ends a missing
+    key leaving the identity and vitals cards and the Metrics charts, and an operator with `component:update` ends a missing
     row from it through a confirm. An alarm rule's editor names one instance of the key on a watched
     component, its criteria stored `instance == "N" && (...)`, point 10's spelling. **Which keys are
     tables** (the architect's ruling of 2026-11-29 under #2889, narrowing "a key with more than one
