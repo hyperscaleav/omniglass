@@ -403,3 +403,30 @@ func TestRetentionDropsAnEndedInstancesRowsAndKeepsALiveOnes(t *testing.T) {
 		t.Fatalf("f2 back after its prune: want two live instances, got %+v", m)
 	}
 }
+
+// A complete read and a later failed one in one batch (a spooled tick of
+// two runs): the complete read is the table's word, and the failure after
+// it marks the table stale; it does not erase the read.
+func TestAFailedReadAfterACompleteOneInOneBatchKeepsTheRead(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.read(t, map[string]float64{"f1": 1200}, "f1")
+	w := storage.OutpostWriter(r.comp, "http")
+	w.Outpost = r.outpost
+	complete := storage.IngestGroup{TaskID: r.task, Writer: w, TableRead: &storage.TableReadWrite{Instances: []string{"f2"}},
+		Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.comp, Key: "fan-speed", Instance: "f2", Source: "http", Value: 1400, TS: r.base}}}
+	failed := storage.IngestGroup{TaskID: r.task, Writer: w, Events: []storage.EventWrite{{OwnerKind: "component", OwnerID: r.comp,
+		Key: "collection-failed", Instance: "http", Origin: "caught", Message: "timed out", Source: "http", TS: r.base}}}
+	if res, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "complete-then-failed", Groups: []storage.IngestGroup{complete, failed}}); err != nil || !res.Landed {
+		t.Fatalf("land: %+v %v", res, err)
+	}
+	if m := r.fanSpeed(t); m.InstanceCount != 1 || m.Instance != "f2" {
+		t.Fatalf("the complete read saw f2 alone: want f2 live, got %+v", m)
+	}
+	if x := r.row(t, "f1"); x.missingSince == nil {
+		t.Fatalf("f1, absent from the complete read: want missing, got %+v", x)
+	}
+	if _, stale := r.table(t); stale == nil {
+		t.Fatal("the failed read after it: want the table stale")
+	}
+}

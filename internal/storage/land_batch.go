@@ -341,18 +341,20 @@ type tableRead struct {
 }
 
 // tableReads is the table reads the batch records (its groups as the
-// instance cap left them, capTableReads): each group's, but a
-// refused group's, and of two accounts of one task in one batch (a run now
-// beside a scheduled run, a failed run beside an earlier complete one) only
-// the later, in batch order. A group with no table read is a failed read
-// when it carries a collection-failed (ADR-2877 point 4), which marks the
-// task's table stale if it has one; any other group says nothing of it.
+// instance cap left them, capTableReads), in batch order: each group's but a
+// refused group's. A complete read is its table's word, so it replaces every
+// account of its task before it in the batch (of a run now beside a
+// scheduled run, the later stands); a failed one is applied after whatever
+// came before it, so a failure following a complete read in one batch marks
+// the table stale without erasing the read. A group with no table read is a
+// failed read when it carries a collection-failed (ADR-2877 point 4), which
+// marks the task's table stale if it has one; any other group says nothing
+// of it.
 func tableReads(groups []landGroup, refused []GroupRefusal) []tableRead {
 	skip := make(map[int]bool, len(refused))
 	for _, r := range refused {
 		skip[r.Index] = true
 	}
-	at := map[string]int{}
 	var out []tableRead
 	for _, g := range groups {
 		if g.whole || skip[g.index] || g.TaskID == "" {
@@ -362,11 +364,9 @@ func tableReads(groups []landGroup, refused []GroupRefusal) []tableRead {
 		if read == nil && !g.collectionFailed() {
 			continue
 		}
-		if j, ok := at[g.TaskID]; ok {
-			out[j].read = read
-			continue
+		if read != nil {
+			out = slices.DeleteFunc(out, func(r tableRead) bool { return r.task == g.TaskID })
 		}
-		at[g.TaskID] = len(out)
 		out = append(out, tableRead{task: g.TaskID, read: read})
 	}
 	return out
