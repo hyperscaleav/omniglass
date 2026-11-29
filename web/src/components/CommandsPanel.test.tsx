@@ -96,7 +96,15 @@ const drivers = [
 const catalog: CommandTypeRow[] = [
   { name: "set-volume", label: "Set Volume", settle_window_seconds: 15, target_metric_type: "volume", official: true },
   { name: "set-power", label: "Set Power", settle_window_seconds: 15, target_property_type: "power-state", official: true },
-  { name: "outlet-off", label: "Outlet Off", settle_window_seconds: 0, official: true, params_schema: { type: "object", required: ["outlet"], properties: { outlet: { type: "integer", minimum: 1, maximum: 4 } } } },
+  {
+    name: "set-outlet",
+    label: "Set Outlet",
+    settle_window_seconds: 90,
+    target_property_type: "outlet-state",
+    value_param: "state",
+    official: true,
+    params_schema: { type: "object", required: ["outlet", "state"], properties: { outlet: { type: "integer", minimum: 1, maximum: 4 }, state: { type: "string", enum: ["on", "off"] } } },
+  },
 ];
 const propertyTypes = [{ name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, official: true }] as PropertyRow[];
 const metricTypes = [{ name: "volume", data_type: "float", unit: "ratio", official: true }] as MetricRow[];
@@ -232,15 +240,17 @@ describe("CommandsPanel", () => {
   });
 
   it("offers set-power's values as a select and an outlet as a ranged number", async () => {
-    mount({ drivers: [{ ...drivers[0], spec: { version: 1, transport: "wss", commands: [{ command_type: "set-power", request: {} }, { command_type: "outlet-off", request: {} }] } } as Driver] });
+    mount({ drivers: [{ ...drivers[0], spec: { version: 1, transport: "wss", commands: [{ command_type: "set-power", request: {} }, { command_type: "set-outlet", request: {} }] } } as Driver] });
     fireEvent.click(screen.getByRole("button", { name: "Issue a command" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "set-power" } });
     const value = (await within(dialog).findByLabelText("Value")) as HTMLSelectElement;
     expect(value.tagName).toBe("SELECT");
     expect([...value.options].map((o) => o.value).filter(Boolean)).toEqual(["on", "off", "standby"]);
-    fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "outlet-off" } });
+    fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "set-outlet" } });
     const outlet = await within(dialog).findByLabelText("Outlet");
+    expect(within(dialog).queryByLabelText("Value")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("State"), { target: { value: "off" } });
     fireEvent.input(outlet, { target: { value: "9" } });
     expect(dialog.textContent).toContain("outside 1 to 4");
     expect((within(dialog).getByRole("button", { name: "Issue" }) as HTMLButtonElement).disabled).toBe(true);

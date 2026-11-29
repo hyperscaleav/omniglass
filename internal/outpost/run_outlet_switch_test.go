@@ -18,7 +18,8 @@ import (
 // a simulated Ferrite PDU read by ferrite-pdu-snmp and switched by
 // ferrite-pdu-api, and a sensor fed from its outlet 2 through a power
 // dependency, carried by two endpoints (its polled http API and a probed
-// raw-tcp feed). outlet-off on outlet 2, issued through the API, switches
+// raw-tcp feed). set-outlet off on outlet 2 (#2891, which replaced
+// outlet-off), issued through the API, switches
 // the simulated outlet; its delivery closes both of the sensor's gates with
 // disrupted before it sends, so a run now on the sensor is answered with that
 // reason and sends nothing; and the PDU's next walk of its outlet table reads
@@ -59,11 +60,11 @@ func TestSwitchingAnOutletOffHoldsWhatItFeeds(t *testing.T) {
 		map[string]any{"upstream": "power-1", "kind": "power", "outlet": "2"}, nil); code >= 300 {
 		t.Fatalf("depend sensor-1 on power-1 outlet 2 = %d", code)
 	}
-	// The seeded outlet-off's quiet is 15s and its hold 300s. The simulated
+	// The seeded set-outlet's quiet is 15s and its hold 300s. The simulated
 	// sensor draws no power from the outlet, so its probe reads it up past
 	// quiet and releases the hold; the quiet is set long enough to observe the
 	// hold inside it.
-	s.setDisruption("outlet-off", 60*time.Second, 120*time.Second)
+	s.setDisruption("set-outlet", 60*time.Second, 120*time.Second)
 	s.runOutpostReporting("edge-outlet", time.Second)
 
 	s.waitForAt("power-1", "outlet-state", "2", is("on"), "outlet 2 on, as the PDU starts")
@@ -72,22 +73,22 @@ func TestSwitchingAnOutletOffHoldsWhatItFeeds(t *testing.T) {
 
 	var cmd waitedCommand
 	if code := s.api(owner, http.MethodPost, "/components/power-1/commands:issue",
-		map[string]any{"command_type": "outlet-off", "params": map[string]any{"outlet": 2}}, &cmd); code >= 300 {
-		t.Fatalf("issue outlet-off = %d", code)
+		map[string]any{"command_type": "set-outlet", "params": map[string]any{"outlet": 2, "state": "off"}}, &cmd); code >= 300 {
+		t.Fatalf("issue set-outlet off = %d", code)
 	}
 	for deadline := time.Now().Add(patience(20 * time.Second)); cmd.ExecutedAt == nil; {
 		if time.Now().After(deadline) {
-			t.Fatalf("outlet-off = %+v, want executed within 20s", cmd)
+			t.Fatalf("set-outlet off = %+v, want executed within 20s", cmd)
 		}
 		time.Sleep(25 * time.Millisecond)
 		s.api(owner, http.MethodGet, fmt.Sprintf("/components/power-1/commands/%d", cmd.ID), nil, &cmd)
 	}
 	if got := state(2); got != "off" {
-		t.Fatalf("simulated outlet 2 = %q after outlet-off executed, want off", got)
+		t.Fatalf("simulated outlet 2 = %q after set-outlet off executed, want off", got)
 	}
 	for n, want := range before {
 		if got := state(n); got != want {
-			t.Errorf("simulated outlet %d = %q after outlet-off on 2, want it unmoved at %s", n, got, want)
+			t.Errorf("simulated outlet %d = %q after set-outlet off on 2, want it unmoved at %s", n, got, want)
 		}
 	}
 
@@ -95,10 +96,10 @@ func TestSwitchingAnOutletOffHoldsWhatItFeeds(t *testing.T) {
 		return strings.HasPrefix(v, "disrupted ") && strings.Contains(v, fmt.Sprintf("command-%d", cmd.ID))
 	}
 	for _, ep := range []*storage.Endpoint{web, feed} {
-		s.waitFor("sensor-1", ep.Name, probekeys.EndpointRejection, disrupted, "disrupted by the outlet-off")
+		s.waitFor("sensor-1", ep.Name, probekeys.EndpointRejection, disrupted, "disrupted by the set-outlet off")
 	}
 	code, body := s.runNow(owner, "sensor-1", web.Name, "status")
-	if want := fmt.Sprintf("disrupted by outlet-off (command %d)", cmd.ID); code != http.StatusConflict || !strings.Contains(body, want) {
+	if want := fmt.Sprintf("disrupted by set-outlet (command %d)", cmd.ID); code != http.StatusConflict || !strings.Contains(body, want) {
 		t.Errorf("run now on the fed sensor = %d %s, want 409 naming %q", code, body, want)
 	}
 

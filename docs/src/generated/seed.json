@@ -1617,16 +1617,6 @@
    "description": "Tell a component to restart. A fire-and-forget command: it opens no intended value, so its outpost's execution report settles or fails it, and it times out when no report arrives within its delivery window. A disruptive one: its delivery closes the gates of its hold set on that outpost (the component's in-band endpoints and those of what it hosts), the outpost runs nothing against them for the quiet period, then each reopens on its own first up reading, with the hold as the backstop for one that never reads up."
   },
   {
-   "name": "outlet-off",
-   "label": "Outlet Off",
-   "description": "Switch one outlet of a PDU off. A fire-and-forget command and a power command: its delivery closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, so the outpost sends nothing to a component while its power is cut. Each reopens on its own first up reading after the quiet period, with the hold as the backstop for one that stays dark."
-  },
-  {
-   "name": "outlet-on",
-   "label": "Outlet On",
-   "description": "Switch one outlet of a PDU on. A fire-and-forget command that disrupts nothing: restoring power holds no gate, and what the outlet feeds reads up again on its own probes as it boots."
-  },
-  {
    "name": "set-outlet",
    "label": "Set Outlet",
    "description": "Switch one outlet of a PDU on or off. A settleable command: it intends the state at the outlet's instance of outlet-state and settles when the PDU reports that outlet in that state within the settle window. A power command when it cuts the outlet: state off closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, each reopening on its own first up reading after the quiet period with the hold as the backstop; state on holds nothing."
@@ -3940,7 +3930,7 @@
    "version": "1.0.0",
    "transport": "http",
    "polls": 1,
-   "commands": 3
+   "commands": 1
   },
   {
    "id": "kestrel-api",

@@ -2452,9 +2452,9 @@ sim_endpoints:
     label: Panel Telnet
     inputs: { login: sim-panel-login-rotated }
   # The boardroom PDU's control face (#1653): its JSON API behind basic auth,
-  # beside the SNMP agent its product attaches. It carries outlet-off and
-  # outlet-on; a component given a power dependency on one of its outlets is
-  # held while that outlet is switched off.
+  # beside the SNMP agent its product attaches. It carries set-outlet (#2891);
+  # a component given a power dependency on one of its outlets is held while
+  # set-outlet switches that outlet off.
   - component: power
     driver: ferrite-pdu-api
     label: PDU control

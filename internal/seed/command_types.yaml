@@ -35,60 +35,13 @@ command_types:
     disruptive: true
     quiet_seconds: 15
     hold_seconds: 300
-  # A PDU's outlet switching (#1653), issued on the PDU with the outlet as a
-  # param, which is also the instance the command acts on (#2890): outlet 3 is
-  # instance "3", and the PDU's next walk reads it as outlet-state[3] (#2891).
-  # Both stay fire-and-forget: settling on outlet-state needs an intended
-  # value, and a command type has no way yet to name the one it sets (off for
-  # outlet-off), so an issue that sends none opens nothing to settle on.
-  - name: outlet-off
-    label: Outlet Off
-    description: >-
-      Switch one outlet of a PDU off. A fire-and-forget command and a power
-      command: its delivery closes the gates of what that outlet feeds on the
-      outpost (every endpoint of a component with a power dependency on the
-      outlet, its out-of-band ones included, and the in-band endpoints of what
-      those host), never the PDU's own, so the outpost sends nothing to a
-      component while its power is cut. Each reopens on its own first up
-      reading after the quiet period, with the hold as the backstop for one
-      that stays dark.
-    params_schema:
-      type: object
-      required: [outlet]
-      properties:
-        outlet:
-          type: integer
-          minimum: 1
-          maximum: 4
-          description: The outlet to switch, numbered from 1 as the PDU numbers it.
-    settle_window_seconds: 0
-    disruptive: true
-    quiet_seconds: 15
-    hold_seconds: 300
-    power_outlet_param: outlet
-    instance_param: outlet
-  - name: outlet-on
-    label: Outlet On
-    description: >-
-      Switch one outlet of a PDU on. A fire-and-forget command that disrupts
-      nothing: restoring power holds no gate, and what the outlet feeds reads
-      up again on its own probes as it boots.
-    params_schema:
-      type: object
-      required: [outlet]
-      properties:
-        outlet:
-          type: integer
-          minimum: 1
-          maximum: 4
-          description: The outlet to switch, numbered from 1 as the PDU numbers it.
-    settle_window_seconds: 0
-    instance_param: outlet
   # A PDU's outlet switching as one command (#2891, the architect's rulings of
   # 2026-11-29): outlet is the instance it acts on (outlet 3 is
   # outlet-state[3]) and state the value it intends there, so it settles when
   # the PDU's next walk reads the outlet in that state. Cutting an outlet off
-  # holds what the outlet feeds; switching it on holds nothing.
+  # holds what the outlet feeds; switching it on holds nothing. It replaced
+  # outlet-off and outlet-on (#1653), whose issued commands the migration
+  # 20261129164424 rewrote to it.
   - name: set-outlet
     label: Set Outlet
     description: >-

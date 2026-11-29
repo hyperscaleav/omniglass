@@ -11,11 +11,17 @@ const setPower: CommandTypeRow = { name: "set-power", settle_window_seconds: 15,
 const setVolume: CommandTypeRow = { name: "set-volume", settle_window_seconds: 15, target_metric_type: "volume", official: true };
 const setMute: CommandTypeRow = { name: "set-mute", settle_window_seconds: 15, target_property_type: "mute", official: true };
 const reboot: CommandTypeRow = { name: "reboot", settle_window_seconds: 0, official: true };
-const outletOff: CommandTypeRow = {
-  name: "outlet-off",
-  settle_window_seconds: 0,
+const setOutlet: CommandTypeRow = {
+  name: "set-outlet",
+  settle_window_seconds: 90,
+  target_property_type: "outlet-state",
+  value_param: "state",
   official: true,
-  params_schema: { type: "object", required: ["outlet"], properties: { outlet: { type: "integer", minimum: 1, maximum: 4, description: "The outlet to switch." } } },
+  params_schema: {
+    type: "object",
+    required: ["outlet", "state"],
+    properties: { outlet: { type: "integer", minimum: 1, maximum: 4, description: "The outlet to switch." }, state: { type: "string", enum: ["on", "off"] } },
+  },
 };
 const props: PropertyRow[] = [
   { name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, official: true } as PropertyRow,
@@ -56,7 +62,7 @@ describe("commandControls", () => {
   });
 
   it("generates a param control from the params schema, range included", () => {
-    const [c] = commandControls(outletOff, types);
+    const [c] = commandControls(setOutlet, types);
     expect(c).toMatchObject({ field: "params.outlet", kind: "number", integer: true, min: 1, max: 4, required: true });
   });
 
@@ -84,7 +90,7 @@ describe("controlFromSchema", () => {
 describe("readControl", () => {
   const [power] = commandControls(setPower, types);
   const [volume] = commandControls(setVolume, types);
-  const [outlet] = commandControls(outletOff, types);
+  const [outlet] = commandControls(setOutlet, types);
   const [mute] = commandControls(setMute, types);
 
   it("refuses a select with nothing chosen and accepts a choice", () => {
@@ -121,11 +127,11 @@ describe("readControl", () => {
 
 describe("drafts", () => {
   it("starts a switch off and everything else empty, and reads a whole draft", () => {
-    const controls = [...commandControls(setMute, types), ...commandControls(outletOff, types)];
+    const controls = [...commandControls(setMute, types), ...commandControls(setOutlet, types)];
     const d = initialDraft(controls);
-    expect(d).toEqual({ value: "off", "params.outlet": "" });
+    expect(d).toEqual({ value: "off", "params.outlet": "", "params.state": "" });
     expect(readDraft(controls, d).error).toBeTruthy();
-    expect(readDraft(controls, { ...d, "params.outlet": "2" })).toMatchObject({ value: "false", params: { outlet: 2 } });
+    expect(readDraft(controls, { ...d, "params.outlet": "2", "params.state": "off" })).toMatchObject({ value: "false", params: { outlet: 2, state: "off" } });
   });
 });
 
