@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -65,7 +66,13 @@ const (
 	pathModel     = "configuration.device.model"
 	pathSerial    = "configuration.device.serial"
 	pathFirmware  = "configuration.firmware.version"
+	// pathRebootDelay is how long a reboot holds an outlet off before it
+	// comes back on by itself, in seconds, as a real PDU declares it.
+	pathRebootDelay = "configuration.outlets.reboot_delay_s"
 )
+
+// rebootDelay is the PDU's declared reboot delay as it starts.
+const rebootDelay = 5
 
 func outletPath(i int, field string) string { return fmt.Sprintf("%s.%d.%s", pathOutlets, i, field) }
 
@@ -108,7 +115,7 @@ func stateFor(r Row) map[string]any {
 		if o.On {
 			state = "on"
 		}
-		list[i] = map[string]any{"id": o.ID, "name": o.Name, "state": state, "current_ma": o.CurrentMA}
+		list[i] = map[string]any{"id": o.ID, "name": o.Name, "state": state, "current_ma": o.CurrentMA, "reboot_until": 0}
 	}
 	return map[string]any{
 		"status": map[string]any{
@@ -121,6 +128,7 @@ func stateFor(r Row) map[string]any {
 		"configuration": map[string]any{
 			"device":   map[string]any{"serial": "", "model": r.Model, "manufacturer": "Ferrite"},
 			"firmware": map[string]any{"version": r.Firmware},
+			"outlets":  map[string]any{"reboot_delay_s": rebootDelay},
 			"network":  map[string]any{"hostname": ""},
 		},
 	}
@@ -160,6 +168,7 @@ func Spec() spec.Spec {
 		Ticks: []spec.Tick{
 			bind.DriftWhole("mains_drift", bind.Seconds(30), pathVoltage, mains),
 			loadTick(),
+			rebootTick(),
 		},
 		Surface: surfaceOf,
 	}
@@ -225,8 +234,10 @@ type ack struct {
 	State  string `json:"state"`
 }
 
-// The states an outlet takes.
-var states = []string{"on", "off"}
+// The states a switch asks an outlet for: on, off, or a reboot, the PDU's
+// one-shot cycle, which cuts the outlet and brings it back on by itself once
+// the declared reboot delay passes (#2891).
+var states = []string{"on", "off", "reboot"}
 
 // switchRoute switches an outlet on or off by its id. The outlet is the one whose
 // id prints as the request's outlet: an id the PDU does not have names no outlet
@@ -247,13 +258,22 @@ func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	}
 	path := fmt.Sprintf("%s.%s.state", pathOutlets, index)
 	state := httpapi.FieldText(r.Body["state"])
-	if state != "on" && state != "off" {
+	if state != "on" && state != "off" && state != "reboot" {
 		return httpapi.Reject(httpapi.Invalid{Path: path, Value: state, Enum: states})
 	}
 	if index == "" {
 		return httpapi.MutationFailed(httpapi.FailedMutation{Path: path, Error: fmt.Sprintf("setting %q: segment 2 (\"\"): \"\" is not an integer index", path)})
 	}
-	if err := d.Write(path, state); err != nil {
+	// A reboot cuts the outlet now and marks when it comes back on
+	// (rebootTick); an on or off ends any reboot under way.
+	until, next := int64(0), state
+	if state == "reboot" {
+		until, next = d.Now().Add(time.Duration(spec.Int64(d, pathRebootDelay))*time.Second).Unix(), "off"
+	}
+	if err := d.Write(path, next); err != nil {
+		return spec.Failure(500, err.Error())
+	}
+	if err := d.Write(fmt.Sprintf("%s.%s.reboot_until", pathOutlets, index), until); err != nil {
 		return spec.Failure(500, err.Error())
 	}
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Spaced(ack{true, r.Body["outlet"], state})}
@@ -282,6 +302,29 @@ func loadTick() spec.Tick {
 			}
 			energy := spec.Int64(d, pathEnergy) + int64(behave.Round(0, float64(total*spec.Int64(d, pathVoltage))/energyDivisor))
 			return append(out, surface.Change{Path: pathTotal, Value: total}, surface.Change{Path: pathEnergy, Value: energy})
+		},
+	}
+}
+
+// rebootTick brings an outlet a reboot cut back on once its reboot delay has
+// passed, each second, so the walk sees it off for about the delay and then on.
+func rebootTick() spec.Tick {
+	var writes []string
+	for i := range outletParams {
+		writes = append(writes, outletPath(i, "state"), outletPath(i, "reboot_until"))
+	}
+	return spec.Tick{
+		Name: "outlet_reboot", Interval: bind.Seconds(1), Writes: writes,
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
+			var out []surface.Change
+			for i := range outletsOf(d) {
+				until := spec.Int64(d, outletPath(i, "reboot_until"))
+				if until > 0 && c.Now.Unix() >= until {
+					out = append(out, surface.Change{Path: outletPath(i, "state"), Value: "on"},
+						surface.Change{Path: outletPath(i, "reboot_until"), Value: int64(0)})
+				}
+			}
+			return out
 		},
 	}
 }

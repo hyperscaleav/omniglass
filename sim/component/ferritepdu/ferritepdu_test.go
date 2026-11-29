@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/calendar"
@@ -73,11 +74,11 @@ func TestAnOutletIsSwitchedByItsId(t *testing.T) {
 // the write it could not make.
 func TestARefusedSwitchChangesNothing(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
-		{"a state outside the list", `{"outlet": 1, "state": "cycle"}`, `{"error":"validation failed","fields":[{"path":"status.outlets.0.state","value":"cycle","enum":["on","off"]}]}`},
-		{"no state", `{"outlet": 1}`, `{"error":"validation failed","fields":[{"path":"status.outlets.0.state","value":"\u003cno value\u003e","enum":["on","off"]}]}`},
+		{"a state outside the list", `{"outlet": 1, "state": "cycle"}`, `{"error":"validation failed","fields":[{"path":"status.outlets.0.state","value":"cycle","enum":["on","off","reboot"]}]}`},
+		{"no state", `{"outlet": 1}`, `{"error":"validation failed","fields":[{"path":"status.outlets.0.state","value":"\u003cno value\u003e","enum":["on","off","reboot"]}]}`},
 		{"an outlet the PDU does not have", `{"outlet": 9, "state": "on"}`, `"error":"mutation failed"`},
 		{"no outlet", `{"state": "on"}`, `"error":"mutation failed"`},
-		{"an empty object", `{}`, `{"error":"validation failed","fields":[{"path":"status.outlets..state","value":"\u003cno value\u003e","enum":["on","off"]}]}`},
+		{"an empty object", `{}`, `{"error":"validation failed","fields":[{"path":"status.outlets..state","value":"\u003cno value\u003e","enum":["on","off","reboot"]}]}`},
 		{"a body that is not an object", `[1]`, `the request body is not a JSON object`},
 	} {
 		f := spectest.NewFake(Spec(), Name)
@@ -189,5 +190,51 @@ func TestSNMPServesTheOutletTableAsText(t *testing.T) {
 	}
 	if got["1.3.6.1.2.1.1.3.0"].Kind != surface.KindTimeTicks {
 		t.Error("sysUpTime is not TimeTicks")
+	}
+}
+
+// A reboot cycles an outlet as a real PDU does (#2891): the switch cuts it at
+// once, and it comes back on by itself once the PDU's declared reboot delay
+// has passed, read on the tick after; before then it stays off.
+func TestARebootCutsAnOutletAndRestoresItAfterTheDelay(t *testing.T) {
+	var tick spec.Tick
+	for _, k := range Spec().Ticks {
+		if k.Name == "outlet_reboot" {
+			tick = k
+		}
+	}
+	if tick.Run == nil {
+		t.Fatal("the PDU has no outlet_reboot tick")
+	}
+	f := spectest.NewFake(Spec(), Name)
+	delay := f.Read(pathRebootDelay)
+	if delay != 5 && delay != int64(5) && delay != float64(5) {
+		t.Fatalf("declared reboot delay = %v, want 5 s", delay)
+	}
+	res := call(t, f, `{"outlet": 2, "state": "reboot"}`)
+	if res.Status != 0 || f.Read("status.outlets.1.state") != "off" {
+		t.Fatalf("reboot: status %d, outlet 2 %v, want it cut at once", res.Status, f.Read("status.outlets.1.state"))
+	}
+	run := func(at time.Duration) {
+		for _, ch := range tick.Run(f, spec.TickContext{Now: f.Clock.Add(at)}) {
+			_ = f.Write(ch.Path, ch.Value)
+		}
+	}
+	run(4 * time.Second)
+	if got := f.Read("status.outlets.1.state"); got != "off" {
+		t.Fatalf("4 s into the reboot outlet 2 = %v, want still off", got)
+	}
+	run(6 * time.Second)
+	if got := f.Read("status.outlets.1.state"); got != "on" {
+		t.Fatalf("6 s into the reboot outlet 2 = %v, want on again", got)
+	}
+	if got := f.Read("status.outlets.0.state"); got != "on" {
+		t.Errorf("outlet 1 = %v after outlet 2's reboot, want it untouched", got)
+	}
+	run(60 * time.Second)
+	_ = call(t, f, `{"outlet": 2, "state": "off"}`)
+	run(120 * time.Second)
+	if got := f.Read("status.outlets.1.state"); got != "off" {
+		t.Errorf("an outlet switched off after its reboot = %v, want it to stay off", got)
 	}
 }

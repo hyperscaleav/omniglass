@@ -262,6 +262,20 @@
             "status.outlets.2.current_ma",
             "status.outlets.3.current_ma"
           ]
+        },
+        {
+          "name": "outlet_reboot",
+          "interval": "1s",
+          "writes": [
+            "status.outlets.0.state",
+            "status.outlets.0.reboot_until",
+            "status.outlets.1.state",
+            "status.outlets.1.reboot_until",
+            "status.outlets.2.state",
+            "status.outlets.2.reboot_until",
+            "status.outlets.3.state",
+            "status.outlets.3.reboot_until"
+          ]
         }
       ]
     },
