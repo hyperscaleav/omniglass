@@ -1,5 +1,5 @@
 import type { Endpoint } from "./endpoints";
-import type { DriverSpec } from "./drivers";
+import { emitKey, type DriverSpec } from "./drivers";
 import type { EffectiveMetric } from "./component_metrics";
 import type { EffectiveProperty } from "./component_properties";
 
@@ -109,6 +109,19 @@ export function pollRows(spec: DriverSpec | undefined, endpoint: string, metrics
     for (const e of p.emits) {
       // An emit lands as a metric sample or, for a declared property, as the
       // property's observed value (reconciliation.is, by the instance that saw it).
+      // An emit authored `name[instance]` (#1252) lands at that instance of its
+      // bare key, this endpoint its source.
+      const { key, instance } = emitKey(e.name);
+      if (instance) {
+        const m = metrics.find((x) => x.metric_type_name === key);
+        const at = (i: { instance: string; source?: string }) => i.instance === instance && i.source === endpoint;
+        const hit = m?.instances?.find(at) ?? (m && at(m) ? { value: m.sample_value ?? m.value, ts: undefined } : undefined);
+        if (m && hit && hit.value !== undefined && hit.value !== null) {
+          reads.push({ name: e.name, value: hit.value, ...(m.unit ? { unit: m.unit } : {}) });
+          if (hit.ts && (!newest || hit.ts > newest)) newest = hit.ts;
+        }
+        continue;
+      }
       const m = metrics.find((x) => x.metric_type_name === e.name && mine(x));
       const v = m ? valueFor(m) : undefined;
       if (m && v !== undefined && v !== null) {

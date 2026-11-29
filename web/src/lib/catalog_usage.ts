@@ -1,4 +1,4 @@
-import type { Driver, DriverEmit, DriverSpec } from "./drivers";
+import { emitKey, type Driver, type DriverEmit, type DriverSpec } from "./drivers";
 
 // The catalog's reverse reads (#2430): given one catalog row, what uses it. Pure
 // functions over rows the console already holds (the catalogs are small, fleet-wide
@@ -13,11 +13,12 @@ function emitsOf(spec: DriverSpec | undefined): DriverEmit[] {
 
 // What a driver collects, sorted into the lanes the catalogs say each key lives in
 // (a key neither catalog names lands in `unknown`, so it still shows), plus the
-// command types it offers. Each name appears once.
+// command types it offers. Each name appears once, an emit authored
+// `name[instance]` (#1252) counted as its bare key.
 export type Collected = { metrics: string[]; properties: string[]; events: string[]; unknown: string[]; commands: string[] };
 
 export function driverCollects(spec: DriverSpec | undefined, metricNames: Set<string>, propertyNames: Set<string>, eventNames: Set<string> = new Set()): Collected {
-  const keys = [...new Set(emitsOf(spec).map((e) => e.name))].sort();
+  const keys = [...new Set(emitsOf(spec).map((e) => emitKey(e.name).key))].sort();
   return {
     metrics: keys.filter((k) => metricNames.has(k)),
     properties: keys.filter((k) => propertyNames.has(k)),
@@ -29,7 +30,7 @@ export function driverCollects(spec: DriverSpec | undefined, metricNames: Set<st
 
 // The drivers that emit a key (a poll or a listener), in the catalog's order.
 export function driversCollecting(drivers: Driver[], key: string): Driver[] {
-  return drivers.filter((d) => emitsOf(d.spec).some((e) => e.name === key));
+  return drivers.filter((d) => emitsOf(d.spec).some((e) => emitKey(e.name).key === key));
 }
 
 // The drivers that bind a command type.

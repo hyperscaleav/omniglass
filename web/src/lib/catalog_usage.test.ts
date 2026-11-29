@@ -100,3 +100,20 @@ describe("exploreHref", () => {
     expect(JSON.parse(q.get("chips")!)).toEqual([{ key: "product", op: "eq", values: ["Boreal Beam 340", "Boreal Edge 55"] }]);
   });
 });
+
+// An emit's name[instance] suffix (#1252) names a value of its bare key, so
+// the catalog reads it as that key.
+describe("a suffixed emit", () => {
+  const fans = driver("rack-fans", {
+    version: 1,
+    transport: "tcp",
+    polls: [{ name: "fans", schedule: { every: "30s" }, request: {}, emits: [{ name: "fan-speed[intake]", extract: {} }, { name: "fan-speed[exhaust]", extract: {} }] }],
+  });
+  it("collects its bare key", () => {
+    expect(driverCollects(fans.spec, new Set(["fan-speed"]), new Set()).metrics).toEqual(["fan-speed"]);
+    expect(driverCollects(fans.spec, new Set(["fan-speed"]), new Set()).unknown).toEqual([]);
+  });
+  it("counts the driver among those collecting the key", () => {
+    expect(driversCollecting([fans, snmp], "fan-speed").map((d) => d.name)).toEqual(["rack-fans"]);
+  });
+});

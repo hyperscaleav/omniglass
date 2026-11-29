@@ -106,6 +106,18 @@ describe("pollRows", () => {
   it("is empty without a spec", () => {
     expect(pollRows(undefined, "ssh", metrics, [], null)).toEqual([]);
   });
+  it("reads a suffixed emit at its instance (#1252)", () => {
+    const fans = {
+      version: 1, transport: "tcp",
+      polls: [{ name: "fans", schedule: { every: "30s" }, request: {}, emits: [{ name: "fan-speed[intake]", extract: {} }, { name: "fan-speed[exhaust]", extract: {} }, { name: "fan-speed[spare]", extract: {} }] }],
+    };
+    const fanMetrics = [metric({
+      metric_type_name: "fan-speed", unit: "rpm", instance: "exhaust", source: "ssh", instance_count: 2, is_sampled: true, value: 1400,
+      instances: [{ endpoint: false, instance: "exhaust", source: "ssh", ts: "2026-11-23T10:00:00Z", value: 1400 }, { endpoint: false, instance: "intake", source: "ssh", ts: "2026-11-23T09:59:00Z", value: 1200 }],
+    })];
+    const [row] = pollRows(fans, "ssh", fanMetrics, [], null);
+    expect(row.reads).toEqual([{ name: "fan-speed[intake]", value: 1200, unit: "rpm" }, { name: "fan-speed[exhaust]", value: 1400, unit: "rpm" }]);
+  });
 });
 
 describe("ENDPOINT_FIELDS", () => {

@@ -22,6 +22,18 @@ export type DriverEmit = {
   extract: { oid?: string; regex?: string; jsonpath?: string; key?: string };
   transform?: { cast?: string; scale?: number; map?: Record<string, string> };
 };
+// emitKey splits an emit's name into the catalog key it lands under and the
+// instance its `name[instance]` suffix names (#1252), "" for none. The server
+// refuses a malformed suffix at the spec's write (driver.SplitEmitName), so
+// a name that does not end in one is read whole.
+export function emitKey(name: string): { key: string; instance: string } {
+  const open = name.lastIndexOf("[");
+  if (open > 0 && name.endsWith("]") && open < name.length - 2) {
+    return { key: name.slice(0, open), instance: name.slice(open + 1, -1) };
+  }
+  return { key: name, instance: "" };
+}
+
 export type DriverSpec = {
   version: number;
   transport: string;
