@@ -157,3 +157,12 @@ func Counter(oid string, get func() uint) OID {
 func Ticks(oid string, get func() uint32) OID {
 	return OID{OID: oid, Kind: KindTimeTicks, Get: func() any { return get() }}
 }
+
+// Subtree is a run of SNMP OIDs read when a request arrives rather than when
+// the component is built (#2853), so the OIDs under it come and go with the
+// family's state: a table's rows. OIDs lists what the subtree serves now, each
+// a scalar as an OID is; Path is the state path it reads, for the console.
+type Subtree struct {
+	Path string
+	OIDs func() []OID
+}

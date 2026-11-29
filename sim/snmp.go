@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,9 +14,11 @@ import (
 	"github.com/slayercat/GoSNMPServer"
 )
 
-// StartSNMP binds an SNMPv2c listener on <LoopbackIP>:port. Handles GET
-// and GETNEXT against the component's OIDMap; WALK is a client-driven loop
-// of GETNEXT calls so we do not need a separate path. The community is
+// StartSNMP binds an SNMPv2c listener on <LoopbackIP>:port. Handles GET,
+// GETNEXT and GETBULK against the component's OIDMap, its Go scalars and its
+// subtrees (a table's rows, read as each request arrives, #2853); a walk is a
+// client-driven loop of GETNEXT or GETBULK calls, so it needs no path of its
+// own. The community is
 // strict (#821): the face answers its own alone, and any other meets the
 // silence a real v2c agent gives a wrong community; the refused community,
 // if one is set, is answered with authorizationError.
@@ -43,6 +46,8 @@ func (d *Component) startSNMP(port int, community string) (net.Addr, error) {
 	// numeric lexicographic order.
 	oids := d.sortedOIDs()
 
+	bport := boundPort(conn.LocalAddr())
+	static := d.buildOIDEntries(oids, bport, community)
 	handler := GoSNMPServer.MasterAgent{
 		Logger: snmpLogger{GoSNMPServer.NewDiscardLogger()},
 		SecurityConfig: GoSNMPServer.SecurityConfig{
@@ -51,7 +56,7 @@ func (d *Component) startSNMP(port int, community string) (net.Addr, error) {
 		SubAgents: []*GoSNMPServer.SubAgent{
 			{
 				CommunityIDs: []string{community},
-				OIDs:         d.buildOIDEntries(oids, boundPort(conn.LocalAddr()), community),
+				OIDs:         static,
 			},
 		},
 	}
@@ -64,7 +69,16 @@ func (d *Component) startSNMP(port int, community string) (net.Addr, error) {
 	// library's own listener nils its socket on Shutdown while its serve
 	// loop reads it, a data race. Owning the socket, a stop only closes it.
 	loop := &snmpLoop{conn: conn, community: community, refused: d.snmpRefused,
-		obs: d.observe, face: d.observe.face(strconv.Itoa(boundPort(conn.LocalAddr())), obsSNMP)}
+		obs: d.observe, face: d.observe.face(strconv.Itoa(bport), obsSNMP)}
+	if len(d.goSubtrees) > 0 {
+		// A subtree's rows come and go with the state (#2853): the agent's
+		// entries are the static ones and each subtree as it stands, read
+		// again for every datagram, so a walk sees the rows of its moment.
+		listenerAddr := fmt.Sprintf("%s:%d", d.LoopbackIP.String(), bport)
+		loop.entries = func() []*GoSNMPServer.PDUValueControlItem {
+			return append(slices.Clip(static), d.subtreeEntries(bport, community, listenerAddr)...)
+		}
+	}
 	d.snmpServer = loop
 	go func() {
 		slog.Debug("device SNMP started", "device", d.Hostname, "addr", addr)
@@ -82,6 +96,9 @@ type snmpLoop struct {
 	// obs counts each datagram and how it settled; face is this socket.
 	obs  *componentObservation
 	face *faceObservation
+	// entries, when set, is every OID the agent answers now (#2853), read
+	// before each datagram; nil keeps the entries the agent was built with.
+	entries func() []*GoSNMPServer.PDUValueControlItem
 }
 
 func (l *snmpLoop) serve(agent *GoSNMPServer.MasterAgent) {
@@ -110,6 +127,14 @@ func (l *snmpLoop) answer(agent *GoSNMPServer.MasterAgent, raw []byte, from *net
 			return OutcomeDropped
 		}
 		return OutcomeRefused
+	}
+	if l.entries != nil {
+		sub := agent.SubAgents[0]
+		sub.OIDs = l.entries()
+		if err := sub.SyncConfig(); err != nil {
+			slog.Warn("snmp subtree refused", "error", err)
+			return OutcomeError
+		}
 	}
 	reply, err := agent.ResponseForBuffer(append([]byte(nil), raw...))
 	if err != nil {
@@ -219,9 +244,9 @@ func oidLess(a, b string) bool {
 // GoSNMPServer's API hands us per-OID OnGet callbacks rather than per-
 // packet. So one inbound SNMP packet with N varbinds produces N events.
 // At typical collector scale (one OID per item, ~minute cadence) this is
-// sub-Hz per component, well within the SSE stream's headroom. SNMP
-// bulkwalk would amplify (50 OIDs per packet → 50 events) but no
-// current consumer issues bulkwalk; revisit if that changes.
+// sub-Hz per component, well within the SSE stream's headroom. A table
+// walk (#2853) amplifies (a GETBULK of max-repetitions N answers N OIDs, N
+// events), bounded by the walking driver's cadence and its row cap.
 func (d *Component) buildOIDEntries(sorted []string, port int, community string) []*GoSNMPServer.PDUValueControlItem {
 	// Pre-compute the listener bind address once so the per-OID
 	// closure doesn't re-allocate on every probe. Carried as the

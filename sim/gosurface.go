@@ -28,6 +28,12 @@ func (d *Component) AttachRoute(r surface.Route) { d.goRoutes = append(d.goRoute
 // AttachOIDs serves Go-declared SNMP scalars beside a family's own.
 func (d *Component) AttachOIDs(oids ...surface.OID) { d.goOIDs = append(d.goOIDs, oids...) }
 
+// AttachSubtrees serves Go-declared SNMP subtrees (#2853) beside a family's
+// own OIDs: each is read when a request arrives, so its rows come and go.
+func (d *Component) AttachSubtrees(subs ...surface.Subtree) {
+	d.goSubtrees = append(d.goSubtrees, subs...)
+}
+
 // runGoCommand answers a line from the attached Go surfaces and applies the
 // changes the reply reports, as a command's mutations are applied.
 func (d *Component) runGoCommand(cmd string) (CommandResult, bool, error) {
@@ -110,6 +116,27 @@ func (d *Component) goOIDEntries(port int, community, listenerAddr string) []*Go
 					func() (interface{}, error) { return o.Get(), nil })
 			},
 		})
+	}
+	return items
+}
+
+// subtreeEntries renders the attached subtrees as they stand now into agent
+// entries; nil when the component attached none.
+func (d *Component) subtreeEntries(port int, community, listenerAddr string) []*GoSNMPServer.PDUValueControlItem {
+	var items []*GoSNMPServer.PDUValueControlItem
+	for _, sub := range d.goSubtrees {
+		for _, o := range sub.OIDs() {
+			o := o
+			asn1Type := asn1Kind(o.Kind)
+			items = append(items, &GoSNMPServer.PDUValueControlItem{
+				OID:  strings.TrimPrefix(o.OID, "."),
+				Type: asn1Type,
+				OnGet: func() (interface{}, error) {
+					return d.reportOID(o.OID, o.Path, asn1Type, port, community, listenerAddr,
+						func() (interface{}, error) { return o.Get(), nil })
+				},
+			})
+		}
 	}
 	return items
 }

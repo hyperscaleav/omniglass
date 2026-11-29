@@ -2,6 +2,7 @@ package spectest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,7 +120,18 @@ func conformSurface(t *testing.T, s spec.Spec, f *Fake) {
 		return
 	}
 	seen := map[string]bool{}
-	for _, o := range s.Surface(f).OIDs {
+	sf := s.Surface(f)
+	all := slices.Clone(sf.OIDs)
+	for i, sub := range sf.Subtrees {
+		// A subtree is read as each request arrives (#2853); its rows at the
+		// fake's state are held to the scalars' rules, served once beside them.
+		if sub.OIDs == nil || sub.Path == "" {
+			t.Errorf("subtree %d reads no rows or lists no state path", i)
+			continue
+		}
+		all = append(all, sub.OIDs()...)
+	}
+	for _, o := range all {
 		if seen[o.OID] {
 			t.Errorf("OID %s is served twice", o.OID)
 		}

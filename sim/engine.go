@@ -214,6 +214,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 			dev.AttachRoute(r)
 		}
 		dev.AttachOIDs(sf.OIDs...)
+		dev.AttachSubtrees(sf.Subtrees...)
 		famSubjects = sf.Subjects
 	}
 
