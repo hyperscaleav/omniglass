@@ -387,8 +387,8 @@ table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever en
 component's **Overview** draws each such key as its own table, under the **Vitals**: one row per
 instance with its value, when a read of its table last saw it, and its recent series as a sparkline
 (a state's last day as steps, a number's last hour), the live rows first in the order you count them
-(outlet 2 before outlet 10). The key then leaves **What it is** and **Vitals**, so it is read in one
-place. The (i) beside the table's name says what an instance is.
+(outlet 2 before outlet 10). The key then leaves **What it is** and **Vitals**, so it is read only
+there. The (i) beside the table's name says what an instance is.
 
 **A row goes missing, then ends.** A complete read of the table that no longer sees a row makes it
 **missing**: the row dims, keeps its last value, and says so, for example *Missing since 02:02 PM. Ends

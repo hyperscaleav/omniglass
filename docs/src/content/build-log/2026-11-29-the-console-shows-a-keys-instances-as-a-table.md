@@ -21,7 +21,7 @@ observed and a sparkline (a state's last day as steps, a number's last hour), li
 natural order, then the missing ones dimmed with the inboxes' sentence (*Missing since 02:02 PM. Ends Dec
 6, 02:01 PM (7 days after last observed) unless it returns.*). A table whose reads are failing says so.
 An operator with `component:update` ends a missing row from it behind a confirm; a viewer sees no
-action. The key leaves the identity and vitals cards, so it reads in one place.
+action. The key leaves the identity and vitals cards, so it is read only there.
 
 **The rule editor** offers a watched component's instances of the key it reads and stores a named one
 as `instance == "N" && (...)`, the spelling the outlet migration wrote, opening such a rule back into
