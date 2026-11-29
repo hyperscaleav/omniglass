@@ -36,13 +36,14 @@ type Induced struct {
 // InduceSpec returns sp with one more poll, InducedPoll, that asks the first
 // plain property poll's question again every InducedEvery and answers it under
 // key, reading the value the way that poll's first property emit does; from
-// names that emit. A poll over records or one that carries an identity is not
-// plain (its answer is a list, or it binds a device): it is skipped. ok is
+// names that emit. A poll over records, one that walks a table or one that
+// carries an identity is not plain (its answer is a list, or it binds a
+// device): it is skipped. ok is
 // false when no poll qualifies. The official polls are left as they are, so
 // the device collects everything it did and the one key besides.
 func InduceSpec(sp driver.Spec, key string, isProperty func(string) bool) (out driver.Spec, from string, ok bool) {
 	for _, p := range sp.Polls {
-		if p.Records != "" || p.Identity != nil {
+		if p.Records != "" || p.Identity != nil || p.Request.Walk != nil {
 			continue
 		}
 		for _, em := range p.Emits {

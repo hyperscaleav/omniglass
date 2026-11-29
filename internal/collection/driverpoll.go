@@ -3,6 +3,7 @@ package collection
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -20,8 +21,11 @@ type DriverPollTask struct {
 	Fn        *driver.BakedFunction
 	Transport string
 	Target    string
-	Secrets   map[string]map[string]string
-	Timeout   time.Duration
+	// Endpoint is the endpoint the poll reads (its id), which a walk holds
+	// alone while it runs (#2853); empty, the target stands for it.
+	Endpoint string
+	Secrets  map[string]map[string]string
+	Timeout  time.Duration
 	// Session is the endpoint's held session, when the outpost holds one
 	// (#816): a line poll borrows it instead of dialing a throwaway
 	// connection, and a session that is not up faults the poll rather than
@@ -96,6 +100,25 @@ func (r *Runner) CollectDriverPoll(ctx context.Context, t DriverPollTask) ([]Sam
 		if r.SNMP == nil {
 			return nil, []error{fmt.Errorf("collection: driver poll %s/%s: no snmp fetcher wired", t.Fn.Driver, t.Fn.Function)}
 		}
+		if t.Fn.Walks() {
+			if r.SNMPWalk == nil {
+				return nil, []error{fmt.Errorf("collection: driver poll %s/%s: no snmp walker wired", t.Fn.Driver, t.Fn.Function)}
+			}
+			var faults []error
+			payload, faults = r.fetchSNMPWalk(ctx, t, community)
+			if payload.Values == nil && payload.Walked == nil {
+				return nil, faults
+			}
+			if t.Capture != nil {
+				t.Capture(payload)
+			}
+			emitted, more := t.Fn.Interpret(payload, time.Now().UTC())
+			out := make([]Sample, 0, len(emitted))
+			for _, e := range emitted {
+				out = append(out, FromEmitted(e))
+			}
+			return out, append(faults, more...)
+		}
 		values, err := r.SNMP.Get(ctx, t.Target, community, t.Fn.Request.Get, t.Timeout)
 		if err != nil {
 			return nil, []error{fmt.Errorf("collection: driver poll %s/%s: %w", t.Fn.Driver, t.Fn.Function, err)}
@@ -154,6 +177,70 @@ func (r *Runner) CollectDriverPoll(ctx context.Context, t DriverPollTask) ([]Sam
 		out = append(out, FromEmitted(e))
 	}
 	return out, faults
+}
+
+// fetchSNMPWalk makes a walk poll's two reads (#2853): the get, when the
+// poll declares one, and the walk, run while no other walk of the endpoint
+// runs. Each read the fetch could not make is a fault and is left unset in
+// the payload (Values, Walked), so the other still lands.
+func (r *Runner) fetchSNMPWalk(ctx context.Context, t DriverPollTask, community string) (driver.Payload, []error) {
+	name := t.Fn.Driver + "/" + t.Fn.Function
+	var p driver.Payload
+	var faults []error
+	if len(t.Fn.Request.Get) > 0 {
+		values, err := r.SNMP.Get(ctx, t.Target, community, t.Fn.Request.Get, t.Timeout)
+		if err != nil {
+			faults = append(faults, fmt.Errorf("collection: driver poll %s: %w", name, err))
+		} else {
+			if values == nil {
+				values = map[string]string{}
+			}
+			p.Values = values
+		}
+	}
+	key := t.Endpoint
+	if key == "" {
+		key = t.Target
+	}
+	release, err := r.walks.hold(ctx, key)
+	if err != nil {
+		return p, append(faults, fmt.Errorf("collection: driver poll %s: a walk of the endpoint is still running, and this one waited until %w", name, err))
+	}
+	defer release()
+	walked, err := r.SNMPWalk.Walk(ctx, t.Target, community, *t.Fn.Request.Walk, t.Timeout)
+	if err != nil {
+		return p, append(faults, fmt.Errorf("collection: driver poll %s: %w", name, err))
+	}
+	p.Walked = walked
+	return p, faults
+}
+
+// endpointHolds lets one walk at a time run per endpoint (#2853): a walk
+// waits for its endpoint's running walk to finish, or for its own context to
+// end. The zero value is ready.
+type endpointHolds struct {
+	mu   sync.Mutex
+	held map[string]chan struct{}
+}
+
+// hold waits until key is free and takes it; release frees it.
+func (h *endpointHolds) hold(ctx context.Context, key string) (release func(), err error) {
+	h.mu.Lock()
+	if h.held == nil {
+		h.held = map[string]chan struct{}{}
+	}
+	ch, ok := h.held[key]
+	if !ok {
+		ch = make(chan struct{}, 1)
+		h.held[key] = ch
+	}
+	h.mu.Unlock()
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // fetchHTTPPoll sends an http poll's request with the endpoint's credential

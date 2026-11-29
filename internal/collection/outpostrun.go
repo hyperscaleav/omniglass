@@ -2,6 +2,7 @@ package collection
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -134,7 +135,7 @@ const ExcerptLimit = 4096
 // as its text. cut reports that the answer was longer.
 func PayloadExcerpt(p driver.Payload, max int) (excerpt string, cut bool) {
 	var s string
-	if len(p.Values) > 0 {
+	if len(p.Values) > 0 || p.Walked != nil {
 		oids := make([]string, 0, len(p.Values))
 		for oid := range p.Values {
 			oids = append(oids, oid)
@@ -143,6 +144,24 @@ func PayloadExcerpt(p driver.Payload, max int) (excerpt string, cut bool) {
 		lines := make([]string, 0, len(oids))
 		for _, oid := range oids {
 			lines = append(lines, oid+" = "+p.Values[oid])
+		}
+		if p.Walked != nil {
+			// A walk's cells (#2853), after the get's, in the order the
+			// agent walked them.
+			cells := map[string]string{}
+			for col, rows := range p.Walked.Columns {
+				for idx, v := range rows {
+					cells[col+"."+idx] = v
+				}
+			}
+			walked := make([]string, 0, len(cells))
+			for oid := range cells {
+				walked = append(walked, oid)
+			}
+			slices.SortFunc(walked, driver.CompareOIDs)
+			for _, oid := range walked {
+				lines = append(lines, oid+" = "+cells[oid])
+			}
 		}
 		s = strings.Join(lines, "\n")
 	} else {

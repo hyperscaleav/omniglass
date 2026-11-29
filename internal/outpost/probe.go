@@ -359,6 +359,7 @@ func collectDriverTask(ctx context.Context, runner *collection.Runner, task coll
 		Fn:          fn,
 		Transport:   task.Transport,
 		Target:      p.Target,
+		Endpoint:    task.EndpointID,
 		Secrets:     task.Secrets,
 		Timeout:     timeout,
 		Session:     sessions.lookup(task.EndpointID),

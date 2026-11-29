@@ -103,6 +103,10 @@ type Config struct {
 	// SNMP is the driver-poll v2c GET client (#814). Nil defaults to the
 	// real collection.NewTalliedSNMPGetter(Tally); tests inject a fake.
 	SNMP collection.SNMPGetter
+	// SNMPWalk walks an snmp poll's table (#2853). Nil defaults to the real
+	// client when SNMP is nil too, and otherwise to SNMP if it walks, so a
+	// test's fake getter never sends a real walk.
+	SNMPWalk collection.SNMPWalker
 	// Line is the driver-poll stateless line-protocol client (#814). Nil
 	// defaults to the real collection.NewLineExchanger(); tests inject a fake.
 	Line collection.LineExchanger
@@ -205,9 +209,15 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if sshProber == nil {
 		sshProber = collection.NewSSHProber()
 	}
-	snmpGetter := cfg.SNMP
+	snmpGetter, snmpWalker := cfg.SNMP, cfg.SNMPWalk
 	if snmpGetter == nil {
-		snmpGetter = collection.NewTalliedSNMPGetter(tally)
+		real := collection.NewTalliedSNMPGetter(tally)
+		snmpGetter = real
+		if snmpWalker == nil {
+			snmpWalker = real
+		}
+	} else if w, ok := snmpGetter.(collection.SNMPWalker); ok && snmpWalker == nil {
+		snmpWalker = w
 	}
 	lineExchanger := cfg.Line
 	if lineExchanger == nil {
@@ -225,7 +235,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if httpFetcher == nil {
 		httpFetcher = collection.NewTalliedHTTPFetcher(tally)
 	}
-	runner := &collection.Runner{TCP: dialer, Ping: pinger, HTTP: httpProber, SSH: sshProber, SNMP: snmpGetter, Line: lineExchanger, Telnet: telnetProber, TLS: tlsProber, HTTPFetch: httpFetcher}
+	runner := &collection.Runner{TCP: dialer, Ping: pinger, HTTP: httpProber, SSH: sshProber, SNMP: snmpGetter, SNMPWalk: snmpWalker, Line: lineExchanger, Telnet: telnetProber, TLS: tlsProber, HTTPFetch: httpFetcher}
 
 	// The held sessions (#816): one per endpoint whose worklist carries a
 	// standing listen task over a transport with a session dialer (or a

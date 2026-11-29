@@ -181,13 +181,13 @@ func (w *Walked) rows() []string {
 			}
 		}
 	}
-	slices.SortFunc(out, compareOIDs)
+	slices.SortFunc(out, CompareOIDs)
 	return out
 }
 
-// compareOIDs orders two dotted numeric OIDs (or OID suffixes) arc by arc, a
+// CompareOIDs orders two dotted numeric OIDs (or OID suffixes) arc by arc, a
 // prefix first, as an agent walks them.
-func compareOIDs(a, b string) int {
+func CompareOIDs(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < len(as) && i < len(bs); i++ {
 		x, errx := strconv.ParseUint(as[i], 10, 64)

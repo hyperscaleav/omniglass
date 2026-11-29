@@ -126,7 +126,9 @@ type Runner struct {
 	HTTP HTTPProber
 	SSH  SSHProber
 	SNMP SNMPGetter
-	Line LineExchanger
+	// SNMPWalk walks an snmp poll's table (#2853).
+	SNMPWalk SNMPWalker
+	Line     LineExchanger
 	// Telnet is the telnet reachability probe (#1033).
 	Telnet TelnetProbe
 	// TLS is the tls reachability probe (#1035).
@@ -134,6 +136,8 @@ type Runner struct {
 	// HTTPFetch sends a driver's http and https requests, its polls' and
 	// its commands' (#902).
 	HTTPFetch HTTPFetcher
+	// walks holds each endpoint for its one running snmp walk (#2853).
+	walks endpointHolds
 }
 
 // CollectTCP runs one tcp task and returns its samples. A tcp probe always
