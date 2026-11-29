@@ -158,9 +158,7 @@ func previewRun(ctx context.Context, runner *collection.Runner, g *gates, tasks 
 			res.Function = fn.Function
 		}
 		dps, faults, excerpt, cut := collectPreviewTask(ctx, runner, task, mask)
-		for _, s := range dps {
-			res.Samples = append(res.Samples, collection.RunSampleOf(s))
-		}
+		res.Samples = append(res.Samples, runSamples(dps)...)
 		for _, f := range faults {
 			res.Faults = append(res.Faults, f.Error())
 		}
@@ -223,6 +221,20 @@ func collectPreviewTask(ctx context.Context, runner *collection.Runner, task col
 	}
 	dps, faults = runner.CollectDriverPoll(ctx, pt)
 	return dps, faults, excerpt, cut
+}
+
+// runSamples is a run's samples on the run wire: every one it read, but a
+// table read (#2886), which is its group's account of the rows it saw and
+// lands as no sample.
+func runSamples(dps []collection.Sample) []collection.RunSample {
+	out := make([]collection.RunSample, 0, len(dps))
+	for _, s := range dps {
+		if s.Lane == driver.LaneTable {
+			continue
+		}
+		out = append(out, collection.RunSampleOf(s))
+	}
+	return out
 }
 
 // previewExcerpt renders what a fetch answered, scrubbed of the credential
@@ -315,9 +327,7 @@ func runNowTask(ctx context.Context, out *telemetrySpool, outpost string, runner
 		}
 	}
 	sched.commitChanged(task.ID, dps)
-	for _, s := range dps {
-		res.Samples = append(res.Samples, collection.RunSampleOf(s))
-	}
+	res.Samples = append(res.Samples, runSamples(dps)...)
 	res.TookMs = time.Since(start).Milliseconds()
 	slog.Info("poll ran now", "facility", "collection", "task", task.ID, "samples", len(dps), "faults", len(faults))
 	return collection.RunReply{Results: []collection.RunResult{res}}

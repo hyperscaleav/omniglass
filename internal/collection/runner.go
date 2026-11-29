@@ -69,6 +69,10 @@ type Sample struct {
 	// read, which the batch carries on the wire. A log line carries none.
 	Record   int
 	Identity *driver.Identity
+	// Rows is a complete table read's (Lane driver.LaneTable, #2886): the
+	// instance of every row it saw, which the batch carries as its group's
+	// table read, never as a sample.
+	Rows []string
 }
 
 // WireIdentity is a sample's identity as the wire carries it (#1386): nil
@@ -87,6 +91,9 @@ func FromEmitted(e driver.Emitted) Sample {
 		Record: e.Record, Identity: e.Identity}
 	if e.Lane == driver.LaneEvent || e.Lane == driver.LaneLog {
 		s.Lane, s.Attributes, s.Severity, s.Facility, s.Source = e.Lane, e.Attributes, e.Severity, e.Facility, e.Source
+	}
+	if e.Lane == driver.LaneTable {
+		s.Lane, s.Rows = e.Lane, e.Rows
 	}
 	return s
 }

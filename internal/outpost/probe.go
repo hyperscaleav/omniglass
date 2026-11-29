@@ -764,6 +764,11 @@ func groupFor(taskID string, dps []collection.Sample) *ogv1.TaskGroup {
 			ts = timestamppb.New(d.TS)
 		}
 		switch d.Lane {
+		case driver.LaneTable:
+			// A complete table read (#2886): the rows it saw, the group's
+			// own account of the table, never a sample.
+			ev.TableRead = &ogv1.TableRead{Instances: d.Rows}
+			continue
 		case driver.LaneEvent:
 			// A driver's event (#1145): its message and payload, validated
 			// against the event type at ingest.
