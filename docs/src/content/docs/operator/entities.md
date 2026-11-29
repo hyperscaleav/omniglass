@@ -383,13 +383,16 @@ location owns no observed value.
 
 Some keys hold several values on one component: a power conditioner's **outlet state**, one per
 outlet; a switch's ports; a mixer's channels. Each value is an **instance**, named by the row of the
-table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever endpoint reads it. A
+table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever endpoint reads it, or
+by the driver itself when it declares a fixed set (`fan-speed[intake]`, `fan-speed[exhaust]`). A
 component's **Overview** draws each such key as its own table, under the **Vitals**: one row per
-instance with its value, when a read of its table last saw it (for a value no table reads, such as a
-probe's per endpoint, when it last changed), and its recent series as a sparkline
+instance with its value, when a read of its table last saw it (for a value no table reads, when it
+last changed), and its recent series as a sparkline
 (a state's last day as steps, a number's last hour), the live rows first in the order you count them
 (outlet 2 before outlet 10). The key then leaves **What it is** and **Vitals**, so it is read only
-there. The (i) beside the table's name says what an instance is.
+there. The (i) beside the table's name says what an instance is. A probe's reading per endpoint
+(the round trip to each of a component's endpoints) is not a table: it stays in **Vitals**, the newest
+shown and the rest a click away, as are the platform's own per-route figures.
 
 **A row goes missing, then ends.** A complete read of the table that no longer sees a row makes it
 **missing**: the row dims, keeps its last value, and says so, for example *Missing since 02:02 PM. Ends

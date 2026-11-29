@@ -6,8 +6,10 @@ refs: [2889, 2877]
 
 The tenth slice of the table-instances epic, ADR-2877's Consequences for the API reads and the console.
 
-**The instance read.** `GET /components/{name}/instances` lists each key of a component with more than
-one instance or read from a table, on both lanes, `?key=` naming one. Each live and missing instance
+**The instance read.** `GET /components/{name}/instances` lists each key of a component read from a
+table or declared with static instances (`name[x]`), on both lanes, `?key=` naming any one. A probe
+key's per-endpoint instances and the platform's per-route figures stay in Vitals, by the architect's
+ruling of 2026-11-29. Each live and missing instance
 carries its latest value, who observed it (`source`, and every live observer in `sources`), and for a
 table's row when a complete read last saw it, since when it is missing, its table's expiry and
 `ends_at`; each key names its tables with their expiry, latest complete read and `stale_since`. Ended

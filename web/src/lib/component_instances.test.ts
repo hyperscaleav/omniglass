@@ -55,7 +55,7 @@ describe("component instances", () => {
   });
 
   it("names the keys drawn as tables and the stale tables", () => {
-    expect([...instanceTableKeys([{ key: "outlet-state" } as never, { key: "fan-speed" } as never])]).toEqual(["outlet-state", "fan-speed"]);
+    expect([...instanceTableKeys([{ key: "outlet-state", table: true } as never, { key: "fan-speed", static: true } as never, { key: "icmp-rtt-avg" } as never])]).toEqual(["outlet-state", "fan-speed"]);
     expect(staleTables({ tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 60, read_at: "x", stale_since: "y" }, { endpoint: "snmp", poll: "b", expiry_seconds: 60, read_at: "x" }] }).map((t) => t.poll)).toEqual(["outlets"]);
   });
 });

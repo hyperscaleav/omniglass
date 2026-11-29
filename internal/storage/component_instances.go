@@ -16,8 +16,10 @@ import (
 // A component's instances, key by key (#2889, ADR-2877's Consequences: the
 // console's instance table). An instance names which value of one key on
 // one owner a row is (a port, an outlet, a channel); this read lists, for
-// each key of the component with more than one instance or read from a
-// table, every instance that is live or missing, its latest value, who
+// each key of the component read from a table or declared with static
+// instances (the architect's ruling of 2026-11-29 on #2889: a probe key's
+// per-endpoint instances and a self-monitoring key's per-route ones are
+// not instance tables), every instance that is live or missing, its latest value, who
 // observed it and, for a table's row, when it was last observed, since when
 // it is missing and when it ends unless it returns. Ended instances are left
 // out: an ended row is gone from the component, its history readable on its
@@ -34,7 +36,10 @@ type KeyInstances struct {
 	Unit     string // a metric's display unit; empty when none
 	// Table is whether a table one of the component's endpoints reads emits
 	// the key; Tables are those tables.
-	Table     bool
+	Table bool
+	// Static is whether a driver of the component's endpoints declares
+	// static instances of the key (#1252, `name[instance]`).
+	Static    bool
 	Tables    []InstanceTable
 	Instances []KeyInstance
 }
@@ -131,9 +136,9 @@ func instancePerspectivesSQL(lane, metricLane string) string {
 }
 
 // ComponentInstances is the instance read of a component (see the file's
-// head): every key with more than one live or missing instance, or read
-// from a table, with those instances, live ones first; or, with key, that
-// key alone whenever it has one. Resolved within read, so an out-of-scope
+// head): every key read from a table or declared with static instances,
+// with its live and missing instances, live ones first; or, with key, that
+// key alone whenever it has one (drawnAsTable). Resolved within read, so an out-of-scope
 // component is its non-disclosing not-found.
 func (p *PG) ComponentInstances(ctx context.Context, componentRef, key string, read scope.Set) ([]KeyInstances, error) {
 	arc, err := p.ownerArcValueInScope(ctx, p.pool, "component", componentRef, read)
@@ -152,6 +157,10 @@ func (p *PG) ComponentInstances(ctx context.Context, componentRef, key string, r
 	// not the empty instance, and so does every table row, so a key holding
 	// the empty instance alone is never one (unless named).
 	cands, err := p.instanceCandidates(ctx, arc, key)
+	if err != nil {
+		return nil, err
+	}
+	static, err := p.staticKeys(ctx, arc)
 	if err != nil {
 		return nil, err
 	}
@@ -180,13 +189,59 @@ func (p *PG) ComponentInstances(ctx context.Context, componentRef, key string, r
 			return nil, fmt.Errorf("storage: instances of %s on %s: %w", c.key, componentRef, err)
 		}
 		k := reduceKeyInstances(c.key, c.lane, ps, tables)
-		if len(k.Instances) == 0 || (key == "" && len(k.Instances) < 2 && !k.Table) {
+		k.Static = static[c.key]
+		if !drawnAsTable(k, key != "") {
 			continue
 		}
 		k.Label, k.DataType, k.Unit = c.label, c.dataType, c.unit
 		out = append(out, k)
 	}
 	return out, nil
+}
+
+// drawnAsTable is whether the read lists a key: one it was asked for by name
+// whenever it has an instance, else one read from a table or declared with
+// static instances (the architect's ruling of 2026-11-29 on #2889). Pure.
+func drawnAsTable(k KeyInstances, named bool) bool {
+	if len(k.Instances) == 0 {
+		return false
+	}
+	return named || k.Table || k.Static
+}
+
+// staticKeys is every key a driver of the component's endpoints declares a
+// static instance of (an emit named `key[instance]`, #1252), on a poll or a
+// listener.
+func (p *PG) staticKeys(ctx context.Context, arc string) (map[string]bool, error) {
+	rows, err := p.pool.Query(ctx, `select d.spec from endpoint e join driver d on d.id = e.driver_id where e.component = $1::uuid`, arc)
+	if err != nil {
+		return nil, fmt.Errorf("storage: the component's driver specs: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, fmt.Errorf("storage: the component's driver specs: %w", err)
+		}
+		var spec driver.Spec
+		if json.Unmarshal(raw, &spec) != nil {
+			continue
+		}
+		var emits []driver.Emit
+		for _, pl := range spec.Polls {
+			emits = append(emits, pl.Emits...)
+		}
+		for _, l := range spec.Listeners {
+			emits = append(emits, l.Emits...)
+		}
+		for _, e := range emits {
+			if bare, instance, err := driver.SplitEmitName(e.Name); err == nil && instance != "" {
+				out[bare] = true
+			}
+		}
+	}
+	return out, rows.Err()
 }
 
 type instanceCandidate struct {

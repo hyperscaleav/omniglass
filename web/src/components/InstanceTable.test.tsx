@@ -20,6 +20,7 @@ const outlets: ComponentKeyInstances = {
   label: "Outlet State",
   data_type: "string",
   table: true,
+  static: false,
   tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: at(-1) }],
   instances: [
     { instance: "1", value: "on", ts: at(-60), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", table_endpoint: "snmp", table_poll: "outlets", last_observed_at: at(-1) },
@@ -120,7 +121,7 @@ describe("InstanceTable", () => {
   // its time is when it last changed, said so (the review of #2889).
   it("says a value that is no table's row changed then, never that it was last observed then", () => {
     const probe: ComponentKeyInstances = {
-      key: "endpoint-reachable", lane: "property", data_type: "string", table: false, tables: [],
+      key: "endpoint-reachable", lane: "property", data_type: "string", table: false, static: false, tables: [],
       instances: [{ instance: "snmp", value: "up", ts: at(-3 * 24 * 60), source: "snmp", sources: ["snmp"], endpoint: true, presence: "live" }],
     };
     const q = mount({ entry: probe });

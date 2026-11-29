@@ -318,11 +318,16 @@ the Consequences' instance read and console instance table (#2889).
     rows behind a filter. **Amended (#2889, as built):** the per-instance read is its own route,
     `GET /components/{name}/instances` (`?key=` for one key), gated by `component:read` and scoped as
     the property reads, on both lanes, rather than entries on the property read; it lists each key
-    with more than one instance or read from a table, every live and missing instance with its value,
+    read from a table or declared with static instances (`static`, an emit named `key[instance]`),
+    every live and missing instance with its value,
     its observers, `last_observed_at`, `missing_since`, its table's expiry and `ends_at`, and each
     table's `stale_since`. **Ended instances are left out** of the read and the table, not put behind
     a filter (the slice's scope, #2889): an ended row is gone from the component and its history stays
     on the samples reads. The table sits on the component's Overview with a sparkline per row, the
     key leaving the identity and vitals cards, and an operator with `component:update` ends a missing
     row from it through a confirm. An alarm rule's editor names one instance of the key on a watched
-    component, its criteria stored `instance == "N" && (...)`, point 10's spelling.
+    component, its criteria stored `instance == "N" && (...)`, point 10's spelling. **Which keys are
+    tables** (the architect's ruling of 2026-11-29 under #2889, narrowing "a key with more than one
+    instance"): only a key read as a table (a records or walk poll) or declared with static instances
+    is drawn as an instance table; a probe key's per-endpoint instances and the self-monitoring
+    components' per-route metrics stay in Vitals, spread by endpoint as #1020 built it.

@@ -42,7 +42,7 @@ type endedInstanceOutput struct {
 
 type listInstancesInput struct {
 	Name string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)" example:"core-switch"`
-	Key  string `query:"key" required:"false" doc:"One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key with more than one instance or read from a table" example:"outlet-state"`
+	Key  string `query:"key" required:"false" doc:"One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key read from a table or declared with static instances" example:"outlet-state"`
 }
 
 type instanceTableBody struct {
@@ -76,6 +76,7 @@ type keyInstancesBody struct {
 	DataType  string              `json:"data_type" doc:"The key's value type, from its catalog"`
 	Unit      string              `json:"unit,omitempty" required:"false" doc:"A metric's display unit; omitted when it names none"`
 	Table     bool                `json:"table" doc:"True when a table one of the component's endpoints reads emits the key, one instance per row"`
+	Static    bool                `json:"static" doc:"True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake])"`
 	Tables    []instanceTableBody `json:"tables" doc:"Those tables, each with its expiry, latest complete read and staleness"`
 	Instances []keyInstanceBody   `json:"instances" doc:"The key's live instances in natural order (outlet 2 before outlet 10), then its missing ones; an ended instance is left out"`
 }
@@ -83,14 +84,14 @@ type keyInstancesBody struct {
 type listInstancesOutput struct {
 	Body struct {
 		Component string             `json:"component" doc:"The component's name, as the request addressed it"`
-		Keys      []keyInstancesBody `json:"keys" doc:"Each key with its instances, by name"`
+		Keys      []keyInstancesBody `json:"keys" doc:"Each key with its instances, by name. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key"`
 	}
 }
 
 func toKeyInstancesBodies(in []storage.KeyInstances) []keyInstancesBody {
 	out := make([]keyInstancesBody, 0, len(in))
 	for _, k := range in {
-		b := keyInstancesBody{Key: k.Key, Lane: k.Lane, Label: k.Label, DataType: k.DataType, Unit: k.Unit, Table: k.Table,
+		b := keyInstancesBody{Key: k.Key, Lane: k.Lane, Label: k.Label, DataType: k.DataType, Unit: k.Unit, Table: k.Table, Static: k.Static,
 			Tables: make([]instanceTableBody, 0, len(k.Tables)), Instances: make([]keyInstanceBody, 0, len(k.Instances))}
 		for _, t := range k.Tables {
 			b.Tables = append(b.Tables, instanceTableBody{Endpoint: t.Endpoint, Poll: t.Poll, ExpirySeconds: int64(t.Expiry / time.Second),
@@ -112,7 +113,7 @@ func registerTableInstanceRoutes(api huma.API, a *authenticator, gw storage.Gate
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/instances",
 		Summary:     "List a component's instances, key by key",
-		Description: "Every key of the component with more than one instance, or read from a table one of its endpoints reads (a port, an outlet, a channel per row), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "Every key of the component read from a table one of its endpoints reads (a port, an outlet, a channel per row) or declared with static instances (fan-speed[intake]), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *listInstancesInput) (*listInstancesOutput, error) {
 		keys, err := gw.ComponentInstances(ctx, in.Name, in.Key, a.scopeFor(ctx, "component", "read"))
 		if err != nil {

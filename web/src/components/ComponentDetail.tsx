@@ -29,7 +29,7 @@ import { CalcRuleLink } from "./RuleLink";
 import AlarmOnThis from "./AlarmOnThis";
 import InstanceTable from "./InstanceTable";
 import KeyedFor from "./KeyedFor";
-import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, endInstance, instanceTableKeys, sparkLimit, sparkLines } from "../lib/component_instances";
+import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, endInstance, instanceTableKeys, sparkLimit, sparkLines, tableKeys } from "../lib/component_instances";
 import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -188,8 +188,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // The component's own health rides on its alarms read, polled; the fleet
   // view's dot (read once, for the location and the path) stands in until then.
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
-  // A key with more than one instance, or read as a table (#2889), is drawn
-  // as its instance table, polled with the vitals; its rows' sparklines read
+  // A key read as a table, or declared with static instances (#2889), is
+  // drawn as its instance table, polled with the vitals; its rows' sparklines read
   // the key's series on the slower series clock (a property's last day, a
   // metric's last hour).
   const instancesQ = useQuery(() => ({
@@ -198,10 +198,11 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     enabled: !!component(),
     refetchInterval: LEAF_POLL_MS,
   }));
+  const drawn = createMemo(() => tableKeys(instancesQ.data));
   const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
   const sparkHours = (lane: string) => (lane === "metric" ? 1 : 24);
   const instanceSeries = useQueries(() => ({
-    queries: (instancesQ.data ?? []).map((k) =>
+    queries: drawn().map((k) =>
       k.lane === "metric"
         ? { queryKey: [...metricSeriesKey("components", id(), k.key, 1), sparkLimit((k.instances ?? []).length, "metric")], queryFn: () => metricSeries("components", id(), k.key, 1, sparkLimit((k.instances ?? []).length, "metric")), refetchInterval: SERIES_POLL_MS }
         : { queryKey: [...propertySeriesKey("components", id(), k.key, 24), sparkLimit((k.instances ?? []).length, "property")], queryFn: () => propertySeries("components", id(), k.key, 24, sparkLimit((k.instances ?? []).length, "property")), refetchInterval: SERIES_POLL_MS },
@@ -209,7 +210,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   }));
   const sparkByKey = createMemo(() => {
     const out = new Map<string, { lines: ReturnType<typeof sparkLines>; at: number }>();
-    (instancesQ.data ?? []).forEach((k, i) => {
+    drawn().forEach((k, i) => {
       const q = instanceSeries[i];
       if (q?.data) out.set(k.key, { lines: sparkLines(q.data, k.lane, k.instances), at: q.dataUpdatedAt || pageNow() });
     });
@@ -590,7 +591,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             </Show>
             {/* Each key with several values (an outlet, a port per row),
                 one table each (#2889). */}
-            <KeyedFor each={instancesQ.data ?? []} by={(k) => k.key}>
+            <KeyedFor each={drawn()} by={(k) => k.key}>
               {(k) => (
                 <InstanceTable
                   entry={k()}

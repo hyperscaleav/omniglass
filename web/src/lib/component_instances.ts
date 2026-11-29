@@ -71,10 +71,18 @@ export function staleTables(k: Pick<ComponentKeyInstances, "tables">) {
   return (k.tables ?? []).filter((t) => !!t.stale_since);
 }
 
+// tableKeys are the keys a component's page draws as instance tables: those
+// read from a table or declared with static instances (the architect's
+// ruling of 2026-11-29 on #2889). A probe key's per-endpoint instances stay
+// in Vitals, spread by endpoint (#1020), whatever a read lists.
+export function tableKeys(keys: ComponentKeyInstances[] | undefined): ComponentKeyInstances[] {
+  return (keys ?? []).filter((k) => k.table || k.static);
+}
+
 // instanceTableKeys is every key the component's page draws as an instance
 // table, so its vitals and its facts do not show the key a second time.
 export function instanceTableKeys(keys: ComponentKeyInstances[] | undefined): Set<string> {
-  return new Set((keys ?? []).map((k) => k.key));
+  return new Set(tableKeys(keys).map((k) => k.key));
 }
 
 export type SeriesPoint = { ts: string; value: unknown; instance?: string; provenance?: string };

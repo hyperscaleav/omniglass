@@ -94,6 +94,7 @@ type keyInstancesWire struct {
 	Label     string              `json:"label"`
 	DataType  string              `json:"data_type"`
 	Table     bool                `json:"table"`
+	Static    bool                `json:"static"`
 	Tables    []instanceTableWire `json:"tables"`
 	Instances []keyInstanceWire   `json:"instances"`
 }
@@ -250,5 +251,32 @@ func TestAMissingRowStaysMissingBesideAnotherTablesLiveRowOfItsName(t *testing.T
 	}
 	if k.Instances[1].TablePoll != "ports" {
 		t.Fatalf("outlet 1's row: want the ports table's, got %+v", k.Instances[1])
+	}
+}
+
+// staticSpec declares a fan's two static instances (#1252) on a plain poll.
+var staticSpec = []byte(`{"version": 1, "transport": "http",
+	"inputs": [{"name": "host", "kind": "string", "required": true}],
+	"polls": [
+		{"name": "ports", "schedule": {"every": "30s"}, "request": {"path": "/fans"},
+			"emits": [{"name": "fan-speed[intake]", "extract": {"jsonpath": "intake"}}, {"name": "fan-speed[exhaust]", "extract": {"jsonpath": "exhaust"}}]}]}`)
+
+// A key a driver declares static instances of is drawn as a table, and says
+// so (the architect's ruling of 2026-11-29 on #2889).
+func TestAStaticKeyIsReadAsAnInstanceTable(t *testing.T) {
+	t.Parallel()
+	f := newTableFixtureSpec(t, staticSpec)
+	ts := time.Now().UTC()
+	w := storage.OutpostWriter(f.compID, "http")
+	w.Outpost = f.outpost
+	g := storage.IngestGroup{TaskID: f.task, Writer: w, Metrics: []storage.MetricSampleWrite{
+		{OwnerKind: "component", OwnerID: f.compID, Key: "fan-speed", Instance: "intake", Source: "http", Value: 1200, TS: ts},
+		{OwnerKind: "component", OwnerID: f.compID, Key: "fan-speed", Instance: "exhaust", Source: "http", Value: 1300, TS: ts}}}
+	if res, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "fans-1", Groups: []storage.IngestGroup{g}}); err != nil || !res.Landed {
+		t.Fatalf("land: %+v %v", res, err)
+	}
+	k, ok := f.instances(t, f.viewer, "")["fan-speed"]
+	if !ok || !k.Static || k.Table || fmt.Sprint(instanceNames(k)) != "[exhaust:live intake:live]" {
+		t.Fatalf("fan-speed: want a static key's two instances, got %+v", k)
 	}
 }

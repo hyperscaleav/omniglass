@@ -165,8 +165,10 @@ An open alarm on an instance that goes missing is held and annotated, and clears
 the instance ends ([alarms and actions](/architecture/alarms-actions/)).
 
 **The instance read**, `GET /components/{name}/instances`, gated by `component:read` and scoped as
-the property reads, lists each key of a component with more than one instance or read from a table
-(`?key=` names one, its own value included): every live and missing instance with its latest value,
+the property reads, lists each key of a component read from a table or declared with static instances (`static`,
+an emit named `key[instance]`), never a probe key's per-endpoint instances or a self-monitoring
+key's per-route ones (the architect's ruling of 2026-11-29 on #2889; `?key=` names any key, its own
+value included): every live and missing instance with its latest value,
 the observer of it (`source`) and every live observer (`sources`), and for a table's row its table
 (`table_endpoint`, `table_poll`), `last_observed_at`, `missing_since`, its table's expiry and
 `ends_at` (last observed plus the expiry, a missing row's end unless it returns). Live instances come

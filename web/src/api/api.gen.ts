@@ -4955,6 +4955,8 @@ export type KeyInstancesBody = {
   label?: string;
   /** Which catalog the key is: a property (a state) or a metric (a number) */
   lane: KeyInstancesBodyLane;
+  /** True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake]) */
+  static: boolean;
   /** True when a table one of the component's endpoints reads emits the key, one instance per row */
   table: boolean;
   /**
@@ -5331,7 +5333,7 @@ export type ListInstancesOutputBody = {
   /** The component's name, as the request addressed it */
   component: string;
   /**
-     * Each key with its instances, by name
+     * Each key with its instances, by name. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key
      * @nullable
      */
   keys: KeyInstancesBody[] | null;
@@ -10347,7 +10349,7 @@ export type GetComponentHealthParams = {
 };
 
 export type ListComponentInstancesParams = {
-  /** One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key with more than one instance or read from a table */
+  /** One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key read from a table or declared with static instances */
   key?: string;
 };
 
@@ -15015,7 +15017,7 @@ export const getListComponentInstancesUrl = (name: string,
 }
 
 /**
- * Every key of the component with more than one instance, or read from a table one of its endpoints reads (a port, an outlet, a channel per row), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Every key of the component read from a table one of its endpoints reads (a port, an outlet, a channel per row) or declared with static instances (fan-speed[intake]), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's instances, key by key
  */
 export const listComponentInstances = async (name: string,

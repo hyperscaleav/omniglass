@@ -80,3 +80,29 @@ func TestReduceKeyInstances(t *testing.T) {
 		t.Fatalf("a probe key: %+v", plain)
 	}
 }
+
+// The architect's ruling of 2026-11-29 on #2889: a key is drawn as an
+// instance table only when a table reads it or a driver declares its static
+// instances (name[x]); a probe key's per-endpoint instances and a
+// self-monitoring key's per-route ones are not. A named key is read whenever
+// it has an instance.
+func TestDrawnAsTable(t *testing.T) {
+	t.Parallel()
+	two := []KeyInstance{{Instance: "http"}, {Instance: "snmp"}}
+	for _, c := range []struct {
+		name  string
+		k     KeyInstances
+		named bool
+		want  bool
+	}{
+		{"a table's key", KeyInstances{Table: true, Instances: two[:1]}, false, true},
+		{"a static key", KeyInstances{Static: true, Instances: two}, false, true},
+		{"a probe key per endpoint", KeyInstances{Instances: two}, false, false},
+		{"a probe key, named", KeyInstances{Instances: two}, true, true},
+		{"no instance at all", KeyInstances{Table: true}, true, false},
+	} {
+		if got := drawnAsTable(c.k, c.named); got != c.want {
+			t.Errorf("%s: drawnAsTable = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

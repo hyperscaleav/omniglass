@@ -29,7 +29,7 @@ import { seedSeverityLevels } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { componentInstancesKey, type ComponentKeyInstances } from "../lib/component_instances";
-import { propertySeriesKey } from "../lib/series";
+import { metricSeriesKey, propertySeriesKey } from "../lib/series";
 
 // ComponentDetail (#2423): the component page and the component blade render
 // ONE body, so a blade shows every section, tab and action its page shows.
@@ -337,7 +337,7 @@ describe("a nested open stacks on the ambient stack", () => {
 // component's facts.
 describe("a key's instances", () => {
   const outlets: ComponentKeyInstances = {
-    key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true,
+    key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true, static: false,
     tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }],
     instances: [
       { instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
@@ -372,5 +372,48 @@ describe("a key's instances", () => {
     const table = await screen.findByTestId("instances-outlet-state");
     expect(within(table).getByTestId("instance-row-3")).toBeTruthy();
     expect(within(table).queryByRole("button", { name: /^End instance/ })).toBeNull();
+  });
+});
+
+// The architect's ruling of 2026-11-29 on #2889: only a key read as a table,
+// or one a driver declares static instances of, is drawn as an instance
+// table. A probe key's per-endpoint instances stay in Vitals, spread by
+// endpoint (#1020), even when a read lists them.
+describe("which keys are drawn as instance tables", () => {
+  const probe: ComponentKeyInstances = {
+    key: "icmp-rtt-avg", lane: "metric", label: "RTT avg", data_type: "float", table: false, static: false, tables: [],
+    instances: [
+      { instance: "http", value: 6.1, ts: iso(20), source: "http", sources: ["http"], endpoint: true, presence: "live" },
+      { instance: "snmp", value: 5.9, ts: iso(25), source: "snmp", sources: ["snmp"], endpoint: true, presence: "live" },
+    ],
+  };
+  const fans: ComponentKeyInstances = {
+    key: "fan-speed", lane: "metric", label: "Fan Speed", data_type: "float", table: false, static: true, tables: [],
+    instances: [
+      { instance: "exhaust", value: 1300, ts: iso(20), source: "http", sources: ["http"], endpoint: false, presence: "live" },
+      { instance: "intake", value: 1200, ts: iso(20), source: "http", sources: ["http"], endpoint: false, presence: "live" },
+    ],
+  };
+  const outlets: ComponentKeyInstances = {
+    key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true, static: false,
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }],
+    instances: [{ instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) }],
+  };
+
+  it("keeps a probe key in Vitals, and draws the table key and the static key as tables", async () => {
+    const qc = seed();
+    qc.setQueryData([...componentInstancesKey(CID)], [probe, fans, outlets]);
+    qc.setQueryData([...effectiveMetricsKey(CID)], [
+      { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false,
+        instance: "http", instance_count: 2, instances: [{ instance: "http", source: "http", value: 6.1, ts: iso(20), endpoint: true, presence: "live" }, { instance: "snmp", source: "snmp", value: 5.9, ts: iso(25), endpoint: true, presence: "live" }] },
+    ]);
+    qc.setQueryData([...propertySeriesKey("components", CID, "outlet-state", 24), 500], []);
+    qc.setQueryData([...metricSeriesKey("components", CID, "fan-speed", 1), 500], []);
+    mountPage(`/web/components/${CID}`, qc);
+    await screen.findByTestId("instances-outlet-state");
+    expect(screen.getByTestId("instances-fan-speed")).toBeTruthy();
+    expect(screen.queryByTestId("instances-icmp-rtt-avg")).toBeNull();
+    expect(screen.getByTestId("vital-icmp-rtt-avg")).toBeTruthy();
+    expect(screen.getByTestId("vital-spread-icmp-rtt-avg").textContent).toContain("latest of 2 endpoints");
   });
 });
