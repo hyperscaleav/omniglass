@@ -47,8 +47,10 @@ func TestCheckInstanceParam(t *testing.T) {
 }
 
 // An issue's instance is its declared param's value, as the series names it:
-// an integer as its digits, a string as itself. A value that names no
-// instance (absent, empty, or not a string or an integer) is refused.
+// an integer as its digits however the JSON spells it (an integer schema
+// admits 2.0 and 20e-1, and the device switches outlet 2 for each, as the
+// hold set reads it, #1653), a string as itself. A value that names no
+// instance (absent, empty, or not a string or a whole number) is refused.
 func TestInstanceFromParams(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -59,6 +61,9 @@ func TestInstanceFromParams(t *testing.T) {
 		{"an integer", `{"outlet": 3}`, "3", false},
 		{"a string", `{"outlet": "a1"}`, "a1", false},
 		{"a large integer", `{"outlet": 4096}`, "4096", false},
+		{"an integer spelled with a point", `{"outlet": 2.0}`, "2", false},
+		{"an integer spelled with an exponent", `{"outlet": 20e-1}`, "2", false},
+		{"a number past exact range", `{"outlet": 1e400}`, "", true},
 		{"absent", `{"other": 1}`, "", true},
 		{"no params", ``, "", true},
 		{"an empty string", `{"outlet": ""}`, "", true},

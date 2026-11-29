@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 )
 
 // ErrCommandInstanceNamedTwice refuses an issue that names an instance beside
@@ -59,33 +60,33 @@ func checkInstanceParam(schema []byte, param string) error {
 
 // instanceFromParams reads an issue's instance from the param its command
 // type declares (ADR-2877 point 9), as the series names it: a string as
-// itself, an integer as its digits (outlet 3 is instance "3", as a table
-// row's index names it). A value naming no instance is a params refusal.
+// itself, a whole number as its integer digits however the JSON spells it
+// (outlet 3 is instance "3", and so is 3.0, which an integer schema admits),
+// read as the hold set reads a power command's outlet (wholeDigits, #1653),
+// so the instance and the outlet held are one. A value naming no instance is
+// a params refusal.
 func instanceFromParams(params json.RawMessage, param string) (string, error) {
-	var fields map[string]json.RawMessage
-	if len(bytes.TrimSpace(params)) > 0 {
-		if err := json.Unmarshal(params, &fields); err != nil {
-			return "", fmt.Errorf("%w: params are not an object: %w", ErrCommandParamsInvalid, err)
-		}
-	}
-	raw, ok := fields[param]
+	raw, ok := paramsMap(params)[param]
 	if !ok {
 		return "", fmt.Errorf("%w: %q names the instance and is missing", ErrCommandParamsInvalid, param)
 	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		if s == "" {
-			return "", fmt.Errorf("%w: %q names the instance and is empty", ErrCommandParamsInvalid, param)
+	switch v := raw.(type) {
+	case string:
+		if v != "" {
+			return v, nil
 		}
-		return s, nil
-	}
-	var n json.Number
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	if dec.Decode(&n) == nil {
-		if i, err := n.Int64(); err == nil {
-			return fmt.Sprintf("%d", i), nil
+		return "", fmt.Errorf("%w: %q names the instance and is empty", ErrCommandParamsInvalid, param)
+	case json.Number:
+		if d := wholeDigits(v); isIntegerDigits(d) {
+			return d, nil
 		}
 	}
-	return "", fmt.Errorf("%w: %q names the instance and must be a string or an integer (got %s)", ErrCommandParamsInvalid, param, raw)
+	return "", fmt.Errorf("%w: %q names the instance and must be a string or a whole number (got %v)", ErrCommandParamsInvalid, param, raw)
+}
+
+// isIntegerDigits reports whether s is an integer written as its digits,
+// which wholeDigits writes a whole number as and any other number never is.
+func isIntegerDigits(s string) bool {
+	_, err := strconv.ParseInt(s, 10, 64)
+	return err == nil
 }
