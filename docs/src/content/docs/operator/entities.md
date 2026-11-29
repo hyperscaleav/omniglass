@@ -379,6 +379,35 @@ which holds only what is declared or calculated. A calculated property is not re
 asked for its value), so it shows in Properties alone. A location has no Reconciliation panel: a
 location owns no observed value.
 
+## A key's instances
+
+Some keys hold several values on one component: a power conditioner's **outlet state**, one per
+outlet; a switch's ports; a mixer's channels. Each value is an **instance**, named by the row of the
+table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever endpoint reads it. A
+component's **Overview** draws each such key as its own table, under the **Vitals**: one row per
+instance with its value, when a read of its table last saw it, and its recent series as a sparkline
+(a state's last day as steps, a number's last hour), the live rows first in the order you count them
+(outlet 2 before outlet 10). The key then leaves **What it is** and **Vitals**, so it is read in one
+place. The (i) beside the table's name says what an instance is.
+
+**A row goes missing, then ends.** A complete read of the table that no longer sees a row makes it
+**missing**: the row dims, keeps its last value, and says so, for example *Missing since 02:02 PM. Ends
+Dec 6, 02:01 PM (7 days after last observed) unless it returns.* A read that failed (a timeout, a
+refusal, a cap) makes nothing missing, since not reaching the PDU is not outlet 3 being gone: the
+table says its reads are failing and its rows stay as the last complete read left them. A missing row
+**ends** at its table's expiry (the poll's `expiry`, 7 days when it declares none), and an ended row
+leaves the table; its history stays readable. A row a later read sees again is live on the series it
+had, missing or ended. An alarm on a missing instance is held, not cleared, until the row returns or
+ends ([alarms](/operator/alarms/)).
+
+**End a missing row yourself** when you know it is gone for good (an outlet removed, a port
+decommissioned): **End** on its row, with `component:update`, asks first, then ends it now rather than
+at its expiry and clears any alarm held on it. The end is audited on the component. Someone who may
+only read the component sees the rows and no **End**. From the CLI the same read and end are
+`omniglass component instance list <component>` (`--key` for one key) and `omniglass component
+instance end <component> <instance>`; over the API, `GET /components/{name}/instances` (`?key=` for one key) and
+`POST /components/{name}/instances/{instance}:end`.
+
 ## Slots on a system
 
 A **system** carries one more panel: **Slots**, the places it needs filled. A slot (a room

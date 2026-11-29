@@ -18,7 +18,8 @@ walk with point 7's per-read row cap (#2853), and point 4's lifecycle with point
 and retention (#2887), and point 5's held alarm and its clear on the instance's end (#2888), and
 point 9's declared instance param with its settlement on the named instance from any endpoint
 (#2890), with a command on a missing instance settling on live readings alone (decided
-2026-11-29 under #2890), and point 10's backfill and retirement of the outlet types (#2891).
+2026-11-29 under #2890), and point 10's backfill and retirement of the outlet types (#2891), and
+the Consequences' instance read and console instance table (#2889).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -314,4 +315,14 @@ point 9's declared instance param with its settlement on the named instance from
   - **The console** shows a key with more than one instance as an instance table (instance, value,
     presence, last observed, a sparkline), missing rows dimmed at the bottom with the sentence the
     inboxes use ("Missing since 14:02. Ends 7 days after last observed unless it returns."), ended
-    rows behind a filter.
+    rows behind a filter. **Amended (#2889, as built):** the per-instance read is its own route,
+    `GET /components/{name}/instances` (`?key=` for one key), gated by `component:read` and scoped as
+    the property reads, on both lanes, rather than entries on the property read; it lists each key
+    with more than one instance or read from a table, every live and missing instance with its value,
+    its observers, `last_observed_at`, `missing_since`, its table's expiry and `ends_at`, and each
+    table's `stale_since`. **Ended instances are left out** of the read and the table, not put behind
+    a filter (the slice's scope, #2889): an ended row is gone from the component and its history stays
+    on the samples reads. The table sits on the component's Overview with a sparkline per row, the
+    key leaving the identity and vitals cards, and an operator with `component:update` ends a missing
+    row from it through a confirm. An alarm rule's editor names one instance of the key on a watched
+    component, its criteria stored `instance == "N" && (...)`, point 10's spelling.
