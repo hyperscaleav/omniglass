@@ -5106,12 +5106,21 @@
       "name": "intended_value",
       "type": "jsonb",
       "nullable": true
+     },
+     {
+      "name": "disruptive_when",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "command_type_disruption_check",
       "expr": "CHECK (((quiet_seconds \u003e= 0) AND (hold_seconds \u003e= 0) AND (disruptive OR ((quiet_seconds = 0) AND (hold_seconds = 0))) AND ((NOT disruptive) OR (hold_seconds \u003e quiet_seconds))))"
+     },
+     {
+      "name": "command_type_disruptive_when_check",
+      "expr": "CHECK (((disruptive_when IS NULL) OR (disruptive AND (jsonb_typeof(disruptive_when) = 'object'::text))))"
      },
      {
       "name": "command_type_instance_param_check",

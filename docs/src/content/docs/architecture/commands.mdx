@@ -46,6 +46,13 @@ carries what the abstract signal does not:
   It must be a param the `params_schema` declares and requires, typed a string or an integer; the
   create, the patch (on the merged row, so a schema patch that drops the param is refused too) and
   the seed refuse anything else (422). The seeded `outlet-off` and `outlet-on` name `outlet`.
+- **`disruptive_when`**: makes a disruptive type hold only for some issues (#2891),
+  `{"param": <name>, "in": [<values>]}`: a delivery holds when the issue's param is one of the
+  values, compared as JSON values. The param must be one the `params_schema` declares and requires,
+  each value one that param's own schema allows, and the type disruptive; a disruptive type without
+  one holds on every issue, as `reboot` does.
+- **`value_param`** and **`intended_value`**: where the intended value comes from when it is not the
+  issue's body (below).
 
 ```bash
 omniglass component command issue power-1 --command-type outlet-off --params '{"outlet": 2}'
@@ -260,6 +267,9 @@ neither reply nor error.
     hold_seconds: 'The backstop: a held endpoint with no up reading by then reopens',
     power_outlet_param: 'The param naming the outlet, on a power command',
     instance_param: 'The param naming the instance the command acts on',
+    value_param: 'The param carrying the intended value, when the body does not',
+    intended_value: 'The one value every issue intends, on a fixed command',
+    disruptive_when: 'The param values a disruptive type holds for; null holds on every issue',
   }}
 />
 

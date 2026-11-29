@@ -1604,6 +1604,7 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fDescription string
 				var fDisruptive bool
+				var fDisruptiveWhen string
 				var fHoldSeconds int
 				var fInstanceParam string
 				var fIntendedValue string
@@ -1630,6 +1631,9 @@ func generatedCommands() []*cobra.Command {
 						}
 						if cmd.Flags().Changed("disruptive") {
 							body["disruptive"] = fDisruptive
+						}
+						if cmd.Flags().Changed("disruptive-when") {
+							body["disruptive_when"] = jsonOrString(fDisruptiveWhen)
 						}
 						if cmd.Flags().Changed("hold-seconds") {
 							body["hold_seconds"] = fHoldSeconds
@@ -1672,6 +1676,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the command does")
 				cmd.Flags().BoolVar(&fDisruptive, "disruptive", false, "The command takes its device down (reboot): its delivery closes the gates of the hold set (the target and what it hosts) on the delivering outpost until each reads up again")
+				cmd.Flags().StringVar(&fDisruptiveWhen, "disruptive-when", "", "Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue")
 				cmd.Flags().IntVar(&fHoldSeconds, "hold-seconds", 0, "A disruptive type's backstop in seconds, greater than quiet_seconds: an endpoint with no up reading by then reopens anyway, counted. Not the settle window. Only on a disruptive type")
 				cmd.Flags().StringVar(&fInstanceParam, "instance-param", "", "The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer")
 				cmd.Flags().StringVar(&fIntendedValue, "intended-value", "", "The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param")
@@ -1744,6 +1749,7 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fDescription string
 				var fDisruptive bool
+				var fDisruptiveWhen string
 				var fHoldSeconds int
 				var fInstanceParam string
 				var fIntendedValue string
@@ -1759,7 +1765,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a command type",
-					Long:    "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
+					Long:    "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
 					Example: "  omniglass command-type update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -1770,6 +1776,9 @@ func generatedCommands() []*cobra.Command {
 						}
 						if cmd.Flags().Changed("disruptive") {
 							body["disruptive"] = fDisruptive
+						}
+						if cmd.Flags().Changed("disruptive-when") {
+							body["disruptive_when"] = jsonOrString(fDisruptiveWhen)
 						}
 						if cmd.Flags().Changed("hold-seconds") {
 							body["hold_seconds"] = fHoldSeconds
@@ -1812,6 +1821,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the command does")
 				cmd.Flags().BoolVar(&fDisruptive, "disruptive", false, "Whether the command takes its device down; checked with quiet_seconds and hold_seconds on the merged row")
+				cmd.Flags().StringVar(&fDisruptiveWhen, "disruptive-when", "", "The hold condition; omit to leave unchanged, or name disruptive_when in update_mask with no value here to CLEAR it. Checked against params_schema and disruptive on the merged row")
 				cmd.Flags().IntVar(&fHoldSeconds, "hold-seconds", 0, "A disruptive type's backstop in seconds, greater than quiet_seconds; not the settle window")
 				cmd.Flags().StringVar(&fInstanceParam, "instance-param", "", "The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row")
 				cmd.Flags().StringVar(&fIntendedValue, "intended-value", "", "The one value every issue intends; omit to leave unchanged, or name intended_value in update_mask with no value here to CLEAR it. Checked against the target and value_param on the merged row")

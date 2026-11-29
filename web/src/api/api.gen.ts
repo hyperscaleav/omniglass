@@ -1779,6 +1779,8 @@ export type CommandTypeBody = {
   description?: string;
   /** The command takes its device down (reboot): its delivery closes the gates of the hold set on the delivering outpost until each reads up again. The hold set is the target and what it hosts (host dependencies, followed down), less any out-of-band endpoint of the target */
   disruptive: boolean;
+  /** Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue */
+  disruptive_when?: unknown;
   /** A disruptive type's backstop: an endpoint with no up reading this long after delivery reopens anyway, counted as hold-expiry-count. Not the settle window. 0 on a type that is not disruptive */
   hold_seconds: number;
   /** The command type's uuid, the stable form of name */
@@ -2348,6 +2350,21 @@ export type CreateCalcRuleInputBody = {
   selector?: CalcSelectorBody;
 };
 
+export type DisruptiveWhenBody = {
+  /**
+     * The values of the param that hold
+     * @minItems 1
+     * @nullable
+     */
+  in: unknown[] | null;
+  /**
+     * The param whose value decides whether an issue holds
+     * @minLength 1
+     * @maxLength 64
+     */
+  param: string;
+};
+
 export type CreateCommandTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -2355,6 +2372,8 @@ export type CreateCommandTypeInputBody = {
   description?: string;
   /** The command takes its device down (reboot): its delivery closes the gates of the hold set (the target and what it hosts) on the delivering outpost until each reads up again */
   disruptive?: boolean;
+  /** Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue */
+  disruptive_when?: DisruptiveWhenBody;
   /**
      * A disruptive type's backstop in seconds, greater than quiet_seconds: an endpoint with no up reading by then reopens anyway, counted. Not the settle window. Only on a disruptive type
      * @minimum 0
@@ -9303,6 +9322,8 @@ export type UpdateCommandTypeInputBody = {
   description?: string;
   /** Whether the command takes its device down; checked with quiet_seconds and hold_seconds on the merged row */
   disruptive?: boolean;
+  /** The hold condition; omit to leave unchanged, or name disruptive_when in update_mask with no value here to CLEAR it. Checked against params_schema and disruptive on the merged row */
+  disruptive_when?: DisruptiveWhenBody;
   /**
      * A disruptive type's backstop in seconds, greater than quiet_seconds; not the settle window
      * @minimum 0
@@ -13240,7 +13261,7 @@ export const getUpdateCommandTypeUrl = (name: string,) => {
 }
 
 /**
- * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
+ * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
  * @summary Update a command type
  */
 export const updateCommandType = async (name: string,

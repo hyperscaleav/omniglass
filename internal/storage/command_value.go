@@ -177,18 +177,23 @@ func loadValueTarget(ctx context.Context, q querier, propID, metricID *string) (
 	return t, nil
 }
 
-// checkStoredCommandValue checks the value source of the command type named
-// name as it stands in this transaction: the merged row a patch wrote, read
+// checkStoredCommandValue checks the value source and the hold condition of
+// the command type named name as it stands in this transaction: the merged row a patch wrote, read
 // FOR UPDATE so a concurrent patch of another half is checked against it.
 func checkStoredCommandValue(ctx context.Context, q querier, name string) error {
 	var schema []byte
 	var valueParam, instanceParam string
-	var intended json.RawMessage
+	var intended, when json.RawMessage
+	var disruptive bool
 	var propID, metricID *string
 	if err := q.QueryRow(ctx, `select params_schema, coalesce(value_param, ''), coalesce(instance_param, ''), intended_value,
-			target_property_type_id::text, target_metric_type_id::text
-		from command_type where id = (select id from command_type_in_effect() command_type where name = $1) for update`, name).Scan(&schema, &valueParam, &instanceParam, &intended, &propID, &metricID); err != nil {
+			target_property_type_id::text, target_metric_type_id::text, disruptive, disruptive_when
+		from command_type where id = (select id from command_type_in_effect() command_type where name = $1) for update`, name).
+		Scan(&schema, &valueParam, &instanceParam, &intended, &propID, &metricID, &disruptive, &when); err != nil {
 		return fmt.Errorf("storage: load command type %q: %w", name, err)
+	}
+	if err := checkDisruptiveWhen(schema, disruptive, when); err != nil {
+		return err
 	}
 	return checkCommandValue(ctx, q, schema, valueParam, instanceParam, intended, propID, metricID)
 }

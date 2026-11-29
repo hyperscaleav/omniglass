@@ -104,3 +104,45 @@ func TestCommandIssueAPITakesItsValueFromTheType(t *testing.T) {
 		t.Fatalf("a value beside the fixed one = %s, want a 422", raw)
 	}
 }
+
+// TestCommandTypeAPICarriesItsHoldCondition (#2891): disruptive_when round
+// trips through the API, and one on a type that is not disruptive is a 422.
+func TestCommandTypeAPICarriesItsHoldCondition(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, seededDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	tok, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	schema := map[string]any{"type": "object", "required": []string{"outlet", "state"}, "properties": map[string]any{
+		"outlet": map[string]any{"type": "integer"}, "state": map[string]any{"enum": []string{"on", "off", "reboot"}}}}
+	var ct struct {
+		DisruptiveWhen struct {
+			Param string   `json:"param"`
+			In    []string `json:"in"`
+		} `json:"disruptive_when"`
+	}
+	json.Unmarshal(c.do(tok, http.MethodPost, "/command-types", map[string]any{
+		"name": "relay-cycle", "params_schema": schema, "disruptive": true, "quiet_seconds": 15, "hold_seconds": 300,
+		"power_outlet_param": "outlet", "disruptive_when": map[string]any{"param": "state", "in": []string{"off", "reboot"}},
+	}, http.StatusCreated), &ct)
+	if ct.DisruptiveWhen.Param != "state" || strings.Join(ct.DisruptiveWhen.In, ",") != "off,reboot" {
+		t.Fatalf("create = %+v, want disruptive_when state in off, reboot", ct)
+	}
+	if raw := c.do(tok, http.MethodPost, "/command-types", map[string]any{
+		"name": "relay-quiet", "params_schema": schema, "disruptive_when": map[string]any{"param": "state", "in": []string{"off"}},
+	}, http.StatusUnprocessableEntity); !strings.Contains(string(raw), "only for a disruptive type") {
+		t.Fatalf("a condition on a type that is not disruptive = %s, want a 422", raw)
+	}
+}

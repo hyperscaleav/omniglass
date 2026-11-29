@@ -489,6 +489,7 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			InstanceParam       string         `yaml:"instance_param"`
 			ValueParam          string         `yaml:"value_param"`
 			IntendedValue       any            `yaml:"intended_value"`
+			DisruptiveWhen      map[string]any `yaml:"disruptive_when"`
 			ParamsSchema        map[string]any `yaml:"params_schema"`
 		} `yaml:"command_types"`
 	}
@@ -504,6 +505,14 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			}
 			params = b
 		}
+		var when []byte
+		if c.DisruptiveWhen != nil {
+			b, err := json.Marshal(c.DisruptiveWhen)
+			if err != nil {
+				return fmt.Errorf("seed: command type %q: marshal disruptive_when: %w", c.Name, err)
+			}
+			when = b
+		}
 		var intended []byte
 		if c.IntendedValue != nil {
 			b, err := json.Marshal(c.IntendedValue)
@@ -518,7 +527,7 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			SettleWindowSeconds: c.SettleWindowSeconds, Official: true,
 			Disruptive: c.Disruptive, QuietSeconds: c.QuietSeconds, HoldSeconds: c.HoldSeconds,
 			PowerOutletParam: c.PowerOutletParam, InstanceParam: c.InstanceParam,
-			ValueParam: c.ValueParam, IntendedValue: intended,
+			ValueParam: c.ValueParam, IntendedValue: intended, DisruptiveWhen: when,
 		}); err != nil {
 			return err
 		}

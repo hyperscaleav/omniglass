@@ -89,6 +89,11 @@ visible to every reader; the write gates decide who may change it.
   target, the two are exclusive, and each is checked on the merged row of a patch, so a target or
   schema patch the declaration no longer fits is refused (422, naming it). With neither, an issue
   sends its value in the body as before.
+- A disruptive command type can hold only for some of its issues (#2891, through the API): its
+  **hold condition** (`disruptive_when`, `{"param": <name>, "in": [<values>]}`) names a param the
+  params schema declares and requires and the values of it that hold, each one that param allows.
+  An issue whose param is another value is delivered without a hold. A condition on a type that is
+  not disruptive is refused (422), on the create and on the merged row of a patch.
 - An **official** command type is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   The shared vocabulary is the same from install to
   install, the same deliberate exception to the operator-owned rule the

@@ -126,7 +126,7 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 		select distinct on (c.id)
 			c.id, c.ts, c.status, c.dispatched_at, c.first_dispatched_at, c.delivery_count, ct.name as command_type, c.params,
 			i.id as endpoint_id, i.transport, i.params as endpoint_params, i.outpost_id, d.spec,
-			ct.disruptive, ct.quiet_seconds, ct.hold_seconds,
+			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when,
 			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param
 		from ` + from + `
 		join command_type ct on ct.id = c.command_type_id
@@ -179,7 +179,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		select k.id, k.command_type, k.params, k.endpoint_id, k.transport, k.endpoint_params, k.spec,
 			(select pr.value from property pr where pr.command_id = k.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 			(select m.value from metric_declared m where m.command_id = k.id order by m.id desc limit 1),
-			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, k.outpost_id::text, k.power_outlet_param
+			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, k.outpost_id::text, k.power_outlet_param, k.disruptive_when
 		from candidate k
 		where k.outpost_id = (select user_id from outpost where name = $1)
 		  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')`, outpost)
@@ -203,12 +203,13 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		targetID       string
 		outpostName    string
 		outletParam    string
+		when           []byte
 	}
 	var pending []pendingRow
 	for rows.Next() {
 		var r pendingRow
 		if err := rows.Scan(&r.id, &r.commandType, &r.params, &r.endpointID, &r.transport, &r.endpointParams, &r.spec, &r.intendedProp, &r.intendedMetric,
-			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostName, &r.outletParam); err != nil {
+			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostName, &r.outletParam, &r.when); err != nil {
 			return nil, fmt.Errorf("storage: scan pending command: %w", err)
 		}
 		pending = append(pending, r)
@@ -256,7 +257,9 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			SessionOnly: r.transport != "udp" && (sp.Session != nil || r.transport != "tcp"),
 			Retries:     req.RetriesOr(driver.DefaultCommandRetries),
 		}
-		if r.disruptive {
+		// A disruptive type with a hold condition holds only for the issues
+		// whose param meets it (#2891); one with none holds on every issue.
+		if r.disruptive && disruptsWith(r.when, r.params) {
 			hold, err := p.holdSet(ctx, r.targetID, r.outpostName, r.outletParam != "", OutletParam(r.params, r.outletParam))
 			if err != nil {
 				return nil, err
