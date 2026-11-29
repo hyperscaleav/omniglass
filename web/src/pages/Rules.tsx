@@ -1151,18 +1151,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           placeholder={d.components.length ? "Add another component…" : "Type to find a component…"}
         />
       </FieldRow>
-      <Show when={instanceChoices().length > 0}>
-        <FieldRow label="Instance" info={RULE_HINTS.instance}>
-          <select
-            ref={bindSelectValue(() => d.instance, () => instanceChoices())}
-            class="select select-bordered w-full font-data"
-            onChange={(e) => setD("instance", e.currentTarget.value)}
-          >
-            <option value="">Every instance</option>
-            <For each={instanceChoices()}>{(o) => <option value={o.value}>{o.label}</option>}</For>
-          </select>
-        </FieldRow>
-      </Show>
       <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
         <Show when={d.componentTypes.length + d.components.length > 0} fallback={<span class="text-[12px] text-base-content/50">Every component</span>}>
           <For each={d.componentTypes}>
@@ -1191,6 +1179,18 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </Show>
       </div>
 
+      <Show when={instanceChoices().length > 0}>
+        <FieldRow label="Instance" info={RULE_HINTS.instance}>
+          <select
+            ref={bindSelectValue(() => d.instance, () => instanceChoices())}
+            class="select select-bordered w-full font-data"
+            onChange={(e) => setD("instance", e.currentTarget.value)}
+          >
+            <option value="">Every instance</option>
+            <For each={instanceChoices()}>{(o) => <option value={o.value}>{o.label}</option>}</For>
+          </select>
+        </FieldRow>
+      </Show>
       <FieldRow label="Message" info={RULE_HINTS.message}>
         <input class="input input-bordered w-full" value={d.message} placeholder={d.name ? entityLabel(d) : "Too hot"} onInput={(e) => setD("message", e.currentTarget.value)} />
       </FieldRow>
