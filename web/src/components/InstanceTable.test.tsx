@@ -106,7 +106,9 @@ describe("InstanceTable", () => {
     expect(within(q.getByTestId("instance-row-1")).queryByRole("button", { name: /^End/ })).toBeNull();
     fireEvent.click(q.getByRole("button", { name: "End instance 4" }));
     await waitFor(() => expect(q.onEnd).toHaveBeenCalledWith("4"));
-    expect(asked).toHaveBeenCalledWith(expect.stringMatching(/^End instance 4 of Outlet State\? It leaves this table now instead of at its table's expiry/));
+    // :end ends the row on the component, every key its read emits (the
+    // review of PR 2), so the confirm names the row, not this key alone.
+    expect(asked).toHaveBeenCalledWith(expect.stringMatching(/^End instance 4\? Its row ends now instead of at its table's expiry .*: it leaves this table and every other one read from the same row/));
   });
 
   it("does not end the row when the confirm is cancelled", async () => {
@@ -129,6 +131,18 @@ describe("InstanceTable", () => {
     // A table's row keeps when a read last saw it.
     const rows = mount();
     expect(rows.getAllByTestId("instance-row-1")[0].textContent).not.toContain("changed");
+  });
+
+  // A metric lands every sample, so a static instance's time is when it was
+  // last sampled, not when it changed (the review of PR 2).
+  it("says a metric's static instance was sampled then, never that it changed", () => {
+    const fans: ComponentKeyInstances = {
+      key: "fan-speed", lane: "metric", data_type: "float", table: false, static: true, tables: [],
+      instances: [{ instance: "intake", value: 1200, ts: at(-1), source: "http", sources: ["http"], endpoint: false, presence: "live" }],
+    };
+    const q = mount({ entry: fans });
+    expect(q.getByTestId("instance-row-intake").textContent).toContain("sampled ");
+    expect(q.getByTestId("instance-row-intake").textContent).not.toContain("changed");
   });
 
   it("says when its table's reads are failing", () => {

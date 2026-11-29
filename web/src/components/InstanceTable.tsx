@@ -44,8 +44,10 @@ export default function InstanceTable(props: {
   async function end(i: ComponentInstance) {
     const until = i.ends_at ? ` instead of at its table's expiry (${whenWords(i.ends_at, props.now)})` : "";
     await confirmAction({
-      title: `End instance ${instanceName(i.instance)} of ${label()}?`,
-      body: `It leaves this table now${until}, and any alarm held on it clears. Its history stays. If a later read sees the row again, it comes back as live.`,
+      // :end ends the row on the component, so every key its read emits
+      // (a port's link state, speed and power) loses it, not this one alone.
+      title: `End instance ${instanceName(i.instance)}?`,
+      body: `Its row ends now${until}: it leaves this table and every other one read from the same row, and any alarm held on it clears. Its history stays. If a later read sees the row again, it comes back as live.`,
       confirmLabel: "End instance",
       tone: "danger",
       run: () => props.onEnd(i.instance),
@@ -97,9 +99,10 @@ export default function InstanceTable(props: {
                     </td>
                     <td class="text-xs" classList={{ "text-base-content/45": isMissing(i()), "text-base-content/70": !isMissing(i()) }}>
                       {/* A table's row: when a complete read last saw it. Any
-                          other value has no read to have seen it, and a
-                          property is stored when it changes: its time is that. */}
-                      <Show when={i().last_observed_at} fallback={<span>changed <Time iso={i().ts} now={props.now} /></span>}>
+                          other value has no read to have seen it: a property
+                          is stored when it changes, so its time is that, and
+                          a metric lands every sample, so its time is the last. */}
+                      <Show when={i().last_observed_at} fallback={<span>{props.entry.lane === "property" ? "changed" : "sampled"} <Time iso={i().ts} now={props.now} /></span>}>
                         {(at) => <Time iso={at()} now={props.now} />}
                       </Show>
                     </td>

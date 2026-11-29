@@ -386,8 +386,8 @@ outlet; a switch's ports; a mixer's channels. Each value is an **instance**, nam
 table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever endpoint reads it, or
 by the driver itself when it declares a fixed set (`fan-speed[intake]`, `fan-speed[exhaust]`). A
 component's **Overview** draws each such key as its own table, under the **Vitals**: one row per
-instance with its value, when a read of its table last saw it (for a value no table reads, when it
-last changed), and its recent series as a sparkline
+instance with its value, when a read of its table last saw it (for a value no table reads, when a
+state last changed or a number was last sampled), and its recent series as a sparkline
 (a state's last day as steps, a number's last hour), the live rows first in the order you count them
 (outlet 2 before outlet 10). The key then leaves **What it is**, **Vitals** and the **Metrics**
 charts (on Overview and on Timeline), so it is read only there: one value for the whole component
@@ -407,7 +407,9 @@ ends ([alarms](/operator/alarms/)).
 
 **End a missing row yourself** when you know it is gone for good (an outlet removed, a port
 decommissioned): **End** on its row, with `component:update`, asks first, then ends it now rather than
-at its expiry and clears any alarm held on it. The end is audited on the component. Someone who may
+at its expiry and clears any alarm held on it. It ends the row, not one key of it: every table read
+from the same row loses it (a switch port's link state, speed and power alike). The end is audited
+on the component. Someone who may
 only read the component sees the rows and no **End**. From the CLI the same read and end are
 `omniglass component instance list <component>` (`--key` for one key) and `omniglass component
 instance end <component> <instance>`; over the API, `GET /components/{name}/instances` (`?key=` for one key) and
