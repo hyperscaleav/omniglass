@@ -36,6 +36,7 @@ import { COMPONENTS_KEY, listComponents } from "../lib/components";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
 import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
+import { componentInstances, componentInstancesKey } from "../lib/component_instances";
 import { componentOptions, humanizeName, placeOf, readsKeyFromParam, readsOptions, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
 import { createFieldFocus, formProblems } from "../lib/form_problems";
 import { previewWords, seriesLabel } from "../lib/rule_preview";
@@ -93,6 +94,8 @@ import Tooltip from "../components/ui/Tooltip";
 // The hints, written once: each is the (i) beside the field or fact it explains,
 // on the form and the detail alike.
 export const RULE_HINTS = {
+  instance:
+    "Which value of the key the rule watches, when the component has several: an outlet, a port, one row of a table its endpoint reads. Every instance judges each value on its own; naming one stores the criteria as instance == \"N\" && (...). A missing instance holds its alarm until it returns or ends.",
   reads:
     "A rule reads one sample key: a property (text, compared with is or is not) or a metric (a number, compared any way). The lane follows the catalog the key is in.",
   selector:
@@ -804,6 +807,20 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     const w = watched();
     return readsOptions({ metrics: metrics.data ?? [], properties: properties.data ?? [], onComponent: w && keys.length ? { label: entityLabel(w), keys } : undefined });
   });
+  // The watched component's instances of the key (#2889): the rule may name
+  // one, its criteria then wrapped in it. A rule already on an instance the
+  // read no longer lists keeps it as a choice.
+  const ownInstances = useQuery(() => ({
+    queryKey: componentInstancesKey(watched()?.name ?? "", d.sampleKey),
+    queryFn: () => componentInstances(watched()!.name, d.sampleKey),
+    enabled: !!watched() && !!d.sampleKey,
+  }));
+  const instanceChoices = createMemo(() => {
+    const k = (ownInstances.data ?? []).find((x) => x.key === d.sampleKey && x.lane === d.lane);
+    const out = (k?.instances ?? []).filter((i) => i.instance !== "").map((i) => ({ value: i.instance, label: i.presence === "missing" ? `${i.instance} (missing)` : i.instance }));
+    if (d.instance && !out.some((o) => o.value === d.instance)) out.push({ value: d.instance, label: d.instance });
+    return out;
+  });
   const componentChoices = createMemo(() => componentOptions((components.data ?? []).filter((c) => !d.components.includes(c.id))));
   const readsMeta = createMemo(() => (d.lane === "metric" ? metrics.data?.find((m) => m.name === d.sampleKey) : properties.data?.find((x) => x.name === d.sampleKey)));
   const readsLabel = () => (readsMeta() ? entityLabel(readsMeta()!) : d.sampleKey);
@@ -864,7 +881,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     touch("sampleKey");
     const sep = v.indexOf(":");
     if (sep < 0) return;
-    setD(withLane({ ...d, componentTypes: [...d.componentTypes], components: [...d.components] }, v.slice(sep + 1), v.slice(0, sep) as RuleLane));
+    // Another key's instances are its own: a named one does not carry over.
+    const key = v.slice(sep + 1);
+    setD(withLane({ ...d, componentTypes: [...d.componentTypes], components: [...d.components], instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane));
   }
 
   const actions = useFormActions();
@@ -890,14 +909,14 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     setFormErr(null);
     try {
       if (p.mode === "create") {
-        const saved = await createEventRule(createBody(d));
+        const saved = await createEventRule(createBody(d, dataType()));
         await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
         p.onSaved(saved);
         return;
       }
       const was = p.rule!;
       const to = d.name.trim();
-      const body = updateBody(d, was);
+      const body = updateBody(d, was, dataType());
       let saved = was;
       // A rename alone sends no PATCH: there is nothing else to write.
       if (to === was.name || Object.keys(body).length > 0) saved = await updateEventRule(was.name, body);
@@ -1131,6 +1150,18 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           placeholder={d.components.length ? "Add another component…" : "Type to find a component…"}
         />
       </FieldRow>
+      <Show when={instanceChoices().length > 0}>
+        <FieldRow label="Instance" info={RULE_HINTS.instance}>
+          <select
+            ref={bindSelectValue(() => d.instance, () => instanceChoices())}
+            class="select select-bordered w-full font-data"
+            onChange={(e) => setD("instance", e.currentTarget.value)}
+          >
+            <option value="">Every instance</option>
+            <For each={instanceChoices()}>{(o) => <option value={o.value}>{o.label}</option>}</For>
+          </select>
+        </FieldRow>
+      </Show>
       <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
         <Show when={d.componentTypes.length + d.components.length > 0} fallback={<span class="text-[12px] text-base-content/50">Every component</span>}>
           <For each={d.componentTypes}>
@@ -1171,6 +1202,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
 
       <RulePreviewPanel
         draft={d}
+        dataType={dataType()}
         ready={!!d.sampleKey && !errors().fireValue && !errors().fireExpr && !errors().clearValue && !errors().clearExpr && !exprBad()}
         reads={readsLabel()}
         condition={conditionWords(d, readsLabel(), readsUnit())}
@@ -1189,6 +1221,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
 // applied rather than left to a footnote that contradicts the form.
 function RulePreviewPanel(p: {
   draft: RuleDraft;
+  dataType?: string;
   ready: boolean;
   reads: string;
   condition: string;
@@ -1199,12 +1232,12 @@ function RulePreviewPanel(p: {
   const [failed, setFailed] = createSignal<string | null>(null);
   let section: HTMLElement | undefined;
   // An answer is to the draft it was asked about: once that changes, it goes.
-  createEffect(on(() => JSON.stringify(previewBody(p.draft)), () => setResult(null), { defer: true }));
+  createEffect(on(() => JSON.stringify(previewBody(p.draft, p.dataType)), () => setResult(null), { defer: true }));
   async function run() {
     setBusy(true);
     setFailed(null);
     try {
-      setResult(await previewEventRule(previewBody(p.draft)));
+      setResult(await previewEventRule(previewBody(p.draft, p.dataType)));
       // The answer lands at the foot of a long drawer: bring the panel up so
       // it is read, not scrolled for.
       section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
