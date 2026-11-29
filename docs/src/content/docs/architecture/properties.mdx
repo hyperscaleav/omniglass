@@ -153,11 +153,12 @@ longer of the metric and property windows,
 so a churning table does not grow without bound
 ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
 
-:::design[A key's instances in the console and alarms on a missing instance, tracked in #2889 and #2888]
+An open alarm on an instance that goes missing is held and annotated, and clears with a reason when
+the instance ends ([alarms and actions](/architecture/alarms-actions/)).
+
+:::design[A key's instances in the console, tracked in #2889]
 The console shows a key with several instances as a table (instance, value, presence, last observed),
-missing rows dimmed at the bottom with when they end, ended rows behind a filter (#2889). An open alarm
-on an instance that goes missing is held and annotated, and clears with a reason when the instance
-ends (#2888, [alarms and actions](/architecture/alarms-actions/)).
+missing rows dimmed at the bottom with when they end, ended rows behind a filter (#2889).
 :::
 
 ### The has-a-value-now razor (sample vs event)

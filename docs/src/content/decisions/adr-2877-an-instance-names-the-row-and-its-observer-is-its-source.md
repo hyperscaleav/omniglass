@@ -15,7 +15,7 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
   and so are point 2 with its backfill (#2885), point 4's static instance (#1252), point 3's
 JSON table read with the live state of its rows and point 11's refusal (#2886), and point 3's SNMP
 walk with point 7's per-read row cap (#2853), and point 4's lifecycle with point 7's per-owner cap
-and retention (#2887).
+and retention (#2887), and point 5's held alarm and its clear on the instance's end (#2888).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -126,6 +126,21 @@ and retention (#2887).
      and annotated ("instance missing since 14:02"), never resolved by the absence, since an outlet
      that vanished while off is often the fault. When the instance ends, its firings end and the
      alarm clears with a reason: expired, ended by an operator, or its endpoint or table gone.
+     **Amended (#2888, as built):** the hold is derived, not stored: an open rule alarm on a named
+     instance is held while a row of it on the component's endpoints is missing and none is live, the
+     alarm read carrying `instance_missing_since` (the earliest missing time), so it lifts the moment
+     the row returns. The timeline's annotation is a `hold` audit row on the alarm from the platform,
+     written by the complete read that made it missing, and a `resume` when the row returns; the alarm
+     row is not written, so the hold takes no lock a raise or clear contends on. An instance ends
+     when every row of it on the component has ended; the expiry sweep then releases each rule held
+     there (its firing, its streak, its alarm cleared), the clear's audit row carrying the end's reason
+     (`expired`, `operator`, `table_gone`) and the timeline's sentence, and it also catches up a
+     release a crash cut off. An operator's `:end` releases its instance after its commit, audited as
+     the operator. Deleting an endpoint releases, in its transaction, the series it alone observed
+     (a live sample of its, a probe key's instance naming it, or a row of its tables), with the reason
+     `endpoint_gone`; a series another observer still speaks for is re-judged by that observer, and a
+     series whose instance has a row not ended elsewhere is never released, by this or by the boot
+     heal of a retired series.
   6. **Reads count live instances** (ruled, ADR-0456 point 3 carried forward). An owner-level read,
      reconciliation's `is` and settlement reduce over live instances only; a missing or ended
      instance's series stays readable on its own. Liveness no longer infers the observer from the
