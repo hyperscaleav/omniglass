@@ -531,11 +531,14 @@ func (p *PG) UpdateCommandType(ctx context.Context, actorID, name string, patch 
 	}
 	// The instance param is held to the params_schema beside it, so it too
 	// reads the merged row: a schema patch that drops the param is refused as
-	// a param patch naming one the schema lacks is.
+	// a param patch naming one the schema lacks is. The row is taken FOR
+	// UPDATE, so a concurrent patch of the other half waits and is checked
+	// against this one's result rather than both passing on what each read.
 	if patch.InstanceParam != nil || patch.Write.Has(CommandTypeFieldParamsSchema) {
 		var schema []byte
 		var param string
-		if err := tx.QueryRow(ctx, `select params_schema, coalesce(instance_param, '') from command_type_in_effect() command_type where name = $1`, name).
+		if err := tx.QueryRow(ctx, `select params_schema, coalesce(instance_param, '') from command_type
+			where id = (select id from command_type_in_effect() command_type where name = $1) for update`, name).
 			Scan(&schema, &param); err != nil {
 			return nil, fmt.Errorf("storage: load command type %q: %w", name, err)
 		}

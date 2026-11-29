@@ -373,7 +373,8 @@ drivers:
       # shows the switch. Both
       # commands are fire-and-forget, settled at their issue, so no reply
       # settles them; settling against the outlet's state waits on one
-      # outlet-state property with the outlet as its instance (#2890, #2891).
+      # outlet-state property with the outlet as its instance (#2891); each
+      # command already names its outlet as its instance (#2890).
       transport: http
       inputs:
         - { name: host, kind: string, required: true }
