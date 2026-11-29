@@ -374,6 +374,13 @@ func TestRetentionDropsAnEndedInstancesRowsAndKeepsALiveOnes(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `delete from metric where series_id in (select id from metric_series where owner_id = $1::uuid)`, r.comp); err != nil {
 		t.Fatal(err)
 	}
+	// Its trend hours are kept for the trend window (two years by default)
+	// and its blocks for ever; the prune waits on neither, and they go with
+	// the series.
+	if _, err := r.conn.Exec(r.ctx, `insert into metric_trend (series_id, hour, count, min, max, sum, first, last)
+		select id, date_trunc('hour', now()), 1, 1000, 1000, 1000, 1000, 1000 from metric_series where owner_id = $1::uuid`, r.comp); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := r.gw.PruneEndedInstances(r.ctx, time.Now(), 100); err != nil || n != 0 {
 		t.Fatalf("an instance ended after the cutoff: want nothing pruned, got %d (%v)", n, err)
 	}
@@ -382,6 +389,9 @@ func TestRetentionDropsAnEndedInstancesRowsAndKeepsALiveOnes(t *testing.T) {
 	}
 	if rows, series, props := held("f2"); rows != 0 || series != 0 || props != 0 {
 		t.Fatalf("f2 pruned: want its row, series and properties gone, got %d %d %d", rows, series, props)
+	}
+	if n := r.count(t, `select count(*) from metric_trend tr join metric_series s on s.id = tr.series_id where s.owner_id = $1::uuid`); n != 1 {
+		t.Fatalf("f2's trend hour goes with its series, f1's stays: want 1 left, got %d", n)
 	}
 	if rows, series, props := held("f1"); rows != 1 || series != 1 || props == 0 {
 		t.Fatalf("f1, live: want its row, series and properties kept, got %d %d %d", rows, series, props)

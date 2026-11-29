@@ -151,7 +151,9 @@ and retention (#2887).
      `refused-instance`) and the read carries a collection-failed naming `max_instances`, told when
      the refused rows change. Retention is a `table_instance` lane of the existing pass, at the longer
      of the metric and property windows: an ended row goes with its observed property rows and metric
-     series once no raw sample, trend hour or block of them is left.
+     series once the metric window has pruned their raw samples, their trend hours and blocks going
+     with them (the trend window is two years and blocks have no prune, so waiting on either would
+     keep an ended row for years or for ever).
   8. **Duplicate row names** (current-best). Two rows sharing a name in one read land as
      `<name>#<index>`, deterministic while the collision lasts, and the read records a fault naming
      the duplicate. The read stays complete, so a permanent collision neither stops rows from ending

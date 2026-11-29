@@ -264,12 +264,17 @@ func instancePresence(rows []string) string {
 // the series they held, so a churning table does not grow without bound.
 // A row's series are its component's observed series at its instance whose
 // source is its endpoint. The lanes' own prunes keep every series' newest
-// row, so this is the only way an ended instance's rows go, and it waits on
-// them: a row is dropped only once no raw metric sample, trend hour or
-// block of its series is left (each lane's own window has taken them), and
-// never while another table of the same endpoint still holds the instance
-// unended. It drops the row's observed property rows, its metric series,
-// and the row, and returns the rows dropped.
+// row, so this is the only way an ended instance's rows go. It waits on the
+// raw samples (the metric lane's window takes them, a day at a time), never
+// on the derived tiers: a series' trend hours are kept for the trend
+// window, two years by default, and its blocks have no prune at all, so
+// waiting on either would keep an ended row for years or for ever, the
+// unbounded growth this exists to stop. An ended instance's trend hours and
+// blocks go with its series (their cascade): an instance that ended is
+// history the raw and property windows have already outlived. It never
+// drops a row while another table of the same endpoint still holds the
+// instance unended. It drops the row's observed property rows, its metric
+// series, and the row, and returns the rows dropped.
 func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error) {
 	if limit <= 0 {
 		return 0, fmt.Errorf("storage: prune ended instances: limit %d, want at least 1", limit)
@@ -287,9 +292,7 @@ func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit in
 				and o.function_name <> ti.function_name and o.ended_at is null)
 			  and not exists (select 1 from metric_series s where s.owner_id = e.component and s.instance = ti.instance
 				and s.source = e.name and s.provenance = 'observed'
-				and (exists (select 1 from metric m where m.series_id = s.id)
-				  or exists (select 1 from metric_trend mt where mt.series_id = s.id)
-				  or exists (select 1 from metric_block mb where mb.series_id = s.id)))
+				and exists (`+metricNewestRawSQL("s.id")+`))
 			order by ti.ended_at
 			limit $2
 			for update of ti skip locked),

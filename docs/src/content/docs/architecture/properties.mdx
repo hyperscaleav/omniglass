@@ -148,7 +148,8 @@ The instances it holds keep landing, and an ended one stops counting.
 `last_observed_at` and `missing_since`, listing the missing and ended after the live, and counts
 `missing_count` beside `instance_count`; the shown value and `instance_count` are the live ones'.
 **Retention** drops an ended instance's row with its observed property rows and metric series once
-no raw sample, trend hour or block of them is left, at the longer of the metric and property windows,
+the metric window has pruned their raw samples (their trend hours and blocks go with them), at the
+longer of the metric and property windows,
 so a churning table does not grow without bound
 ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
 

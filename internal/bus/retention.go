@@ -97,7 +97,8 @@ func retentionLanes(store retentionStore, w settings.RetentionSettings, override
 	}
 	// The ended table instances (#2887), to the longer of the metric and
 	// property windows: a row and its series go once both lanes' windows
-	// have passed over its samples (PruneEndedInstances waits on them).
+	// have passed over its samples (PruneEndedInstances waits on the raw
+	// ones; trend hours and blocks go with the series).
 	lanes = append(lanes, retentionLane{"table_instance", max(w.MetricDays, w.PropertyDays), store.PruneEndedInstances})
 	// The hourly trends, to the trend window (#1276).
 	lanes = append(lanes, retentionLane{"metric_trend", w.TrendDays, store.PruneMetricTrends})

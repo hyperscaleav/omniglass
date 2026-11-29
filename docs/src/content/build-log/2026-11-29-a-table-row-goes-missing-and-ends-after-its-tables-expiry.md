@@ -25,9 +25,10 @@ told when the refused rows change.
 
 **Reads and retention.** The metric read gives each instance its `presence`, `last_observed_at` and
 `missing_since`, with `missing_count` beside `instance_count`, the shown value still the live ones'.
-The retention pass gains a `table_instance` lane: an ended row goes with its series once no sample,
-trend hour or block of them is left. Building the cap's test found the metric read of a 4,096-instance
-key took 58 s (the per-instance list was aggregated once per instance); it now takes 0.1 s.
+The retention pass gains a `table_instance` lane: an ended row goes with its series once the metric
+window has pruned their raw samples, its trend hours and blocks with them, since waiting on those
+tiers (two years, and for ever) would keep a churning table's rows without bound. Building the cap's
+test found the metric read of a 4,096-instance key took 58 s (the per-instance list was aggregated once per instance); it now takes 0.1 s.
 
 **Still ahead.** Holding an alarm on a missing instance and clearing it with the end's reason (#2888),
 and the console's instance table (#2889).
