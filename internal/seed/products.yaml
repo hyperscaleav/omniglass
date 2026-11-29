@@ -170,6 +170,13 @@ products:
     driver_id: ferrite-pdu-snmp
     kind: device
     component_type: power-device
+  # Gantry: rack network.
+  - id: gantry-poe-8
+    label: Gantry PoE 8
+    vendor_id: gantry
+    driver_id: gantry-poe-snmp
+    kind: device
+    component_type: network-device
   # Polaris: the audio rack.
   - id: polaris-dsp-16
     label: Polaris DSP 16

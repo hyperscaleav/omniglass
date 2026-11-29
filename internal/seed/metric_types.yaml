@@ -582,6 +582,18 @@ metric_types:
     precision: 2
     label: Current
     description: The total current a component reports drawing, in amperes.
+  - name: poe-power
+    data_type: float
+    unit: W
+    precision: 1
+    label: PoE Power
+    description: The total power a network switch reports delivering to its ports, in watts.
+  - name: poe-power-budget-ratio
+    data_type: float
+    unit: ratio
+    precision: 3
+    label: PoE Budget Used
+    description: The share of its power budget a network switch reports delivering to its ports, as a fraction (0 to 1); above 1 is over budget.
   # A PTZ camera's position and a codec's plugged-in peripherals (#897).
   - name: pan-angle
     data_type: float

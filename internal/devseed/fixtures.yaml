@@ -581,6 +581,11 @@ components:
   - key: power-b
     product: ferrite-pdu-4c
     location: boardroom-b
+  # Each half's rack PoE switch: the bar, camera and panels plug into it, and
+  # it answers SNMP with the neighbors it finds in its own room.
+  - key: switch-b
+    product: gantry-poe-8
+    location: boardroom-b
   - key: cp-b
     product: newtron-core-3
     location: boardroom-b
@@ -615,6 +620,9 @@ components:
   - key: power
     product: ferrite-pdu-4c
     label: Power Conditioner
+    location: boardroom-a
+  - key: switch-a
+    product: gantry-poe-8
     location: boardroom-a
   # The lab's generic-SNMP device (#1372): an unclassified box on the generic
   # device product, so snmp-generic keeps a simulated device now that every
@@ -1518,6 +1526,9 @@ slot_assignments:
     slot: power
     component: power
   - system: boardroom-a
+    slot: network-switch
+    component: switch-a
+  - system: boardroom-a
     slot: control-system
     component: cp-a
   - system: boardroom-a
@@ -1571,6 +1582,9 @@ slot_assignments:
   - system: boardroom-b
     slot: power
     component: power-b
+  - system: boardroom-b
+    slot: network-switch
+    component: switch-b
   - system: boardroom-b
     slot: control-system
     component: cp-b

@@ -364,6 +364,47 @@ drivers:
             walk: { columns: ["1.3.6.1.4.1.55560.2.1.2"] }
           emits:
             - { name: outlet-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2" } }
+  - id: gantry-poe-snmp
+    label: Gantry PoE SNMP
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The Gantry PoE 8 over v2c, a rack network switch: identity and the
+      # chassis' health. The chassis sits on the Gantry enterprise arc
+      # (1.3.6.1.4.1.55570): .1 the chassis (cpu in percent, temperature, fan,
+      # PoE milliwatts delivered, the budget used in thousandths), identity at
+      # .5. The switch also serves its port table, its LLDP neighbor table and
+      # its forwarding table; no poll reads them yet.
+      transport: snmp
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "161" }
+        - { name: community, kind: secret, secret_type: snmp-community, required: true }
+      polls:
+        - name: identity
+          schedule: { every: 5m }
+          request: { get: ["1.3.6.1.2.1.1.1.0", "1.3.6.1.4.1.55570.5.2.0", "1.3.6.1.4.1.55570.5.1.0"] }
+          emits:
+            - { name: model-number, extract: { oid: "1.3.6.1.2.1.1.1.0" } }
+            - { name: serial-number, extract: { oid: "1.3.6.1.4.1.55570.5.2.0" } }
+            - { name: firmware-version, extract: { oid: "1.3.6.1.4.1.55570.5.1.0" } }
+        - name: health
+          schedule: { every: 30s }
+          request:
+            get:
+              - "1.3.6.1.2.1.1.3.0"
+              - "1.3.6.1.4.1.55570.1.1.0"
+              - "1.3.6.1.4.1.55570.1.2.0"
+              - "1.3.6.1.4.1.55570.1.3.0"
+              - "1.3.6.1.4.1.55570.1.4.0"
+              - "1.3.6.1.4.1.55570.1.5.0"
+          emits:
+            - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
+            - { name: cpu-utilization, extract: { oid: "1.3.6.1.4.1.55570.1.1.0" }, transform: { scale: 0.01 } }
+            - { name: temperature, extract: { oid: "1.3.6.1.4.1.55570.1.2.0" } }
+            - { name: fan-speed, extract: { oid: "1.3.6.1.4.1.55570.1.3.0" } }
+            - { name: poe-power, extract: { oid: "1.3.6.1.4.1.55570.1.4.0" }, transform: { scale: 0.001 } }
+            - { name: poe-power-budget-ratio, extract: { oid: "1.3.6.1.4.1.55570.1.5.0" }, transform: { scale: 0.001 } }
   - id: ferrite-pdu-api
     label: Ferrite PDU API
     version: "1.0.0"

@@ -755,6 +755,7 @@ calendar is read only by the few readers that say so.
 | `RouteFollowsRoom`, `SignalOnInput` | a switcher routes the codec's feed in a call, the lectern while content is shared and the empty input between meetings, on the edge only, and reports the signal on the routed input | the switcher's `room_meeting` and `signal_follow` |
 | `ExtenderSignal` | an extender carries a signal while a meeting someone attends is held | the extender's `room_meeting` |
 | `BookingsAt`, `RoomBooking`, `SumBookings`, `FixedDay` | a room's booked count, state, now and next, and the day a service with no calendar keeps | the panel's, the scheduling service's and the booking service's readings |
+| `PortErrors` | a switch port's error counter only rises, and only while the port has a link | the PoE switch's `port_errors` |
 | `MicActivity`, `MicLevel`, `Gates`, `AmpSignalPresent`, `AmpTemperature`, `AmpOutputLevel`, `OutletCurrent` | microphones, mixer gates, amplifier signal and levels and a PDU outlet's load follow the people in the room | the Lyra, Polaris and Ferrite room behaviors |
 
 Each primitive has its own unit test. A primitive that reads the room also has a table test over the pinned room day of the calendar's own phase tests (a booked meeting, a

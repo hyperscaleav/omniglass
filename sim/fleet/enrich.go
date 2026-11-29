@@ -58,6 +58,10 @@ func generateSerial(hostID string) string {
 	return fmt.Sprintf("SN-%010X", h.Sum64()&0xFFFFFFFFFF)
 }
 
+// MAC is the address a component with the id reports of itself
+// (status.network.ipv4.mac), so a peer that learns it names the same one.
+func MAC(hostID string) string { return generateMAC(hostID) }
+
 // generateMAC produces a stable locally-administered unicast MAC from the
 // component's HostID. First octet 0x02 sets the locally-administered bit and
 // clears the multicast bit; the remaining five octets come from the hash.

@@ -94,7 +94,7 @@ func (e *Engine) SetSessionPublisher(pub SessionEventPublisher) {
 
 // roomKey groups components that share a room, so a component's defaults can
 // name a sibling in the same room via {room-component:<profile>} (e.g. a video
-// bar's paired touch panel). Mirrors the fleet compiler's seed-time
+// bar's paired touch panel), or its address as {room-component:mac:<profile>}. Mirrors the fleet compiler's seed-time
 // expansion so reset-to-defaults yields the same per-room identity.
 type roomKey struct{ site, building, room string }
 
@@ -112,6 +112,13 @@ func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
 		// the product it is ({room-component:newtron-panel-7}), so key that too.
 		if snap.Product != "" {
 			peers[snap.Product] = snap.Hostname
+		}
+		// The address the peer reports of itself, under the same names behind
+		// "mac:" ({room-component:mac:kestrel-vroom}), for a switch's forwarding table.
+		mac := fleet.MAC(snap.ComponentID)
+		peers["mac:"+snap.ProfileName] = mac
+		if snap.Product != "" {
+			peers["mac:"+snap.Product] = mac
 		}
 	}
 	return peersByRoom

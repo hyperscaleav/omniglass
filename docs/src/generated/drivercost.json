@@ -175,6 +175,7 @@
         "boreal-beam-snmp",
         "boreal-edge-snmp",
         "ferrite-pdu-snmp",
+        "gantry-poe-snmp",
         "lyra-arc-snmp",
         "lyra-hx-snmp",
         "meridian-mx-snmp",
@@ -267,6 +268,7 @@
         "boreal-beam-snmp",
         "boreal-edge-snmp",
         "ferrite-pdu-snmp",
+        "gantry-poe-snmp",
         "lyra-arc-snmp",
         "lyra-hx-snmp",
         "meridian-mx-snmp",
@@ -445,6 +447,17 @@
       ],
       "measured": false,
       "reason": "its polls changed since the sweep; not yet measured at its polls"
+    },
+    {
+      "driver": "gantry-poe-snmp",
+      "kind": "snmp",
+      "product": "gantry-poe-8",
+      "polls": [
+        "5m0s",
+        "30s"
+      ],
+      "measured": false,
+      "reason": "not yet measured"
     },
     {
       "driver": "kestrel-api",
