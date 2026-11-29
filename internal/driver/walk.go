@@ -209,7 +209,7 @@ func CompareOIDs(a, b string) int {
 }
 
 // interpretWalk reads an snmp walk poll's answer as two reads (#2853): the
-// get's scalars, when the get was read (Values set), and the walk's rows,
+// get's scalars, when the get was read (Values set) or there is none, and the walk's rows,
 // when the walk was read (Walked set). A read the fetch could not make is the
 // collector's fault, so here it lands nothing and says nothing. Each row is
 // one record of the column emits, named as a table's rows are (rowNames); a
@@ -219,7 +219,9 @@ func (fn *BakedFunction) interpretWalk(prefix string, p Payload, ts time.Time) (
 	w := fn.Request.Walk
 	var out []Emitted
 	var faults []error
-	if p.Values != nil {
+	if p.Values != nil || len(fn.Request.Get) == 0 {
+		// The scalar read: the get's answer, or, with no get, the emits
+		// that read no OID (a constant log line), once per walk.
 		e, rf := fn.interpretRecord(p, ts, 0, w.readsRow)
 		out = append(out, e...)
 		for _, ef := range rf.emits {

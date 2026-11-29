@@ -127,8 +127,11 @@ func (g *snmpGetter) dial(ctx context.Context, target, community string, timeout
 
 // errAuthorization is an agent's authorizationError (#821): it knows the
 // community and its access policy refuses it, a refusal retrying cannot fix,
-// where a wrong community is dropped silently and reads as a timeout.
-var errAuthorization = &TerminalError{Class: driver.ClassAuth, Reason: "the agent answered authorizationError for the community"}
+// where a wrong community is dropped silently and reads as a timeout. A new
+// error each time, since a TerminalError's holder may rewrite its reason.
+func errAuthorization() error {
+	return &TerminalError{Class: driver.ClassAuth, Reason: "the agent answered authorizationError for the community"}
+}
 
 func (g *snmpGetter) Get(ctx context.Context, target, community string, oids []string, timeout time.Duration) (map[string]string, error) {
 	if timeout <= 0 {
@@ -146,7 +149,7 @@ func (g *snmpGetter) Get(ctx context.Context, target, community string, oids []s
 		return nil, fmt.Errorf("collection: snmp get %s: %w", target, err)
 	}
 	if res.Error == gosnmp.AuthorizationError {
-		return nil, errAuthorization
+		return nil, errAuthorization()
 	}
 	out := make(map[string]string, len(res.Variables))
 	for _, v := range res.Variables {
@@ -223,7 +226,7 @@ func walkColumn(client *gosnmp.GoSNMP, count *snmpCount, col string, reps uint32
 		switch res.Error {
 		case gosnmp.NoError:
 		case gosnmp.AuthorizationError:
-			return false, errAuthorization
+			return false, errAuthorization()
 		default:
 			return false, fmt.Errorf("the agent answered %s", res.Error)
 		}

@@ -268,3 +268,22 @@ func must(e []driver.Emitted, faults []error) []driver.Emitted {
 	}
 	return e
 }
+
+// A walk with no get beside it reads its constant emits (a log line whose
+// message is a value) once per walk, as a poll with no request field to
+// read reads them: no get means no get to wait for (review of #2853).
+func TestAWalkWithNoGetStillLandsItsConstantEmits(t *testing.T) {
+	fn := walkFunction(false)
+	fn.Request.Get = nil
+	fn.Emits = append(fn.Emits[1:], driver.BakedEmit{Lane: driver.LaneLog, Message: &driver.Field{Value: "walked"}, Log: &driver.LogEmit{}})
+	emitted, faults := fn.Interpret(driver.Payload{Walked: ports(map[string][2]string{"1": {"a", "1"}})}, time.Now())
+	logs := 0
+	for _, e := range emitted {
+		if e.Lane == driver.LaneLog && e.Text == "walked" {
+			logs++
+		}
+	}
+	if len(faults) != 0 || logs != 1 {
+		t.Fatalf("logs %d faults %v, want the constant log once", logs, faults)
+	}
+}
