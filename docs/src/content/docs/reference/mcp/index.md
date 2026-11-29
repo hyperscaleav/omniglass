@@ -500,7 +500,7 @@ Records a command invocation, writes a caused event, and (for a settleable comma
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `command_type` | string | yes | The command_type to invoke |
-| `instance` | string | no | The series discriminator (e.g. an endpoint), when the target is instanced |
+| `instance` | string | no | Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here |
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `params` | any | no | The invocation params, stored on the command and the caused event |
 | `value` | any | no | The intended value for the target property (a settleable command) |

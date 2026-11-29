@@ -5091,12 +5091,21 @@
       "name": "power_outlet_param",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "instance_param",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "command_type_disruption_check",
       "expr": "CHECK (((quiet_seconds \u003e= 0) AND (hold_seconds \u003e= 0) AND (disruptive OR ((quiet_seconds = 0) AND (hold_seconds = 0))) AND ((NOT disruptive) OR (hold_seconds \u003e quiet_seconds))))"
+     },
+     {
+      "name": "command_type_instance_param_check",
+      "expr": "CHECK (((instance_param IS NULL) OR ((char_length(instance_param) \u003e= 1) AND (char_length(instance_param) \u003c= 64))))"
      },
      {
       "name": "command_type_namespace_check",

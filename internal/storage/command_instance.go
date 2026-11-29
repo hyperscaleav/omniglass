@@ -1,0 +1,91 @@
+package storage
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+)
+
+// ErrCommandInstanceNamedTwice refuses an issue that names an instance beside
+// the param its command type carries the instance in (ADR-2877 point 9): the
+// param is the one way to name it, so a second, disagreeing name is refused
+// rather than one of the two silently winning.
+var ErrCommandInstanceNamedTwice = errors.New("storage: the command type carries its instance in a param")
+
+// checkInstanceParam holds a command type's instance_param to its
+// params_schema (ADR-2877 point 9): the param it names must be one the schema
+// declares and requires, so every issue of the type names an instance, and
+// typed (if it is typed) a string or an integer, the shapes an instance name
+// takes. Empty declares nothing. A param name is a key, bounded like one.
+func checkInstanceParam(schema []byte, param string) error {
+	if param == "" {
+		return nil
+	}
+	if len(param) > 64 {
+		return fmt.Errorf("%w: instance_param is a param name of at most 64 characters", ErrCommandTypeInvalid)
+	}
+	var s struct {
+		Required   []string                   `json:"required"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if len(bytes.TrimSpace(schema)) > 0 {
+		if err := json.Unmarshal(schema, &s); err != nil {
+			return fmt.Errorf("%w: params_schema is not an object schema: %w", ErrCommandTypeInvalid, err)
+		}
+	}
+	prop, ok := s.Properties[param]
+	if !ok {
+		return fmt.Errorf("%w: instance_param %q is not a param of this command type (its params_schema declares no such property)", ErrCommandTypeInvalid, param)
+	}
+	if !slices.Contains(s.Required, param) {
+		return fmt.Errorf("%w: instance_param %q must be a required param, so every issue names its instance", ErrCommandTypeInvalid, param)
+	}
+	var typed struct {
+		Type json.RawMessage `json:"type"`
+	}
+	if err := json.Unmarshal(prop, &typed); err != nil {
+		return fmt.Errorf("%w: instance_param %q: its schema is not an object: %w", ErrCommandTypeInvalid, param, err)
+	}
+	if len(typed.Type) > 0 {
+		var name string
+		if json.Unmarshal(typed.Type, &name) != nil || (name != "string" && name != "integer") {
+			return fmt.Errorf("%w: instance_param %q must be a string or an integer, the shapes an instance name takes (got type %s)", ErrCommandTypeInvalid, param, typed.Type)
+		}
+	}
+	return nil
+}
+
+// instanceFromParams reads an issue's instance from the param its command
+// type declares (ADR-2877 point 9), as the series names it: a string as
+// itself, an integer as its digits (outlet 3 is instance "3", as a table
+// row's index names it). A value naming no instance is a params refusal.
+func instanceFromParams(params json.RawMessage, param string) (string, error) {
+	var fields map[string]json.RawMessage
+	if len(bytes.TrimSpace(params)) > 0 {
+		if err := json.Unmarshal(params, &fields); err != nil {
+			return "", fmt.Errorf("%w: params are not an object: %w", ErrCommandParamsInvalid, err)
+		}
+	}
+	raw, ok := fields[param]
+	if !ok {
+		return "", fmt.Errorf("%w: %q names the instance and is missing", ErrCommandParamsInvalid, param)
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if s == "" {
+			return "", fmt.Errorf("%w: %q names the instance and is empty", ErrCommandParamsInvalid, param)
+		}
+		return s, nil
+	}
+	var n json.Number
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&n) == nil {
+		if i, err := n.Int64(); err == nil {
+			return fmt.Sprintf("%d", i), nil
+		}
+	}
+	return "", fmt.Errorf("%w: %q names the instance and must be a string or an integer (got %s)", ErrCommandParamsInvalid, param, raw)
+}

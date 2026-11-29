@@ -1605,6 +1605,7 @@ func generatedCommands() []*cobra.Command {
 				var fDescription string
 				var fDisruptive bool
 				var fHoldSeconds int
+				var fInstanceParam string
 				var fLabel string
 				var fName string
 				var fParamsSchema string
@@ -1630,6 +1631,9 @@ func generatedCommands() []*cobra.Command {
 						}
 						if cmd.Flags().Changed("hold-seconds") {
 							body["hold_seconds"] = fHoldSeconds
+						}
+						if cmd.Flags().Changed("instance-param") {
+							body["instance_param"] = fInstanceParam
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
@@ -1661,6 +1665,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the command does")
 				cmd.Flags().BoolVar(&fDisruptive, "disruptive", false, "The command takes its device down (reboot): its delivery closes the gates of the hold set (the target and what it hosts) on the delivering outpost until each reads up again")
 				cmd.Flags().IntVar(&fHoldSeconds, "hold-seconds", 0, "A disruptive type's backstop in seconds, greater than quiet_seconds: an endpoint with no up reading by then reopens anyway, counted. Not the settle window. Only on a disruptive type")
+				cmd.Flags().StringVar(&fInstanceParam, "instance-param", "", "The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "The command type name (lowercase kebab)")
 				_ = cmd.MarkFlagRequired("name")
@@ -1730,6 +1735,7 @@ func generatedCommands() []*cobra.Command {
 				var fDescription string
 				var fDisruptive bool
 				var fHoldSeconds int
+				var fInstanceParam string
 				var fLabel string
 				var fParamsSchema string
 				var fPowerOutletParam string
@@ -1741,7 +1747,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a command type",
-					Long:    "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
+					Long:    "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
 					Example: "  omniglass command-type update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -1755,6 +1761,9 @@ func generatedCommands() []*cobra.Command {
 						}
 						if cmd.Flags().Changed("hold-seconds") {
 							body["hold_seconds"] = fHoldSeconds
+						}
+						if cmd.Flags().Changed("instance-param") {
+							body["instance_param"] = fInstanceParam
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
@@ -1786,6 +1795,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the command does")
 				cmd.Flags().BoolVar(&fDisruptive, "disruptive", false, "Whether the command takes its device down; checked with quiet_seconds and hold_seconds on the merged row")
 				cmd.Flags().IntVar(&fHoldSeconds, "hold-seconds", 0, "A disruptive type's backstop in seconds, greater than quiet_seconds; not the settle window")
+				cmd.Flags().StringVar(&fInstanceParam, "instance-param", "", "The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fParamsSchema, "params-schema", "", "A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it")
 				cmd.Flags().StringVar(&fPowerOutletParam, "power-outlet-param", "", "The param that carries a power command's outlet (empty clears it); only on a disruptive type, checked on the merged row")
@@ -2108,7 +2118,7 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().StringVar(&fCommandType, "command-type", "", "The command_type to invoke")
 					_ = cmd.MarkFlagRequired("command-type")
-					cmd.Flags().StringVar(&fInstance, "instance", "", "The series discriminator (e.g. an endpoint), when the target is instanced")
+					cmd.Flags().StringVar(&fInstance, "instance", "", "Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here")
 					cmd.Flags().StringVar(&fParams, "params", "", "The invocation params, stored on the command and the caused event")
 					cmd.Flags().StringVar(&fValue, "value", "", "The intended value for the target property (a settleable command)")
 					cmd.Flags().BoolVar(&qWait, "wait", false, "Block until the command settles, fails or times out, or until wait_timeout passes, and answer with where it stands then. Refused with a 429, before anything is issued, while too many commands are already being waited on")

@@ -98,6 +98,19 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 			return nil, fmt.Errorf("%w: %w", ErrCommandParamsInvalid, err)
 		}
 	}
+	// A type that acts on one instance names it in its declared param
+	// (ADR-2877 point 9), so the command, its caused event and its intended
+	// value land at that instance and settle on its observed series. The
+	// param is the one way to name it: an instance sent beside it is refused.
+	if ct.InstanceParam != "" {
+		if instance != "" {
+			return nil, fmt.Errorf("%w: %s names its instance in its %q param; send it there and leave instance empty (got %q)",
+				ErrCommandInstanceNamedTwice, commandType, ct.InstanceParam, instance)
+		}
+		if instance, err = instanceFromParams(params, ct.InstanceParam); err != nil {
+			return nil, err
+		}
+	}
 	opensIntended := (ct.TargetPropertyType != "" || ct.TargetMetricType != "") && len(value) > 0
 	// A metric target's intended value parses before anything is written, so a
 	// non-numeric value refuses loudly instead of half-recording the command.

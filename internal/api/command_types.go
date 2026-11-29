@@ -30,6 +30,7 @@ type commandTypeBody struct {
 	QuietSeconds        int             `json:"quiet_seconds" doc:"A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive"`
 	HoldSeconds         int             `json:"hold_seconds" doc:"A disruptive type's backstop: an endpoint with no up reading this long after delivery reopens anyway, counted as hold-expiry-count. Not the settle window. 0 on a type that is not disruptive"`
 	PowerOutletParam    string          `json:"power_outlet_param,omitempty" doc:"Marks a power command: the name of the param that carries the outlet. Its hold set is the components that outlet feeds (their power dependencies) and what they host, not the target itself. Only on a disruptive type"`
+	InstanceParam       string          `json:"instance_param,omitempty" doc:"The param that carries the instance the command acts on (a PDU's outlet): an issue records its intended value at that instance and settles on that instance's observed series, whichever endpoint observes it. A param params_schema declares and requires, typed a string or an integer"`
 	Official            bool            `json:"official"`
 }
 
@@ -39,7 +40,7 @@ func toCommandTypeBody(ct *storage.CommandType) commandTypeBody {
 		SettleWindowSeconds: ct.SettleWindowSeconds, TargetPropertyType: ct.TargetPropertyType,
 		TargetMetricType: ct.TargetMetricType, Official: ct.Official,
 		Disruptive: ct.Disruptive, QuietSeconds: ct.QuietSeconds, HoldSeconds: ct.HoldSeconds,
-		PowerOutletParam: ct.PowerOutletParam,
+		PowerOutletParam: ct.PowerOutletParam, InstanceParam: ct.InstanceParam,
 	}
 	if len(ct.ParamsSchema) > 0 {
 		b.ParamsSchema = json.RawMessage(ct.ParamsSchema)
@@ -72,6 +73,7 @@ type createCommandTypeInput struct {
 		QuietSeconds        int    `json:"quiet_seconds,omitempty" minimum:"0" doc:"A disruptive type's quiet period in seconds: no poll, probe or session dial runs against the held endpoints. Only on a disruptive type"`
 		HoldSeconds         int    `json:"hold_seconds,omitempty" minimum:"0" doc:"A disruptive type's backstop in seconds, greater than quiet_seconds: an endpoint with no up reading by then reopens anyway, counted. Not the settle window. Only on a disruptive type"`
 		PowerOutletParam    string `json:"power_outlet_param,omitempty" maxLength:"64" doc:"Marks a power command: the name of the param that carries the outlet, so its hold set is what that outlet feeds. Only on a disruptive type"`
+		InstanceParam       string `json:"instance_param,omitempty" maxLength:"64" doc:"The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer"`
 	}
 }
 
@@ -89,6 +91,7 @@ type updateCommandTypeInput struct {
 		QuietSeconds        *int     `json:"quiet_seconds,omitempty" minimum:"0" doc:"A disruptive type's quiet period in seconds"`
 		HoldSeconds         *int     `json:"hold_seconds,omitempty" minimum:"0" doc:"A disruptive type's backstop in seconds, greater than quiet_seconds; not the settle window"`
 		PowerOutletParam    *string  `json:"power_outlet_param,omitempty" maxLength:"64" doc:"The param that carries a power command's outlet (empty clears it); only on a disruptive type, checked on the merged row"`
+		InstanceParam       *string  `json:"instance_param,omitempty" maxLength:"64" doc:"The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row"`
 	}
 }
 
@@ -154,6 +157,7 @@ func registerCommandTypeRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 			QuietSeconds:        in.Body.QuietSeconds,
 			HoldSeconds:         in.Body.HoldSeconds,
 			PowerOutletParam:    in.Body.PowerOutletParam,
+			InstanceParam:       in.Body.InstanceParam,
 		})
 		if err != nil {
 			return nil, mapCommandTypeErr(err)
@@ -166,7 +170,7 @@ func registerCommandTypeRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		Method:      http.MethodPatch,
 		Path:        "/command-types/{name}",
 		Summary:     "Update a command type",
-		Description: "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
+		Description: "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
 	}, "command_type", "update"), func(ctx context.Context, in *updateCommandTypeInput) (*commandTypeOutput, error) {
 		schema, err := marshalValidation(in.Body.ParamsSchema)
 		if err != nil {
@@ -183,6 +187,7 @@ func registerCommandTypeRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 			QuietSeconds:        in.Body.QuietSeconds,
 			HoldSeconds:         in.Body.HoldSeconds,
 			PowerOutletParam:    in.Body.PowerOutletParam,
+			InstanceParam:       in.Body.InstanceParam,
 		}
 		write, err := resolveUpdateMask(in.Body.UpdateMask, storage.CommandTypePatchFields, patch.Populated())
 		if err != nil {

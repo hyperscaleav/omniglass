@@ -1783,6 +1783,8 @@ export type CommandTypeBody = {
   hold_seconds: number;
   /** The command type's uuid, the stable form of name */
   id: string;
+  /** The param that carries the instance the command acts on (a PDU's outlet): an issue records its intended value at that instance and settles on that instance's observed series, whichever endpoint observes it. A param params_schema declares and requires, typed a string or an integer */
+  instance_param?: string;
   label?: string;
   name: string;
   official: boolean;
@@ -2331,6 +2333,11 @@ export type CreateCommandTypeInputBody = {
      * @minimum 0
      */
   hold_seconds?: number;
+  /**
+     * The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer
+     * @maxLength 64
+     */
+  instance_param?: string;
   /** A human label */
   label?: string;
   /**
@@ -4778,7 +4785,7 @@ export type IssueCommandInputBody = {
      * @minLength 1
      */
   command_type: string;
-  /** The series discriminator (e.g. an endpoint), when the target is instanced */
+  /** Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here */
   instance?: string;
   /** The invocation params, stored on the command and the caused event */
   params?: unknown;
@@ -9267,6 +9274,11 @@ export type UpdateCommandTypeInputBody = {
      * @minimum 0
      */
   hold_seconds?: number;
+  /**
+     * The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row
+     * @maxLength 64
+     */
+  instance_param?: string;
   /** A human label */
   label?: string;
   /** A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it */
@@ -13187,7 +13199,7 @@ export const getUpdateCommandTypeUrl = (name: string,) => {
 }
 
 /**
- * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
+ * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
  * @summary Update a command type
  */
 export const updateCommandType = async (name: string,
