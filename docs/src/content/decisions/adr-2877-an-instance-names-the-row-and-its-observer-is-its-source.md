@@ -223,7 +223,8 @@ point 9's declared instance param with its settlement on the named instance from
       `set-outlet` (`outlet` its instance param, `state` its value param, target `outlet-state`, a
       90 s window, holding on `off` and never on `on`), by a one-time migration (`20261129164424`)
       rewriting every issued command of either to it with the state it switched to, audited, then
-      deleting the two types; no reconcile-and-delete carve-out. Ruled but not built, pending a
+      deleting the two types, except where an operator's own driver still binds one, which keeps it
+      and its commands; no reconcile-and-delete carve-out. Ruled but not built, pending a
       decision this record does not make: the `reboot` state (`value_map` to an intended `on`
       through an `off`) and `settle_after_seconds`, whose rule that an observation before the delay
       never counts meets the property lane's transition-only storage: a reading inside the delay is

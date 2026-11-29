@@ -47,7 +47,9 @@ func TestCheckDisruptiveWhen(t *testing.T) {
 
 // disruptsWith is whether one issue's params meet its type's condition: its
 // param's value is one of the condition's, compared as JSON values (2 and 2.0
-// are one number). No condition always disrupts.
+// are one number). No condition always disrupts, and so do params that do not
+// parse or lack the param: only a present value outside the list skips the
+// hold, since a hold not taken cuts power to what nothing protects.
 func TestDisruptsWith(t *testing.T) {
 	t.Parallel()
 	when := json.RawMessage(`{"param": "state", "in": ["off", "reboot"]}`)
@@ -59,7 +61,9 @@ func TestDisruptsWith(t *testing.T) {
 		{string(when), `{"outlet": 2, "state": "off"}`, true},
 		{string(when), `{"outlet": 2, "state": "reboot"}`, true},
 		{string(when), `{"outlet": 2, "state": "on"}`, false},
-		{string(when), `{"outlet": 2}`, false},
+		{string(when), `{"outlet": 2}`, true},
+		{string(when), `not json`, true},
+		{string(when), ``, true},
 		{`{"param": "level", "in": [2]}`, `{"level": 2.0}`, true},
 		{`{"param": "level", "in": [2]}`, `{"level": "2"}`, false},
 	} {

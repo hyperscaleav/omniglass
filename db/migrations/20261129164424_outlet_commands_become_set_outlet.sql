@@ -7,24 +7,27 @@
 --
 -- set-outlet is written here, as the boot seed ships it, where the old types
 -- exist and it does not yet (the seed runs after the migrations and is
--- authoritative on it from then on). Every command of a shipped (og)
--- outlet-off or outlet-on is rewritten in place to set-outlet, its params
+-- authoritative on it from then on). A type an operator's own driver still
+-- binds is kept whole, its commands untouched, since that driver still
+-- carries them; every command of any other shipped (og) outlet-off or
+-- outlet-on is rewritten in place to set-outlet, its params
 -- gaining the state it switched to (off or on), its id, status, timeline,
 -- instance and caused event kept, each rewrite audited as the platform. The
 -- old commands opened no intended value (they were fire-and-forget), so there
--- is no series to move. Then each old type is deleted where nothing still
--- references it: a command of it this backfill did not carry, or an
--- operator's own driver binding it (the shipped ferrite-pdu-api the boot seed
--- rebinds to set-outlet), which keeps the type, never forced.
+-- is no series to move. Then each old type this carried is deleted (the
+-- shipped ferrite-pdu-api the boot seed rebinds to set-outlet).
 --
--- Forward-only and idempotent: once it has run no command names an og
--- outlet-off or outlet-on, so a re-run rewrites nothing, and a database that
+-- Forward-only and idempotent: once it has run no og outlet-off or
+-- outlet-on remains but one an operator's driver binds, which a re-run keeps
+-- again, so a re-run rewrites nothing, and a database that
 -- never held them (a fresh one) gains nothing, not even set-outlet.
 
 CREATE TEMPORARY TABLE og_outlet_command ON COMMIT DROP AS
   SELECT t.id, t.name, CASE t.name WHEN 'outlet-off' THEN 'off' ELSE 'on' END AS state
   FROM public.command_type t
-  WHERE t.namespace = 'og' AND t.name IN ('outlet-off', 'outlet-on');
+  WHERE t.namespace = 'og' AND t.name IN ('outlet-off', 'outlet-on')
+    AND NOT EXISTS (SELECT 1 FROM public.driver d WHERE NOT d.official
+      AND jsonb_path_exists(d.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', t.name)));
 
 INSERT INTO public.command_type (namespace, name, label, description, params_schema, settle_window_seconds,
     target_property_type_id, official, disruptive, quiet_seconds, hold_seconds, power_outlet_param,
@@ -52,9 +55,7 @@ FROM moved m;
 
 DELETE FROM public.command_type t
 WHERE t.id IN (SELECT id FROM og_outlet_command)
-  AND NOT EXISTS (SELECT 1 FROM public.command c WHERE c.command_type_id = t.id)
-  AND NOT EXISTS (SELECT 1 FROM public.driver d WHERE NOT d.official
-    AND jsonb_path_exists(d.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', t.name)));
+  AND NOT EXISTS (SELECT 1 FROM public.command c WHERE c.command_type_id = t.id);
 
 -- migrate:down
 -- Forward-only: the rewrite keeps its record in the audit log, not in a form

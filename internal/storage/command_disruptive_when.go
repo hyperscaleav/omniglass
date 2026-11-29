@@ -91,17 +91,20 @@ func disruptsWith(raw json.RawMessage, params []byte) bool {
 	if w == nil {
 		return true
 	}
+	// Only a present value outside the list skips the hold: params that do
+	// not parse or lack the param hold, since a hold not taken cuts power to
+	// what nothing protects (the issue door refuses such params anyway).
 	var m map[string]json.RawMessage
 	if json.Unmarshal(params, &m) != nil {
-		return false
+		return true
 	}
 	got, ok := m[w.Param]
 	if !ok {
-		return false
+		return true
 	}
 	var have any
 	if json.Unmarshal(got, &have) != nil {
-		return false
+		return true
 	}
 	for _, v := range w.In {
 		var want any

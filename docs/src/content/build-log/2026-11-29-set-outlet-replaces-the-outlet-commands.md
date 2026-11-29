@@ -21,7 +21,8 @@ settles when its snmp walk reads the outlet in that state; `off` holds what the 
 `on` holds nothing, and on an outlet the walk no longer finds it times out naming it. A one-time
 migration (`20261129164424`) rewrote every issued `outlet-off` and `outlet-on` to `set-outlet` with
 the state it switched to, keeping its id and history and auditing the rewrite, then deleted the two
-types; the boot seed no longer ships them.
+types, except where an operator's own driver still binds one, which keeps it and its commands; the
+boot seed no longer ships them.
 
 **Still ahead.** The `reboot` state and a settle delay wait on a decision: a property is stored only
 when it changes, so a delay that discards readings inside it leaves nothing after it to settle on.

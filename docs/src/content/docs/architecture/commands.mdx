@@ -41,7 +41,8 @@ carries what the abstract signal does not:
   (`disruptive_when`, below); it requires `outlet` as an integer from 1 to 4 and a state of on or
   off. **BREAKING (#2891):** it replaced `outlet-off` and `outlet-on`, which are no longer shipped; a
   one-time migration rewrote every command an install issued of either to `set-outlet` with the
-  state it switched to, its history kept and the rewrite audited, then deleted the two types.
+  state it switched to, its history kept and the rewrite audited, then deleted the two types,
+  except where an operator's own driver still binds one, which keeps it and its commands.
 - **`instance_param`**: names the param that carries the
   [instance](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)
   a command acts on, for a command that sets one value of many on its component (a PDU's outlet)

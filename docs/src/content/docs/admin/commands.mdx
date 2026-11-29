@@ -93,7 +93,8 @@ visible to every reader; the write gates decide who may change it.
   (`{"outlet": N, "state": "on" | "off"}`), which intends the state at `outlet-state[N]`, settles on
   the PDU's walk of it, and holds what the outlet feeds only when it switches it off. A one-time
   migration rewrote every command issued of either to `set-outlet` with the state it switched to,
-  keeping its history and auditing the rewrite, and deleted the two types; a script issuing them
+  keeping its history and auditing the rewrite, and deleted the two types, except where an
+  operator's own driver still binds one, which keeps it and its commands; a script issuing them
   issues `set-outlet` instead.
 - A disruptive command type can hold only for some of its issues (#2891, through the API): its
   **hold condition** (`disruptive_when`, `{"param": <name>, "in": [<values>]}`) names a param the

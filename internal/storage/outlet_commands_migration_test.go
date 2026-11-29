@@ -70,8 +70,15 @@ func TestOutletCommandsBecomeSetOutlet(t *testing.T) {
 		}
 		return id
 	}
+	// An operator's own driver binds outlet-on: that type stays, and so do
+	// its commands, one still pending, which still delivers through it.
+	mustExec(t, conn, `insert into driver (name, label, version, spec) values ('my-pdu', 'My PDU', '1.0.0',
+		'{"version": 1, "transport": "http", "inputs": [{"name": "host", "kind": "string", "required": true},
+			{"name": "port", "kind": "number", "default": "80"}],
+			"commands": [{"command_type": "outlet-on", "request": {"method": "POST", "path": "/on", "body": {"outlet": "${arg.outlet}"}}}]}')`)
 	offID := issued("outlet-off", `{"outlet": 2}`, "2", "settled")
 	onID := issued("outlet-on", `{"outlet": 3}`, "3", "settled")
+	pendingOn := issued("outlet-on", `{"outlet": 4}`, "4", "issued")
 	oldOff := issued("outlet-off", `{"outlet": 1}`, "", "failed") // before #2890 named its instance
 
 	if err := migrate.Run(dsn); err != nil {
@@ -82,18 +89,19 @@ func TestOutletCommandsBecomeSetOutlet(t *testing.T) {
 		from command c join command_type t on t.id = c.command_type_id`
 	if got, want := sortedCopy(snapshotRows(t, conn, rows, true)), sortedCopy([]string{
 		itoa(offID) + ` set-outlet {"state": "off", "outlet": 2} @2 settled`,
-		itoa(onID) + ` set-outlet {"state": "on", "outlet": 3} @3 settled`,
+		itoa(onID) + ` outlet-on {"outlet": 3} @3 settled`,
+		itoa(pendingOn) + ` outlet-on {"outlet": 4} @4 issued`,
 		itoa(oldOff) + ` set-outlet {"state": "off", "outlet": 1} @ failed`,
 	}); !slices.Equal(got, want) {
 		t.Errorf("commands after the backfill:\n got %v\nwant %v", got, want)
 	}
-	if got := snapshotRows(t, conn, `select name from command_type where name in ('outlet-off', 'outlet-on')`, true); len(got) != 0 {
-		t.Errorf("the retired types after the backfill: %v, want none", got)
+	if got := snapshotRows(t, conn, `select name from command_type where name in ('outlet-off', 'outlet-on')`, true); !slices.Equal(got, []string{"outlet-on"}) {
+		t.Errorf("the retired types after the backfill: %v, want outlet-on alone, which an operator's driver binds", got)
 	}
 	var audits int
 	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'command' and verb = 'update' and actor_user_id is null
-		and old->>'command_type' in ('outlet-off', 'outlet-on') and new->>'command_type' = 'set-outlet'`).Scan(&audits); err != nil || audits != 3 {
-		t.Errorf("audit rows for the rewritten commands: %d (%v), want 3", audits, err)
+		and old->>'command_type' in ('outlet-off', 'outlet-on') and new->>'command_type' = 'set-outlet'`).Scan(&audits); err != nil || audits != 2 {
+		t.Errorf("audit rows for the rewritten commands: %d (%v), want 2", audits, err)
 	}
 	// The boot seed takes the backfill's set-outlet as its own, and a command
 	// reads back whole through the gateway.
@@ -103,6 +111,19 @@ func TestOutletCommandsBecomeSetOutlet(t *testing.T) {
 	rec, err := gw.GetComponentCommand(ctx, comp.ID, offID)
 	if err != nil || rec.CommandType != "set-outlet" || rec.Status != "settled" {
 		t.Fatalf("the rewritten outlet-off read back = %+v (%v), want a settled set-outlet", rec, err)
+	}
+
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	drv, outpost, name := "my-pdu", "edge", "power-1"
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &name, Outpost: &outpost,
+		Inputs: map[string]string{"host": "10.0.0.9"}}, all); err != nil {
+		t.Fatalf("attach the operator's driver: %v", err)
+	}
+	pending, err := gw.PendingOutpostCommands(ctx, "edge")
+	if err != nil || len(pending) != 1 || pending[0].ID != pendingOn || pending[0].CommandType != "outlet-on" {
+		t.Fatalf("pending deliveries = %+v (%v), want the kept outlet-on, through the operator's driver", pending, err)
 	}
 
 	state := `select 'c' || c.id || c.command_type_id || c.params::text from command c

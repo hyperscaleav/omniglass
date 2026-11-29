@@ -328,3 +328,43 @@ func TestAFixedValueCommandTypeIntendsItsValue(t *testing.T) {
 		t.Fatalf("after the lamp reads off: settlement %v (%v), want settled", v, err)
 	}
 }
+
+// A property type a command type's value source is held to cannot move out
+// from under it (#2891): narrowing the target's validation so the value param
+// or the fixed value no longer fits is refused, naming the command type.
+func TestATargetsValidationCannotLeaveItsCommandTypesBehind(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreatePropertyType(ctx, "", storage.PropertyTypeSpec{Name: "relay-state", DataType: "string",
+		Validation: []byte(`{"enum": ["on", "off"]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{
+		Name: "relay-set", ParamsSchema: []byte(relayStateSchema), InstanceParam: "relay", ValueParam: "state",
+		TargetPropertyType: "relay-state", SettleWindowSeconds: 30,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "relay-off", TargetPropertyType: "relay-state",
+		IntendedValue: json.RawMessage(`"off"`), SettleWindowSeconds: 30}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = gw.UpdatePropertyType(ctx, "", "relay-state", storage.PropertyTypePatch{Validation: []byte(`{"enum": ["on"]}`)})
+	if !errors.Is(err, storage.ErrPropertyTypeInvalid) || !strings.Contains(err.Error(), "relay-") {
+		t.Fatalf("narrowing the target under its command types: err = %v, want refused naming a command type", err)
+	}
+	if got, err := gw.GetPropertyType(ctx, "relay-state"); err != nil || !strings.Contains(string(got.Validation), "off") {
+		t.Fatalf("after the refused patch: %+v (%v), want its validation unchanged", got, err)
+	}
+	if _, err := gw.UpdatePropertyType(ctx, "", "relay-state", storage.PropertyTypePatch{Validation: []byte(`{"enum": ["on", "off", "fault"]}`)}); err != nil {
+		t.Fatalf("widening the target: %v", err)
+	}
+}

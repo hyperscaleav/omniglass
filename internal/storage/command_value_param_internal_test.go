@@ -47,6 +47,8 @@ func TestCheckValueParam(t *testing.T) {
 		{"an untyped param on an unvalidated target", state(`{}`), "state", text, `value_param "state" must be typed string`},
 		{"a string on a metric", state(`{"type": "string"}`), "state", level, `value_param "state" must be typed number or integer`},
 		{"an enum of text on a metric", state(`{"enum": ["high"]}`), "state", level, `value_param "state" may carry "high", which the target refuses`},
+		{"a number on an integer metric", state(`{"type": "number"}`), "state", valueTarget{Lane: "metric", DataType: "int"}, `value_param "state" must be typed integer`},
+		{"an integer on an integer metric", state(`{"type": "integer"}`), "state", valueTarget{Lane: "metric", DataType: "int"}, ""},
 		{"an overlong name", state(`{"type": "string"}`), strings.Repeat("x", 65), onOff, "at most 64 characters"},
 	} {
 		err := checkValueParam([]byte(tc.schema), tc.param, "outlet", tc.target)

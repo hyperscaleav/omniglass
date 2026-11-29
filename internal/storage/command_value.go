@@ -44,9 +44,12 @@ func (t valueTarget) accepts(raw json.RawMessage) bool {
 
 // jsonTypes is the JSON Schema type a param must declare to carry a value of
 // the target's data type, where the target has no validation to enumerate
-// against; nil for a json property, which takes any value.
+// against; nil for a json property, which takes any value. An int metric
+// stores whole numbers, so only an integer param fits it.
 func (t valueTarget) jsonTypes() []string {
 	switch {
+	case t.Lane == "metric" && t.DataType == "int":
+		return []string{"integer"}
 	case t.Lane == "metric":
 		return []string{"number", "integer"}
 	case t.DataType == "string":
@@ -178,9 +181,19 @@ func loadValueTarget(ctx context.Context, q querier, propID, metricID *string) (
 }
 
 // checkStoredCommandValue checks the value source and the hold condition of
-// the command type named name as it stands in this transaction: the merged row a patch wrote, read
-// FOR UPDATE so a concurrent patch of another half is checked against it.
+// the command type named name as it stands in this transaction: the merged
+// row a patch wrote, read FOR UPDATE so a concurrent patch of another half is
+// checked against it.
 func checkStoredCommandValue(ctx context.Context, q querier, name string) error {
+	var id string
+	if err := q.QueryRow(ctx, `select id::text from command_type_in_effect() command_type where name = $1`, name).Scan(&id); err != nil {
+		return fmt.Errorf("storage: load command type %q: %w", name, err)
+	}
+	return checkCommandTypeRow(ctx, q, id)
+}
+
+// checkCommandTypeRow is checkStoredCommandValue on the row id, locked.
+func checkCommandTypeRow(ctx context.Context, q querier, id string) error {
 	var schema []byte
 	var valueParam, instanceParam string
 	var intended, when json.RawMessage
@@ -188,14 +201,42 @@ func checkStoredCommandValue(ctx context.Context, q querier, name string) error 
 	var propID, metricID *string
 	if err := q.QueryRow(ctx, `select params_schema, coalesce(value_param, ''), coalesce(instance_param, ''), intended_value,
 			target_property_type_id::text, target_metric_type_id::text, disruptive, disruptive_when
-		from command_type where id = (select id from command_type_in_effect() command_type where name = $1) for update`, name).
+		from command_type where id = $1::uuid for update`, id).
 		Scan(&schema, &valueParam, &instanceParam, &intended, &propID, &metricID, &disruptive, &when); err != nil {
-		return fmt.Errorf("storage: load command type %q: %w", name, err)
+		return fmt.Errorf("storage: load command type %s: %w", id, err)
 	}
 	if err := checkDisruptiveWhen(schema, disruptive, when); err != nil {
 		return err
 	}
 	return checkCommandValue(ctx, q, schema, valueParam, instanceParam, intended, propID, metricID)
+}
+
+// recheckCommandTypesTargeting holds every command type whose value source
+// targets the property type id to its new schema (#2891): a property type
+// patch that leaves one behind is refused, naming it.
+func recheckCommandTypesTargeting(ctx context.Context, q querier, propertyTypeID string) error {
+	rows, err := q.Query(ctx, `select id::text, name from command_type where target_property_type_id = $1::uuid
+		and (value_param is not null or intended_value is not null) order by name`, propertyTypeID)
+	if err != nil {
+		return fmt.Errorf("storage: command types targeting %s: %w", propertyTypeID, err)
+	}
+	type row struct{ id, name string }
+	var targeting []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.name); err != nil {
+			rows.Close()
+			return err
+		}
+		targeting = append(targeting, r)
+	}
+	rows.Close()
+	for _, r := range targeting {
+		if err := checkCommandTypeRow(ctx, q, r.id); err != nil {
+			return fmt.Errorf("%w: command type %q targets it and would no longer fit: %w", ErrPropertyTypeInvalid, r.name, err)
+		}
+	}
+	return nil
 }
 
 // valueFromParams reads an issue's intended value from the param its command
