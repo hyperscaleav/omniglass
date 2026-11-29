@@ -70,7 +70,7 @@ type RunSample struct {
 	Lane     string            `json:"lane,omitempty" doc:"event or log for an event or a log line; absent for a metric or a property"`
 	Value    *float64          `json:"value,omitempty" doc:"A metric's number"`
 	Text     string            `json:"text,omitempty" doc:"A property's value, or an event's or log line's message"`
-	Labels   map[string]string `json:"labels,omitempty" doc:"The sample's labels, its instance among them"`
+	Labels   map[string]string `json:"labels,omitempty" doc:"The sample's labels"`
 	TS       time.Time         `json:"ts" doc:"When the sample was taken"`
 	// Identity is the record's identity a driver function read (#1386).
 	Identity *RunIdentity `json:"identity,omitempty" doc:"The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names"`

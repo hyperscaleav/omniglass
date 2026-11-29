@@ -11954,7 +11954,7 @@ components:
         labels:
           additionalProperties:
             type: string
-          description: The sample's labels, its instance among them
+          description: The sample's labels
           type: object
         lane:
           description: event or log for an event or a log line; absent for a metric or a property

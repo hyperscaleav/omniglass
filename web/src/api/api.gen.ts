@@ -7460,7 +7460,7 @@ export type RunIdentity = {
 };
 
 /**
- * The sample's labels, its instance among them
+ * The sample's labels
  */
 export type RunSampleLabels = {[key: string]: string};
 
@@ -7469,7 +7469,7 @@ export type RunSample = {
   identity?: RunIdentity;
   /** Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value */
   instance?: string;
-  /** The sample's labels, its instance among them */
+  /** The sample's labels */
   labels?: RunSampleLabels;
   /** event or log for an event or a log line; absent for a metric or a property */
   lane?: string;

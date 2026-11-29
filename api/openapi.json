@@ -16040,7 +16040,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "The sample's labels, its instance among them",
+            "description": "The sample's labels",
             "type": "object"
           },
           "lane": {

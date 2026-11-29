@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import type { RunSample } from "../api/api.gen";
 import { can, type Me } from "./auth";
 import type { Driver } from "./drivers";
 import type { MetricRow } from "./metric_types";
@@ -7,14 +8,9 @@ import type { MetricRow } from "./metric_types";
 // the outpost that holds it (POST /endpoints/{endpoint}/polls/{poll}:run) and
 // read what came back. Pure helpers below keep the component a drawing of them.
 
-export type PollSample = {
-  name: string;
-  lane?: string;
-  value?: number;
-  text?: string;
-  labels?: Record<string, string>;
-  ts: string;
-};
+// A sample as the run wire carries it, the generated shape (its instance a
+// table row's, #2889).
+export type PollSample = RunSample;
 
 export type PollRun = {
   endpoint: string;
