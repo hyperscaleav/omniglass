@@ -22,10 +22,11 @@ export async function componentInstances(component: string, key?: string): Promi
   return (res.data?.keys ?? []) as ComponentKeyInstances[];
 }
 
-// endInstance ends an instance of the component now (the audited :end), rather
-// than at its table's expiry.
-export async function endInstance(component: string, instance: string): Promise<void> {
-  const res = await api.POST("/components/{name}/instances/{instance}:end", { params: { path: { name: component, instance } } });
+// removeInstance takes an instance out of the component's tables now, rather
+// than at its table's expiry: the soft DELETE (the alarm clear's precedent),
+// its row ended by an operator, its history kept, back live if a read sees it.
+export async function removeInstance(component: string, instance: string): Promise<void> {
+  const res = await api.DELETE("/components/{name}/instances/{instance}", { params: { path: { name: component, instance } } });
   if (res.error) throw res.error;
 }
 

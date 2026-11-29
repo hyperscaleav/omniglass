@@ -127,39 +127,40 @@ func (f *tableFixture) read(t *testing.T, rows map[string]float64, order ...stri
 	}
 }
 
+// endPath is an instance of a component as its soft delete addresses it
+// (DELETE, the alarm clear's precedent): the row leaves its tables, its
+// lifecycle ended with the reason operator, its history kept.
 func (f *tableFixture) endPath(component, instance string) string {
-	return "/components/" + component + "/instances/" + url.PathEscape(instance) + ":end"
+	return "/components/" + component + "/instances/" + url.PathEscape(instance)
 }
 
-type endedInstanceWire struct {
-	Component      string    `json:"component"`
-	Instance       string    `json:"instance"`
-	Presence       string    `json:"presence"`
-	EndedAt        time.Time `json:"ended_at"`
-	EndReason      string    `json:"end_reason"`
-	LastObservedAt time.Time `json:"last_observed_at"`
-}
-
-func TestAnOperatorEndsAnInstanceEarlyAudited(t *testing.T) {
+func TestAnOperatorDeletesAnInstanceSoftlyAudited(t *testing.T) {
 	t.Parallel()
 	f := newTableFixture(t)
 	f.read(t, map[string]float64{"ge-0/0/1": 1200, "ge-0/0/2": 1400}, "ge-0/0/1", "ge-0/0/2")
 	f.read(t, map[string]float64{"ge-0/0/1": 1210}, "ge-0/0/1")
 
 	// A viewer reads the component and holds no update: refused at the gate.
-	f.c.do(f.viewer, http.MethodPost, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusForbidden)
+	f.c.do(f.viewer, http.MethodDelete, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusForbidden)
 	// An operator of another component cannot see this one: not disclosed.
-	f.c.do(f.elsewhere, http.MethodPost, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusNotFound)
+	f.c.do(f.elsewhere, http.MethodDelete, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusNotFound)
 	// An instance the component never had is not found.
-	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "ge-0/0/9"), nil, http.StatusNotFound)
+	f.c.do(f.operator, http.MethodDelete, f.endPath(f.comp, "ge-0/0/9"), nil, http.StatusNotFound)
 
-	var ended endedInstanceWire
-	raw := f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusOK)
-	if err := json.Unmarshal(raw, &ended); err != nil {
-		t.Fatalf("decode end: %v", err)
+	f.c.do(f.operator, http.MethodDelete, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusNoContent)
+	var endedAt *time.Time
+	var reason *string
+	if err := f.conn.QueryRow(f.ctx, `select ended_at, end_reason from table_instance where instance = 'ge-0/0/2'`).Scan(&endedAt, &reason); err != nil ||
+		endedAt == nil || reason == nil || *reason != "operator" {
+		t.Fatalf("the removed instance: ended_at %v reason %v (%v), want ended by an operator", endedAt, reason, err)
 	}
-	if ended.Instance != "ge-0/0/2" || ended.Presence != "ended" || ended.EndReason != "operator" || ended.EndedAt.IsZero() {
-		t.Fatalf("the ended instance: %+v (%s)", ended, raw)
+	// The read leaves it out.
+	if k := f.instances(t, f.viewer, "")["fan-speed"]; fmt.Sprint(instanceNames(k)) != "[ge-0/0/1:live]" {
+		t.Fatalf("after the delete: %v, want ge-0/0/2 gone", instanceNames(k))
+	}
+	// The custom method it replaced is no route.
+	if st := f.c.status(f.operator, http.MethodPost, "/components/"+f.comp+"/instances/"+url.PathEscape("ge-0/0/2")+":end"); st != http.StatusNotFound && st != http.StatusMethodNotAllowed {
+		t.Fatalf("POST :end = %d, want no such route (404 or 405)", st)
 	}
 
 	var n int
@@ -175,15 +176,15 @@ func TestAnOperatorEndsAnInstanceEarlyAudited(t *testing.T) {
 		t.Fatalf("the audit images: old %s new %s", old, nw)
 	}
 
-	// Ending it again changes nothing and writes no second audit row.
-	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusOK)
+	// Deleting it again changes nothing and writes no second audit row.
+	f.c.do(f.operator, http.MethodDelete, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusNoContent)
 	if err := f.conn.QueryRow(f.ctx, `select count(*) from audit_log where verb = 'end_instance' and resource_id = $1`, f.compID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("a second end: %d audit rows (%v), want still one", n, err)
 	}
 
-	// An operator may end a live instance too; the next read that sees it
-	// makes it live again.
-	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "ge-0/0/1"), nil, http.StatusOK)
+	// An operator may delete a live instance too; the next read that sees
+	// it brings it back live.
+	f.c.do(f.operator, http.MethodDelete, f.endPath(f.comp, "ge-0/0/1"), nil, http.StatusNoContent)
 	f.read(t, map[string]float64{"ge-0/0/1": 1220}, "ge-0/0/1")
 	var ending *time.Time
 	if err := f.conn.QueryRow(f.ctx, `select ended_at from table_instance where instance = 'ge-0/0/1'`).Scan(&ending); err != nil || ending != nil {
@@ -231,7 +232,7 @@ func TestTheMetricReadNamesEachInstancesPresence(t *testing.T) {
 	f := newTableFixture(t)
 	f.read(t, map[string]float64{"p1": 1200, "p2": 1400, "p3": 900}, "p1", "p2", "p3")
 	f.read(t, map[string]float64{"p1": 1210}, "p1")
-	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "p3"), nil, http.StatusOK)
+	f.c.do(f.operator, http.MethodDelete, f.endPath(f.comp, "p3"), nil, http.StatusNoContent)
 
 	m := f.metric(t, f.viewer, "fan-speed")
 	if m.InstanceCount != 1 || m.MissingCount != 1 || m.Instance != "p1" || string(m.Value) != "1210" {
@@ -321,7 +322,7 @@ func TestAnOperatorsEndClearsTheHeldAlarmOnTheInstance(t *testing.T) {
 		t.Fatalf("ge-0/0/2 missing: want its alarm open and annotated, got %+v", held)
 	}
 
-	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusOK)
+	f.c.do(f.operator, http.MethodDelete, f.endPath(f.comp, "ge-0/0/2"), nil, http.StatusNoContent)
 	cleared := f.alarmOn(t, f.viewer, "ge-0/0/2")
 	if cleared.ID != held.ID || cleared.Active || cleared.InstanceMissingSince != nil {
 		t.Fatalf("ge-0/0/2 ended: want the held alarm cleared, got %+v", cleared)
@@ -350,4 +351,20 @@ func TestAnOperatorsEndClearsTheHeldAlarmOnTheInstance(t *testing.T) {
 func rulesGT(v float64) rules.Criteria {
 	b, _ := json.Marshal(v)
 	return rules.Criteria{Op: "gt", Value: b}
+}
+
+// status is the status a request as tok answers, whatever it is.
+func (c *apiClient) status(tok, method, path string) int {
+	c.t.Helper()
+	req, err := http.NewRequestWithContext(c.ctx, method, c.base+"/api/v1"+path, nil)
+	if err != nil {
+		c.t.Fatalf("request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatalf("do %s %s: %v", method, path, err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
 }

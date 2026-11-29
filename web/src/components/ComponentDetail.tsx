@@ -29,7 +29,7 @@ import { CalcRuleLink } from "./RuleLink";
 import AlarmOnThis from "./AlarmOnThis";
 import InstanceTable from "./InstanceTable";
 import KeyedFor from "./KeyedFor";
-import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, endInstance, instanceTableKeys, sparkLimit, sparkLines, tableKeys } from "../lib/component_instances";
+import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys, sparkLimit, sparkLines, tableKeys } from "../lib/component_instances";
 import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -217,10 +217,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     return out;
   });
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
-  // An operator's end (the audited :end): the instance leaves the table, and
+  // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
   const endRow = async (instance: string) => {
-    await endInstance(id(), instance);
+    await removeInstance(id(), instance);
     await Promise.all([
       qc.invalidateQueries({ queryKey: [...COMPONENT_INSTANCES_PREFIX] }),
       qc.invalidateQueries({ queryKey: effectiveMetricsKey(id()) }),

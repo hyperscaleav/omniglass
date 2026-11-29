@@ -21,7 +21,7 @@ const outlets: ComponentKeyInstances = {
   data_type: "string",
   table: true,
   static: false,
-  tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: at(-1) }],
+  tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: at(-1) }], polls: [{ endpoint: "snmp", poll: "outlets" }],
   instances: [
     { instance: "1", value: "on", ts: at(-60), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", table_endpoint: "snmp", table_poll: "outlets", last_observed_at: at(-1) },
     { instance: "2", value: "off", ts: at(-60), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", table_endpoint: "snmp", table_poll: "outlets", last_observed_at: at(-1) },
@@ -123,7 +123,7 @@ describe("InstanceTable", () => {
   // its time is when it last changed, said so (the review of #2889).
   it("says a value that is no table's row changed then, never that it was last observed then", () => {
     const probe: ComponentKeyInstances = {
-      key: "endpoint-reachable", lane: "property", data_type: "string", table: false, static: false, tables: [],
+      key: "endpoint-reachable", lane: "property", data_type: "string", table: false, static: false, tables: [], polls: [],
       instances: [{ instance: "snmp", value: "up", ts: at(-3 * 24 * 60), source: "snmp", sources: ["snmp"], endpoint: true, presence: "live" }],
     };
     const q = mount({ entry: probe });
@@ -137,7 +137,7 @@ describe("InstanceTable", () => {
   // last sampled, not when it changed (the review of PR 2).
   it("says a metric's static instance was sampled then, never that it changed", () => {
     const fans: ComponentKeyInstances = {
-      key: "fan-speed", lane: "metric", data_type: "float", table: false, static: true, tables: [],
+      key: "fan-speed", lane: "metric", data_type: "float", table: false, static: true, tables: [], polls: [{ endpoint: "http", poll: "fans" }],
       instances: [{ instance: "intake", value: 1200, ts: at(-1), source: "http", sources: ["http"], endpoint: false, presence: "live" }],
     };
     const q = mount({ entry: fans });

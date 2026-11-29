@@ -412,8 +412,8 @@ from the same row loses it (a switch port's link state, speed and power alike). 
 on the component. Someone who may
 only read the component sees the rows and no **End**. From the CLI the same read and end are
 `omniglass component instance list <component>` (`--key` for one key) and `omniglass component
-instance end <component> <instance>`; over the API, `GET /components/{name}/instances` (`?key=` for one key) and
-`POST /components/{name}/instances/{instance}:end`.
+instance delete <component> <instance>`; over the API, `GET /components/{name}/instances` (`?key=` for one key) and
+`DELETE /components/{name}/instances/{instance}`.
 
 ## Slots on a system
 

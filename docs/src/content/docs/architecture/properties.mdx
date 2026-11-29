@@ -143,9 +143,10 @@ point 10, #2891).
   removes its tables and their rows.
 
 A row that returns, missing or ended, is live again on the series it had, its history continuous.
-A static instance is never missing. **An operator ends an instance early** with
-`POST /components/{name}/instances/{instance}:end`, gated by `component:update` and audited on the
-component (`end_instance`, its presence before and after); ending one already ended changes nothing.
+A static instance is never missing. **An operator ends an instance early** with a soft delete,
+`DELETE /components/{name}/instances/{instance}` (the alarm clear's precedent: the row is kept, its
+lifecycle ended with the reason `operator`), gated by `component:update` and audited on the component
+(`end_instance`, its presence before and after); deleting one already ended changes nothing.
 
 **A component holds at most 4,096 instances of a key**, live and missing together, counted across
 every table of its endpoints that emits the key. Past it a complete read's new rows are refused before

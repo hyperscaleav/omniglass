@@ -338,7 +338,7 @@ describe("a nested open stacks on the ambient stack", () => {
 describe("a key's instances", () => {
   const outlets: ComponentKeyInstances = {
     key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true, static: false,
-    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }],
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "outlets" }],
     instances: [
       { instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
       { instance: "3", value: "off", ts: iso(900), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", last_observed_at: iso(800),
@@ -381,14 +381,14 @@ describe("a key's instances", () => {
 // endpoint (#1020), even when a read lists them.
 describe("which keys are drawn as instance tables", () => {
   const probe: ComponentKeyInstances = {
-    key: "icmp-rtt-avg", lane: "metric", label: "RTT avg", data_type: "float", table: false, static: false, tables: [],
+    key: "icmp-rtt-avg", lane: "metric", label: "RTT avg", data_type: "float", table: false, static: false, tables: [], polls: [],
     instances: [
       { instance: "http", value: 6.1, ts: iso(20), source: "http", sources: ["http"], endpoint: true, presence: "live" },
       { instance: "snmp", value: 5.9, ts: iso(25), source: "snmp", sources: ["snmp"], endpoint: true, presence: "live" },
     ],
   };
   const fans: ComponentKeyInstances = {
-    key: "fan-speed", lane: "metric", label: "Fan Speed", data_type: "float", table: false, static: true, tables: [],
+    key: "fan-speed", lane: "metric", label: "Fan Speed", data_type: "float", table: false, static: true, tables: [], polls: [{ endpoint: "http", poll: "fans" }],
     instances: [
       { instance: "exhaust", value: 1300, ts: iso(20), source: "http", sources: ["http"], endpoint: false, presence: "live" },
       { instance: "intake", value: 1200, ts: iso(20), source: "http", sources: ["http"], endpoint: false, presence: "live" },
@@ -396,7 +396,7 @@ describe("which keys are drawn as instance tables", () => {
   };
   const outlets: ComponentKeyInstances = {
     key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true, static: false,
-    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }],
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "outlets" }],
     instances: [{ instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) }],
   };
 
@@ -424,7 +424,7 @@ describe("which keys are drawn as instance tables", () => {
   it("leaves a table key out of the Metrics grid, on Overview and on Timeline", async () => {
     const power: ComponentKeyInstances = {
       key: "port-poe-power", lane: "metric", label: "Port PoE Power", data_type: "float", table: true, static: false,
-      tables: [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }],
+      tables: [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "ports" }],
       instances: [
         { instance: "ge1", value: 6.2, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
         { instance: "ge2", value: 58.08, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },

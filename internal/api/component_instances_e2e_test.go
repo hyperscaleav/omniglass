@@ -147,7 +147,7 @@ func TestTheInstanceReadListsLiveThenMissingRowsAndLeavesEndedOnesOut(t *testing
 	f := newTableFixtureSpec(t, outletTableSpec)
 	f.readOutlets(t, map[string]string{"1": "on", "2": "off", "3": "on", "10": "on"}, "1", "2", "3", "10")
 	f.readOutlets(t, map[string]string{"1": "on", "3": "on", "10": "off"}, "1", "3", "10")
-	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "3"), nil, http.StatusOK)
+	f.c.do(f.operator, http.MethodDelete, f.endPath(f.comp, "3"), nil, http.StatusNoContent)
 
 	keys := f.instances(t, f.viewer, "")
 	if _, ok := keys["firmware-version"]; ok {

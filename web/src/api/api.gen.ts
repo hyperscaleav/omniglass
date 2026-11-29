@@ -3880,45 +3880,6 @@ export type EffectiveVariablesOutputBody = {
   variables: ResolvedVariableBody[] | null;
 };
 
-/**
- * Why it ended: operator for this end; for one already ended, its reason (expired, operator, table_gone)
- */
-export type EndedInstanceBodyEndReason = typeof EndedInstanceBodyEndReason[keyof typeof EndedInstanceBodyEndReason];
-
-
-export const EndedInstanceBodyEndReason = {
-  expired: 'expired',
-  operator: 'operator',
-  table_gone: 'table_gone',
-} as const;
-
-/**
- * The instance's presence now: ended
- */
-export type EndedInstanceBodyPresence = typeof EndedInstanceBodyPresence[keyof typeof EndedInstanceBodyPresence];
-
-
-export const EndedInstanceBodyPresence = {
-  ended: 'ended',
-} as const;
-
-export type EndedInstanceBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The component's name, as the request addressed it */
-  component: string;
-  /** Why it ended: operator for this end; for one already ended, its reason (expired, operator, table_gone) */
-  end_reason: EndedInstanceBodyEndReason;
-  /** When the instance ended: now, or, for one already ended, when it did */
-  ended_at: string;
-  /** The instance ended */
-  instance: string;
-  /** When a complete read of its table last saw it */
-  last_observed_at: string;
-  /** The instance's presence now: ended */
-  presence: EndedInstanceBodyPresence;
-};
-
 export type WebhookRefusedBody = {
   /** When the latest was refused, flushed once per tick */
   at: string;
@@ -15048,45 +15009,45 @@ export const listComponentInstances = async (name: string,
 
 
 
-export type endComponentInstanceResponse200 = {
-  data: EndedInstanceBody
-  status: 200
+export type deleteComponentInstanceResponse204 = {
+  data: void
+  status: 204
 }
 
-export type endComponentInstanceResponseDefault = {
+export type deleteComponentInstanceResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
+  status: Exclude<HTTPStatusCodes, 204>
 }
 
-export type endComponentInstanceResponseSuccess = (endComponentInstanceResponse200) & {
+export type deleteComponentInstanceResponseSuccess = (deleteComponentInstanceResponse204) & {
   headers: Headers;
 };
-export type endComponentInstanceResponseError = (endComponentInstanceResponseDefault) & {
+export type deleteComponentInstanceResponseError = (deleteComponentInstanceResponseDefault) & {
   headers: Headers;
 };
 
-export type endComponentInstanceResponse = (endComponentInstanceResponseSuccess | endComponentInstanceResponseError)
+export type deleteComponentInstanceResponse = (deleteComponentInstanceResponseSuccess | deleteComponentInstanceResponseError)
 
-export const getEndComponentInstanceUrl = (name: string,
+export const getDeleteComponentInstanceUrl = (name: string,
     instance: string,) => {
 
 
 
 
-  return `/components/${name}/instances/${instance}:end`
+  return `/components/${name}/instances/${instance}`
 }
 
 /**
- * Ends an instance a table of the component's endpoints reads (a port, an outlet) now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. Every row of the instance, whichever endpoint's table reads it, ends with the reason operator, and the end is audited on the component. A later complete read that sees the row makes it live again, its series the one it had. Ending an instance already ended changes nothing and returns it as it is; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
- * @summary End an instance of a component early
+ * Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: every row of the instance, whichever endpoint's table reads it, ends with the reason operator, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * @summary Delete an instance
  */
-export const endComponentInstance = async (name: string,
-    instance: string, options?: Parameters<typeof ogFetch>[1]): Promise<endComponentInstanceResponse> => {
+export const deleteComponentInstance = async (name: string,
+    instance: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentInstanceResponse> => {
 
-  return ogFetch<endComponentInstanceResponse>(getEndComponentInstanceUrl(name,instance),
+  return ogFetch<deleteComponentInstanceResponse>(getDeleteComponentInstanceUrl(name,instance),
   {
     ...options,
-    method: 'POST'
+    method: 'DELETE'
 
 
   }

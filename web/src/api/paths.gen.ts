@@ -874,14 +874,14 @@ export interface paths {
       error: og.listComponentInstancesResponseError["data"];
     };
   };
-  "/components/{name}/instances/{instance}:end": {
-    post: {
+  "/components/{name}/instances/{instance}": {
+    delete: {
       path: { "name": string; "instance": string };
       query: never;
       body: never;
       bodyRequired: false;
-      data: og.endComponentInstanceResponseSuccess["data"];
-      error: og.endComponentInstanceResponseError["data"];
+      data: og.deleteComponentInstanceResponseSuccess["data"];
+      error: og.deleteComponentInstanceResponseError["data"];
     };
   };
   "/components/{name}/logs": {
