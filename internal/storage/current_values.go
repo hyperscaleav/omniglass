@@ -188,7 +188,7 @@ func (p *PG) LatestValue(ctx context.Context, ownerKind, ownerID, key, instance,
 	if !inScope {
 		return nil, oc.notFound
 	}
-	return p.latestValue(ctx, p.pool, ownerKind, ownerID, key, instance, provenance, read)
+	return p.latestValue(ctx, p.pool, ownerKind, ownerID, key, instance, "", provenance, read)
 }
 
 // latestValue is the unguarded series lookup, so a caller that has already
@@ -226,7 +226,7 @@ func (p *PG) LatestValue(ctx context.Context, ownerKind, ownerID, key, instance,
 // the old inline subquery's silent no-match; a future caller that has not
 // already scope-checked the owner must not start hard-erroring on a check
 // this function never used to perform.
-func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key, instance, provenance string, s scope.Set) (*CurrentValue, error) {
+func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key, instance, source, provenance string, s scope.Set) (*CurrentValue, error) {
 	col, err := ownerColumn(ownerKind)
 	if err != nil {
 		return nil, err
@@ -245,14 +245,14 @@ func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key
 	sql := fmt.Sprintf(`select `+valueExpr+`, ts, provenance from property
 		where owner_kind = $1 and %s = $2
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $3)
-		  and instance = $4 and provenance = $5
+		  and instance = $4 and provenance = $5 and ($6 = '' or source = $6)
 		order by `+seriesOrderSQL(provenance)+`
 		limit 1`, col)
 	var (
 		cv    CurrentValue
 		value []byte
 	)
-	err = q.QueryRow(ctx, sql, ownerKind, arc, key, instance, provenance).Scan(&value, &cv.TS, &cv.Provenance)
+	err = q.QueryRow(ctx, sql, ownerKind, arc, key, instance, provenance, source).Scan(&value, &cv.TS, &cv.Provenance)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

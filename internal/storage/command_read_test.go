@@ -305,7 +305,7 @@ func TestObservationSettledCommandShowsItsSample(t *testing.T) {
 		t.Fatalf("after the reply: status %q phase %q reply %v, want issued, awaiting observation, reply OK", rec.Status, rec.Phase, rec.Reply)
 	}
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{
-		OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: "tcp", Value: "hdmi3", Source: "tcp",
+		OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: "", Value: "hdmi3", Source: "tcp",
 	}}); err != nil {
 		t.Fatal(err)
 	}
