@@ -115,8 +115,8 @@ func TestDeriveEvents(t *testing.T) {
 	e := events[0]
 	if e.Key != "call-started" || e.Message != "call started" || string(e.Attributes) != `{"participants":4}` ||
 		e.Origin != "caught" || e.OwnerKind != "component" || e.OwnerID != "disp-1" ||
-		e.Instance != "disp-1-tcp" || e.Source != "disp-1-tcp" {
-		t.Fatalf("event routing/owner wrong: %+v", e)
+		e.Instance != "" || e.Source != "disp-1-tcp" {
+		t.Fatalf("event routing/owner wrong (a driver's event is the component's own, its endpoint the source): %+v", e)
 	}
 	if events[1].Key != "note" || events[1].Message != "line" {
 		t.Fatalf("message-only event = %+v, want note/line", events[1])

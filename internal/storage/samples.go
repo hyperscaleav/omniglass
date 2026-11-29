@@ -686,8 +686,11 @@ func (p *PG) ListMetricSeries(ctx context.Context, ownerKind, ownerRef, key stri
 	return out, rows.Err()
 }
 
-// metricSeriesKey names a sample's series within one batch: its owner, key and
-// instance (the batch's writer fixes the provenance).
+// metricSeriesKey names a sample's series within one batch: its owner, key,
+// instance and source, the observer metric_series_key holds apart (ADR-2877;
+// the batch's writer fixes the provenance, and its collector and conduit are
+// the batch's). Two endpoints observing one component's own value (the empty
+// instance, #2885) are two series, so they land in the one statement.
 func metricSeriesKey(ev MetricSampleWrite, arc string) string {
-	return ev.OwnerKind + "\x00" + arc + "\x00" + ev.Key + "\x00" + ev.Instance
+	return ev.OwnerKind + "\x00" + arc + "\x00" + ev.Key + "\x00" + ev.Instance + "\x00" + ev.Source
 }

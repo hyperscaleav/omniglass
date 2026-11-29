@@ -1123,8 +1123,8 @@ func lineSource(ev *ogv1.TelemetryBatch, l *ogv1.LogLine) string {
 // owner is stamped identically on every lane from the binding: the arc it
 // resolved (the task's component on the outpost lane, the authorized component or
 // system on the push lane), source=the endpoint's name (its observer,
-// ADR-2877), instance=the endpoint's name where the sample names none (until
-// #2885 moves a plain value to the empty instance);
+// ADR-2877), instance=what the sample names, else the empty instance (the
+// component's own value, #2885), but the endpoint's name for a probe key;
 // provenance is observed (the insert path fixes that). A sample whose type's
 // writer class does not admit the batch's writer is dropped too (ADR-0161; the
 // gateway refuses it again, so this keeps one stray row from failing a whole
@@ -1250,10 +1250,11 @@ func deriveEvents(ev *ogv1.TelemetryBatch, arc sampleArc, owner storage.TaskOwne
 
 // laneInstance resolves a sample's instance discriminator, or refuses the
 // sample, naming the refusal's outcome (#1641); refused is empty for a
-// sample it admits. The wire value wins where supplied, else the task
-// endpoint's name: the outpost lane sets none (its endpoint name IS the
-// discriminator), a driver may name its own (one series per port), and a push
-// has no endpoint, so it must be able to say it.
+// sample it admits. The wire value wins where supplied (a driver naming its
+// own, one series per port; a push naming a value of the key), else the empty
+// instance: an un-instanced driver emit is the component's own value, its
+// observer the endpoint laneSource names (ADR-2877 point 2, #2885). Only an
+// outpost-probe key takes its endpoint as its instance (below).
 //
 // Two refusals come first (ADR-0161). A sample whose type's writer class does
 // not admit the batch's writer is dropped: a push of a calc rule's output, a
@@ -1277,10 +1278,7 @@ func laneInstance(class writerclass.Class, name, instance string, owner storage.
 		}
 		return owner.EndpointName, ""
 	}
-	if instance != "" {
-		return instance, ""
-	}
-	return owner.EndpointName, ""
+	return instance, ""
 }
 
 // laneSource resolves a batch's source, the observer of its values
