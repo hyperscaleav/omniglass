@@ -75,9 +75,11 @@ export function classifyPollFailure(e: unknown): PollFailure {
 export type SampleRead = { name: string; text: string; unit?: string; lane?: string; labels?: Record<string, string> };
 
 // readSample is one sample as an operator reads it: a metric's number at its
-// type's precision with its unit, a property's text, an event's message.
+// type's precision with its unit, a property's text, an event's message. A
+// table row's sample is named as its emit is written, its instance in
+// brackets (outlet-state[3]), so the rows of one read tell apart.
 export function readSample(s: PollSample, metric: MetricRow | undefined): SampleRead {
-  const base = { name: s.name, lane: s.lane, labels: s.labels };
+  const base = { name: s.instance ? `${s.name}[${s.instance}]` : s.name, lane: s.lane, labels: s.labels };
   if (s.value !== undefined && s.value !== null) {
     const text = metric?.precision !== undefined && metric.precision !== null ? s.value.toFixed(metric.precision) : String(s.value);
     return { ...base, text, unit: metric?.unit || undefined };

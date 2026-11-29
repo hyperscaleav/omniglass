@@ -28,6 +28,8 @@ import { uuidFor } from "../lib/testids";
 import { seedSeverityLevels } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { componentInstancesKey, type ComponentKeyInstances } from "../lib/component_instances";
+import { propertySeriesKey } from "../lib/series";
 
 // ComponentDetail (#2423): the component page and the component blade render
 // ONE body, so a blade shows every section, tab and action its page shows.
@@ -72,6 +74,7 @@ function seed(actions: string[] = ["update", "delete"]) {
   qc.setQueryData([...EVENTS_KEY(CID)], { component: "videobar-1", events: [] });
   qc.setQueryData([...ENDPOINTS_KEY], []);
   qc.setQueryData([...DRIVERS_KEY], []);
+  qc.setQueryData([...componentInstancesKey(CID)], []);
   return qc;
 }
 
@@ -326,5 +329,48 @@ describe("a nested open stacks on the ambient stack", () => {
     const serves = await within(blade).findByTestId("leaf-memberships");
     fireEvent.click(within(serves).getByRole("button", { name: /^Boardroom System/ }));
     await waitFor(() => expect(r.controller().stack().map((x) => x.kind)).toEqual(["component", "system"]));
+  });
+});
+
+// A key read as a table (#2889, ADR-2877) is drawn as its instances, once:
+// its rows in the instance table, and not again as one value among the
+// component's facts.
+describe("a key's instances", () => {
+  const outlets: ComponentKeyInstances = {
+    key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true,
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }],
+    instances: [
+      { instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
+      { instance: "3", value: "off", ts: iso(900), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", last_observed_at: iso(800),
+        missing_since: iso(770), expiry_seconds: 7 * 86400, ends_at: new Date(Date.now() - 800_000 + 7 * 86400_000).toISOString() },
+    ],
+  };
+  const seeded = (permissions: string[]) => {
+    const qc = seed();
+    qc.setQueryData([...ME_KEY], { ...me, permissions });
+    qc.setQueryData([...componentInstancesKey(CID)], [outlets]);
+    qc.setQueryData([...effectivePropertiesKey(CID)], [
+      { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true },
+      { property_type_name: "outlet-state", label: "Outlet State", value: null, is_set: false, from_contract: false, reconciliation: { is: "off", is_instance: "3", drift: false } },
+    ]);
+    qc.setQueryData([...propertySeriesKey("components", CID, "outlet-state", 24)], []);
+    return qc;
+  };
+
+  it("draws the key as its instance table on Overview, and not among what it is", async () => {
+    mountPage(`/web/components/${CID}`, seeded([">"]));
+    const table = await screen.findByTestId("instances-outlet-state");
+    expect(within(table).getByTestId("instance-row-1").dataset.presence).toBe("live");
+    expect(within(table).getByTestId("instance-row-3").dataset.presence).toBe("missing");
+    expect(within(screen.getByTestId("leaf-identity")).queryByText("Outlet State")).toBeNull();
+    expect(within(screen.getByTestId("leaf-identity")).getByText("Serial Number")).toBeTruthy();
+    expect(within(table).getByRole("button", { name: "End instance 3" })).toBeTruthy();
+  });
+
+  it("offers a viewer the rows and no end", async () => {
+    mountPage(`/web/components/${CID}`, seeded(["*:read"]));
+    const table = await screen.findByTestId("instances-outlet-state");
+    expect(within(table).getByTestId("instance-row-3")).toBeTruthy();
+    expect(within(table).queryByRole("button", { name: /^End instance/ })).toBeNull();
   });
 });

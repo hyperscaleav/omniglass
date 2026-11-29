@@ -27,6 +27,10 @@ import InfoTip from "./InfoTip";
 import { ChevronRight } from "./icons";
 import { CalcRuleLink } from "./RuleLink";
 import AlarmOnThis from "./AlarmOnThis";
+import InstanceTable from "./InstanceTable";
+import KeyedFor from "./KeyedFor";
+import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, endInstance, instanceTableKeys, sparkLines } from "../lib/component_instances";
+import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { createTabState, type DetailHost } from "../lib/tabstate";
@@ -184,9 +188,48 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // The component's own health rides on its alarms read, polled; the fleet
   // view's dot (read once, for the location and the path) stands in until then.
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
-  const identity = createMemo(() => identityRows(propsQ.data ?? []));
+  // A key with more than one instance, or read as a table (#2889), is drawn
+  // as its instance table, polled with the vitals; its rows' sparklines read
+  // the key's series on the slower series clock (a property's last day, a
+  // metric's last hour).
+  const instancesQ = useQuery(() => ({
+    queryKey: componentInstancesKey(id()),
+    queryFn: () => componentInstances(id()),
+    enabled: !!component(),
+    refetchInterval: LEAF_POLL_MS,
+  }));
+  const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
+  const sparkHours = (lane: string) => (lane === "metric" ? 1 : 24);
+  const instanceSeries = useQueries(() => ({
+    queries: (instancesQ.data ?? []).map((k) =>
+      k.lane === "metric"
+        ? { queryKey: metricSeriesKey("components", id(), k.key, 1), queryFn: () => metricSeries("components", id(), k.key, 1), refetchInterval: SERIES_POLL_MS }
+        : { queryKey: propertySeriesKey("components", id(), k.key, 24), queryFn: () => propertySeries("components", id(), k.key, 24), refetchInterval: SERIES_POLL_MS },
+    ),
+  }));
+  const sparkByKey = createMemo(() => {
+    const out = new Map<string, { lines: ReturnType<typeof sparkLines>; at: number }>();
+    (instancesQ.data ?? []).forEach((k, i) => {
+      const q = instanceSeries[i];
+      if (q?.data) out.set(k.key, { lines: sparkLines(q.data, k.lane, k.instances), at: q.dataUpdatedAt || pageNow() });
+    });
+    return out;
+  });
+  const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
+  // An operator's end (the audited :end): the instance leaves the table, and
+  // the reads that count instances or hold an alarm on one read it again.
+  const endRow = async (instance: string) => {
+    await endInstance(id(), instance);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: [...COMPONENT_INSTANCES_PREFIX] }),
+      qc.invalidateQueries({ queryKey: effectiveMetricsKey(id()) }),
+      qc.invalidateQueries({ queryKey: effectivePropertiesKey(id()) }),
+      qc.invalidateQueries({ queryKey: componentAlarmsReadKey(id()) }),
+    ]);
+  };
+  const identity = createMemo(() => identityRows(propsQ.data ?? []).filter((r) => !instanceKeys().has(r.name)));
   const lifecycle = createMemo(() => lifecycleRows(propsQ.data ?? [], metricsQ.data ?? []));
-  const vitals = createMemo(() => vitalRows(metricsQ.data ?? []));
+  const vitals = createMemo(() => vitalRows(metricsQ.data ?? []).filter((v) => !instanceKeys().has(v.name)));
   // The vitals rows are kept by metric name, never by the objects a poll
   // hands back (each poll is fresh), so an opened row and its tooltip survive
   // the next poll, the rule the collection rows below follow (#1059).
@@ -545,6 +588,22 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </dl>
               </section>
             </Show>
+            {/* Each key with several values (an outlet, a port per row),
+                one table each (#2889). */}
+            <KeyedFor each={instancesQ.data ?? []} by={(k) => k.key}>
+              {(k) => (
+                <InstanceTable
+                  entry={k()}
+                  componentId={component()?.id ?? id()}
+                  series={sparkByKey().get(k().key)?.lines}
+                  seriesHours={sparkHours(k().lane)}
+                  seriesNow={sparkByKey().get(k().key)?.at ?? pageNow()}
+                  now={pageNow()}
+                  canEnd={canUpdate()}
+                  onEnd={endRow}
+                />
+              )}
+            </KeyedFor>
             {/* Seam: each endpoint row below is what #2436's shared
                 endpoint body takes over. */}
             <MetricsGrid kind="components" id={id()} range={range()} />
