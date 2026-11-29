@@ -57,7 +57,7 @@ func (s *gateStack) attachTLS(comp, outpostName string, port int, extra map[stri
 }
 
 func (s *gateStack) metric(comp, instance, key string) (float64, bool) {
-	m, err := s.gw.LatestMetricInstance(s.ctx, comp, key, instance)
+	m, err := s.gw.LatestMetricInstance(s.ctx, comp, key, observedAt(key, instance))
 	if err != nil || m == nil {
 		return 0, false
 	}

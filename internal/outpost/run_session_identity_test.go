@@ -137,7 +137,7 @@ func (s *gateStack) runOutpost(name string) {
 }
 
 func (s *gateStack) latest(comp, instance, key string) string {
-	v, err := s.gw.LatestProperty(s.ctx, comp, key, instance)
+	v, err := s.gw.LatestProperty(s.ctx, comp, key, observedAt(key, instance))
 	if err != nil || v == nil {
 		return ""
 	}

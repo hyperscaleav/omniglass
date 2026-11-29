@@ -52,7 +52,7 @@ func (s *httpStack) volumes(comp, instance string) []float64 {
 	}
 	var out []float64
 	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Instance == instance {
+		if rows[i].Instance == observedAt("volume", instance) && rows[i].Source == instance {
 			out = append(out, rows[i].Value)
 		}
 	}

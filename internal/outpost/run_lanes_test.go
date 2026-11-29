@@ -146,7 +146,7 @@ func TestOutpostLandsAnNVPPushOnEveryLane(t *testing.T) {
 	defer func() { stop(); <-ran }()
 
 	latest := func(key string) string {
-		v, err := gw.LatestProperty(ctx, comp, key, ep.Name)
+		v, err := gw.LatestProperty(ctx, comp, key, observedAt(key, ep.Name))
 		if err != nil || v == nil {
 			return ""
 		}
@@ -177,8 +177,8 @@ func TestOutpostLandsAnNVPPushOnEveryLane(t *testing.T) {
 	waitFor(t, "video-input hdmi2", patience(5*time.Second), func() bool { return latest("video-input") == "hdmi2" })
 	waitFor(t, "an input-changed event", patience(5*time.Second), func() bool { return len(eventsOf(t, gw, comp, "input-changed")) == 1 })
 	ev := eventsOf(t, gw, comp, "input-changed")[0]
-	if ev.Message != "Video input changed" || payloadOf(t, ev)["input"] != "hdmi2" || ev.Origin != "caught" || ev.Instance != ep.Name {
-		t.Fatalf("input-changed = %+v %s, want the input in its payload, caught, on the endpoint", ev, ev.Attributes)
+	if ev.Message != "Video input changed" || payloadOf(t, ev)["input"] != "hdmi2" || ev.Origin != "caught" || ev.Instance != "" || ev.Source != ep.Name {
+		t.Fatalf("input-changed = %+v %s, want the input in its payload, caught, from the endpoint", ev, ev.Attributes)
 	}
 
 	// A diagnostics line: a log line on the component with its severity.

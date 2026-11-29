@@ -175,7 +175,7 @@ func TestOutpostUDPEndpointExchangesAndListensInDatagrams(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.waitFor("panel-1", ep.Name, "video-input", is("hdmi1"), "hdmi1, pushed after the stranger's datagram")
-	trs, err := s.gw.PropertyTransitions(s.ctx, "panel-1", "video-input", ep.Name, 0)
+	trs, err := s.gw.PropertyTransitions(s.ctx, "panel-1", "video-input", observedAt("video-input", ep.Name), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
