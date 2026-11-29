@@ -1179,7 +1179,10 @@ func validateEmit(family, fn string, em Emit, cat Catalog) error {
 // no bracket is the key's own value, its instance empty. The name splits on
 // its last `[`, which the closing `]` must end; the bare name and the
 // instance are each non-empty and hold no bracket of their own, so a nested
-// or unmatched bracket is refused. An instance may not name a transport: an
+// or unmatched bracket is refused. The instance is held to the identity
+// value's bounds (trimmed, at most MaxIdentityValue bytes, valid UTF-8, no
+// control character), since it lands in a text column and an operator reads
+// it. An instance may not name a transport: an
 // endpoint is a value's observer, named in source, never one of its
 // instances. The error reads after the emit it names. Pure.
 func SplitEmitName(name string) (string, string, error) {
@@ -1201,6 +1204,9 @@ func SplitEmitName(name string) (string, string, error) {
 		return "", "", fmt.Errorf("names an empty instance: write name[instance], or the bare name for the key's own value")
 	case strings.ContainsAny(bare, "[]") || strings.Contains(instance, "]"):
 		return "", "", fmt.Errorf("nests or repeats its brackets: an instance suffix is one name[instance], at the end of the name")
+	}
+	if err := boundedText(instance); err != nil {
+		return "", "", fmt.Errorf("names an instance that %w: an instance is a name a read shows and a rule matches", err)
 	}
 	if _, ok := transport.ByName(instance); ok {
 		return "", "", fmt.Errorf("names the transport %q as its instance: an endpoint is a value's observer, its source, never one of its instances", instance)

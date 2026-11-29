@@ -1,6 +1,7 @@
 package driver_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestAnEmitSuffixNamesItsInstance(t *testing.T) {
 }
 
 func TestAnEmitSuffixIsRefusedNamingItsPath(t *testing.T) {
-	for _, name := range []string{"fan-speed[", "fan-speed[]", "[intake]", "fan[a][b]", "fan-speed]x[", "fan-speed]", "fan-speed[in]x", "fan-speed[snmp]"} {
+	for _, name := range []string{"fan-speed[", "fan-speed[]", "[intake]", "fan[a][b]", "fan-speed]x[", "fan-speed]", "fan-speed[in]x", "fan-speed[snmp]", "fan-speed[in\x00take]", "fan-speed[ intake]"} {
 		for _, family := range []string{"poll", "listener"} {
 			t.Run(family+" "+name, func(t *testing.T) {
 				p, l := []string{"fan-speed"}, []string{"fan-speed"}
@@ -66,7 +67,7 @@ func TestAnEmitSuffixIsRefusedNamingItsPath(t *testing.T) {
 				if err == nil {
 					t.Fatalf("emit %q validated; want a refusal", name)
 				}
-				if !strings.Contains(err.Error(), fn) || !strings.Contains(err.Error(), `"`+name+`"`) {
+				if !strings.Contains(err.Error(), fn) || !strings.Contains(err.Error(), fmt.Sprintf("%q", name)) {
 					t.Fatalf("refusal %q does not name the emit's path (%s, emit %q)", err, fn, name)
 				}
 				// The refusal is the grammar's, not the catalog's: it says

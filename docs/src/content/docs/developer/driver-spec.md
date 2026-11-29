@@ -87,7 +87,8 @@ suffix is the component's own value, at the empty instance. The spec's write par
 the name splits at its last `[`, which a `]` must close at the end, the bare name is held to the
 catalog as any emit's is, and a write is refused, naming the function and the emit, when the bare
 name or the instance is empty (`[intake]`, `fan-speed[]`), a bracket does not close (`fan-speed[`,
-`fan-speed]x[`), the brackets nest or repeat (`fan[a][b]`), or the instance names a transport
+`fan-speed]x[`), the brackets nest or repeat (`fan[a][b]`), the instance carries surrounding space,
+a control character or more than 256 bytes, or it names a transport
 (`fan-speed[snmp]`: an endpoint is a value's observer, its `source`, never one of its instances). It is
 one grammar on every lane of every poll and listener. A function with an `identity` refuses a
 suffix, since its records fan out to each owner's own value. A static instance is live while the
