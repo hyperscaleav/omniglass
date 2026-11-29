@@ -115,6 +115,49 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 	if err != nil {
 		return nil, err
 	}
+	q, args := effectiveMetricsQuery(oc, ownerKind, arc, lane)
+	rows, err := p.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: effective metrics %s/%s: %w", ownerKind, ownerID, err)
+	}
+	defer rows.Close()
+
+	var out []EffectiveMetric
+	for rows.Next() {
+		var (
+			e                EffectiveMetric
+			def, sample, val []byte
+			instances        []byte
+			label            *string // NULL when unset
+			unit             *string // NULL when the type names none
+		)
+		if err := rows.Scan(&e.MetricTypeName, &e.MetricTypeID, &label, &e.DataType, &unit, &e.Required,
+			&def, &sample, &val, &e.IsSampled, &e.FromContract, &e.SourceRule, &e.SourceRuleID,
+			&e.Instance, &e.InstanceCount, &instances, &e.Source); err != nil {
+			return nil, fmt.Errorf("storage: scan effective metric: %w", err)
+		}
+		if instances != nil {
+			if err := json.Unmarshal(instances, &e.Instances); err != nil {
+				return nil, fmt.Errorf("storage: decode effective metric instances: %w", err)
+			}
+		}
+		if label != nil {
+			e.Label = *label
+		}
+		if unit != nil {
+			e.Unit = *unit
+		}
+		e.DefaultValue = copyRaw(def)
+		e.SampleValue = copyRaw(sample)
+		e.Value = copyRaw(val)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// effectiveMetricsQuery is EffectiveMetrics' statement and its arguments for
+// one owner kind's contract tables, its owner's arc and the metric lane.
+func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (string, []any) {
 	kindParam, transportsParam, nativeParam := "$2", "$3", "$4"
 	if oc.metricContractTable != "" {
 		kindParam, transportsParam, nativeParam = "$3", "$4", "$5"
@@ -139,18 +182,19 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 			where %[2]s
 			order by l.metric_type_id, l.instance, l.ts desc, l.id desc
 		),
-		spread as (
+		spread as materialized (
 			select metric_type_id, count(*)::int as instance_count,
 			       case when count(*) > 1 then jsonb_agg(jsonb_build_object('instance', instance, 'source', observer, 'value', value, 'ts', ts, 'endpoint', is_endpoint) order by ts desc, id desc) end as instances
 			from live group by metric_type_id
 		),
 		sampled as (
-			select distinct on (l.metric_type_id)
-			       l.metric_type_id, l.value, l.source_rule, l.source_rule_id, l.instance, l.observer,
+			select n.metric_type_id, n.value, n.source_rule, n.source_rule_id, n.instance, n.observer,
 			       sp.instance_count, sp.instances
+			from (select distinct on (l.metric_type_id)
+			       l.metric_type_id, l.value, l.source_rule, l.source_rule_id, l.instance, l.observer
 			from live l
-			join spread sp on sp.metric_type_id = l.metric_type_id
-			order by l.metric_type_id, l.ts desc, l.id desc
+			order by l.metric_type_id, l.ts desc, l.id desc) n
+			join spread sp on sp.metric_type_id = n.metric_type_id
 		)`, metricNewestSQL("s.id", lane), liveInstanceSQL("l.instance", "l.source", "l.source_conduit_id", kindParam, "inst.arc", transportsParam, "(select mt.name from metric_type mt where mt.id = l.metric_type_id)", nativeParam), kindParam)
 
 	var q string
@@ -213,41 +257,5 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		args = append(args, writerclass.ReservedNames())
 	}
 	args = append(args, ownerKind, transportNames(), nativeKeys())
-	rows, err := p.pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, fmt.Errorf("storage: effective metrics %s/%s: %w", ownerKind, ownerID, err)
-	}
-	defer rows.Close()
-
-	var out []EffectiveMetric
-	for rows.Next() {
-		var (
-			e                EffectiveMetric
-			def, sample, val []byte
-			instances        []byte
-			label            *string // NULL when unset
-			unit             *string // NULL when the type names none
-		)
-		if err := rows.Scan(&e.MetricTypeName, &e.MetricTypeID, &label, &e.DataType, &unit, &e.Required,
-			&def, &sample, &val, &e.IsSampled, &e.FromContract, &e.SourceRule, &e.SourceRuleID,
-			&e.Instance, &e.InstanceCount, &instances, &e.Source); err != nil {
-			return nil, fmt.Errorf("storage: scan effective metric: %w", err)
-		}
-		if instances != nil {
-			if err := json.Unmarshal(instances, &e.Instances); err != nil {
-				return nil, fmt.Errorf("storage: decode effective metric instances: %w", err)
-			}
-		}
-		if label != nil {
-			e.Label = *label
-		}
-		if unit != nil {
-			e.Unit = *unit
-		}
-		e.DefaultValue = copyRaw(def)
-		e.SampleValue = copyRaw(sample)
-		e.Value = copyRaw(val)
-		out = append(out, e)
-	}
-	return out, rows.Err()
+	return q, args
 }
