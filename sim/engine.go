@@ -165,9 +165,10 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 
 	// The component's defaults carry its per-instance identity (hostname,
 	// serial and MAC from its id, address), so a reset to defaults keeps
-	// the identity the component started with.
-	peers := peersByRoom[roomKey{snap.SiteCode, snap.Building, snap.Room}]
-	defaults := wire.ExpandIdentityTokens(def.InitialState(), snap.SiteCode, snap.Building, snap.Room, peers)
+	// the identity the component started with. The model's overlay is
+	// merged first, so a token it carries (a switch model's own ports, each
+	// naming its room peer) expands per room like the family's (#2892).
+	defaults := deepCopy(def.InitialState())
 	if defaults == nil {
 		defaults = map[string]any{}
 	}
@@ -178,6 +179,8 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 			model = r.Model
 		}
 	}
+	peers := peersByRoom[roomKey{snap.SiteCode, snap.Building, snap.Room}]
+	defaults = wire.ExpandIdentityTokens(defaults, snap.SiteCode, snap.Building, snap.Room, peers)
 	fleet.Enrich(defaults, snap.Hostname, snap.ComponentID, ip)
 	state := snap.State
 	if state == nil {
