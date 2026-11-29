@@ -135,4 +135,15 @@ func TestARuleJudgesEachObserverOfAnInstance(t *testing.T) {
 	if openOf(hot) != 0 || openOf(sshHot) != 0 || pending(slow) != "" {
 		t.Errorf("both cool: lamp-hot %d open, ssh-hot %d open, lamp-hot-sustained pending %q; want all clear", openOf(hot), openOf(sshHot), pending(slow))
 	}
+	// The metrics read shows the instance's newest reading and names the
+	// observer it came from.
+	ms, err := gw.EffectiveMetrics(ctx, "component", comp.ID, all)
+	if err != nil {
+		t.Fatalf("effective metrics: %v", err)
+	}
+	for _, m := range ms {
+		if m.MetricTypeName == "temperature" && (m.Instance != "" || m.Source != "ssh" || string(m.SampleValue) != "25") {
+			t.Errorf("temperature on the metrics read: instance %q from %q = %s, want the empty instance from ssh = 25", m.Instance, m.Source, m.SampleValue)
+		}
+	}
 }

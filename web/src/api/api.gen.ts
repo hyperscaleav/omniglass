@@ -1830,10 +1830,12 @@ export type ComponentDependencyBody = {
 };
 
 export type MetricInstanceBody = {
-  /** True when the instance names an endpoint the owner has; false for the owner-level series and an instance a push named */
+  /** True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key */
   endpoint: boolean;
-  /** The instance: the endpoint that collected the sample, or empty for the owner-level series */
+  /** The instance: which value of the metric it is, empty for the owner's own value */
   instance: string;
+  /** Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint> */
+  source: string;
   /** When that sample was taken */
   ts: string;
   /** That instance's latest sample */
@@ -1847,7 +1849,7 @@ export type EffectiveMetricBody = {
   default_value?: unknown;
   /** True when the owner's classifier declares the metric; false for a series landing directly on the owner */
   from_contract: boolean;
-  /** The instance the shown sample came from (ADR-0456): for an observed sample the endpoint that collected it, empty for the owner-level series (a calculated sample, or a push naming no endpoint) and when nothing is sampled */
+  /** The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled */
   instance: string;
   /** How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading is not counted); the shown sample is the newest of them. 0 when nothing is sampled */
   instance_count: number;
@@ -1868,6 +1870,8 @@ export type EffectiveMetricBody = {
   required: boolean;
   /** The series' latest sample; omitted when none has arrived */
   sample_value?: unknown;
+  /** Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled */
+  source: string;
   /** The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample */
   source_rule?: string;
   /** That calc rule's uuid, the stable form of source_rule */

@@ -92,7 +92,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
                     <td>{entityLabel({ name: r.property_type_name, label: r.label })}</td>
                     <td><Cell value={r.reconciliation.want} /></td>
                     <td><Cell value={r.reconciliation.told} /></td>
-                    <td><Cell value={r.reconciliation.is} via={r.reconciliation.is_instance || undefined} /></td>
+                    <td><Cell value={r.reconciliation.is} via={r.reconciliation.is_instance || r.reconciliation.is_source || undefined} /></td>
                     <td>
                       <Show when={r.reconciliation.drift} fallback={<span class="text-base-content/25">·</span>}>
                         <span class="badge badge-soft badge-warning badge-sm">drift</span>

@@ -20,17 +20,17 @@ const seed: EffectiveProperty[] = [
   // Declared, and a live endpoint disagrees: drift, naming the instance.
   row({
     property_type_name: "firmware-version", label: "Firmware version", is_set: true, set_value: "1.0.0", value: "1.0.0",
-    reconciliation: { want: "1.0.0", told: null, is: "2.0.0", is_instance: "panel-ip", drift: true },
+    reconciliation: { want: "1.0.0", told: null, is: "2.0.0", is_instance: "", is_source: "panel-ip", drift: true },
   }),
   // Observed only: nothing declares it, so there is no want and no drift.
   row({
     property_type_name: "serial-number", label: "Serial number",
-    reconciliation: { want: null, told: null, is: "SN-42", is_instance: "", drift: false },
+    reconciliation: { want: null, told: null, is: "SN-42", is_instance: "", is_source: "", drift: false },
   }),
   // Told only: a command set it.
   row({
     property_type_name: "video-input", label: "Video Input",
-    reconciliation: { want: null, told: "dp1", is: null, is_instance: "", drift: false },
+    reconciliation: { want: null, told: "dp1", is: null, is_instance: "", is_source: "", drift: false },
   }),
   // Calculated: no reconciliation, so not a row here.
   row({ property_type_name: "busy-flag", label: "Busy", value: true, source_rule: "busy", source_rule_id: "r1" }),

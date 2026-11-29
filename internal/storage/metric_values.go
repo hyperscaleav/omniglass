@@ -44,12 +44,18 @@ type EffectiveMetric struct {
 	Instance      string
 	InstanceCount int
 	Instances     []MetricInstanceSample
+	// Source names who observed the shown sample (ADR-2877): the endpoint
+	// whose task collected it, a push sender, a fanned value's
+	// <conduit>/<endpoint>; "" for a calculated sample and when nothing is
+	// sampled. Two observers of one instance read as its newest (#2885).
+	Source string
 }
 
 // MetricInstanceSample is one live instance's latest sample of a metric on an
 // owner, a line of EffectiveMetric.Instances.
 type MetricInstanceSample struct {
 	Instance string          `json:"instance"`
+	Source   string          `json:"source"`
 	Value    json.RawMessage `json:"value"`
 	TS       time.Time       `json:"ts"`
 	// Endpoint is true when the instance names an endpoint the owner has
@@ -127,7 +133,7 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 			order by s.metric_type_id, s.instance, s.source_conduit_id, `+observerKeySQL("s.source", "s.source_conduit_id")+`, n.ts desc, n.id desc
 		),
 		live as (
-			select distinct on (l.metric_type_id, l.instance) l.*,
+			select distinct on (l.metric_type_id, l.instance) l.*, `+sourceRendered("l")+` as observer,
 			       exists (select 1 from endpoint e where %[3]s = 'component' and e.component = inst.arc and e.name = l.instance) as is_endpoint
 			from latest l cross join inst
 			where %[2]s
@@ -135,12 +141,12 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		),
 		spread as (
 			select metric_type_id, count(*)::int as instance_count,
-			       case when count(*) > 1 then jsonb_agg(jsonb_build_object('instance', instance, 'value', value, 'ts', ts, 'endpoint', is_endpoint) order by ts desc, id desc) end as instances
+			       case when count(*) > 1 then jsonb_agg(jsonb_build_object('instance', instance, 'source', observer, 'value', value, 'ts', ts, 'endpoint', is_endpoint) order by ts desc, id desc) end as instances
 			from live group by metric_type_id
 		),
 		sampled as (
 			select distinct on (l.metric_type_id)
-			       l.metric_type_id, l.value, l.source_rule, l.source_rule_id, l.instance,
+			       l.metric_type_id, l.value, l.source_rule, l.source_rule_id, l.instance, l.observer,
 			       sp.instance_count, sp.instances
 			from live l
 			join spread sp on sp.metric_type_id = l.metric_type_id
@@ -160,7 +166,7 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		       true as is_sampled,
 		       false as from_contract,
 		       coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), s.instances
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), s.instances, coalesce(s.observer, '')
 		from sampled s
 		join metric_type mt on mt.id = s.metric_type_id
 		order by 1`,
@@ -179,7 +185,7 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		       (s.value is not null) as is_sampled,
 		       true as from_contract,
 		       coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), s.instances
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), s.instances, coalesce(s.observer, '')
 		from inst
 		join %[3]s c on c.%[4]s = inst.classifier
 		join metric_type mt on mt.id = c.metric_type_id
@@ -190,7 +196,7 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		select mt.name, mt.id, mt.label, mt.data_type, mt.unit, false,
 		       null::jsonb,
 		       s.value, s.value, true, false, coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), s.instances
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), s.instances, coalesce(s.observer, '')
 		from inst
 		cross join sampled s
 		join metric_type mt on mt.id = s.metric_type_id
@@ -224,7 +230,7 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		)
 		if err := rows.Scan(&e.MetricTypeName, &e.MetricTypeID, &label, &e.DataType, &unit, &e.Required,
 			&def, &sample, &val, &e.IsSampled, &e.FromContract, &e.SourceRule, &e.SourceRuleID,
-			&e.Instance, &e.InstanceCount, &instances); err != nil {
+			&e.Instance, &e.InstanceCount, &instances, &e.Source); err != nil {
 			return nil, fmt.Errorf("storage: scan effective metric: %w", err)
 		}
 		if instances != nil {

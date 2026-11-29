@@ -91,12 +91,16 @@ export type PollRow = {
 // last delivery. There is no per-poll run record on the server; a run now
 // (PollTest) shows the exact read.
 export function pollRows(spec: DriverSpec | undefined, endpoint: string, metrics: EffectiveMetric[], properties: EffectiveProperty[], lastSeen: string | null): PollRow[] {
-  const mine = (m: EffectiveMetric) => m.instance === endpoint || !!m.instances?.some((i) => i.instance === endpoint);
+  // A driver's value is the component's own, at the empty instance, its
+  // endpoint the source that observed it; a probe key's instance is its
+  // endpoint (ADR-2877). Either names this endpoint's reading.
+  const ours = (i: { instance: string; source?: string }) => i.instance === endpoint || i.source === endpoint;
+  const mine = (m: EffectiveMetric) => ours(m) || !!m.instances?.some(ours);
   const valueFor = (m: EffectiveMetric): unknown => {
-    const inst = m.instances?.find((i) => i.instance === endpoint);
-    return inst ? inst.value : m.instance === endpoint ? (m.sample_value ?? m.value) : undefined;
+    const inst = m.instances?.find(ours);
+    return inst ? inst.value : ours(m) ? (m.sample_value ?? m.value) : undefined;
   };
-  const tsFor = (m: EffectiveMetric): string | undefined => m.instances?.find((i) => i.instance === endpoint)?.ts;
+  const tsFor = (m: EffectiveMetric): string | undefined => m.instances?.find(ours)?.ts;
   const dur = metrics.find((m) => m.metric_type_name === "poll-duration" && mine(m));
   const durValue = dur ? valueFor(dur) : undefined;
   return (spec?.polls ?? []).map((p) => {
@@ -113,7 +117,7 @@ export function pollRows(spec: DriverSpec | undefined, endpoint: string, metrics
         if (ts && (!newest || ts > newest)) newest = ts;
         continue;
       }
-      const prop = properties.find((x) => x.property_type_name === e.name && x.reconciliation?.is_instance === endpoint);
+      const prop = properties.find((x) => x.property_type_name === e.name && !!x.reconciliation && ours({ instance: x.reconciliation.is_instance, source: x.reconciliation.is_source }));
       const observed = prop?.reconciliation?.is;
       if (observed !== undefined && observed !== null) reads.push({ name: e.name, value: observed });
     }

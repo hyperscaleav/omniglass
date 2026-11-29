@@ -125,7 +125,7 @@ describe("PropertiesPanel", () => {
     const observed: EffectiveProperty = {
       property_type_name: "serial-number", property_type_id: "serial-number-id", label: "Serial number", data_type: "string",
       required: false, is_set: false, from_contract: false,
-      reconciliation: { want: null, told: null, is: "SN-42", is_instance: "panel-ip", drift: false },
+      reconciliation: { want: null, told: null, is: "SN-42", is_instance: "", is_source: "panel-ip", drift: false },
     };
     const { queryByText, getByRole, unmount } = mount([...seed, observed]);
     expect(queryByText("Serial number")).toBeNull();

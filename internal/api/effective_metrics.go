@@ -32,17 +32,19 @@ type effectiveMetricBody struct {
 	Value          json.RawMessage      `json:"value,omitempty" doc:"The effective value: the latest sample, or the contract default until one arrives"`
 	SourceRule     string               `json:"source_rule,omitempty" required:"false" doc:"The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample"`
 	SourceRuleID   string               `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
-	Instance       string               `json:"instance" doc:"The instance the shown sample came from (ADR-0456): for an observed sample the endpoint that collected it, empty for the owner-level series (a calculated sample, or a push naming no endpoint) and when nothing is sampled"`
+	Instance       string               `json:"instance" doc:"The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled"`
+	Source         string               `json:"source" doc:"Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"`
 	InstanceCount  int                  `json:"instance_count" doc:"How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading is not counted); the shown sample is the newest of them. 0 when nothing is sampled"`
 	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each live instance's latest sample, newest first; present only when instance_count is above 1, so a single-instance metric carries none"`
 }
 
 // metricInstanceBody is one live instance's latest sample of a metric.
 type metricInstanceBody struct {
-	Instance string          `json:"instance" doc:"The instance: the endpoint that collected the sample, or empty for the owner-level series"`
+	Instance string          `json:"instance" doc:"The instance: which value of the metric it is, empty for the owner's own value"`
+	Source   string          `json:"source" doc:"Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint>"`
 	Value    json.RawMessage `json:"value" doc:"That instance's latest sample"`
 	TS       time.Time       `json:"ts" doc:"When that sample was taken"`
-	Endpoint bool            `json:"endpoint" doc:"True when the instance names an endpoint the owner has; false for the owner-level series and an instance a push named"`
+	Endpoint bool            `json:"endpoint" doc:"True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key"`
 }
 
 func toEffectiveMetricBody(e *storage.EffectiveMetric) effectiveMetricBody {
@@ -61,6 +63,7 @@ func toEffectiveMetricBody(e *storage.EffectiveMetric) effectiveMetricBody {
 		SourceRule:     e.SourceRule,
 		SourceRuleID:   e.SourceRuleID,
 		Instance:       e.Instance,
+		Source:         e.Source,
 		InstanceCount:  e.InstanceCount,
 		Instances:      toMetricInstanceBodies(e.Instances),
 	}
@@ -72,7 +75,7 @@ func toMetricInstanceBodies(in []storage.MetricInstanceSample) []metricInstanceB
 	}
 	out := make([]metricInstanceBody, len(in))
 	for i, s := range in {
-		out[i] = metricInstanceBody{Instance: s.Instance, Value: s.Value, TS: s.TS, Endpoint: s.Endpoint}
+		out[i] = metricInstanceBody{Instance: s.Instance, Source: s.Source, Value: s.Value, TS: s.TS, Endpoint: s.Endpoint}
 	}
 	return out
 }

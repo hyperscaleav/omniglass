@@ -5989,7 +5989,7 @@
             "type": "boolean"
           },
           "instance": {
-            "description": "The instance the shown sample came from (ADR-0456): for an observed sample the endpoint that collected it, empty for the owner-level series (a calculated sample, or a push naming no endpoint) and when nothing is sampled",
+            "description": "The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled",
             "type": "string"
           },
           "instance_count": {
@@ -6030,6 +6030,10 @@
           "sample_value": {
             "description": "The series' latest sample; omitted when none has arrived"
           },
+          "source": {
+            "description": "Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled",
+            "type": "string"
+          },
           "source_rule": {
             "description": "The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample",
             "type": "string"
@@ -6054,6 +6058,7 @@
           "is_sampled",
           "from_contract",
           "instance",
+          "source",
           "instance_count"
         ],
         "type": "object"
@@ -10778,11 +10783,15 @@
         "additionalProperties": false,
         "properties": {
           "endpoint": {
-            "description": "True when the instance names an endpoint the owner has; false for the owner-level series and an instance a push named",
+            "description": "True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key",
             "type": "boolean"
           },
           "instance": {
-            "description": "The instance: the endpoint that collected the sample, or empty for the owner-level series",
+            "description": "The instance: which value of the metric it is, empty for the owner's own value",
+            "type": "string"
+          },
+          "source": {
+            "description": "Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint>",
             "type": "string"
           },
           "ts": {
@@ -10796,6 +10805,7 @@
         },
         "required": [
           "instance",
+          "source",
           "value",
           "ts",
           "endpoint"
