@@ -13,13 +13,14 @@ its device: every emit reading a column must come back at every row the agent se
 second time apart from the collector, and the complete read must name exactly those rows.
 
 **BREAKING CHANGE: the four per-outlet types retire.** `outlet-1-state` .. `outlet-4-state` leave the
-catalog for one `outlet-state`. A one-time migration (`20261129154749`) carries each of their rows at
-the empty instance onto `outlet-state` at instance `N`, its time, value and source kept, so a series
+catalog for one `outlet-state`. A one-time migration (`20261129154749`) carries each of their rows
+onto `outlet-state` at instance `N`, its time, value and observer kept, so a series
 runs on unbroken when the driver's next walk lands on it. A rule reading an old type reads
 `outlet-state` held to `instance == "N"` (a short-form criterion lowered first), its version bumped;
 an alarm it held open closes with the reason "re-keyed by ADR-2877", its firings and streaks go, and
 it raises afresh at the outlet's key on the next sample. Each old type nothing names any more is
-deleted, and a fresh database gains nothing from the migration.
+deleted (checked explicitly, since the property rows would cascade), a calc rule reading one keeps
+it but is not carried over, and a fresh database gains nothing from the migration.
 
 **Switching an outlet off still holds only what it feeds.** The outlet switch test now waits on
 `outlet-state[2]` reading off from the PDU's snmp walk while the fed sensor's endpoints are held,

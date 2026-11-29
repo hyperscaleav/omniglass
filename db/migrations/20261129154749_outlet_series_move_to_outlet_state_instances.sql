@@ -7,16 +7,21 @@
 -- backfill carries their history onto the new key and retires them, with no
 -- deprecation period.
 --
--- What moves: every row of a shipped (og) outlet-N-state type at the empty
--- instance, whatever its provenance, is rewritten in place to outlet-state at
--- instance N, its time, value and source kept, so a series is continuous
--- across the change and the driver's next walk lands on it. outlet-state is
+-- What moves: every row of a shipped (og) outlet-N-state type, whatever its
+-- provenance, is rewritten in place to outlet-state at instance N, its time
+-- and value kept, so a series is continuous across the change and the
+-- driver's next walk lands on it. A row at the empty instance keeps its
+-- source. A row still at another instance is one ADR-0456 stamped with an
+-- endpoint whose name is no transport's (#2885 moved only transport-named
+-- ones): that endpoint is its observer, so it becomes the source where the
+-- row named none, and a row naming its observer keeps it. outlet-state is
 -- written here, as the boot seed ships it, where the retired types exist and
 -- it does not yet (the seed runs after the migrations and is authoritative on
 -- it from then on).
 --
 -- Rules: a rule reading a retired type (one no operator type of that name
--- shadows) reads outlet-state, its criteria held to instance N (instance ==
+-- shadows in any of the three catalogs, which share one name space, as
+-- property_type_in_effect() reads them) reads outlet-state, its criteria held to instance N (instance ==
 -- "N" && (criterion)), a short-form criterion lowered to its expression first
 -- as rules.Lower lowers a property's eq and ne; one that does not lower is left
 -- for the judge to refuse, which holds the rule, as it did before. Its version
@@ -28,11 +33,15 @@
 -- stays.
 --
 -- Last, each retired type that nothing references any more is deleted, so a
--- database the old seed wrote reads as a fresh one; one a row still names (an
--- operator's calc rule, a row at another instance) is kept, never forced.
+-- database the old seed wrote reads as a fresh one; one anything still names
+-- (an operator's calc rule input, an unbound identity) is kept, never forced.
+-- The guard is explicit: property and unbound_identity reference the type ON
+-- DELETE CASCADE, so a delete would take their rows rather than fail. A calc
+-- rule reading a retired type is not carried over (its input has no instance
+-- to hold it to); it keeps the type alive and reads nothing new.
 --
 -- Forward-only and idempotent: once it has run no shipped outlet-N-state type
--- remains with a row at the empty instance or a rule reading it, so a re-run
+-- remains with a row or a rule reading it, so a re-run
 -- moves, closes and rewrites nothing. A database that never held the retired
 -- types (a fresh one) gains nothing, not even outlet-state.
 
@@ -52,7 +61,9 @@ ON CONFLICT (namespace, name) DO NOTHING;
 -- first, while the rule still names the old key.
 CREATE TEMPORARY TABLE og_outlet_rule ON COMMIT DROP AS
   SELECT r.id, k.instance FROM public.event_rule r JOIN og_outlet_key k ON k.name = r.sample_key
-  WHERE NOT EXISTS (SELECT 1 FROM public.property_type l WHERE l.namespace = 'local' AND l.name = r.sample_key);
+  WHERE NOT EXISTS (SELECT 1 FROM public.property_type l WHERE l.namespace = 'local' AND l.name = r.sample_key)
+    AND NOT EXISTS (SELECT 1 FROM public.metric_type l WHERE l.namespace = 'local' AND l.name = r.sample_key)
+    AND NOT EXISTS (SELECT 1 FROM public.event_type l WHERE l.namespace = 'local' AND l.name = r.sample_key);
 
 WITH closed AS (
   UPDATE public.alarm a SET cleared_at = now(), updated_at = now()
@@ -87,12 +98,13 @@ UPDATE public.event_rule r SET
   version = r.version + 1
 FROM og_outlet_rule m WHERE r.id = m.id;
 
--- 2. The property lane: every row of a retired type's own value, in place.
+-- 2. The property lane: every row of a retired type, in place.
 UPDATE public.property p SET
   property_type_id = (SELECT t.id FROM public.property_type t WHERE t.namespace = 'og' AND t.name = 'outlet-state'),
+  source = CASE WHEN p.instance <> '' AND p.source = '' THEN p.instance ELSE p.source END,
   instance = k.instance
 FROM og_outlet_key k
-WHERE p.property_type_id = k.id AND p.instance = '';
+WHERE p.property_type_id = k.id;
 
 -- 3. The retired types, each where nothing references it any more.
 DO $$
@@ -100,7 +112,9 @@ DECLARE k record;
 BEGIN
   FOR k IN SELECT id FROM og_outlet_key LOOP
     BEGIN
-      DELETE FROM public.property_type WHERE id = k.id;
+      DELETE FROM public.property_type t WHERE t.id = k.id
+        AND NOT EXISTS (SELECT 1 FROM public.property p WHERE p.property_type_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM public.unbound_identity u WHERE u.property_type_id = t.id);
     EXCEPTION WHEN foreign_key_violation THEN
       NULL;
     END;

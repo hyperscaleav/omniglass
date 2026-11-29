@@ -205,13 +205,15 @@ point 9's declared instance param with its settlement on the named instance from
       instances and retired. **Amended (#2891, as built):** the PDU driver walks its outlet table's
       state column with no declared name column, so an outlet is named by its OID index, its
       number. #2885 had already moved the outlet series to the empty instance, so the migration
-      (`20261129154749`) moves each row of a shipped `outlet-N-state` at the empty instance, of any
-      provenance, to `outlet-state` at `N`, its source kept, writing `outlet-state` itself where the
-      old types exist (the boot seed runs after the migrations). A rule reading an old type no
-      operator type shadows reads `outlet-state` with its criteria wrapped as
+      (`20261129154749`) moves every row of a shipped `outlet-N-state`, of any provenance, to
+      `outlet-state` at `N`, its source kept (a row still at an endpoint-named instance #2885 did not
+      move takes that endpoint as its source), writing `outlet-state` itself where the old types
+      exist (the boot seed runs after the migrations). A rule reading an old type no operator type
+      of that name shadows, in any of the three catalogs, reads `outlet-state` with its criteria wrapped as
       `instance == "N" && (...)`, a short form lowered first and one that does not lower left for
       the judge to hold; its open alarms close with point 2's reason, its firings and streaks go.
-      Each old type is then deleted where nothing references it, else kept. The outlet commands stay
+      Each old type is then deleted where nothing references it, else kept; a calc rule reading one
+      keeps it but is not carried over, its input having no instance to hold. The outlet commands stay
       fire-and-forget: point 9 gives them their instance, but settling needs an intended value and a
       command type has no way to name the one it sets, a question this record does not decide.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`

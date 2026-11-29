@@ -105,6 +105,11 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the short-form rule: %v", err)
 	}
+	shadowed, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "dsp-off",
+		SampleKey: "outlet-2-state", Fire: rules.Criteria{Expr: `value == "off"`}, Severity: "high"}, all)
+	if err != nil {
+		t.Fatalf("create the rule an operator's own type comes to shadow: %v", err)
+	}
 	other, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "hot",
 		SampleKey: "temperature", Fire: rules.Criteria{Expr: `value > 50`}, Severity: "high"}, all)
 	if err != nil {
@@ -126,6 +131,15 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	prop("outlet-3-state", "", "observed", "snmp", "off", at(3))
 	prop("outlet-4-state", "", "observed", "snmp", "off", at(1))
 	prop("outlet-4-state", "", "declared", "", "off", at(0)) // an operator's want: carried with the rest
+	// A row ADR-0456 stamped with an endpoint whose name is no transport's
+	// (#2885 moved only transport-named ones): the endpoint is its observer,
+	// so it is carried with the endpoint in source, never dropped with the
+	// type; one naming its observer already keeps it.
+	prop("outlet-2-state", "pdu-snmp", "observed", "", "off", at(4))
+	prop("outlet-2-state", "pdu-feed", "observed", "webex-cloud", "on", at(5))
+	// An operator's own event type outlet-2-state shadows the shipped one
+	// (the three catalogs are one name space): a rule on that name reads it.
+	mustExec(t, conn, `insert into event_type (namespace, name) values ('local', 'outlet-2-state')`)
 	// An operator's own outlet type in the local namespace is theirs.
 	mustExec(t, conn, `insert into property_type (namespace, name, data_type, description) values ('local', 'outlet-9-state', 'string', 'mine')`)
 	// The expression rule fired on outlet 3: its open alarm, firing and
@@ -150,7 +164,9 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	if got, want := sortedCopy(snapshotRows(t, conn, rowsSQL, true)), []string{
 		"outlet-state[1]observed@snmp=off 02",
 		"outlet-state[1]observed@snmp=on 01",
+		"outlet-state[2]observed@pdu-snmp=off 04",
 		"outlet-state[2]observed@snmp=on 01",
+		"outlet-state[2]observed@webex-cloud=on 05",
 		"outlet-state[3]observed@snmp=off 03",
 		"outlet-state[3]observed@snmp=on 01",
 		"outlet-state[4]declared@=off 00",
@@ -167,9 +183,10 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	}
 	// The rules read outlet-state at their outlet's instance.
 	ruleSQL := `select name || ' ' || sample_key || ' ' || coalesce(fire_criteria->>'expr', fire_criteria::text) || ' | ' ||
-		coalesce(clear_criteria->>'expr', '') || ' v' || version from event_rule where name in ('amp-off', 'video-off', 'hot')`
+		coalesce(clear_criteria->>'expr', '') || ' v' || version from event_rule where name in ('amp-off', 'video-off', 'dsp-off', 'hot')`
 	if got, want := sortedCopy(snapshotRows(t, conn, ruleSQL, true)), []string{
 		`amp-off outlet-state instance == "3" && (value == "off") | instance == "3" && (value == "on") v` + itoa(int64(exprRule.Version+1)),
+		`dsp-off outlet-2-state value == "off" |  v` + itoa(int64(shadowed.Version)),
 		`hot temperature value > 50 |  v` + itoa(int64(other.Version)),
 		`video-off outlet-state instance == "1" && (value == "off") |  v` + itoa(int64(shortRule.Version+1)),
 	}; !slices.Equal(got, want) {

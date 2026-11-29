@@ -78,7 +78,8 @@ every reader; the write gates decide who may change it.
   row of the old types onto those instances with its history and source, rewrote each rule on one to
   read `outlet-state` with `instance == "N"` (closing an alarm it held open with the reason
   "re-keyed by ADR-2877", to raise afresh at the new key), and deleted each old type nothing names
-  any more. A script or rule written against an old name reads `outlet-state` at the outlet's
+  any more. A calc rule reading an old type keeps it but is not carried over: point its input at
+  `outlet-state`. A script or rule written against an old name reads `outlet-state` at the outlet's
   instance instead.
 
 The catalog is also the collection vocabulary: a telemetry sample lands only if its name is
