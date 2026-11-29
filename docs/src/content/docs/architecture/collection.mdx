@@ -231,7 +231,9 @@ room, one post naming two. A poll or a listener may declare two fields for it
 
 - **`records`**: a dotted path to an array in a JSON body. Each element is read as its own payload,
   and the function's emits and identity read once per record, at most 2048 per payload. Records ride a
-  JSON body only, and a function reading records that emits any sample must declare an identity.
+  JSON body only. A listener reading records that emits any sample must declare an identity; a poll
+  reading records with none reads a table on its own component instead, each record a row named by its
+  declared `instance` field or its index ([the driver spec](/developer/driver-spec/), #2886).
 - **`identity`**: a match `key` (a registered property type such as `ucc-room-id`) and the extract
   that reads its value off each record. The value is trimmed and bounded (non-empty, at most 256
   bytes, no control character), or it is a fault.
