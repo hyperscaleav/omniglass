@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,5 +240,91 @@ func TestARowEndsWhenItsDriverStopsReadingTheTable(t *testing.T) {
 	}
 	if n := r.ends(t, now); n.TableGone != 0 || n.Expired != 0 {
 		t.Fatalf("a second sweep: want nothing more ended, got %+v", n)
+	}
+}
+
+// faults is the collection-failed events the rig's component holds, newest
+// first.
+func (r *tableRig) faults(t *testing.T) []string {
+	t.Helper()
+	rows, err := r.conn.Query(r.ctx, `select ev.message from event ev join event_type et on et.id = ev.event_type_id
+		where ev.component_id = $1::uuid and et.name = 'collection-failed' order by ev.id desc`, r.comp)
+	if err != nil {
+		t.Fatalf("faults: %v", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var m string
+		if err := rows.Scan(&m); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func (r *tableRig) count(t *testing.T, sql string) int {
+	t.Helper()
+	var n int
+	if err := r.conn.QueryRow(r.ctx, sql, r.comp).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return n
+}
+
+// ADR-2877 point 7: a component holds at most 4,096 instances of a key,
+// live and missing together. Past it a new instance is refused with a named
+// fault, never silently dropped, and the instances it holds keep landing.
+func TestTheInstanceCapRefusesThe4097thInstanceWithANamedFault(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	rows := map[string]float64{}
+	var order []string
+	for i := 1; i <= storage.MaxInstancesPerKey+1; i++ {
+		in := fmt.Sprintf("f%04d", i)
+		rows[in], order = float64(i), append(order, in)
+	}
+	r.read(t, rows, order...)
+	last := order[len(order)-1]
+	if n := r.count(t, `select count(*) from table_instance ti join endpoint e on e.id = ti.endpoint_id where e.component = $1::uuid`); n != storage.MaxInstancesPerKey {
+		t.Fatalf("a read of %d rows: want %d instances held, got %d", len(order), storage.MaxInstancesPerKey, n)
+	}
+	if n := r.count(t, `select count(*) from metric_series where owner_id = $1::uuid and instance = '`+last+`'`); n != 0 {
+		t.Fatalf("the refused instance %s: want no series, got %d", last, n)
+	}
+	if m := r.fanSpeed(t); m.InstanceCount != storage.MaxInstancesPerKey {
+		t.Fatalf("want %d live instances, got %d", storage.MaxInstancesPerKey, m.InstanceCount)
+	}
+	faults := r.faults(t)
+	if len(faults) != 1 || !strings.Contains(faults[0], "max_instances") || !strings.Contains(faults[0], "4096") || !strings.Contains(faults[0], last) {
+		t.Fatalf("the cap's fault: want one naming max_instances, the cap and %s, got %q", last, faults)
+	}
+
+	// The same read again: the held instances keep landing, the new one is
+	// refused again, and the fault is not told twice.
+	r.read(t, rows, order...)
+	if n := r.count(t, `select count(*) from metric m join metric_series s on s.id = m.series_id where s.owner_id = $1::uuid and s.instance = 'f0001'`); n != 2 {
+		t.Fatalf("a held instance past the cap: want both its samples, got %d", n)
+	}
+	if faults := r.faults(t); len(faults) != 1 {
+		t.Fatalf("the same refusal again: want the one fault, got %d", len(faults))
+	}
+
+	// Missing instances count: a read of one new row while the 4,096 are
+	// missing is refused too.
+	r.read(t, map[string]float64{"g1": 1}, "g1")
+	if n := r.count(t, `select count(*) from table_instance ti join endpoint e on e.id = ti.endpoint_id where e.component = $1::uuid and ti.instance = 'g1'`); n != 0 {
+		t.Fatalf("a new row while 4,096 are missing: want it refused, got %d rows", n)
+	}
+	if faults := r.faults(t); len(faults) != 2 || !strings.Contains(faults[0], "g1") {
+		t.Fatalf("a different refusal: want a second fault naming g1, got %q", faults)
+	}
+
+	// Once they end they stop counting, and the new row lands.
+	r.ends(t, time.Now().Add(8*24*time.Hour))
+	r.read(t, map[string]float64{"g1": 1}, "g1")
+	if m := r.fanSpeed(t); m.InstanceCount != 1 || m.Instance != "g1" {
+		t.Fatalf("the missing instances ended: want g1 live, got %+v", m)
 	}
 }

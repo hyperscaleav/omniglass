@@ -220,7 +220,10 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 				return stampEndpointsSeen(ctx, bt, b.seenEndpoints(nil))
 			}
 		}
-		groups := b.groups()
+		groups, err := capTableReads(ctx, bt, b.groups())
+		if err != nil {
+			return err
+		}
 		var selfOutpost string
 		if b.OutpostSelf != nil && len(b.OutpostSelf.Metrics) > 0 {
 			selfOutpost = b.OutpostSelf.Outpost
@@ -288,7 +291,7 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 				return err
 			}
 		}
-		if err := recordTableReads(ctx, bt, b.tableReads(res.Refused)); err != nil {
+		if err := recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
 			return err
 		}
 		if err := stampEndpointsSeen(ctx, bt, b.seenEndpoints(res.Refused)); err != nil {
@@ -337,21 +340,22 @@ type tableRead struct {
 	read *TableReadWrite
 }
 
-// tableReads is the table reads the batch records: each group's, but a
+// tableReads is the table reads the batch records (its groups as the
+// instance cap left them, capTableReads): each group's, but a
 // refused group's, and of two accounts of one task in one batch (a run now
 // beside a scheduled run, a failed run beside an earlier complete one) only
 // the later, in batch order. A group with no table read is a failed read
 // when it carries a collection-failed (ADR-2877 point 4), which marks the
 // task's table stale if it has one; any other group says nothing of it.
-func (b IngestBatch) tableReads(refused []GroupRefusal) []tableRead {
+func tableReads(groups []landGroup, refused []GroupRefusal) []tableRead {
 	skip := make(map[int]bool, len(refused))
 	for _, r := range refused {
 		skip[r.Index] = true
 	}
 	at := map[string]int{}
 	var out []tableRead
-	for i, g := range b.Groups {
-		if skip[i] || g.TaskID == "" {
+	for _, g := range groups {
+		if g.whole || skip[g.index] || g.TaskID == "" {
 			continue
 		}
 		read := g.TableRead
@@ -398,17 +402,18 @@ func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 			instances = []string{}
 		}
 		if _, err := tx.Exec(ctx, `with t as (
-				insert into table_read (endpoint_id, function_name, read_at)
-				select k.endpoint_id, k.spec->>'function', now() from task k
+				insert into table_read (endpoint_id, function_name, read_at, refused_instances, refused_digest)
+				select k.endpoint_id, k.spec->>'function', now(), $3, $4 from task k
 					where k.id = $1 and coalesce(k.spec->>'function', '') <> ''
-				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null
+				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null,
+					refused_instances = excluded.refused_instances, refused_digest = excluded.refused_digest
 				returning endpoint_id, function_name, read_at)
 			insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
 			select t.endpoint_id, t.function_name, i.instance, t.read_at from t,
 				(select distinct instance from unnest($2::text[]) as u(instance)) i
 			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at,
 				missing_since = null, ended_at = null, end_reason = null`,
-			r.task, instances); err != nil {
+			r.task, instances, r.read.Refused, r.read.RefusedDigest); err != nil {
 			return fmt.Errorf("storage: land batch: record table read of task %s: %w", r.task, err)
 		}
 		if _, err := tx.Exec(ctx, `update table_instance ti set missing_since = tr.read_at

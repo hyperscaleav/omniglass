@@ -47,6 +47,13 @@ type IngestGroup struct {
 // and the outpost lane lands each publisher's batches in order.
 type TableReadWrite struct {
 	Instances []string
+	// Refused is how many new rows the read named past the instance cap
+	// (MaxInstancesPerKey, #2887), left out of Instances; the landing sets
+	// it (capTableReads).
+	Refused int
+	// RefusedDigest names those rows (refusedDigest), so the cap's fault is
+	// told when they change.
+	RefusedDigest string
 }
 
 // GroupRefusal is one group a batch dropped: its position in
@@ -78,6 +85,9 @@ type landGroup struct {
 	IngestGroup
 	index int
 	whole bool
+	// capRefused is the rows the instance cap left out of the group
+	// (capTableReads), each refused at its instance.
+	capRefused delivery.Tally
 }
 
 // groups is the batch as the groups it lands: its top-level rows first, when
