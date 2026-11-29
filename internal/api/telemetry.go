@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/transport"
@@ -445,35 +446,41 @@ const maxListedEndpoints = 10
 // an endpoint is named by, ADR-1133). It is the test liveness makes
 // (observerLiveSQL), held at the door, so a push never lands a series every
 // owner-level read would treat as a retired observer's. A source naming no
-// transport is the sender's own name and lands, as does none. Until #2885
-// moves plain values to the empty instance, an observation's instance that
-// names a transport is held to the same test (instanceLiveSQL keeps it), so
-// it too refuses rather than landing a row no read shows; any other instance
-// names a row (a port, an outlet) and lands. The owner's endpoint names are
-// read once, and only when something names a transport, so the cost is per
-// batch, never per sample. A system has no endpoints (ADR-0422), so on a
-// system such a name refuses with no read at all. The refusal names the
-// first offender and lists the owner's endpoints, bounded: the caller
-// already resolved the owner within its own scope.
+// transport is the sender's own name and lands, as does none. An instance
+// names which value of the key a row is (a port, an outlet), so one naming a
+// transport names an observer instead and is refused, whatever endpoints the
+// owner has: only a probe key keeps its endpoint as its instance
+// (instanceLiveSQL), and the push lane may write no probe key, which its
+// writer class refuses on its own. The owner's endpoint names are read once,
+// and only when the source names a transport, so the cost is per batch,
+// never per sample. A system has no endpoints (ADR-0422), so on a system
+// such a source refuses with no read at all. The refusal names the first
+// offender and lists the owner's endpoints, bounded: the caller already
+// resolved the owner within its own scope.
 func checkObservers(ctx context.Context, gw storage.Gateway, kind, ownerID string, b *ogv1.TelemetryBatch) error {
 	named := map[string]bool{}
-	for _, m := range b.Metrics {
-		named[m.GetInstance()] = true
-	}
-	for _, p := range b.Properties {
-		named[p.GetInstance()] = true
-	}
-	for _, e := range b.Events {
-		named[e.GetInstance()] = true
-	}
-	var instances []string
-	for _, inst := range slices.Sorted(maps.Keys(named)) {
-		if _, ok := transport.ByName(inst); ok {
-			instances = append(instances, inst)
+	note := func(key, inst string) {
+		if !probekeys.IsOutpostOnly(key) {
+			named[inst] = true
 		}
 	}
-	_, sourceIsTransport := transport.ByName(b.GetSource())
-	if !sourceIsTransport && len(instances) == 0 {
+	for _, m := range b.Metrics {
+		note(m.GetName(), m.GetInstance())
+	}
+	for _, p := range b.Properties {
+		note(p.GetName(), p.GetInstance())
+	}
+	for _, e := range b.Events {
+		note(e.GetName(), e.GetInstance())
+	}
+	for _, inst := range slices.Sorted(maps.Keys(named)) {
+		if _, ok := transport.ByName(inst); ok {
+			return huma.Error422UnprocessableEntity(fmt.Sprintf(
+				"instance %q names a transport, so an endpoint: an endpoint is the value's observer and goes in source (#2885); name a value of the key (a port, an outlet) as the instance, or none for the %s as a whole",
+				inst, kind))
+		}
+	}
+	if _, ok := transport.ByName(b.GetSource()); !ok {
 		return nil
 	}
 	var names []string
@@ -483,17 +490,10 @@ func checkObservers(ctx context.Context, gw storage.Gateway, kind, ownerID strin
 			return huma.Error500InternalServerError("read the owner's endpoints")
 		}
 	}
-	if sourceIsTransport && !slices.Contains(names, b.GetSource()) {
+	if !slices.Contains(names, b.GetSource()) {
 		return huma.Error422UnprocessableEntity(fmt.Sprintf(
 			"source %q names no endpoint on this %s: a source naming a transport is the owner's endpoint that observed the batch; name one, name the sender, or omit it; %s",
 			b.GetSource(), kind, endpointListing(names)))
-	}
-	for _, inst := range instances {
-		if !slices.Contains(names, inst) {
-			return huma.Error422UnprocessableEntity(fmt.Sprintf(
-				"instance %q names no endpoint on this %s: an instance naming a transport is read as that endpoint's, so name a value of the key (a port, an outlet) or none for the %s as a whole; %s",
-				inst, kind, kind, endpointListing(names)))
-		}
 	}
 	return nil
 }

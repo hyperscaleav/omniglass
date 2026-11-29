@@ -390,7 +390,9 @@ func propertySeriesLockKey(ownerKind, ownerID, key, instance, source string) str
 }
 
 // LatestProperty returns the most recent observed property row for a component
-// series (key + instance), or nil if none. It backs the reachability panel and
+// series (key + instance), or nil if none: the newest across the instance's
+// live observers (ADR-2877, the display reduction), so a retired observer's
+// last reading never stands in for a live one's. It backs the reachability panel and
 // session pill, and tests. Observed only (ADR-0161): the panel reads each
 // value as the outpost's own observation, so a declared, intended or calculated
 // row beside it never stands in for the outpost's. (The ingest's transition guard
@@ -419,9 +421,9 @@ func (p *PG) LatestProperty(ctx context.Context, componentRef, key, instance str
 		from property
 		where component_id = $1::uuid
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = $3
-		  and provenance = 'observed'
+		  and provenance = 'observed' and `+liveObserverOfSQL("property", "$1::uuid", "$2", "$4", "$5")+`
 		order by ts desc, id desc
-		limit 1`, c.ID, key, instance).Scan(&dp.TS, &dp.OwnerKind, &dp.Key, &dp.Instance, &dp.Value, &dp.Provenance, &dp.Source)
+		limit 1`, c.ID, key, instance, transportNames(), nativeKeys()).Scan(&dp.TS, &dp.OwnerKind, &dp.Key, &dp.Instance, &dp.Value, &dp.Provenance, &dp.Source)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
@@ -431,7 +433,9 @@ func (p *PG) LatestProperty(ctx context.Context, componentRef, key, instance str
 }
 
 // PropertyTransitions returns a component series' observed property rows
-// inside window, ordered oldest-first: the ordered flip sequence the
+// inside window, ordered oldest-first, from the instance's live observers
+// only (ADR-2877; each row carries its source, so two live observers'
+// transitions can be told apart): the ordered flip sequence the
 // availability strip reads (each row is one transition, since the write path is
 // transition-only), the outpost's observations alone (ADR-0161). The
 // window is counted back from the DATABASE's clock (tsSince, #719); a zero
@@ -447,14 +451,14 @@ func (p *PG) PropertyTransitions(ctx context.Context, componentRef, key, instanc
 	} else if err != nil {
 		return nil, err
 	}
-	bound, args := tsSince("ts", window, c.ID, key, instance)
+	bound, args := tsSince("ts", window, c.ID, key, instance, transportNames(), nativeKeys())
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select ts, owner_kind,
 			(select p.name from property_type p where p.id = property.property_type_id), instance, value #>> '{}', provenance, `+sourceRendered("property")+`
 		from property
 		where component_id = $1::uuid
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = $3
-		  and provenance = 'observed' and %s
+		  and provenance = 'observed' and `+liveObserverOfSQL("property", "$1::uuid", "$2", "$4", "$5")+` and %s
 		order by ts asc`, bound), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: property transitions %s/%s[%s]: %w", componentRef, key, instance, err)
@@ -472,6 +476,13 @@ func (p *PG) PropertyTransitions(ctx context.Context, componentRef, key, instanc
 		return nil, fmt.Errorf("storage: iterate property transitions %s/%s[%s]: %w", componentRef, key, instance, err)
 	}
 	return out, nil
+}
+
+// liveObserverOfSQL is the observerLiveSQL test applied to a property row
+// (table, unqualified) of a component (arc an SQL expression), its key a
+// name expression, the transports and native keys parameters.
+func liveObserverOfSQL(table, arc, key, transports, native string) string {
+	return observerLiveSQL(table+".source", table+".source_conduit_id", "'component'", arc, transports, key, native)
 }
 
 // ListPropertySeries returns one property series' change history newest

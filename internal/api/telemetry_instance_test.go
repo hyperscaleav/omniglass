@@ -24,8 +24,8 @@ import (
 // owner-level read would then treat as a retired observer's. A source naming
 // the owner's endpoint lands, as does one naming no transport (a sender's own
 // name, such as a cloud service) or none at all. An instance names a row (a
-// port, an outlet), so one no endpoint carries lands, unless it names a
-// transport, which is still read as that endpoint's (#2885).
+// port, an outlet), so one no endpoint carries lands; one naming a transport
+// names an endpoint, an observer, and is refused (#2885).
 func TestPushRefusesASourceNamingNoEndpoint(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -89,12 +89,14 @@ func TestPushRefusesASourceNamingNoEndpoint(t *testing.T) {
 	push("component", "bar-1", "webex-cloud", "properties", map[string]any{"name": "video-input", "value": "hdmi2"}, http.StatusAccepted)
 	push("system", "huddle-1", "room-booking-cloud", "properties", map[string]any{"name": "video-input", "value": "hdmi2"}, http.StatusAccepted)
 	push("component", "bar-1", "", "properties", map[string]any{"name": "video-input", "value": "hdmi1"}, http.StatusAccepted)
-	// An instance names a row, so one no endpoint carries lands, unless it
-	// names a transport: that is read as the endpoint's until plain values
-	// leave the endpoint-named instance (#2885), so it must be one.
+	// An instance names a row, so one no endpoint carries lands. One naming
+	// a transport names an endpoint, which is an observer (#2885): it goes in
+	// source, so an instance naming one is refused even where the owner has
+	// that endpoint, the refusal saying where the endpoint goes.
 	push("component", "bar-1", "webhook", "properties", map[string]any{"name": "video-input", "instance": "rx-2", "value": "hdmi3"}, http.StatusAccepted)
-	push("component", "bar-1", "", "properties", map[string]any{"name": "video-input", "instance": "webhook", "value": "hdmi3"}, http.StatusAccepted)
-	if body := push("component", "bar-1", "", "properties", map[string]any{"name": "video-input", "instance": "tcp", "value": "hdmi3"}, http.StatusUnprocessableEntity); !strings.Contains(body, `instance \"tcp\"`) || !strings.Contains(body, "webhook") {
-		t.Fatalf("an instance naming a transport the owner has no endpoint of: %s, want a 422 naming it and listing webhook", body)
+	for _, inst := range []string{"webhook", "tcp"} {
+		if body := push("component", "bar-1", "", "properties", map[string]any{"name": "video-input", "instance": inst, "value": "hdmi3"}, http.StatusUnprocessableEntity); !strings.Contains(body, `instance \"`+inst+`\"`) || !strings.Contains(body, "source") {
+			t.Fatalf("an instance naming the transport %s: %s, want a 422 naming it and pointing at source", inst, body)
+		}
 	}
 }

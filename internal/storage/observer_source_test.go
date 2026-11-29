@@ -141,3 +141,73 @@ func TestTwoObserversOfOneRowAreTwoSeries(t *testing.T) {
 		t.Fatalf("both observers agreeing: want is=hdmi1 and no drift; got is=%s drift=%v", r.Is, r.Drift)
 	}
 }
+
+// #2885 (ADR-2877 points 2 and 6): with plain values at the empty instance,
+// an instance naming a transport is an endpoint's own value only on a probe
+// key, so on any other key no owner-level read counts it, whatever endpoints
+// the owner has (a probe key's stays live while its endpoint is, which the
+// reachability reads hold). And a read
+// naming one instance (LatestProperty, PropertyTransitions) reads that
+// instance's live observers: a retired observer's newer reading never stands
+// in for a live one's.
+func TestAnInstanceNamingAnEndpointIsAProbeKeysOnly(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-2"}, all, all, all, all)
+	if err != nil {
+		t.Fatalf("create component: %v", err)
+	}
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
+		t.Fatalf("create outpost: %v", err)
+	}
+	conn := connectDSN(t, dsn)
+	mustExec(t, conn, `insert into endpoint (name, transport, component, outpost_id, params) values
+		('tcp', 'tcp', $1::uuid, (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.1:23"}'::jsonb)`, comp.ID)
+	base := time.Now().UTC().Truncate(time.Microsecond).Add(-10 * time.Minute)
+	seq := 0
+	land := func(key, instance, source, value string) {
+		t.Helper()
+		seq++
+		if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprintf("land-%d", seq), Writer: storage.OutpostWriter(comp.ID, "tcp"),
+			Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp.ID, Key: key, Instance: instance,
+				Value: value, Source: source, TS: base.Add(time.Duration(seq) * time.Second)}}}); err != nil {
+			t.Fatalf("land %s[%s] from %s: %v", key, instance, source, err)
+		}
+	}
+	// A value at an instance naming the tcp endpoint, the owner holding tcp:
+	// not the owner's value of the key, so the owner-level read has none.
+	land("video-input", "tcp", "tcp", "hdmi2")
+	for _, p := range mustResolveOwner(t, gw, "component", "panel-2", all) {
+		if p.PropertyTypeName == "video-input" {
+			t.Errorf("a non-probe key at an endpoint-named instance: the owner reads %+v, want no value of the key", p)
+		}
+	}
+	land("video-input", "", "tcp", "hdmi1")
+	if r := reconOf(t, gw, "component", "panel-2", "video-input"); string(r.Is) != `"hdmi1"` {
+		t.Errorf("the empty instance from tcp: is=%s, want hdmi1", r.Is)
+	}
+	// A retired observer (ssh, which the owner has no endpoint of) writes
+	// the instance newer than tcp: the reads naming the instance read tcp.
+	land("video-input", "", "ssh", "hdmi9")
+	got, err := gw.LatestProperty(ctx, "panel-2", "video-input", "")
+	if err != nil || got == nil || got.Value != "hdmi1" || got.Source != "tcp" {
+		t.Errorf("latest of the empty instance with a retired observer newer: %+v (%v), want tcp's hdmi1", got, err)
+	}
+	flips, err := gw.PropertyTransitions(ctx, "panel-2", "video-input", "", 0)
+	if err != nil || len(flips) != 1 || flips[0].Source != "tcp" {
+		t.Errorf("transitions of the empty instance with a retired observer: %+v (%v), want tcp's one row", flips, err)
+	}
+}

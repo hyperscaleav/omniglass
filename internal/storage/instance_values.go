@@ -145,19 +145,20 @@ func observerLiveSQL(source, conduit, ownerKind, arc, transports, key, native st
 
 // instanceLiveSQL is whether an observed row's instance still names a value
 // the owner has. A probe key keeps its endpoint as its instance (ADR-2877
-// point 1), since its value is about the endpoint, and a series written
-// before the observer moved into source (#2885) names its observer there
-// too, so an instance naming a transport is live only while the owner has
-// that endpoint and its driver still emits the key; any other instance (the
-// owner-level one, a row a push sender names) is live. Only a component has
-// endpoints, so on any other owner an instance naming a transport is never
-// live.
+// point 1), since its value is about the endpoint, so on a probe key (a
+// native one) an instance naming a transport is live only while the owner
+// has that endpoint. On any other key an instance naming a transport names
+// no value of the key: an endpoint is an observer, whose name goes in source
+// (#2885 moved every plain value to the empty instance, and the push lane
+// refuses such an instance), so it is never live. Any other instance (the
+// owner-level one, a row a driver or a push names) is live. Only a component
+// has endpoints, so on any other owner an instance naming a transport is
+// never live.
 func instanceLiveSQL(instance, ownerKind, arc, transports, key, native string) string {
 	return fmt.Sprintf(`(%[1]s = '' or not (%[1]s = any(%[4]s::text[]))
-		       or exists (select 1 from endpoint e
-			where %[2]s = 'component' and e.component = %[3]s and e.name = %[1]s
-			  and %[5]s))`,
-		instance, ownerKind, arc, transports, endpointEmitsSQL("e", key, native))
+		       or (%[5]s = any(%[6]s::text[]) and exists (select 1 from endpoint e
+			where %[2]s = 'component' and e.component = %[3]s and e.name = %[1]s)))`,
+		instance, ownerKind, arc, transports, key, native)
 }
 
 // endpointEmitsSQL is whether the endpoint row e (an alias) still reports
