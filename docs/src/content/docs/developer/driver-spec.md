@@ -135,8 +135,13 @@ lists `exhaust` takes exhaust out of every owner-level read, its history kept, a
 lists it again resumes its series. An empty array is a complete read of no rows. A read that fails, or
 holds more records than a read may (2048, or a paged poll's `max_records`), changes nothing about
 which rows are live. A spec that stops reading the table, or stops emitting the key, keeps none of its
-rows live. How long a row the read lacks is kept before it ends is
-[still being built](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner).
+rows live. A row the latest complete read lacks is **missing** from that read, and **ends** once the
+table's `expiry` has passed since it was last observed: a duration on the poll, a minute to a year
+(`expiry: 168h`), 7 days when absent, declared only on a poll that reads a table (records with no
+`identity`, or a walk). A row seen again, missing or ended, is live on the series it had
+([the lifecycle](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
+A component holds at most 4,096 instances of a key from its tables; a read's new rows past that are
+refused with a fault naming `max_instances`.
 
 An snmp poll reads a table by declaring **`walk`** on its request: `columns`, the column OIDs of one
 table whose rows share an index, each walked by GETBULK to the end of its subtree; `max_repetitions`,

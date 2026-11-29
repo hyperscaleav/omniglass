@@ -14,7 +14,8 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
   6 (`source` keyed and read as the observer, the push lane's check on `source`) is built (#2884),
   and so are point 2 with its backfill (#2885), point 4's static instance (#1252), point 3's
 JSON table read with the live state of its rows and point 11's refusal (#2886), and point 3's SNMP
-walk with point 7's per-read row cap (#2853).
+walk with point 7's per-read row cap (#2853), and point 4's lifecycle with point 7's per-owner cap
+and retention (#2887).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -95,7 +96,19 @@ walk with point 7's per-read row cap (#2853).
      row that returns, missing or ended, resumes its series under the same instance, its history
      continuous. *Current-best:* a static instance (`name[instance]`) is live while its driver's spec
      emits it and ends when the spec stops; it is never missing, and a static OID that answers no
-     such instance is a fault on that emit. **Amended (#1252, as built):** the suffix is parsed once at
+     such instance is a fault on that emit. **Amended (#2887, as built):** missing since is the
+     arrival of the first complete read without the row. A failed, faulted or capped read is the
+     group that carries its task's collection-failed and no table read; #2608 has built no staleness
+     to reuse, so the table carries its own (`table_read.stale_since`, from the first such read until
+     the next complete one). The expiry is the table poll's `expiry`, a minute to a year, 7 days when
+     absent, and a sweep every minute ends each missing row past it, stamping the expiry's instant
+     (a sweep rather than an evaluation on read, since #2888 and retention act on the end), and every
+     row of a table its driver no longer reads (`table_gone`). Deleting the endpoint removes its
+     tables' rows with it, as #2886 made them; their series' alarms are #2888's to clear on that
+     delete. The operator end is `POST /components/{name}/instances/{instance}:end`, ending every row
+     of the instance on the component's endpoints, gated by `component:update`, scoped as a property
+     write, audited on the component (`end_instance`); ending an ended instance is a no-op, and a
+     later complete read that sees the row makes it live again. **Amended (#1252, as built):** the suffix is parsed once at
      the spec's write, one grammar for every emit of every poll and listener (a command binding has
      no emits): it splits at the last `[`, a `]` must end it, the bare name and the instance are
      non-empty and bracket-free, and an instance naming a transport is refused, since an endpoint is
@@ -132,6 +145,13 @@ walk with point 7's per-read row cap (#2853).
      `max_rows` (the figures above), held per column, so a walk stops reading a column at the cap and
      faults naming it (`max_rows`), the rows read before it landing and no table read made; a JSON
      table's read keeps the cap it had (2048 unpaged, a paged poll's `max_records`).
+     **Amended (#2887, as built):** the per-owner cap counts, per key a read's poll emits, the
+     instances not ended of every table on the component's endpoints emitting it; a complete read's
+     new rows past it are left out before they land (no instance, no series, each sample counted
+     `refused-instance`) and the read carries a collection-failed naming `max_instances`, told when
+     the refused rows change. Retention is a `table_instance` lane of the existing pass, at the longer
+     of the metric and property windows: an ended row goes with its observed property rows and metric
+     series once no raw sample, trend hour or block of them is left.
   8. **Duplicate row names** (current-best). Two rows sharing a name in one read land as
      `<name>#<index>`, deterministic while the collision lasts, and the read records a fault naming
      the duplicate. The read stays complete, so a permanent collision neither stops rows from ending
