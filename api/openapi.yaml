@@ -4741,6 +4741,50 @@ components:
       required:
         - variables
       type: object
+    EndedInstanceBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/EndedInstanceBody.json
+          format: uri
+          readOnly: true
+          type: string
+        component:
+          description: The component's name, as the request addressed it
+          type: string
+        end_reason:
+          description: "Why it ended: operator for this end; for one already ended, its reason (expired, operator, table_gone)"
+          enum:
+            - expired
+            - operator
+            - table_gone
+          type: string
+        ended_at:
+          description: "When the instance ended: now, or, for one already ended, when it did"
+          format: date-time
+          type: string
+        instance:
+          description: The instance ended
+          type: string
+        last_observed_at:
+          description: When a complete read of its table last saw it
+          format: date-time
+          type: string
+        presence:
+          description: "The instance's presence now: ended"
+          enum:
+            - ended
+          type: string
+      required:
+        - component
+        - instance
+        - presence
+        - ended_at
+        - end_reason
+        - last_observed_at
+      type: object
     EndpointBody:
       additionalProperties: false
       description: A connection to a component over one transport, the API Omniglass reaches it through.
@@ -19063,6 +19107,44 @@ paths:
           description: Error
       summary: Break or repair a simulated component
       x-omniglass-permission: simulation:update
+  /components/{name}/instances/{instance}:end:
+    post:
+      description: "Ends an instance a table of the component's endpoints reads (a port, an outlet) now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. Every row of the instance, whichever endpoint's table reads it, ends with the reason operator, and the end is audited on the component. A later complete read that sees the row makes it live again, its series the one it had. Ending an instance already ended changes nothing and returns it as it is; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split."
+      operationId: end-component-instance
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            examples:
+              - core-switch
+            type: string
+        - description: The instance to end, as a row of a table the component's endpoints read names it (a port, an outlet); percent-encode a slash
+          in: path
+          name: instance
+          required: true
+          schema:
+            description: The instance to end, as a row of a table the component's endpoints read names it (a port, an outlet); percent-encode a slash
+            examples:
+              - ge-0/0/2
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EndedInstanceBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: End an instance of a component early
+      x-omniglass-permission: component:update
   /components/{name}/logs:
     get:
       description: Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.

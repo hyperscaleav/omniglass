@@ -601,6 +601,10 @@ type Gateway interface {
 	// point 4): the missing rows past their table's expiry end at it, and
 	// the rows of a table its driver no longer reads end now.
 	EndTableInstances(ctx context.Context, now time.Time) (TableInstanceEnds, error)
+	// EndInstance ends an instance of a component early, an operator's
+	// audited write (#2887): every row of it a table of the component's
+	// endpoints holds ends now.
+	EndInstance(ctx context.Context, actorID, componentRef, instance string, read, action scope.Set) (*EndedInstance, error)
 	// The severity level catalog (#917): official levels from the boot seed,
 	// operator levels created, renamed, recolored, re-ranked and deleted.
 	UpsertSeverityLevel(ctx context.Context, l SeverityLevel) error

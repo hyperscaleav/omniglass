@@ -1291,6 +1291,31 @@
       "name": "last_observed_at",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "missing_since",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "end_reason",
+      "type": "text",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "table_instance_end_reason_check",
+      "expr": "CHECK ((end_reason = ANY (ARRAY['expired'::text, 'operator'::text, 'table_gone'::text])))"
+     },
+     {
+      "name": "table_instance_ended_check",
+      "expr": "CHECK (((ended_at IS NULL) = (end_reason IS NULL)))"
      }
     ]
    },
@@ -1314,6 +1339,11 @@
       "name": "read_at",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "stale_since",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ]
    },
