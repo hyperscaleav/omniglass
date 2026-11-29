@@ -163,7 +163,10 @@ export function vitalRows(metrics: EffectiveMetricBody[]): VitalRow[] {
       if (m.unit) row.unit = m.unit;
       if (m.source_rule && m.source_rule_id) Object.assign(row, { sourceRule: m.source_rule, sourceRuleId: m.source_rule_id });
       if ((m.instance_count ?? 0) > 1 && m.instances?.length) {
-        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: m.instances.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint })) };
+        // The read lists missing and ended table rows too (#2887); the spread
+        // is the live series alone.
+        const live = m.instances.filter((i) => (i.presence ?? "live") === "live");
+        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: live.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint })) };
       }
       return row;
     });

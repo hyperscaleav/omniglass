@@ -166,7 +166,9 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 		m := metricsOf(t, gw, "rack-w")["fan-speed"]
 		var out []string
 		for _, i := range m.Instances {
-			out = append(out, i.Instance)
+			if i.Presence == storage.PresenceLive {
+				out = append(out, i.Instance)
+			}
 		}
 		sort.Strings(out)
 		return out

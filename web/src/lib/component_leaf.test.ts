@@ -283,6 +283,26 @@ describe("the leaf's dispatch facts (#786)", () => {
     expect(rows[1]).toEqual({ name: "tcp-connect-time", label: "tcp-connect-time", value: 1, sampled: true });
   });
 
+  // #2887: the read lists missing and ended table rows beside the live ones;
+  // the card's spread is the live series alone, until the instance table
+  // (#2889) shows the rest.
+  it("vitalRows spreads over the live instances alone", () => {
+    const rows = vitalRows([
+      {
+        metric_type_name: "fan-speed", data_type: "float", value: 1210, is_sampled: true, from_contract: false, required: false,
+        instance: "p1", instance_count: 2, missing_count: 1,
+        instances: [
+          { instance: "p1", value: 1210, ts: "2026-11-29T10:00:02Z", endpoint: false, presence: "live" },
+          { instance: "p2", value: 1100, ts: "2026-11-29T10:00:01Z", endpoint: false, presence: "live" },
+          { instance: "p3", value: 1400, ts: "2026-11-29T09:00:00Z", endpoint: false, presence: "missing" },
+          { instance: "p4", value: 900, ts: "2026-11-20T09:00:00Z", endpoint: false, presence: "ended" },
+        ],
+      },
+    ] as never);
+    expect(rows[0].spread?.count).toBe(2);
+    expect(rows[0].spread?.instances.map((i) => i.instance)).toEqual(["p1", "p2"]);
+  });
+
   // #1550: the read carries the metric type's unit and the row passes it on,
   // so a bare number never reaches the card without it.
   it("vitalRows carries a metric's unit, and none when the type names none", () => {
