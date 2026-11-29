@@ -137,6 +137,46 @@ holds more records than a read may (2048, or a paged poll's `max_records`), chan
 which rows are live. A spec that stops reading the table, or stops emitting the key, keeps none of its
 rows live. How long a row the read lacks is kept before it ends is
 [still being built](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner).
+
+An snmp poll reads a table by declaring **`walk`** on its request: `columns`, the column OIDs of one
+table whose rows share an index, each walked by GETBULK to the end of its subtree; `max_repetitions`,
+the OIDs one GETBULK asks for (25 when absent, at most 100); and `max_rows`, the row cap (10,000 when
+absent, at most 100,000). Every emit reads either a column of the walk, landing once per row at the
+row's instance, or an OID of the `get` beside it, landing at its own instance as a scalar does:
+
+```yaml
+transport: snmp
+polls:
+  - name: ports
+    schedule: { every: 60s }
+    request:
+      get: ["1.3.6.1.2.1.1.3.0"]                    # sysUpTime.0, a scalar beside the table
+      walk:
+        columns: ["1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.2.2.1.8"]   # ifName, ifOperStatus
+        max_repetitions: 25
+    instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }    # each row named by its ifName
+    emits:
+      - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
+      - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+```
+
+Against an agent with ports `10101` and `10102` (ifName `Gi1/0/1` and `Gi1/0/2`), that poll lands
+`link-state` at instances `Gi1/0/1` and `Gi1/0/2` and `uptime` at the empty instance. A row is named
+by its declared name column (`instance: { oid: <column> }`, a column of the walk), else by its OID
+index, the suffix after its column (`10101`, or `6.0.12.41.34.55.66` for a multi-arc index), and the
+rules above hold: an empty or unusable name falls back to the index with a fault, and two rows sharing
+a name land as `<name>#<index>` (`uplink#10101`). A row a column lacks faults that column's emit on
+that row, and the read stays complete. Name a row by a stable column: `ifName`, never `ifDescr`,
+which vendors repeat, or `ifAlias`, which is operator text and better collected as its own property.
+
+The walk and the get are **two reads in one task**: each lands or faults on its own. A walk that
+reaches the end of every column is a complete read of the table, and only it says which rows exist; a
+column past `max_rows` lands the rows read before the cap and faults naming it; a walk the poll's
+timeout ends (the whole walk shares it) is a fault naming the column, never an empty table. The save
+refuses a walk on any other transport, a walk with no columns, a column that is not a numeric OID,
+named twice or under another, a bound outside its range, an emit reading neither a column nor a get
+OID, an emit reading both, an OID named as both a get and a column, a name column the walk does not
+read, and a column emit with a `name[instance]` suffix.
 A spec may declare a **session** block, the auth step the held session runs before anything rides
 it ([auth and rejection](/architecture/collection/#auth-and-rejection)). `session.login` is a login
 dialog: its `steps` each wait for a prompt (`expect`, a `prefix` or `regex` that may match a prompt

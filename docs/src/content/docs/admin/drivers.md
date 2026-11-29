@@ -202,6 +202,32 @@ land on its owner. A binding costs update on both ends: on the conduit component
 Only collected keys fan out, and a fanned value lands at the owner's own (empty) instance, its
 source naming the conduit and its endpoint (`ucc-platform/http`).
 
+## Tables over SNMP: walk
+
+A switch's ports or a PDU's outlets are rows of an SNMP table. An snmp poll reads one by declaring
+`walk` on its request, the table's column OIDs, and every row the walk finds lands as one instance of
+each emit reading a column, so a port added to the switch is collected on the next poll with no
+driver edit:
+
+```yaml
+polls:
+  - name: ports
+    schedule: { every: 60s }
+    request:
+      walk: { columns: ["1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.2.2.1.8"] }   # ifName, ifOperStatus
+    instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }                           # rows named by ifName
+    emits:
+      - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+```
+
+That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. With no
+`instance`, a row is named by its OID index (`10101`). A walk stops at the end of each column, at its
+row cap (`max_rows`, 10,000 by default and 100,000 at most) or at the poll's timeout, and says which
+rows exist only when it read every column to its end: past the cap it lands the rows it read and a
+fault names the cap, and a timeout is a fault naming the column. A `get` beside the `walk` reads its
+scalars as a second read in the same poll. The full field list is in
+[the driver spec](/developer/driver-spec/).
+
 ## Check, preview, and run a poll now
 
 Three commands take the guesswork out of writing a spec, each a route an agent can call as an

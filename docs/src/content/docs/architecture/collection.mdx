@@ -255,6 +255,21 @@ than thousands. A log line never carries an identity: it stays on the conduit's 
 is a claim, never an owner: only the conduit's bindings turn it into one
 ([below](#shared-api-collection-one-component-many-owners)).
 
+### An snmp poll walks a table
+
+An snmp poll reads a table by declaring **`walk`** on its request: the column OIDs of one table, which
+the outpost walks by GETBULK (v2c) from each column to the end of its subtree, a declared
+`max_repetitions` per request ([the driver spec](/developer/driver-spec/), #2853). Each row the walk
+finds is an instance of every emit reading a column, named by the poll's `instance: { oid: <column> }`
+(ifName) else by its OID index, by the same rules a JSON table's rows take. Three bounds hold a walk:
+the end of its subtree, its row cap (`max_rows`, 10,000 by default and 100,000 at most) and the
+poll's timeout, which covers the whole walk. A walk past its cap lands the rows read before it and
+faults naming the cap; a walk past its timeout is a fault naming the column, never an empty table; and
+only a walk that reached the end of every column says which rows exist. Every request counts on the
+outpost's request tally, and a walk never runs beside a still-running walk of the same endpoint: it
+waits for it, or ends with its own poll. A `get` beside the `walk` is a second read in the same task,
+each landing or faulting on its own.
+
 ## Sessions
 
 A held transport keeps **one connection per endpoint** across ticks. The outpost holds a session for an

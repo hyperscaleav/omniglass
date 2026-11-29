@@ -12,8 +12,9 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
   by the review of this record before any build, and open to change in it. The
   pages carry it behind design fences until the epic's slices land; the observer half of points 1 and
   6 (`source` keyed and read as the observer, the push lane's check on `source`) is built (#2884),
-  and so are point 2 with its backfill (#2885), point 4's static instance (#1252), and point 3's
-JSON table read with the live state of its rows and point 11's refusal (#2886).
+  and so are point 2 with its backfill (#2885), point 4's static instance (#1252), point 3's
+JSON table read with the live state of its rows and point 11's refusal (#2886), and point 3's SNMP
+walk with point 7's per-read row cap (#2853).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -75,6 +76,15 @@ JSON table read with the live state of its rows and point 11's refusal (#2886).
      records with no identity emitting the key (driverEmitsSQL). A row the read lacks keeps its last
      observed time, which #2887 grows into missing and ended. A listener's records still need an
      identity: a pushed message is no complete read of a table.
+     **Amended (#2853, as built):** an snmp poll reads a table by `walk`, the column OIDs of one table,
+     each walked by GETBULK to the end of its subtree; a row is named by `instance: { oid: <column> }`,
+     a column of the walk, else by its OID index (the suffix after its column), through the one namer
+     a JSON table's rows take, so the fallback, the fault and point 8's `<name>#<index>` (the OID
+     index) are the same. A complete walk is one that reached the end of every column: a walk past its
+     row cap or the poll's timeout, or one the agent refused or erred on, says nothing of which rows
+     exist. A `get` beside the `walk` is a second read in the same task, each landing or faulting on its
+     own, and one endpoint's walks run one at a time. The walk counts as a table in liveness beside a
+     records poll with no identity.
   4. **Lifecycle** (ruled). A table instance is **live** while complete reads of its table see it. One
      complete read without it makes it **missing since T**, T that read's time; its last observed time
      is the read before. A failed, faulted or capped read changes no instance: it marks the table
@@ -118,7 +128,10 @@ JSON table read with the live state of its rows and point 11's refusal (#2886).
      land, and past the per-owner cap a new instance is refused and counted while existing ones keep
      landing. Ended instances stop costing: retention drops an ended instance's series rows once
      their samples are pruned, since nothing deletes a series row today and a churning table would
-     otherwise grow without bound.
+     otherwise grow without bound. **Amended (#2853, as built):** an snmp walk declares its row cap as
+     `max_rows` (the figures above), held per column, so a walk stops reading a column at the cap and
+     faults naming it (`max_rows`), the rows read before it landing and no table read made; a JSON
+     table's read keeps the cap it had (2048 unpaged, a paged poll's `max_records`).
   8. **Duplicate row names** (current-best). Two rows sharing a name in one read land as
      `<name>#<index>`, deterministic while the collision lasts, and the read records a fault naming
      the duplicate. The read stays complete, so a permanent collision neither stops rows from ending

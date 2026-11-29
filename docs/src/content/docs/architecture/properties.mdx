@@ -115,21 +115,26 @@ row, named by the poll's declared `instance` field, else by its index in the rea
 instance of every emit's type, the endpoint that read it in `source`. A row whose declared name is
 empty falls back to its index with a fault, and two rows sharing a name in one read land as
 `<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both an
-`identity` and an `instance` is refused. A row instance is **live** while the latest complete read of
-its table saw it: owner-level reads, reconciliation and settlement count it only then. A failed or
-capped read changes no row; a row that returns resumes its series under the same instance.
+`identity` and an `instance` is refused. An SNMP poll reads a table by **walking** its columns
+(`walk:`, [the driver spec](/developer/driver-spec/)): each row is an instance of every emit reading a
+column, named by a declared name column of the same row (`ifName` on IF-MIB), else by its OID index
+(the suffix after the column), through the same naming rules. A walk reads at most 10,000 rows by
+default (100,000 at most); one past its cap lands the rows read before it and faults naming the cap.
+A row instance is **live** while the latest complete read of its table saw it: owner-level reads,
+reconciliation and settlement count it only then. A failed or capped read changes no row; a row that
+returns resumes its series under the same instance.
 
 :::design[The instance names the row and its observer is its source (ADR-2877), tracked in #2877]
 The stamping above finishes the split the original design had
 ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
 whose observer half (`source` keyed and read as the observer, #2884), the move of plain values
-to the empty instance (#2885), the static suffix (#1252) and a JSON table read's rows and their
-liveness (#2886) are built, as the text above says. What remains is an SNMP table, the caps, and what
-becomes of a row a read no longer sees.
+to the empty instance (#2885), the static suffix (#1252), a JSON table read's rows and their
+liveness (#2886), and an SNMP walk's rows with its per-read row cap (#2853) are built, as the text
+above says. What remains is the per-owner cap and what becomes of a row a read no longer sees.
 
-**An SNMP table row's instance is its declared column** (`ifName` on IF-MIB), else the row index. A
-read is capped at 10,000 rows by default (100,000 at most) and an owner at 4,096 instances per key;
-either cap reached is a fault that names it, never a silent truncation.
+**An owner is capped at 4,096 instances per key**, live and missing together; past it a new instance
+is refused and counted while existing ones keep landing, a fault that names the cap, never a silent
+truncation.
 
 **A table instance is live, missing, or ended:**
 
