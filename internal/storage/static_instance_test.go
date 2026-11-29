@@ -2,12 +2,15 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -170,5 +173,48 @@ func TestARuleOnAStaticInstanceKeyRaisesOneAlarmPerHotInstance(t *testing.T) {
 	r.observe(t, "intake", 1200)
 	if got := open(); len(got) != 1 || got[0] != "exhaust" {
 		t.Fatalf("intake back to slow: open alarms on %v, want exhaust alone", got)
+	}
+}
+
+// A suffixed emit is the driver collecting its bare key (ADR-0161): a calc
+// rule may not write a key a driver emits at any instance, and a driver may
+// not emit a reserved key at an instance any more than without one.
+func TestASuffixedEmitCollectsItsBareKey(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newWriterFixture(t)
+	all := scope.Set{All: true}
+	if _, err := f.gw.CreateMetricType(f.ctx, "", storage.MetricTypeSpec{Name: "rack-airflow", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	spec := func(emit string) []byte {
+		return []byte(`{"version":1,"transport":"tcp","polls":[{"name":"status","schedule":{"every":"30s"},` +
+			`"request":{"line":"GET STATUS"},"emits":[{"name":"` + emit + `","extract":{"regex":"^S (\\S+)$"}}]}]}`)
+	}
+	if _, err := f.gw.CreateDriver(f.ctx, "", storage.Driver{Name: "airflow", Label: "Airflow", Spec: spec("rack-airflow[intake]")}); err != nil {
+		t.Fatalf("a driver emitting rack-airflow[intake]: %v", err)
+	}
+	_, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "airflow-calc", OwnerKind: "component",
+		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "rack-airflow"}, all)
+	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !strings.Contains(err.Error(), "airflow") {
+		t.Errorf("a calc rule writing rack-airflow, which a driver emits at intake = %v, want it refused naming the driver", err)
+	}
+	_, err = f.gw.CreateDriver(f.ctx, "", storage.Driver{Name: "rogue-health", Label: "Rogue", Spec: spec("health[intake]")})
+	if !errors.Is(err, storage.ErrSpecInvalid) || !strings.Contains(err.Error(), "health") {
+		t.Errorf("a driver emitting health[intake] = %v, want ErrSpecInvalid naming health", err)
+	}
+	// One stored before the refusal is named by the boot audit by its bare key.
+	if _, err := f.conn.Exec(f.ctx, `update driver set spec = jsonb_set(spec, '{polls,0,emits}', spec #> '{polls,0,emits}' ||
+		'[{"name":"health[intake]","extract":{"regex":"^H (\\S+)$"}}]'::jsonb) where name = 'airflow'`); err != nil {
+		t.Fatalf("plant a reserved suffixed emit: %v", err)
+	}
+	vs, err := f.gw.WriterRulingViolations(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(vs, func(v storage.RulingViolation) bool { return v.Key == "health" && v.Where == "driver airflow" }) {
+		t.Errorf("the boot audit does not flag health[intake] in driver airflow: %+v", vs)
 	}
 }
