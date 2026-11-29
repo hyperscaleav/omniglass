@@ -160,7 +160,7 @@ func TestASettleDelayCountsOnlyAConfirmationAfterIt(t *testing.T) {
 // through off (#2891): the pre-reboot on never settles it, not even confirmed
 // after the delay and past the window, where it times out saying no off was
 // seen; an off then an on written since issue, the on confirmed after the
-// delay, settles it.
+// delay, settles it, as does an on after the off an outlet already held.
 func TestARebootSettlesOnlyAfterItsOffThenOn(t *testing.T) {
 	t.Parallel()
 	r := newGateRig(t)
@@ -193,6 +193,18 @@ func TestARebootSettlesOnlyAfterItsOffThenOn(t *testing.T) {
 	r.confirm(t, "3", issued.Add(20*time.Second))
 	if status, reason := r.status(t, "set-outlet", "3", seen); status != "settled" {
 		t.Fatalf("a reboot seen off then on, confirmed after its delay: status %s (%s), want settled", status, reason)
+	}
+
+	// Outlet 4 is already off when the reboot is issued (the review of PR 2):
+	// the PDU leaves it off and turns it on after the delay, and a property is
+	// stored only when it changes, so no off is written after the issue. The
+	// off it held at issue is the off the cycle passes through.
+	r.observe(t, "4", "off", time.Now().Add(-time.Hour))
+	fromOff, issued := r.issue(t, "set-outlet", `{"outlet": 4, "state": "reboot"}`, 30*time.Second)
+	r.observe(t, "4", "on", issued.Add(7*time.Second))
+	r.confirm(t, "4", issued.Add(20*time.Second))
+	if status, reason := r.status(t, "set-outlet", "4", fromOff); status != "settled" {
+		t.Fatalf("a reboot of an outlet already off, seen on after its delay: status %s (%s), want settled", status, reason)
 	}
 }
 

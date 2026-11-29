@@ -249,7 +249,8 @@ reboot's off and settles it within seconds. The outpost learns nothing of settle
 reads to its window's end. A delay needs an `instance_param` (a complete read confirms one row),
 only a read of a table that emits the target confirms it (not another table's row of the same
 name), the through value counts when its row was written after the command's intended row (the
-database's order, not the observer's clock), and a driver edit or delete that would leave a custom
+database's order, not the observer's clock) or is the value the instance held at issue (a reboot of
+an outlet already off writes no new off, a property being stored only when it changes), and a driver edit or delete that would leave a custom
 type's delayed target read by no table is refused naming the type.
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads

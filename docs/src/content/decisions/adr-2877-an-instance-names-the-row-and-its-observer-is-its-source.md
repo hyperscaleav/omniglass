@@ -240,7 +240,8 @@ the Consequences' instance read and console instance table (#2889).
       old matching reading; past its window it times out naming what was missing. The delay and the
       through value an issue takes are stamped on its command. A delay needs an `instance_param`,
       only a read of a table emitting the target confirms it, a through row counts when written
-      after the command's intended row (the database's order, not the outpost's clock), a driver
+      after the command's intended row (the database's order, not the outpost's clock) or when it is the
+      value the instance held at issue (a reboot of an outlet already off, which writes no new off), a driver
       edit or delete that would leave a custom type's delayed target unread as a table is refused,
       and an outlet type kept for an operator's driver becomes theirs (local, not official). **A
       settle watch** (the architect's ruling of 2026-11-29 under #2891): a delivered command with a

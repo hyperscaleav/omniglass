@@ -231,18 +231,25 @@ func confirmedAt(ctx context.Context, q querier, ownerKind, arc, instance, key s
 // throughSeen is whether the through value was observed at the instance
 // since issue, from any observer: a row written after the command's intended
 // row, ordered by the database's id rather than the observer's ts, which an
-// outpost stamps by its own clock (#667's one-clock rule).
+// outpost stamps by its own clock (#667's one-clock rule). The value the
+// instance held at issue counts too: a property is stored only when it
+// changes, so a reboot of an outlet already off writes no off after its
+// issue, and the off it held is the off the cycle passes through. The newest
+// observation before the intended row is that held value; an older one
+// (the on before an outlet went off) is not.
 func throughSeen(ctx context.Context, q querier, ct *CommandType, ownerKind, arc, instance string, through json.RawMessage, commandID int64) (bool, error) {
 	col, err := ownerColumn(ownerKind)
 	if err != nil {
 		return false, err
 	}
 	var seen bool
-	if err := q.QueryRow(ctx, fmt.Sprintf(`select exists (select 1 from property p
-		where p.owner_kind = $1 and p.%s = $2::uuid and p.instance = $3 and p.provenance = 'observed'
-		  and p.property_type_id = (select k.id from property_type_in_effect() k where k.name = $4)
-		  and p.value = $5::jsonb
-		  and p.id > (select min(i.id) from property i where i.command_id = $6))`, col),
+	if err := q.QueryRow(ctx, fmt.Sprintf(`with k as (select k.id from property_type_in_effect() k where k.name = $4),
+		  intended as (select min(i.id) as id from property i where i.command_id = $6),
+		  observed as (select p.id, p.value from property p
+			where p.owner_kind = $1 and p.%s = $2::uuid and p.instance = $3 and p.provenance = 'observed'
+			  and p.property_type_id = (select id from k))
+		select exists (select 1 from observed o where o.value = $5::jsonb and o.id > (select id from intended))
+			or coalesce((select o.value = $5::jsonb from observed o where o.id < (select id from intended) order by o.id desc limit 1), false)`, col),
 		ownerKind, arc, instance, ct.TargetPropertyType, string(through), commandID).Scan(&seen); err != nil {
 		return false, fmt.Errorf("storage: was %s seen at %s: %w", through, instance, err)
 	}
