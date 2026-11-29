@@ -270,3 +270,22 @@ func TestTableRefusals(t *testing.T) {
 		})
 	}
 }
+
+// A duplicate's `<name>#<index>` is held to an instance's bounds (#2886
+// review): a 256-byte name shared by two rows lands cut to fit with its
+// suffix, never as an instance the server refuses, which would drop the
+// whole read.
+func TestADuplicateLongNameStaysWithinAnInstancesBounds(t *testing.T) {
+	long := strings.Repeat("p", driver.MaxIdentityValue)
+	body := `{"ports":[{"id":"` + long + `","speed":1},{"id":"` + long + `","speed":2}]}`
+	emitted, _ := portsFunction().Interpret(jsonPayload(body), time.Now())
+	_, rows := rowsOf(t, emitted)
+	if len(rows) != 2 || rows[0] == rows[1] {
+		t.Fatalf("rows %v, want two distinct instances", rows)
+	}
+	for _, r := range rows {
+		if err := driver.ValidIdentity(driver.Identity{Key: "instance", Value: r}); err != nil {
+			t.Fatalf("row %q (%d bytes) is no valid instance: %v", r, len(r), err)
+		}
+	}
+}

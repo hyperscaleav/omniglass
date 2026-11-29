@@ -310,7 +310,7 @@ func (fn *BakedFunction) rowNames(records [][]byte) (names []string, unnamed fau
 		for _, n := range shared {
 			landed := make([]string, 0, len(at[n]))
 			for _, i := range at[n] {
-				names[i] = n + "#" + strconv.Itoa(i)
+				names[i] = suffixed(n, i)
 				landed = append(landed, names[i])
 			}
 			if len(said) < faultRecordsShown {
@@ -319,6 +319,21 @@ func (fn *BakedFunction) rowNames(records [][]byte) (names []string, unnamed fau
 		}
 	}
 	return names, unnamed, strings.Join(said, "; ")
+}
+
+// suffixed is a duplicate row's `<name>#<index>`, its name cut on a rune
+// boundary (and trimmed) when the whole would pass an instance's bound, so a
+// long shared name still lands as an instance the server takes. Pure.
+func suffixed(name string, index int) string {
+	tail := "#" + strconv.Itoa(index)
+	if len(name)+len(tail) > MaxIdentityValue {
+		cut := MaxIdentityValue - len(tail)
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = strings.TrimSpace(name[:cut])
+	}
+	return name + tail
 }
 
 // rowName reads one row's declared name: located as an identity value is
