@@ -47,9 +47,9 @@ func TestPushCostsOneScopeCheckPerBatch(t *testing.T) {
 	batch := func(n int) map[string]any {
 		var metrics, properties, events []map[string]any
 		for i := 0; i < n; i++ {
-			metrics = append(metrics, map[string]any{"name": "room-temperature", "instance": "webhook", "value": 20 + i})
-			properties = append(properties, map[string]any{"name": "firmware-version", "instance": "webhook", "value": fmt.Sprintf("1.%d", i)})
-			events = append(events, map[string]any{"name": "input-changed", "instance": "webhook", "message": fmt.Sprintf("hdmi%d", i)})
+			metrics = append(metrics, map[string]any{"name": "room-temperature", "value": 20 + i})
+			properties = append(properties, map[string]any{"name": "firmware-version", "value": fmt.Sprintf("1.%d", i)})
+			events = append(events, map[string]any{"name": "input-changed", "message": fmt.Sprintf("hdmi%d", i)})
 		}
 		return map[string]any{"owner": map[string]any{"kind": "component", "ref": comp}, "source": "webhook",
 			"metrics": metrics, "properties": properties, "events": events}

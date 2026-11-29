@@ -478,11 +478,15 @@ func (p *PG) PropertyTransitions(ctx context.Context, componentRef, key, instanc
 	return out, nil
 }
 
-// liveObserverOfSQL is the observerLiveSQL test applied to a property row
-// (table, unqualified) of a component (arc an SQL expression), its key a
-// name expression, the transports and native keys parameters.
+// liveObserverOfSQL is whether a property row (table, unqualified) of a
+// component (arc an SQL expression) is a live observer's, its key a name
+// expression, the transports and native keys parameters: observerLiveSQL,
+// but a probe key's observer is the endpoint its instance names (ADR-2877
+// point 1), which the caller reading that instance already holds, so its
+// source is not judged.
 func liveObserverOfSQL(table, arc, key, transports, native string) string {
-	return observerLiveSQL(table+".source", table+".source_conduit_id", "'component'", arc, transports, key, native)
+	return "(" + key + " = any(" + native + "::text[]) or " +
+		observerLiveSQL(table+".source", table+".source_conduit_id", "'component'", arc, transports, key, native) + ")"
 }
 
 // ListPropertySeries returns one property series' change history newest

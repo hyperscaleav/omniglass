@@ -584,7 +584,8 @@ func laneTables(lane rules.Lane) (table, typeTable, value string) {
 // (decideObservers) rather than taking whichever observer wrote last. An
 // observed series is counted while its observer is live (observerLiveSQL:
 // an endpoint since deleted, or whose driver no longer emits the key, no
-// longer speaks for the instance). Each observer's newest is an index probe,
+// longer speaks for the instance); a probe key's observer is the endpoint
+// its instance names, so its source is not judged. Each observer's newest is an index probe,
 // never a scan of the key's history (TestSeriesNewestIsAnIndexProbe): on the
 // metric lane each series' own probe; on the property lane each source a
 // step of a walk of property_source_series_idx and a probe of its own, and
@@ -600,10 +601,10 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			select distinct on (%[6]s) s.source, n.value
 			from metric_series s cross join lateral (%[4]s) n
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
-			  and (s.provenance <> 'observed' or %[5]s)
+			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
 			order by %[6]s, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
 			observerLiveSQL("s.source", "s.source_conduit_id", "'component'", component, transports, key, native),
-			observerKeySQL("s.source", "s.source_conduit_id"))
+			observerKeySQL("s.source", "s.source_conduit_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
 	return fmt.Sprintf(`with recursive src(source) as (
@@ -620,13 +621,13 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 				  and x.source = src.source
 				order by x.ts desc, x.id desc limit 1) n
-			where %[4]s
+			where %[5]s = any(%[6]s) or %[4]s
 			union all
 			select t.source, t.value from (select x.source, x.value #>> '{}' as value, x.provenance from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
-		observerLiveSQL("n.source", "n.source_conduit_id", "'component'", component, transports, key, native))
+		observerLiveSQL("n.source", "n.source_conduit_id", "'component'", component, transports, key, native), key, native)
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a

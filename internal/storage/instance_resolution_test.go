@@ -114,8 +114,10 @@ func TestReconciliationResolvesEveryObservedInstance(t *testing.T) {
 // its last reading is frozen (nothing prunes a series' latest row, and an
 // endpoint's name is its transport, so a changed transport is a delete and a
 // new endpoint), and the properties read leaves it out rather than holding the
-// owner in drift on what a removed connection once saw. An instance a push
-// sender names is the sender's own and keeps counting (ADR-0456).
+// owner in drift on what a removed connection once saw. Each endpoint's
+// reading is the owner's own value, at the empty instance, its endpoint the
+// source (#2885). An instance a push sender names is a value of the key and
+// keeps counting (ADR-0456).
 func TestReconciliationLeavesOutARetiredObserver(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -147,10 +149,10 @@ func TestReconciliationLeavesOutARetiredObserver(t *testing.T) {
 		t.Fatalf("declare video-input: %v", err)
 	}
 	base := time.Now().UTC().Truncate(time.Microsecond).Add(-10 * time.Minute)
-	land := func(w storage.KeyWriter, instance, value string, at time.Duration) {
+	land := func(w storage.KeyWriter, instance, source, value string, at time.Duration) {
 		t.Helper()
 		if err := gw.InsertPropertySamples(ctx, w, []storage.PropertySampleWrite{{
-			OwnerKind: "component", OwnerID: comp.ID, Key: "video-input", Instance: instance, Value: value, Source: "test", TS: base.Add(at),
+			OwnerKind: "component", OwnerID: comp.ID, Key: "video-input", Instance: instance, Value: value, Source: source, TS: base.Add(at),
 		}}); err != nil {
 			t.Fatalf("land %s on %s: %v", value, instance, err)
 		}
@@ -160,18 +162,18 @@ func TestReconciliationLeavesOutARetiredObserver(t *testing.T) {
 		return reconOf(t, gw, "component", "panel-1", "video-input")
 	}
 
-	land(storage.OutpostWriter(comp.ID, "telnet"), "telnet", "hdmi4", time.Second)
-	if r := pivot(); string(r.Is) != `"hdmi4"` || r.IsInstance != "telnet" || !r.Drift {
-		t.Fatalf("a live endpoint disagreeing: want is=hdmi4 from telnet, drift; got is=%s from %q drift=%v", r.Is, r.IsInstance, r.Drift)
+	land(storage.OutpostWriter(comp.ID, "telnet"), "", "telnet", "hdmi4", time.Second)
+	if r := pivot(); string(r.Is) != `"hdmi4"` || r.IsSource != "telnet" || !r.Drift {
+		t.Fatalf("a live endpoint disagreeing: want is=hdmi4 from telnet, drift; got is=%s from %q drift=%v", r.Is, r.IsSource, r.Drift)
 	}
 	if err := gw.DeleteEndpoint(ctx, "", comp.ID+"/telnet", all, all); err != nil {
 		t.Fatalf("delete the telnet endpoint: %v", err)
 	}
-	land(storage.OutpostWriter(comp.ID, "ssh"), "ssh", "hdmi1", 2*time.Second)
-	if r := pivot(); string(r.Is) != `"hdmi1"` || r.IsInstance != "ssh" || r.Drift {
-		t.Fatalf("the disagreeing endpoint retired: want is=hdmi1 from ssh, no drift; got is=%s from %q drift=%v", r.Is, r.IsInstance, r.Drift)
+	land(storage.OutpostWriter(comp.ID, "ssh"), "", "ssh", "hdmi1", 2*time.Second)
+	if r := pivot(); string(r.Is) != `"hdmi1"` || r.IsSource != "ssh" || r.Drift {
+		t.Fatalf("the disagreeing endpoint retired: want is=hdmi1 from ssh, no drift; got is=%s from %q drift=%v", r.Is, r.IsSource, r.Drift)
 	}
-	land(storage.PushWriter(), "rx-2", "hdmi3", 3*time.Second)
+	land(storage.PushWriter(), "rx-2", "test", "hdmi3", 3*time.Second)
 	if r := pivot(); string(r.Is) != `"hdmi3"` || r.IsInstance != "rx-2" || !r.Drift {
 		t.Fatalf("a pushed instance disagreeing: want is=hdmi3 from rx-2, drift; got is=%s from %q drift=%v", r.Is, r.IsInstance, r.Drift)
 	}
