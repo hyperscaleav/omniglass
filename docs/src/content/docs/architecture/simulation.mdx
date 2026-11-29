@@ -66,7 +66,11 @@ A package is its model table, its `Spec`, and what answers on each surface, and 
   `httpapi.Element`, and a paged list declares its names once (`httpapi.Paging`).
 - **SNMP** is `sim/surface/snmp` (the system group and the identity arc) and typed scalars (`surface.Text`,
   `surface.Integer`) each naming the state path it reads, so the console lists it and an operator can fire a
-  get at it. A line protocol is `sim/surface/nvp` or a `surface.Commander`, listed on the face that serves it.
+  get at it. A table is an `snmp.Table` in `Surface.Subtrees` (#2853): each column at each row the state
+  holds when a request arrives, so a row the state gains or loses is served or gone on the next walk. The
+  PDU's outlets are one, and so are the Gantry PoE switch's ports, whose 8-, 24- and 48-port models differ
+  by their row's port count alone (#2892). A line protocol is `sim/surface/nvp` or a `surface.Commander`,
+  listed on the face that serves it.
 - **A web page** is `html/template` over a typed view struct, both embedded in the package. The markup
   names no state path; the script is a static asset spliced in as written, because the template engine would
   otherwise drop its comments.

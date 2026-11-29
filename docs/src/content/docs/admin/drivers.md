@@ -220,7 +220,13 @@ polls:
       - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
 ```
 
-That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. With no
+That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. The shipped
+`gantry-poe-snmp` reads a PoE switch's ports this way (#2892): its `ports` poll walks ifName,
+ifOperStatus and ifHighSpeed beside the vendor's per-port PoE draw and error columns, joined by the
+port's index, so every port lands as `link-state`, `link-speed`, `port-poe-power` and
+`port-error-count` at its ifName (`ge1` to `ge48`), and the 8-, 24- and 48-port models share the one
+driver. ifName is the name column because it is the one an agent keeps unique: ifDescr repeats across
+vendors' ports and ifAlias is operator text. With no
 `instance`, a row is named by its OID index (`10101`). The shipped `ferrite-pdu-snmp` reads a PDU's
 outlets this way with no `instance`: its `outlets` poll walks the state column
 (`1.3.6.1.4.1.55560.2.1.2`), so each outlet lands as `outlet-state` at its outlet number, which is

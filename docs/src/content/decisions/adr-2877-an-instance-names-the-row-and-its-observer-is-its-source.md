@@ -94,6 +94,10 @@ the Consequences' instance read and console instance table (#2889).
      exist. A `get` beside the `walk` is a second read in the same task, each landing or faulting on its
      own, and one endpoint's walks run one at a time. The walk counts as a table in liveness beside a
      records poll with no identity.
+     **Amended (#2892, as built):** the first shipped IF-MIB driver, the PoE switch's, declares
+     `ifName` as its name column, walked beside columns of ifTable and the vendor's arc joined by the
+     port's index, so a port's instance is `ge3`; the driver contract names each served row by the
+     same column, read from the agent apart from the collector.
   4. **Lifecycle** (ruled). A table instance is **live** while complete reads of its table see it. One
      complete read without it makes it **missing since T**, T that read's time; its last observed time
      is the read before. A failed, faulted or capped read changes no instance: it marks the table
