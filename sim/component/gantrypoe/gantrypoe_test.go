@@ -1,6 +1,8 @@
 package gantrypoe
 
 import (
+	"maps"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,13 +14,81 @@ import (
 
 func TestFamilyConforms(t *testing.T) { spectest.Conform(t, Spec()) }
 
-// oids is what the agent serves for the component as it now stands, by OID.
+// oids is what the agent serves for the component as it now stands, by OID:
+// its scalars and every row of its tables.
 func oids(f *spectest.Fake) map[string]surface.OID {
 	got := map[string]surface.OID{}
-	for _, o := range Spec().Surface(f).OIDs {
+	sf := Spec().Surface(f)
+	for _, o := range sf.OIDs {
 		got[o.OID] = o
 	}
+	for _, sub := range sf.Subtrees {
+		for _, o := range sub.OIDs() {
+			got[o.OID] = o
+		}
+	}
 	return got
+}
+
+// The line is one family: the 8-, 24- and 48-port models differ by their
+// port count alone. Each serves one row per port, named by ifName, with the
+// rack's peers on the first ports, the uplink on the last and every port
+// between them empty and down.
+func TestEachModelServesOneRowPerPort(t *testing.T) {
+	counts := map[string]int{}
+	for _, r := range Rows {
+		counts[r.Product] = r.Ports
+	}
+	if want := map[string]int{"gantry-poe-8": 8, "gantry-poe-24": 24, "gantry-poe-48": 48}; !maps.Equal(counts, want) {
+		t.Fatalf("the model table is %v, want %v", counts, want)
+	}
+	for _, r := range Rows {
+		f := spectest.NewFake(Spec(), r.Product)
+		got := oids(f)
+		names := 0
+		for oid := range got {
+			if strings.HasPrefix(oid, ifXColumn(1)+".") {
+				names++
+			}
+		}
+		if names != r.Ports {
+			t.Errorf("%s serves %d ifName rows, want %d", r.Product, names, r.Ports)
+		}
+		if v := read(t, got, ifXOID(1, r.Ports)); v != "ge"+strconv.Itoa(r.Ports) {
+			t.Errorf("%s port %d ifName = %v, want ge%d", r.Product, r.Ports, v, r.Ports)
+		}
+		if v := read(t, got, ifOID(8, r.Ports)); v != 1 {
+			t.Errorf("%s uplink (port %d) operStatus = %v, want up (1)", r.Product, r.Ports, v)
+		}
+		if r.Ports > len(Peers)+1 {
+			if v := read(t, got, ifOID(8, len(Peers)+1)); v != 2 {
+				t.Errorf("%s port %d, past the rack's peers, operStatus = %v, want down (2)", r.Product, len(Peers)+1, v)
+			}
+		}
+		if _, ok := got[ifOID(8, r.Ports+1)]; ok {
+			t.Errorf("%s serves a port %d past its count", r.Product, r.Ports+1)
+		}
+	}
+}
+
+// The ports are a table (#2892): read as each request arrives, so a port the
+// state loses is gone from the next read.
+func TestThePortTableFollowsTheState(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	if _, ok := oids(f)[ifXOID(1, 8)]; !ok {
+		t.Fatal("port 8's ifName is not served")
+	}
+	list, _ := f.Read(pathPorts).([]any)
+	if err := f.Write(pathPorts, list[:6]); err != nil {
+		t.Fatal(err)
+	}
+	got := oids(f)
+	if _, ok := got[ifXOID(1, 8)]; ok {
+		t.Error("port 8 is served after the state lost it")
+	}
+	if _, ok := got[ifXOID(1, 6)]; !ok {
+		t.Error("port 6 is gone though the state still holds it")
+	}
 }
 
 // plug puts a peer on a port the way the engine's identity tokens do: the

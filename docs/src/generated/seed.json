@@ -4362,6 +4362,22 @@
    "kind": "device"
   },
   {
+   "id": "gantry-poe-24",
+   "label": "Gantry PoE 24",
+   "vendor_id": "gantry",
+   "driver_id": "gantry-poe-snmp",
+   "component_type": "network-device",
+   "kind": "device"
+  },
+  {
+   "id": "gantry-poe-48",
+   "label": "Gantry PoE 48",
+   "vendor_id": "gantry",
+   "driver_id": "gantry-poe-snmp",
+   "component_type": "network-device",
+   "kind": "device"
+  },
+  {
    "id": "polaris-dsp-16",
    "label": "Polaris DSP 16",
    "vendor_id": "polaris",

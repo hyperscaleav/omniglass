@@ -1,32 +1,37 @@
-// Package gantrypoe is the Gantry PoE 8, a Go component family of one: a managed
-// eight-port Power over Ethernet switch, the box an AV rack's networked components (the
-// bar, the camera, the touch panels) are plugged into. An operator watches it for
-// its own health and for each port: whether it has a link, at what speed, what it
-// powers and how many frames came in bad.
+// Package gantrypoe is the Gantry PoE line, a Go component family: a managed Power
+// over Ethernet switch, the box an AV rack's networked components (the bar, the camera,
+// the touch panels) are plugged into. An operator watches it for its own health and
+// for each port: whether it has a link, at what speed, what it powers and how many
+// frames came in bad. The 8-, 24- and 48-port models differ by their port count alone.
 //
 // Its face is SNMP, and it answers what a managed switch does:
 //
-//   - the MIB-II system group and IF-MIB's ifTable (ifDescr, ifSpeed, ifAdminStatus,
-//     ifOperStatus, ifInErrors, ifOutErrors) and ifHighSpeed, one row a port;
-//   - RFC 3621's POWER-ETHERNET-MIB: each port's detection status and the main
-//     supply's nominal and consumed watts;
-//   - the Gantry enterprise arc (1.3.6.1.4.1.55570): the chassis at .1 (cpu in
-//     percent, temperature, fan, PoE milliwatts delivered, the budget used in
-//     thousandths), a port table at .2.1.<column>.<port> (column 1 the PoE draw in
-//     milliwatts, 2 the frames in error, received and sent together) and identity at .5;
+//   - the MIB-II system group;
+//   - the port table (#2892), one row a port indexed by its number, served as a table
+//     read as each request arrives: IF-MIB's ifTable (ifDescr, ifSpeed, ifAdminStatus,
+//     ifOperStatus, ifInErrors, ifOutErrors) and ifXTable (ifName, ifHighSpeed), and
+//     the Gantry enterprise arc's port columns at 1.3.6.1.4.1.55570.2.1.<column>.<port>
+//     (column 1 the PoE draw in milliwatts, 2 the frames in error, received and sent
+//     together);
+//   - RFC 3621's POWER-ETHERNET-MIB: each port's detection status (a table of its
+//     own, indexed by group 1 and the port) and the main supply's nominal and
+//     consumed watts;
+//   - the rest of the Gantry arc: the chassis at .1 (cpu in percent, temperature, fan,
+//     PoE milliwatts delivered, the budget used in thousandths) and identity at .5;
 //   - what the switch knows of its neighbors: LLDP-MIB's lldpRemTable (the peer's
 //     chassis MAC, port and system name per port) and Q-BRIDGE-MIB's dot1qTpFdbTable
 //     (each learned MAC and the port it was seen on).
 //
 // The ports are wired by a fixed rule, so a room's rack is the same every time: the
-// peer a port names is a room peer, the component of that product in the switch's own
-// room (an identity token in the port's defaults, {room-component:<product>} for its
-// hostname and {room-component:mac:<product>} for the address it reports of itself).
-// A room without that product leaves the port empty, and an empty port is down. Port 8
-// is the uplink and has no peer in the room.
+// first ports carry the rack's peers in Peers order, each a room peer, the component
+// of that product in the switch's own room (an identity token in the port's defaults,
+// {room-component:<product>} for its hostname and {room-component:mac:<product>} for
+// the address it reports of itself). The last port is the uplink, and every port
+// between them is empty. A room without a peer's product leaves its port empty, and
+// an empty port is down.
 //
-// The table is built from the state the component starts with, so an LLDP or
-// forwarding row exists only for a port whose peer resolved.
+// The neighbor tables are built from the state the component starts with, so an LLDP
+// or forwarding row exists only for a port whose peer resolved.
 package gantrypoe
 
 import (
@@ -43,47 +48,81 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
-// Name is the family's id, the profile name its components carry: the product it is
-// a family of one for.
-const Name = "gantry-poe-8"
+// Name is the family's id, the profile name a component of no chosen model carries.
+const Name = "gantry-poe"
 
-// Row is one model of the line.
+// Row is one model of the line: its product and how many ports it has. Nothing
+// else differs between the models.
 type Row struct {
-	// Product is the catalog product the row simulates, Model how it names itself.
-	Product, Model string
-	Firmware       string
-	// BudgetMW is the PoE budget the supply can deliver, in milliwatts.
-	BudgetMW int
+	// Product is the catalog product the row simulates.
+	Product string
+	// Ports is how many ports the model has, the last its uplink.
+	Ports int
 }
 
-// Rows is the model table: the PoE 8, one model.
-var Rows = []Row{{Product: Name, Model: "PoE 8", Firmware: "2.4.1", BudgetMW: 125000}}
+// ModelName is how the model names itself (sysDescr, the console).
+func (r Row) ModelName() string { return fmt.Sprintf("PoE %d", r.Ports) }
+
+// Summary describes the product where the console lists it.
+func (r Row) Summary() string {
+	return fmt.Sprintf("Gantry PoE %d, managed %d-port PoE switch", r.Ports, r.Ports)
+}
+
+// Rows is the model table: the PoE line, one row a port count.
+var Rows = []Row{
+	{Product: "gantry-poe-8", Ports: 8},
+	{Product: "gantry-poe-24", Ports: 24},
+	{Product: "gantry-poe-48", Ports: 48},
+}
+
+// The line's firmware and PoE budget, the same on every model.
+const (
+	firmware = "2.4.1"
+	budgetMW = 125000
+)
 
 // The enterprise number of Gantry's (fictional) arc.
 const enterprise = 55570
 
-// Port is one port as the rack wires it.
-type Port struct {
-	// Peer is the product plugged into it in the room, empty for the uplink.
-	Peer string
-	// SpeedMbps is the rate it negotiates with a link, DrawMW what its peer
-	// draws in milliwatts (zero for a peer that powers itself).
+// Peer is a component the rack plugs into the switch.
+type Peer struct {
+	// Product is the catalog product of the peer, found in the switch's room.
+	Product string
+	// SpeedMbps is the rate the port negotiates with it, DrawMW what it draws in
+	// milliwatts (zero for a peer that powers itself).
 	SpeedMbps, DrawMW int
-	// Uplink is a port that has a link whatever the room holds.
-	Uplink bool
 }
 
-// Ports are the eight of the switch, in port order: the rule that decides who is
-// plugged in where.
-var Ports = []Port{
-	{Peer: "kestrel-vroom", SpeedMbps: 1000, DrawMW: 25500},
-	{Peer: "kestrel-gaze-p2", SpeedMbps: 1000, DrawMW: 12000},
-	{Peer: "kestrel-relay-c1", SpeedMbps: 1000},
-	{Peer: "newtron-panel-7", SpeedMbps: 1000, DrawMW: 13000},
-	{Peer: "newtron-slate-5", SpeedMbps: 100, DrawMW: 8000},
-	{Peer: "tessellate-census-c1", SpeedMbps: 100, DrawMW: 4000},
-	{Peer: "newtron-core-3", SpeedMbps: 1000},
-	{Uplink: true, SpeedMbps: 1000},
+// Peers are the rack's peers in port order, from port 1: the rule that decides
+// who is plugged in where on every model.
+var Peers = []Peer{
+	{Product: "kestrel-vroom", SpeedMbps: 1000, DrawMW: 25500},
+	{Product: "kestrel-gaze-p2", SpeedMbps: 1000, DrawMW: 12000},
+	{Product: "kestrel-relay-c1", SpeedMbps: 1000},
+	{Product: "newtron-panel-7", SpeedMbps: 1000, DrawMW: 13000},
+	{Product: "newtron-slate-5", SpeedMbps: 100, DrawMW: 8000},
+	{Product: "tessellate-census-c1", SpeedMbps: 100, DrawMW: 4000},
+	{Product: "newtron-core-3", SpeedMbps: 1000},
+}
+
+// uplinkMbps is the uplink's rate.
+const uplinkMbps = 1000
+
+// peerAt is the peer the rule plugs into the port at index i, none past them.
+func peerAt(i int) (Peer, bool) {
+	if i < 0 || i >= len(Peers) {
+		return Peer{}, false
+	}
+	return Peers[i], true
+}
+
+// maxPorts is the most ports any model has: the paths a tick may write.
+func maxPorts() int {
+	n := 0
+	for _, r := range Rows {
+		n = max(n, r.Ports)
+	}
+	return n
 }
 
 // The state paths of the switch.
@@ -107,8 +146,15 @@ func portPath(i int, field string) string { return fmt.Sprintf("%s.%d.%s", pathP
 // arc is an OID under the Gantry enterprise arc.
 func arc(suffix string) string { return fmt.Sprintf("1.3.6.1.4.1.%d.%s", enterprise, suffix) }
 
-// ifOID is a column of IF-MIB's ifTable at a port.
-func ifOID(column, port int) string { return fmt.Sprintf("1.3.6.1.2.1.2.2.1.%d.%d", column, port) }
+// ifOID is a column of IF-MIB's ifTable at a port, ifXOID one of its ifXTable.
+func ifOID(column, port int) string  { return ifColumn(column) + "." + strconv.Itoa(port) }
+func ifXOID(column, port int) string { return ifXColumn(column) + "." + strconv.Itoa(port) }
+
+// ifColumn and ifXColumn are the column OIDs of ifTable and ifXTable,
+// arcColumn one of the Gantry port table's.
+func ifColumn(column int) string  { return fmt.Sprintf("1.3.6.1.2.1.2.2.1.%d", column) }
+func ifXColumn(column int) string { return fmt.Sprintf("1.3.6.1.2.1.31.1.1.1.%d", column) }
+func arcColumn(column int) string { return arc(fmt.Sprintf("2.1.%d", column)) }
 
 // lldp is a column of LLDP-MIB's lldpRemTable at a port: time mark 0, remote index 1.
 func lldp(column, port int) string {
@@ -121,30 +167,40 @@ func fdb(column int, octets string) string {
 	return fmt.Sprintf("1.3.6.1.2.1.17.7.1.2.2.1.%d.1.%s", column, octets)
 }
 
-func stateFor(r Row) map[string]any {
-	ports := make([]any, len(Ports))
-	for i, p := range Ports {
+// portsFor is a model's ports as its defaults hold them: the peers' tokens on
+// the first ports, the uplink last and the ports between them empty.
+func portsFor(r Row) []any {
+	ports := make([]any, r.Ports)
+	for i := range ports {
 		host, mac := "", ""
-		if p.Peer != "" {
-			host, mac = "{room-component:"+p.Peer+"}", "{room-component:mac:"+p.Peer+"}"
+		if p, ok := peerAt(i); ok && i < r.Ports-1 {
+			host, mac = "{room-component:"+p.Product+"}", "{room-component:mac:"+p.Product+"}"
 		}
 		ports[i] = map[string]any{
-			"id": i + 1, "name": fmt.Sprintf("Port %d", i+1), "admin": "up",
-			"poe_mw": p.DrawMW, "in_errors": 0, "out_errors": 0,
+			"id": i + 1, "name": fmt.Sprintf("ge%d", i+1), "descr": fmt.Sprintf("Port %d", i+1),
+			"admin": "up", "uplink": i == r.Ports-1,
+			"poe_mw": 0, "in_errors": 0, "out_errors": 0,
 			"neighbor_host": host, "neighbor_mac": mac,
 		}
+		if p, ok := peerAt(i); ok && host != "" {
+			ports[i].(map[string]any)["poe_mw"] = p.DrawMW
+		}
 	}
+	return ports
+}
+
+func stateFor(r Row) map[string]any {
 	return map[string]any{
 		"status": map[string]any{
 			"device":  map[string]any{"boot_epoch": 0},
 			"chassis": map[string]any{"cpu_percent": 9, "temperature_c": 41, "fan_rpm": 2800},
-			"ports":   ports,
+			"ports":   portsFor(r),
 			"network": map[string]any{"ipv4": map[string]any{"address": "", "mac": ""}},
 		},
 		"configuration": map[string]any{
-			"device":   map[string]any{"serial": "", "model": r.Model, "manufacturer": "Gantry"},
-			"firmware": map[string]any{"version": r.Firmware},
-			"poe":      map[string]any{"budget_mw": r.BudgetMW},
+			"device":   map[string]any{"serial": "", "model": r.ModelName(), "manufacturer": "Gantry"},
+			"firmware": map[string]any{"version": firmware},
+			"poe":      map[string]any{"budget_mw": budgetMW},
 			"network":  map[string]any{"hostname": ""},
 		},
 	}
@@ -155,11 +211,15 @@ func Spec() spec.Spec {
 	return spec.Spec{
 		Name: Name,
 		Identity: spec.Identity{
-			Manufacturer: "Gantry", Model: "PoE 8", ComponentType: "network-device",
-			Summary: "Gantry PoE 8, managed eight-port PoE switch",
+			Manufacturer: "Gantry", Model: "PoE", ComponentType: "network-device",
+			Summary: "Gantry PoE managed PoE switch",
 		},
+		// A model's state is its own ports list and the name it reports.
 		Models: spec.Table(Rows, func(r Row) spec.Model {
-			return spec.Model{Product: r.Product, Model: r.Model}
+			return spec.Model{Product: r.Product, Model: r.ModelName(), Summary: r.Summary(), State: map[string]any{
+				"status":        map[string]any{"ports": portsFor(r)},
+				"configuration": map[string]any{"device": map[string]any{"model": r.ModelName()}},
+			}}
 		}),
 		Interfaces: []wire.Interface{
 			{
@@ -169,7 +229,7 @@ func Spec() spec.Spec {
 			},
 			{Name: "icmp", Protocol: "icmp", Doc: wire.Doc{Summary: "ICMP ping reachability", Tags: []string{"monitoring"}}},
 		},
-		State: stateFor(Rows[0]),
+		State: stateFor(Rows[0]), // the 8, the model the line began as
 		// Uptime is read-derived: now minus the boot anchor, never a timer.
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   ticks(),
@@ -180,16 +240,24 @@ func Spec() spec.Spec {
 // port is one port as the component reads it now.
 type port struct {
 	index             int
-	plan              Port
+	peer              Peer
+	uplink            bool
 	admin             string
 	neighbor, mac     string
 	drawMW            int
 	inErrors, outErrs int64
 }
 
+// portCount is how many ports the state holds.
+func portCount(d spec.Component) int {
+	list, _ := d.Read(pathPorts).([]any)
+	return len(list)
+}
+
 func portOf(d spec.Component, i int) port {
+	peer, _ := peerAt(i)
 	return port{
-		index: i, plan: Ports[i], admin: spec.String(d, portPath(i, "admin")),
+		index: i, peer: peer, uplink: spec.Bool(d, portPath(i, "uplink")), admin: spec.String(d, portPath(i, "admin")),
 		neighbor: spec.String(d, portPath(i, "neighbor_host")), mac: spec.String(d, portPath(i, "neighbor_mac")),
 		drawMW:   int(spec.Int64(d, portPath(i, "poe_mw"))),
 		inErrors: spec.Int64(d, portPath(i, "in_errors")), outErrs: spec.Int64(d, portPath(i, "out_errors")),
@@ -201,22 +269,25 @@ func portOf(d spec.Component, i int) port {
 func resolved(s string) bool { return s != "" && !strings.Contains(s, "{") }
 
 // plugged is whether a peer is on the port: the uplink always, else a room peer.
-func (p port) plugged() bool { return p.plan.Uplink || resolved(p.neighbor) }
+func (p port) plugged() bool { return p.uplink || resolved(p.neighbor) }
 
 // up is whether the port has a link: something plugged in and the port not taken down.
 func (p port) up() bool { return p.plugged() && p.admin == "up" }
 
 // speedMbps is the negotiated rate, none without a link.
 func (p port) speedMbps() int {
-	if !p.up() {
+	switch {
+	case !p.up():
 		return 0
+	case p.uplink:
+		return uplinkMbps
 	}
-	return p.plan.SpeedMbps
+	return p.peer.SpeedMbps
 }
 
 // powerMW is what the port delivers: what its peer draws, with a link.
 func (p port) powerMW() int {
-	if !p.up() || p.plan.DrawMW == 0 {
+	if !p.up() || p.uplink || p.peer.DrawMW == 0 {
 		return 0
 	}
 	return p.drawMW
@@ -225,7 +296,7 @@ func (p port) powerMW() int {
 // totalMW is what the switch delivers over all its ports.
 func totalMW(d spec.Component) int {
 	var sum int
-	for i := range Ports {
+	for i := range portCount(d) {
 		sum += portOf(d, i).powerMW()
 	}
 	return sum
@@ -233,28 +304,29 @@ func totalMW(d spec.Component) int {
 
 // ticks are the switch's own behavior: the chassis wobbles in its bands, a port's PoE
 // draw wanders around what its peer takes, and a port with a link now and then
-// counts a frame in error.
+// counts a frame in error. A tick declares the paths of every port the largest
+// model has, and writes the ones its component holds.
 func ticks() []spec.Tick {
 	out := []spec.Tick{
 		bind.DriftWhole("cpu_drift", bind.Seconds(30), pathCPU, behave.Band{Lo: 4, Hi: 28, Step: 3}),
 		bind.DriftWhole("temperature_drift", bind.Seconds(60), pathTemp, behave.Band{Lo: 38, Hi: 52, Step: 1}),
 		bind.DriftWhole("fan_drift", bind.Seconds(60), pathFan, behave.Band{Lo: 2400, Hi: 3600, Step: 120}),
 	}
-	for i, p := range Ports {
+	for i, p := range Peers {
 		if p.DrawMW > 0 {
 			out = append(out, bind.DriftWhole(fmt.Sprintf("poe_drift_%d", i+1), bind.Seconds(30), portPath(i, "poe_mw"),
 				behave.Band{Lo: float64(p.DrawMW) * 0.8, Hi: float64(p.DrawMW) * 1.1, Step: float64(p.DrawMW) * 0.04}))
 		}
 	}
 	var writes []string
-	for i := range Ports {
+	for i := range maxPorts() {
 		writes = append(writes, portPath(i, "in_errors"), portPath(i, "out_errors"))
 	}
 	return append(out, spec.Tick{
 		Name: "port_errors", Interval: bind.Seconds(30), Writes: writes,
 		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			var changes []surface.Change
-			for i := range Ports {
+			for i := range portCount(d) {
 				p := portOf(d, i)
 				changes = append(changes,
 					surface.Change{Path: portPath(i, "in_errors"), Value: behave.PortErrors(p.inErrors, p.up(), behave.DefaultPortErrors, c.Rand)},
@@ -265,9 +337,9 @@ func ticks() []spec.Tick {
 	})
 }
 
-// surfaceOf is the SNMP agent. The scalars and the port rows are the same whatever
-// the room holds; the LLDP and forwarding rows are the ones the component's peers
-// resolved to when it started.
+// surfaceOf is the SNMP agent. The scalars are the same whatever the room holds;
+// the port tables are read as each request arrives, and the LLDP and forwarding
+// rows are the ones the component's peers resolved to when it started.
 func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
@@ -280,10 +352,10 @@ func surfaceOf(d spec.Component) spec.Surface {
 	}.OIDs()...)
 	oids = append(oids, surface.Text("1.3.6.1.2.1.1.5.0", func() string { return spec.String(d, pathHostname) }).At(pathHostname))
 	oids = append(oids, chassisOIDs(d)...)
-	for i := range Ports {
-		oids = append(oids, portOIDs(d, i)...)
+	return spec.Surface{
+		OIDs:     append(oids, neighborOIDs(d)...),
+		Subtrees: []surface.Subtree{portTable(d), pethPortTable(d)},
 	}
-	return spec.Surface{OIDs: append(oids, neighborOIDs(d)...)}
 }
 
 func chassisOIDs(d spec.Component) []surface.OID {
@@ -292,56 +364,105 @@ func chassisOIDs(d spec.Component) []surface.OID {
 		surface.Integer(arc("1.1.0"), func() int { return int(spec.Int64(d, pathCPU)) }).At(pathCPU),
 		surface.Integer(arc("1.2.0"), func() int { return int(spec.Int64(d, pathTemp)) }).At(pathTemp),
 		surface.Integer(arc("1.3.0"), func() int { return int(spec.Int64(d, pathFan)) }).At(pathFan),
-		surface.Integer(arc("1.4.0"), func() int { return totalMW(d) }).At(portPath(0, "poe_mw")),
+		surface.Integer(arc("1.4.0"), func() int { return totalMW(d) }).At(pathPorts),
 		// The share of the budget in thousandths, the way an agent reports a ratio.
 		surface.Integer(arc("1.5.0"), func() int { return totalMW(d) * 1000 / max(budget(), 1) }).At(pathBudget),
 		// RFC 3621 pethMainPseNominalPower and pethMainPseConsumptionPower, in watts.
 		surface.Gauge("1.3.6.1.2.1.105.1.3.1.1.2.1", func() uint { return uint(budget() / 1000) }).At(pathBudget),
-		surface.Gauge("1.3.6.1.2.1.105.1.3.1.1.4.1", func() uint { return uint(totalMW(d) / 1000) }).At(portPath(0, "poe_mw")),
+		surface.Gauge("1.3.6.1.2.1.105.1.3.1.1.4.1", func() uint { return uint(totalMW(d) / 1000) }).At(pathPorts),
 	}
 }
 
-// portOIDs are a port's rows in ifTable, RFC 3621's port table and the Gantry arc.
-func portOIDs(d spec.Component, i int) []surface.OID {
-	n := i + 1
-	p := func() port { return portOf(d, i) }
-	status := func() int {
-		if p().up() {
+// portIndexes is the row index of each port the state holds, its number, with
+// the port's position in the state.
+func portIndexes(d spec.Component) map[string]int {
+	out := map[string]int{}
+	for i := range portCount(d) {
+		out[spec.String(d, portPath(i, "id"))] = i
+	}
+	return out
+}
+
+// rowsOf is the table's rows, the ports the state holds, each by its number
+// with the prefix its table's index carries ("" for the port table, "1." for
+// RFC 3621's group 1).
+func rowsOf(d spec.Component, prefix string) func() []string {
+	return func() []string {
+		out := make([]string, 0, portCount(d))
+		for i := range portCount(d) {
+			out = append(out, prefix+spec.String(d, portPath(i, "id")))
+		}
+		return out
+	}
+}
+
+// at reads a port by its row index as a value of the cell's type; a row the
+// state lost between the listing and the read is the zero port.
+func at[T any](d spec.Component, prefix string, get func(port) T) func(index string) any {
+	return func(index string) any {
+		i, ok := portIndexes(d)[strings.TrimPrefix(index, prefix)]
+		if !ok {
+			var zero T
+			return zero
+		}
+		return get(portOf(d, i))
+	}
+}
+
+// portTable is the port table (#2892), one row a port indexed by its number:
+// ifTable's and ifXTable's columns and the Gantry arc's.
+func portTable(d spec.Component) surface.Subtree {
+	field := func(name string) func(port) string {
+		return func(p port) string { return spec.String(d, portPath(p.index, name)) }
+	}
+	status := func(up bool) int {
+		if up {
 			return 1
 		}
 		return 2
 	}
-	return []surface.OID{
-		surface.Text(ifOID(2, n), func() string { return spec.String(d, portPath(i, "name")) }).At(portPath(i, "name")),
-		surface.Gauge(ifOID(5, n), func() uint { return uint(p().speedMbps()) * 1000000 }).At(portPath(i, "admin")),
-		surface.Integer(ifOID(7, n), func() int {
-			if p().admin == "up" {
-				return 1
-			}
-			return 2
-		}).At(portPath(i, "admin")),
-		surface.Integer(ifOID(8, n), status).At(portPath(i, "neighbor_host")),
-		surface.Counter(ifOID(14, n), func() uint { return uint(p().inErrors) }).At(portPath(i, "in_errors")),
-		surface.Counter(ifOID(20, n), func() uint { return uint(p().outErrs) }).At(portPath(i, "out_errors")),
-		surface.Gauge(fmt.Sprintf("1.3.6.1.2.1.31.1.1.1.15.%d", n), func() uint { return uint(p().speedMbps()) }).At(portPath(i, "admin")),
-		// pethPsePortDetectionStatus: 3 delivering power, 2 searching.
-		surface.Integer(fmt.Sprintf("1.3.6.1.2.1.105.1.1.1.6.1.%d", n), func() int {
-			if p().powerMW() > 0 {
+	col := func(oid string, kind surface.Kind, get func(index string) any) snmp.Column {
+		return snmp.Column{OID: oid, Kind: kind, Get: get}
+	}
+	return snmp.Table{
+		Path: pathPorts,
+		Rows: rowsOf(d, ""),
+		Columns: []snmp.Column{
+			col(ifColumn(2), surface.KindOctetString, at(d, "", field("descr"))),
+			col(ifColumn(5), surface.KindGauge32, at(d, "", func(p port) uint { return uint(p.speedMbps()) * 1000000 })),
+			col(ifColumn(7), surface.KindInteger, at(d, "", func(p port) int { return status(p.admin == "up") })),
+			col(ifColumn(8), surface.KindInteger, at(d, "", func(p port) int { return status(p.up()) })),
+			col(ifColumn(14), surface.KindCounter32, at(d, "", func(p port) uint { return uint(p.inErrors) })),
+			col(ifColumn(20), surface.KindCounter32, at(d, "", func(p port) uint { return uint(p.outErrs) })),
+			col(ifXColumn(1), surface.KindOctetString, at(d, "", field("name"))),
+			col(ifXColumn(15), surface.KindGauge32, at(d, "", func(p port) uint { return uint(p.speedMbps()) })),
+			col(arcColumn(1), surface.KindInteger, at(d, "", func(p port) int { return p.powerMW() })),
+			col(arcColumn(2), surface.KindCounter32, at(d, "", func(p port) uint { return uint(p.inErrors + p.outErrs) })),
+		},
+	}.Subtree()
+}
+
+// pethPortTable is RFC 3621's pethPsePortDetectionStatus, indexed by the PSE
+// group (1) and the port: 3 delivering power, 2 searching.
+func pethPortTable(d spec.Component) surface.Subtree {
+	return snmp.Table{
+		Path: pathPorts,
+		Rows: rowsOf(d, "1."),
+		Columns: []snmp.Column{{OID: "1.3.6.1.2.1.105.1.1.1.6", Kind: surface.KindInteger, Get: at(d, "1.", func(p port) int {
+			if p.powerMW() > 0 {
 				return 3
 			}
 			return 2
-		}).At(portPath(i, "poe_mw")),
-		surface.Integer(arc(fmt.Sprintf("2.1.1.%d", n)), func() int { return p().powerMW() }).At(portPath(i, "poe_mw")),
-		surface.Counter(arc(fmt.Sprintf("2.1.2.%d", n)), func() uint { return uint(p().inErrors + p().outErrs) }).At(portPath(i, "in_errors")),
-	}
+		})}},
+	}.Subtree()
 }
 
 // neighborOIDs are the rows of the LLDP neighbor table and the forwarding table, for
 // each port whose peer resolved when the surface was built.
 func neighborOIDs(d spec.Component) []surface.OID {
 	var out []surface.OID
-	for i := range Ports {
-		n := i + 1
+	for i := range portCount(d) {
+		n := int(spec.Int64(d, portPath(i, "id")))
 		host, mac := spec.String(d, portPath(i, "neighbor_host")), spec.String(d, portPath(i, "neighbor_mac"))
 		if !resolved(host) {
 			continue
