@@ -59,7 +59,9 @@ const (
 // component whose table the task reads up to date, after a complete read of
 // it (recordTableReads): an alarm now held whose last hold line is not a
 // hold gets one (the instance missing since when), and one no longer held
-// whose last is a hold gets a resume (the instance returned). Each is an
+// whose last is a hold gets a resume (the instance returned) only when a
+// row of it is live: an ended row is no longer held either, and its release
+// (a separate transaction, retried by the sweep) writes the clear instead. Each is an
 // audit row on the alarm from the platform, in the batch's transaction; the
 // alarm row itself is not written, so the hold takes no lock an alarm's
 // raise or clear contends on. Reading the last line makes it idempotent:
@@ -68,6 +70,8 @@ func recordAlarmHolds(ctx context.Context, tx pgx.Tx, task string) error {
 	inst := ruleKeyInstanceSQL("a.dedup_key")
 	if _, err := tx.Exec(ctx, `with open as (
 			select a.id, a.component_id, a.dedup_key, `+inst+` as instance, `+instanceHeldSinceSQL("a.component_id", inst)+` as since,
+				exists (select 1 from endpoint le join table_instance l on l.endpoint_id = le.id
+					where le.component = a.component_id and l.instance = `+inst+` and l.ended_at is null and l.missing_since is null) as live,
 				(select l.verb from audit_log l where l.resource = 'alarm' and l.resource_id = a.id::text
 					and l.verb in ('`+auditVerbHold+`', '`+auditVerbResume+`') order by l.seq desc limit 1) as last,
 				(select l.new->'instance_missing_since' from audit_log l where l.resource = 'alarm' and l.resource_id = a.id::text
@@ -84,7 +88,7 @@ func recordAlarmHolds(ctx context.Context, tx pgx.Tx, task string) error {
 					else format('instance %s returned', o.instance) end)
 		from open o join component c on c.id = o.component_id
 		where (o.since is not null and o.last is distinct from '`+auditVerbHold+`')
-		   or (o.since is null and o.last = '`+auditVerbHold+`')`, task); err != nil {
+		   or (o.since is null and o.live and o.last = '`+auditVerbHold+`')`, task); err != nil {
 		return fmt.Errorf("storage: land batch: record the holds of the alarms on the table of task %s: %w", task, err)
 	}
 	return nil

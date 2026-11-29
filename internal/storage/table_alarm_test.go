@@ -143,3 +143,25 @@ func TestAReturningRowLeavesTheHeldAlarmOpenAndClearsItsAnnotation(t *testing.T)
 		t.Fatalf("f2 back under 1300: want its alarm cleared by the rule, got %+v", a)
 	}
 }
+
+// A row that ended is not a row that returned (the review of PR 2): the
+// expiry sweep ends the row and releases its alarms in separate
+// transactions, and a release can fail and wait for the next sweep. A
+// complete read landing in between finds the alarm still open and no longer
+// held (an ended row is neither missing nor live), and must not say the
+// instance returned.
+func TestAnEndedRowWritesNoResumeOnItsHeldAlarm(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.hot(t)
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	r.read(t, map[string]float64{"f1": 1210}, "f1")
+	held := r.alarm(t, "f2")
+	if _, err := r.conn.Exec(r.ctx, `update table_instance set ended_at = now(), end_reason = 'expired' where instance = 'f2'`); err != nil {
+		t.Fatalf("end f2's row: %v", err)
+	}
+	r.read(t, map[string]float64{"f1": 1220}, "f1")
+	if lines := r.timeline(t, held); hasLine(lines, "resume: ", "instance f2 returned") {
+		t.Fatalf("f2 ended, its alarm not yet released: want no resume line, got %q", lines)
+	}
+}
