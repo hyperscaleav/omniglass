@@ -17,13 +17,15 @@ import (
 // owner arc, instance, provenance), read from the series itself (#591 retired
 // the maintained cache). Value is the row's jsonb form, TS the value's own
 // time (the sample time for observed, the effect time for intended), and
-// Instance the series it was read from (ADR-0456: for an observed row, the
-// endpoint or sender that observed it).
+// Instance and Source the series it was read from (ADR-2877: which value of
+// the key it is, and for an observed row who observed it, a fanned row's
+// conduit by its current name).
 type CurrentValue struct {
 	Value      json.RawMessage
 	TS         time.Time
 	Provenance string
 	Instance   string
+	Source     string
 }
 
 // PropertyReconciliation is one property's want/told/is pivot for an owner, the
@@ -33,7 +35,8 @@ type CurrentValue struct {
 // observed value (is). All three are series reads, and an owner-level question
 // (ADR-0456): want is the owner's declaration, told the newest intended value on
 // any instance, and is resolved across every live observed instance worst-case,
-// IsInstance naming the instance it came from. Drift is config-drift: some
+// IsInstance and IsSource naming the instance it came from and its observer
+// (two observers of one instance are two perspectives, ADR-2877). Drift is config-drift: some
 // observed instance differs from want, so it is false when nothing is declared.
 // The windowed form (is vs told within a settle window) is command settlement.
 type PropertyReconciliation struct {
@@ -41,6 +44,7 @@ type PropertyReconciliation struct {
 	Told       json.RawMessage
 	Is         json.RawMessage
 	IsInstance string
+	IsSource   string
 	Drift      bool
 }
 
@@ -111,7 +115,7 @@ func (p *PG) reconcileKey(ctx context.Context, q querier, ownerKind, col, arc, k
 	rec := &PropertyReconciliation{Want: want}
 	is, drift := worstCaseValue(want, observed)
 	if is != nil {
-		rec.Is, rec.IsInstance = is.Value, is.Instance
+		rec.Is, rec.IsInstance, rec.IsSource = is.Value, is.Instance, is.Source
 	}
 	if len(intended) > 0 {
 		rec.Told = intended[0].Value

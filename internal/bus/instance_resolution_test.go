@@ -112,9 +112,9 @@ func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testin
 		}
 		found = true
 		r := p.Reconciliation
-		if string(r.Is) != `"hdmi2"` || r.IsInstance != "" || !r.Drift || string(r.Told) != `"hdmi2"` {
-			t.Fatalf("video-input pivot: want is=hdmi2 at the empty instance, told=hdmi2, drift; got is=%s at %q told=%s drift=%v",
-				r.Is, r.IsInstance, r.Told, r.Drift)
+		if string(r.Is) != `"hdmi2"` || r.IsInstance != "" || r.IsSource != "panel-ip" || !r.Drift || string(r.Told) != `"hdmi2"` {
+			t.Fatalf("video-input pivot: want is=hdmi2 at the empty instance from panel-ip, told=hdmi2, drift; got is=%s at %q from %q told=%s drift=%v",
+				r.Is, r.IsInstance, r.IsSource, r.Told, r.Drift)
 		}
 	}
 	if !found {

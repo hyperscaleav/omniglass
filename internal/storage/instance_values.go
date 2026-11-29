@@ -58,7 +58,7 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 					where x.owner_kind = $1 and x.%[3]s = $2 and x.%[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
 					  and x.provenance = 'observed' and (x.source, x.instance) > (inst.source, inst.instance)
 					order by x.source, x.instance limit 1) nx)
-		select x.value, x.ts, x.provenance, x.instance from (
+		select x.value, x.ts, x.provenance, x.instance, `+sourceRendered("x")+` from (
 			select distinct on (i.instance, n.source_conduit_id, %[5]s) n.value, n.ts, n.id, n.provenance, i.instance, i.source, n.source_conduit_id
 			from inst i,
 				lateral (select %[2]s as value, ts, provenance, id, source_conduit_id from %[1]s
@@ -80,8 +80,8 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 // collecting outpost, which this merges), newest first. lane is the metric
 // lane's days.
 func latestObservedMetricPerInstanceSQL(lane string) string {
-	return `select x.value, x.ts, x.provenance, x.instance from (
-		select distinct on (s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `) n.value, n.ts, n.id, s.provenance, s.instance
+	return `select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + ` from (
+		select distinct on (s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.source_conduit_id
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
 		  and s.provenance = 'observed' and ` + liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "$1", "$2::uuid", "$4", "$3", "$5") + `
@@ -216,12 +216,12 @@ func transportNames() []string {
 // caller's, so a clock stepping backwards must not make an earlier command's
 // intent the told value (seriesOrderSQL). ts is only read out as an annotation.
 func latestIntendedSQL(col string) string {
-	return fmt.Sprintf(`select n.value, n.ts, n.provenance, i.instance from
+	return fmt.Sprintf(`select n.value, n.ts, n.provenance, i.instance, n.source from
 			(select distinct c.instance from command c
 				where c.owner_kind = $1 and c.%[2]s = $2
 				  and c.command_type_id in (select ct.id from command_type ct
 					where ct.target_property_type_id in (select id from property_type where name = $3))) i,
-			lateral (select %[1]s as value, ts, provenance, id from property
+			lateral (select %[1]s as value, ts, provenance, id, source from property
 				where owner_kind = $1 and %[2]s = $2 and property_type_id = (select id from property_type_in_effect() property_type where name = $3)
 				  and instance = i.instance and provenance = 'intended'
 				order by id desc limit 1) n
@@ -251,7 +251,7 @@ func (p *PG) latestObservedValues(ctx context.Context, q querier, ownerKind, own
 }
 
 // readPropertyValues runs a per-instance property read whose rows are
-// (value, ts, provenance, instance), newest first.
+// (value, ts, provenance, instance, source), newest first.
 func readPropertyValues(ctx context.Context, q querier, ownerID, key, sql string, args ...any) ([]CurrentValue, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
@@ -264,7 +264,7 @@ func readPropertyValues(ctx context.Context, q querier, ownerID, key, sql string
 			cv    CurrentValue
 			value []byte
 		)
-		if err := rows.Scan(&value, &cv.TS, &cv.Provenance, &cv.Instance); err != nil {
+		if err := rows.Scan(&value, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source); err != nil {
 			return nil, fmt.Errorf("storage: latest values %s/%s: %w", ownerID, key, err)
 		}
 		cv.Value = copyRaw(value)
@@ -302,7 +302,7 @@ func (p *PG) latestObservedMetricValues(ctx context.Context, q querier, ownerKin
 			cv CurrentValue
 			v  float64
 		)
-		if err := rows.Scan(&v, &cv.TS, &cv.Provenance, &cv.Instance); err != nil {
+		if err := rows.Scan(&v, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source); err != nil {
 			return nil, fmt.Errorf("storage: latest metric values %s/%s: %w", ownerID, key, err)
 		}
 		cv.Value = json.RawMessage(strconv.FormatFloat(v, 'g', -1, 64))

@@ -10690,7 +10690,10 @@ components:
         is:
           description: "The observed value, resolved across every live instance of the property (a deleted endpoint's frozen reading left out): an instance that disagrees with want if any does (the newest such), else the newest observed; null when nothing observes it"
         is_instance:
-          description: "The instance the observed value came from: the endpoint that observed it or the instance its sender named, empty for the owner-level series (and when is is null)"
+          description: "The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null)"
+          type: string
+        is_source:
+          description: "Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named"
           type: string
         told:
           description: The newest intended value a command set, on any instance; null until commanded
@@ -10701,6 +10704,7 @@ components:
         - told
         - is
         - is_instance
+        - is_source
         - drift
       type: object
     RenameCalcRuleInputBody:
@@ -19240,7 +19244,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/properties:
     get:
-      description: "Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
+      description: "Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
       operationId: list-component-properties
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -25300,7 +25304,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/properties:
     get:
-      description: "Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: list-system-properties
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)

@@ -89,8 +89,10 @@ func TestTwoObserversOfOneRowAreTwoSeries(t *testing.T) {
 	// The ssh endpoint disagrees with want and the tcp endpoint, newer, agrees:
 	// the worst case is ssh's, which a series keyed without its observer
 	// would have overwritten with tcp's newer row.
-	if r := reconOf(t, gw, "component", "panel-1", "video-input"); string(r.Is) != `"hdmi2"` || !r.Drift {
-		t.Fatalf("two observers, one disagreeing: want is=hdmi2 and drift; got is=%s drift=%v", r.Is, r.Drift)
+	// The two share the empty instance, so the observer the worst case
+	// came from is named beside it (#2885).
+	if r := reconOf(t, gw, "component", "panel-1", "video-input"); string(r.Is) != `"hdmi2"` || !r.Drift || r.IsInstance != "" || r.IsSource != "ssh" {
+		t.Fatalf("two observers, one disagreeing: want is=hdmi2 from ssh at the empty instance and drift; got is=%s at %q from %q drift=%v", r.Is, r.IsInstance, r.IsSource, r.Drift)
 	}
 	// Each observer repeating its own value is no transition of its own
 	// series, so nothing is written: the guard reads each source's latest.
