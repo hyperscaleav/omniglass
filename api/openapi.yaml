@@ -2122,6 +2122,10 @@ components:
           description: "A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive"
           format: int64
           type: integer
+        settle_after_seconds:
+          description: "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window"
+          format: int64
+          type: integer
         settle_window_seconds:
           description: How long the device is given to actuate before a mismatch is a failed command
           format: int64
@@ -2132,6 +2136,8 @@ components:
         target_property_type:
           description: The property this command sets (one arm of the exclusive target arc; empty for fire-and-forget or a metric target)
           type: string
+        value_map:
+          description: "Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay: {"
         value_param:
           description: "The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value"
           type: string
@@ -2658,6 +2664,11 @@ components:
           format: int64
           minimum: 0
           type: integer
+        settle_after_seconds:
+          description: "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window"
+          format: int64
+          minimum: 0
+          type: integer
         settle_window_seconds:
           description: "The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so."
           format: int64
@@ -2669,6 +2680,11 @@ components:
         target_property_type:
           description: The property this command sets, for settlement (at most one target arm)
           type: string
+        value_map:
+          additionalProperties:
+            $ref: "#/components/schemas/ValueMapEntryBody"
+          description: "Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay: {"
+          type: object
         value_param:
           description: "The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value"
           maxLength: 64
@@ -14787,6 +14803,11 @@ components:
           format: int64
           minimum: 0
           type: integer
+        settle_after_seconds:
+          description: The settle delay; omit to leave unchanged, or name settle_after_seconds in update_mask with no value here to CLEAR it. Checked against the window and the target on the merged row
+          format: int64
+          minimum: 0
+          type: integer
         settle_window_seconds:
           description: The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately)
           format: int64
@@ -14805,6 +14826,11 @@ components:
           type:
             - array
             - "null"
+        value_map:
+          additionalProperties:
+            $ref: "#/components/schemas/ValueMapEntryBody"
+          description: The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row
+          type: object
         value_param:
           description: The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row
           maxLength: 64
@@ -15713,6 +15739,21 @@ components:
         - bindings
         - builtins
         - budget
+      type: object
+    ValueMapEntryBody:
+      additionalProperties: false
+      properties:
+        intended:
+          description: The value the issue intends on the target
+        settle_after_seconds:
+          description: This value's own settle delay, in place of the type's
+          format: int64
+          minimum: 0
+          type: integer
+        through:
+          description: A value the target must be observed passing through since issue before the intended one settles it
+      required:
+        - intended
       type: object
     VariableBody:
       additionalProperties: false

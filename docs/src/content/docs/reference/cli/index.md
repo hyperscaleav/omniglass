@@ -1102,9 +1102,11 @@ Registers a custom command type (official=false). The name must be a single keba
 | `--params-schema` | string | (none) | A JSON Schema fragment for the params |
 | `--power-outlet-param` | string | (none) | Marks a power command: the name of the param that carries the outlet, so its hold set is what that outlet feeds. Only on a disruptive type |
 | `--quiet-seconds` | int | `0` | A disruptive type's quiet period in seconds: no poll, probe or session dial runs against the held endpoints. Only on a disruptive type |
+| `--settle-after-seconds` | int | `0` | A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window |
 | `--settle-window-seconds` | int | `0` | The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so. |
 | `--target-metric-type` | string | (none) | The metric this command sets, for settlement (at most one target arm) |
 | `--target-property-type` | string | (none) | The property this command sets, for settlement (at most one target arm) |
+| `--value-map` | string | (none) | Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay: { |
 | `--value-param` | string | (none) | The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value |
 
 Example:
@@ -1183,10 +1185,12 @@ Patches a custom command type's label, description, params schema, settle window
 | `--params-schema` | string | (none) | A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it |
 | `--power-outlet-param` | string | (none) | The param that carries a power command's outlet (empty clears it); only on a disruptive type, checked on the merged row |
 | `--quiet-seconds` | int | `0` | A disruptive type's quiet period in seconds |
+| `--settle-after-seconds` | int | `0` | The settle delay; omit to leave unchanged, or name settle_after_seconds in update_mask with no value here to CLEAR it. Checked against the window and the target on the merged row |
 | `--settle-window-seconds` | int | `0` | The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately) |
 | `--target-metric-type` | string | (none) | The metric this command sets (empty clears it; a non-empty arm clears the other) |
 | `--target-property-type` | string | (none) | The property this command sets (empty clears it; a non-empty arm clears the other) |
 | `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it |
+| `--value-map` | string | (none) | The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row |
 | `--value-param` | string | (none) | The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row |
 
 Example:

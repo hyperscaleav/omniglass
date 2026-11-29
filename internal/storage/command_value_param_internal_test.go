@@ -51,7 +51,7 @@ func TestCheckValueParam(t *testing.T) {
 		{"an integer on an integer metric", state(`{"type": "integer"}`), "state", valueTarget{Lane: "metric", DataType: "int"}, ""},
 		{"an overlong name", state(`{"type": "string"}`), strings.Repeat("x", 65), onOff, "at most 64 characters"},
 	} {
-		err := checkValueParam([]byte(tc.schema), tc.param, "outlet", tc.target)
+		err := checkValueParam([]byte(tc.schema), tc.param, "outlet", tc.target, nil)
 		switch {
 		case tc.refused == "" && err != nil:
 			t.Errorf("%s: refused: %v", tc.name, err)

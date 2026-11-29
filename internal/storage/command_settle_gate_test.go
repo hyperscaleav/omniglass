@@ -1,0 +1,182 @@
+package storage_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// gateRig is a PDU read by the shipped ferrite-pdu-snmp walk, its outlet
+// table a complete read the test stamps by hand: the confirmation a settle
+// delay and a reboot are judged on (#2891).
+type gateRig struct {
+	*depFixture
+	comp, endpoint string
+}
+
+func newGateRig(t *testing.T) *gateRig {
+	t.Helper()
+	f := newDepFixture(t)
+	ctx := context.Background()
+	f.component(t, "pdu-g")
+	all := scope.Set{All: true}
+	gw, err := storage.NewPG(ctx, f.dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "pdu-g-community", SecretType: "snmp-community", OwnerKind: "platform",
+		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		t.Fatal(err)
+	}
+	drv, comp, outpost := "ferrite-pdu-snmp", "pdu-g", f.outpost
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+		Inputs: map[string]string{"host": "10.20.9.30", "community": "pdu-g-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+	if err != nil {
+		t.Fatalf("attach ferrite-pdu-snmp: %v", err)
+	}
+	var compID string
+	conn := connectDSN(t, f.dsn)
+	if err := conn.QueryRow(ctx, `select id::text from component where name = 'pdu-g'`).Scan(&compID); err != nil {
+		t.Fatal(err)
+	}
+	return &gateRig{depFixture: f, comp: compID, endpoint: ep.ID}
+}
+
+// exec runs SQL on the rig's database.
+func (r *gateRig) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	mustExec(t, connectDSN(t, r.dsn), sql, args...)
+}
+
+// confirm stamps a complete walk of the outlet table at at that saw outlet.
+func (r *gateRig) confirm(t *testing.T, outlet string, at time.Time) {
+	t.Helper()
+	r.exec(t, `insert into table_read (endpoint_id, function_name, read_at) values ($1::uuid, 'outlets', $2)
+		on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null`, r.endpoint, at)
+	r.exec(t, `insert into table_instance (endpoint_id, function_name, instance, last_observed_at) values ($1::uuid, 'outlets', $2, $3)
+		on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at, missing_since = null`, r.endpoint, outlet, at)
+}
+
+// observe writes the snmp endpoint's reading of outlet at at.
+func (r *gateRig) observe(t *testing.T, outlet, value string, at time.Time) {
+	t.Helper()
+	r.exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+		values ($1, 'component', $2::uuid, (select id from property_type where name = 'outlet-state'), $3, to_jsonb($4::text), 'observed', 'snmp')`,
+		at, r.comp, outlet, value)
+}
+
+// issue issues a command and moves its issue back by ago, so the test reads
+// the delay against a clock it controls; it returns the issue time.
+func (r *gateRig) issue(t *testing.T, commandType, params string, ago time.Duration) (int64, time.Time) {
+	t.Helper()
+	cmd, err := r.gw.IssueCommand(context.Background(), r.actor, "component", "pdu-g", commandType, "", nil, json.RawMessage(params))
+	if err != nil {
+		t.Fatalf("issue %s %s: %v", commandType, params, err)
+	}
+	r.exec(t, `update command set ts = ts - $2::interval where id = $1`, cmd.ID, ago.String())
+	r.exec(t, `update property set ts = ts - $2::interval where command_id = $1`, cmd.ID, ago.String())
+	var at time.Time
+	if err := connectDSN(t, r.dsn).QueryRow(context.Background(), `select ts from command where id = $1`, cmd.ID).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.ID, at
+}
+
+func (r *gateRig) status(t *testing.T, commandType, outlet string, id int64) (string, string) {
+	t.Helper()
+	if _, err := r.gw.CommandSettlement(context.Background(), "component", r.comp, commandType, outlet); err != nil {
+		t.Fatal(err)
+	}
+	var status, reason string
+	if err := connectDSN(t, r.dsn).QueryRow(context.Background(), `select status, coalesce(reason, '') from command where id = $1`, id).Scan(&status, &reason); err != nil {
+		t.Fatal(err)
+	}
+	return status, reason
+}
+
+// TestASettleDelayCountsOnlyAConfirmationAfterIt: a type with a settle delay
+// settles on its value only once a complete read confirms the instance at or
+// after issue plus the delay, whenever the value's own row was written; a
+// delay at or past the window, or on a target no driver reads as a table, is
+// refused.
+func TestASettleDelayCountsOnlyAConfirmationAfterIt(t *testing.T) {
+	t.Parallel()
+	r := newGateRig(t)
+	ctx := context.Background()
+	schema := []byte(`{"type": "object", "required": ["outlet", "state"], "properties": {"outlet": {"type": "integer"}, "state": {"enum": ["on", "off"]}}}`)
+	five := 5
+	spec := storage.CommandTypeSpec{Name: "outlet-hold", ParamsSchema: schema, InstanceParam: "outlet", ValueParam: "state",
+		TargetPropertyType: "outlet-state", SettleWindowSeconds: 60, SettleAfterSeconds: &five}
+	if _, err := r.gw.CreateCommandType(ctx, "", spec); err != nil {
+		t.Fatalf("create a type with a settle delay: %v", err)
+	}
+	sixty := 60
+	late := spec
+	late.Name, late.SettleAfterSeconds = "outlet-late", &sixty
+	if _, err := r.gw.CreateCommandType(ctx, "", late); !errors.Is(err, storage.ErrCommandTypeInvalid) || !strings.Contains(err.Error(), "below the settle window") {
+		t.Errorf("a delay at the window: err = %v, want refused", err)
+	}
+	if _, err := r.gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "power-hold", TargetPropertyType: "power-state",
+		IntendedValue: json.RawMessage(`"on"`), SettleWindowSeconds: 60, SettleAfterSeconds: &five}); !errors.Is(err, storage.ErrCommandTypeInvalid) ||
+		!strings.Contains(err.Error(), "read as a table") {
+		t.Errorf("a delay on a key no driver reads as a table: err = %v, want refused", err)
+	}
+
+	id, issued := r.issue(t, "outlet-hold", `{"outlet": 3, "state": "off"}`, 20*time.Second)
+	r.observe(t, "3", "off", issued.Add(time.Second))
+	r.confirm(t, "3", issued.Add(3*time.Second))
+	if status, _ := r.status(t, "outlet-hold", "3", id); status != "issued" {
+		t.Fatalf("confirmed only inside the delay: status %s, want still issued", status)
+	}
+	r.confirm(t, "3", issued.Add(6*time.Second))
+	if status, reason := r.status(t, "outlet-hold", "3", id); status != "settled" {
+		t.Fatalf("confirmed after the delay: status %s (%s), want settled on the reading written inside it", status, reason)
+	}
+}
+
+// TestARebootSettlesOnlyAfterItsOffThenOn: set-outlet reboot intends on
+// through off (#2891): the pre-reboot on never settles it, not even confirmed
+// after the delay and past the window, where it times out saying no off was
+// seen; an off then an on written since issue, the on confirmed after the
+// delay, settles it.
+func TestARebootSettlesOnlyAfterItsOffThenOn(t *testing.T) {
+	t.Parallel()
+	r := newGateRig(t)
+	r.exec(t, `update command_type set settle_window_seconds = 60 where name = 'set-outlet'`)
+
+	// Outlet 2 reads on before the reboot, and the walk never sees it off.
+	missed, issued := r.issue(t, "set-outlet", `{"outlet": 2, "state": "reboot"}`, 30*time.Second)
+	r.observe(t, "2", "on", issued.Add(-time.Hour))
+	r.confirm(t, "2", issued.Add(25*time.Second))
+	if status, reason := r.status(t, "set-outlet", "2", missed); status != "issued" {
+		t.Fatalf("a reboot on the pre-reboot on: status %s (%s), want still issued", status, reason)
+	}
+	r.exec(t, `update command set ts = ts - interval '60 seconds' where id = $1`, missed)
+	r.exec(t, `update property set ts = ts - interval '60 seconds' where command_id = $1`, missed)
+	if status, reason := r.status(t, "set-outlet", "2", missed); status != "timed-out" || !strings.Contains(reason, `no "off" observed`) {
+		t.Fatalf("a reboot whose off was missed, past its window: %s (%s), want timed out saying no off was seen", status, reason)
+	}
+
+	// Outlet 3 is seen off, then on, the on confirmed after the delay.
+	seen, issued := r.issue(t, "set-outlet", `{"outlet": 3, "state": "reboot"}`, 30*time.Second)
+	r.observe(t, "3", "on", issued.Add(-time.Hour))
+	r.observe(t, "3", "off", issued.Add(2*time.Second))
+	r.observe(t, "3", "on", issued.Add(7*time.Second))
+	r.confirm(t, "3", issued.Add(8*time.Second))
+	if status, reason := r.status(t, "set-outlet", "3", seen); status != "issued" {
+		t.Fatalf("a reboot seen off then on, confirmed inside its delay: status %s (%s), want still issued", status, reason)
+	}
+	r.confirm(t, "3", issued.Add(20*time.Second))
+	if status, reason := r.status(t, "set-outlet", "3", seen); status != "settled" {
+		t.Fatalf("a reboot seen off then on, confirmed after its delay: status %s (%s), want settled", status, reason)
+	}
+}

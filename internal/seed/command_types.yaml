@@ -39,16 +39,23 @@ command_types:
   # 2026-11-29): outlet is the instance it acts on (outlet 3 is
   # outlet-state[3]) and state the value it intends there, so it settles when
   # the PDU's next walk reads the outlet in that state. Cutting an outlet off
-  # holds what the outlet feeds; switching it on holds nothing. It replaced
+  # holds what the outlet feeds; switching it on holds nothing. A reboot is the
+  # PDU's one-shot cycle: it intends on through off, holds like off, and
+  # settles only once the walk has seen the outlet off and then a complete
+  # walk confirms it on 10 s or more after issue, past the PDU's 5 s reboot
+  # delay, never on the reading from before the cycle. It replaced
   # outlet-off and outlet-on (#1653), whose issued commands the migration
   # 20261129164424 rewrote to it.
   - name: set-outlet
     label: Set Outlet
     description: >-
-      Switch one outlet of a PDU on or off. A settleable command: it intends
-      the state at the outlet's instance of outlet-state and settles when the
-      PDU reports that outlet in that state within the settle window. A power
-      command when it cuts the outlet: state off closes the gates of what that
+      Switch one outlet of a PDU on or off, or reboot it (off, then on again
+      after the PDU's reboot delay). A settleable command: it intends the state
+      at the outlet's instance of outlet-state (on, for a reboot) and settles
+      when the PDU reports that outlet in that state within the settle window;
+      a reboot settles only once the outlet was seen off and then confirmed on
+      after its delay. A power command when it cuts the outlet: state off or
+      reboot closes the gates of what that
       outlet feeds on the outpost (every endpoint of a component with a power
       dependency on the outlet, its out-of-band ones included, and the in-band
       endpoints of what those host), never the PDU's own, each reopening on its
@@ -65,17 +72,19 @@ command_types:
           description: The outlet to switch, numbered from 1 as the PDU numbers it.
         state:
           type: string
-          enum: ["on", "off"]
-          description: The state to switch the outlet to.
+          enum: ["on", "off", reboot]
+          description: The state to switch the outlet to, or reboot to cycle it off and on.
     target_property_type: outlet-state
     settle_window_seconds: 90
     disruptive: true
     quiet_seconds: 15
     hold_seconds: 300
     power_outlet_param: outlet
-    disruptive_when: { param: state, in: ["off"] }
+    disruptive_when: { param: state, in: ["off", reboot] }
     instance_param: outlet
     value_param: state
+    value_map:
+      reboot: { intended: "on", through: "off", settle_after_seconds: 10 }
   # The http drivers' actuations (#902).
   - name: set-volume
     label: Set Volume

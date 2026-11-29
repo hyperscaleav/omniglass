@@ -61,7 +61,15 @@ type CommandType struct {
 	// DisruptiveWhen ({"param", "in"}) makes a disruptive type hold only for
 	// the issues whose param is one of the values (#2891); nil holds on all.
 	DisruptiveWhen json.RawMessage
-	Official       bool
+	// SettleAfterSeconds delays the observation that settles an issue: one
+	// counts only once a complete table read confirms the instance at or
+	// after issue plus it (#2891), so only on a target read as a table. nil
+	// counts any observation after issue. ValueMap maps a value param's
+	// value to the value it intends, one it passes through on the way and
+	// its own delay ({"reboot": {"intended": "on", "through": "off"}}).
+	SettleAfterSeconds *int
+	ValueMap           json.RawMessage
+	Official           bool
 }
 
 // Sentinels for command_type CRUD. Official (seed-owned) command types are read-only.
@@ -81,14 +89,14 @@ const commandTypeCols = `id, name, coalesce(label, ''), description, params_sche
 	coalesce((select pt.name from property_type pt where pt.id = command_type.target_property_type_id), '') as target,
 	coalesce((select mt.name from metric_type mt where mt.id = command_type.target_metric_type_id), '') as metric_target,
 	disruptive, quiet_seconds, hold_seconds, coalesce(power_outlet_param, ''), coalesce(instance_param, ''),
-	coalesce(value_param, ''), intended_value, disruptive_when, official`
+	coalesce(value_param, ''), intended_value, disruptive_when, settle_after_seconds, value_map, official`
 
 func scanCommandType(row pgx.Row) (*CommandType, error) {
 	var ct CommandType
 	if err := row.Scan(&ct.ID, &ct.Name, &ct.Label, &ct.Description, &ct.ParamsSchema,
 		&ct.SettleWindowSeconds, &ct.TargetPropertyType, &ct.TargetMetricType,
 		&ct.Disruptive, &ct.QuietSeconds, &ct.HoldSeconds, &ct.PowerOutletParam, &ct.InstanceParam,
-		&ct.ValueParam, &ct.IntendedValue, &ct.DisruptiveWhen, &ct.Official); err != nil {
+		&ct.ValueParam, &ct.IntendedValue, &ct.DisruptiveWhen, &ct.SettleAfterSeconds, &ct.ValueMap, &ct.Official); err != nil {
 		return nil, err
 	}
 	return &ct, nil
@@ -131,14 +139,17 @@ func (p *PG) UpsertCommandType(ctx context.Context, ct CommandType) error {
 	if err != nil {
 		return fmt.Errorf("storage: upsert command type %q: %w", ct.Name, err)
 	}
-	if err := checkCommandValue(ctx, p.pool, ct.ParamsSchema, ct.ValueParam, ct.InstanceParam, ct.IntendedValue, propID, metricID); err != nil {
+	if err := checkCommandValue(ctx, p.pool, commandValueRow{Schema: ct.ParamsSchema, ValueParam: ct.ValueParam, InstanceParam: ct.InstanceParam,
+		Intended: ct.IntendedValue, ValueMap: ct.ValueMap, SettleAfter: ct.SettleAfterSeconds, Window: ct.SettleWindowSeconds,
+		PropID: propID, MetricID: metricID, TargetName: ct.TargetPropertyType + ct.TargetMetricType}, !ct.Official); err != nil {
 		return fmt.Errorf("storage: upsert command type %q: %w", ct.Name, err)
 	}
 	_, err = p.pool.Exec(ctx, `
 		insert into command_type (namespace, name, label, description, params_schema, settle_window_seconds, target_property_type_id, target_metric_type_id, official,
-			disruptive, quiet_seconds, hold_seconds, power_outlet_param, instance_param, value_param, intended_value, disruptive_when)
+			disruptive, quiet_seconds, hold_seconds, power_outlet_param, instance_param, value_param, intended_value, disruptive_when,
+			settle_after_seconds, value_map)
 		values (case when $8 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), nullif($13, ''),
-			nullif($14, ''), $15::jsonb, $16::jsonb)
+			nullif($14, ''), $15::jsonb, $16::jsonb, $17, $18::jsonb)
 		on conflict (namespace, name) do update set
 			label = excluded.label, description = excluded.description,
 			params_schema = excluded.params_schema, settle_window_seconds = excluded.settle_window_seconds,
@@ -146,9 +157,11 @@ func (p *PG) UpsertCommandType(ctx context.Context, ct CommandType) error {
 			target_metric_type_id = excluded.target_metric_type_id, official = excluded.official,
 			disruptive = excluded.disruptive, quiet_seconds = excluded.quiet_seconds, hold_seconds = excluded.hold_seconds,
 			power_outlet_param = excluded.power_outlet_param, instance_param = excluded.instance_param,
-			value_param = excluded.value_param, intended_value = excluded.intended_value, disruptive_when = excluded.disruptive_when`,
+			value_param = excluded.value_param, intended_value = excluded.intended_value, disruptive_when = excluded.disruptive_when,
+			settle_after_seconds = excluded.settle_after_seconds, value_map = excluded.value_map`,
 		ct.Name, labelOrNull(ct.Label), ct.Description, schemaArg(ct.ParamsSchema), ct.SettleWindowSeconds, propID, metricID, ct.Official,
-		ct.Disruptive, ct.QuietSeconds, ct.HoldSeconds, ct.PowerOutletParam, ct.InstanceParam, ct.ValueParam, schemaArg(ct.IntendedValue), schemaArg(ct.DisruptiveWhen))
+		ct.Disruptive, ct.QuietSeconds, ct.HoldSeconds, ct.PowerOutletParam, ct.InstanceParam, ct.ValueParam, schemaArg(ct.IntendedValue), schemaArg(ct.DisruptiveWhen),
+		ct.SettleAfterSeconds, schemaArg(ct.ValueMap))
 	if err != nil {
 		return fmt.Errorf("storage: upsert command type %q: %w", ct.Name, err)
 	}
@@ -206,6 +219,8 @@ type CommandTypeSpec struct {
 	ValueParam          string
 	IntendedValue       json.RawMessage
 	DisruptiveWhen      json.RawMessage
+	SettleAfterSeconds  *int
+	ValueMap            json.RawMessage
 }
 
 // The command_type fields a PATCH can write, spelled as the wire body spells
@@ -225,6 +240,8 @@ const (
 	CommandTypeFieldValueParam          = "value_param"
 	CommandTypeFieldIntendedValue       = "intended_value"
 	CommandTypeFieldDisruptiveWhen      = "disruptive_when"
+	CommandTypeFieldSettleAfterSeconds  = "settle_after_seconds"
+	CommandTypeFieldValueMap            = "value_map"
 )
 
 // CommandTypePatchFields is every field a command_type PATCH lets a write set,
@@ -235,6 +252,7 @@ var CommandTypePatchFields = []string{
 	CommandTypeFieldDisruptive, CommandTypeFieldQuietSeconds, CommandTypeFieldHoldSeconds,
 	CommandTypeFieldPowerOutletParam, CommandTypeFieldInstanceParam,
 	CommandTypeFieldValueParam, CommandTypeFieldIntendedValue, CommandTypeFieldDisruptiveWhen,
+	CommandTypeFieldSettleAfterSeconds, CommandTypeFieldValueMap,
 }
 
 // CommandTypePatch carries the mutable fields; a nil field is unchanged. The name is
@@ -263,8 +281,11 @@ type CommandTypePatch struct {
 	// IntendedValue is a JSON value with no empty form, so like ParamsSchema
 	// it clears by being named in Write with no bytes.
 	IntendedValue json.RawMessage
-	// DisruptiveWhen clears the same way.
+	// DisruptiveWhen and ValueMap clear the same way.
 	DisruptiveWhen json.RawMessage
+	ValueMap       json.RawMessage
+	// SettleAfterSeconds clears by being named in Write with no value.
+	SettleAfterSeconds *int
 	// Write is the resolved update_mask: the fields this write writes. NIL means
 	// the caller sent no mask, read as the implied mask of the fields the patch
 	// populated. A NON-NIL empty set names no fields and writes nothing.
@@ -290,6 +311,8 @@ func (p CommandTypePatch) Populated() updatemask.Fields {
 	populatedIf(f, CommandTypeFieldValueParam, p.ValueParam != nil)
 	populatedIf(f, CommandTypeFieldIntendedValue, len(p.IntendedValue) > 0)
 	populatedIf(f, CommandTypeFieldDisruptiveWhen, len(p.DisruptiveWhen) > 0)
+	populatedIf(f, CommandTypeFieldValueMap, len(p.ValueMap) > 0)
+	populatedIf(f, CommandTypeFieldSettleAfterSeconds, p.SettleAfterSeconds != nil)
 	return f
 }
 
@@ -321,6 +344,8 @@ func (p CommandTypePatch) masked() CommandTypePatch {
 		ValueParam:          maskedPtr(w, CommandTypeFieldValueParam, p.ValueParam),
 		IntendedValue:       p.IntendedValue,
 		DisruptiveWhen:      p.DisruptiveWhen,
+		ValueMap:            p.ValueMap,
+		SettleAfterSeconds:  p.SettleAfterSeconds,
 		Write:               w,
 	}
 }
@@ -492,7 +517,9 @@ func (p *PG) CreateCommandType(ctx context.Context, actorID string, spec Command
 	if err != nil {
 		return nil, err
 	}
-	if err := checkCommandValue(ctx, tx, spec.ParamsSchema, spec.ValueParam, spec.InstanceParam, spec.IntendedValue, propTarget, metricTarget); err != nil {
+	if err := checkCommandValue(ctx, tx, commandValueRow{Schema: spec.ParamsSchema, ValueParam: spec.ValueParam, InstanceParam: spec.InstanceParam,
+		Intended: spec.IntendedValue, ValueMap: spec.ValueMap, SettleAfter: spec.SettleAfterSeconds, Window: spec.SettleWindowSeconds,
+		PropID: propTarget, MetricID: metricTarget, TargetName: spec.TargetPropertyType + spec.TargetMetricType}, true); err != nil {
 		return nil, err
 	}
 	// The insert returns the generated id so the audit row can key on the primary
@@ -500,12 +527,15 @@ func (p *PG) CreateCommandType(ctx context.Context, actorID string, spec Command
 	var ctID string
 	if err := tx.QueryRow(ctx,
 		`insert into command_type (name, label, description, params_schema, settle_window_seconds, target_property_type_id, target_metric_type_id, official,
-			disruptive, quiet_seconds, hold_seconds, power_outlet_param, instance_param, value_param, intended_value, disruptive_when)
-		 values ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10, nullif($11, ''), nullif($12, ''), nullif($13, ''), $14::jsonb, $15::jsonb)
+			disruptive, quiet_seconds, hold_seconds, power_outlet_param, instance_param, value_param, intended_value, disruptive_when,
+			settle_after_seconds, value_map)
+		 values ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10, nullif($11, ''), nullif($12, ''), nullif($13, ''), $14::jsonb, $15::jsonb,
+			$16, $17::jsonb)
 		 returning id`,
 		spec.Name, labelOrNull(spec.Label), spec.Description, schemaArg(spec.ParamsSchema), spec.SettleWindowSeconds, propTarget, metricTarget,
 		spec.Disruptive, spec.QuietSeconds, spec.HoldSeconds, spec.PowerOutletParam, spec.InstanceParam,
-		spec.ValueParam, schemaArg(spec.IntendedValue), schemaArg(spec.DisruptiveWhen)).Scan(&ctID); err != nil {
+		spec.ValueParam, schemaArg(spec.IntendedValue), schemaArg(spec.DisruptiveWhen),
+		spec.SettleAfterSeconds, schemaArg(spec.ValueMap)).Scan(&ctID); err != nil {
 		if isUniqueViolation(err) {
 			return nil, ErrCommandTypeExists
 		}
@@ -642,16 +672,23 @@ func (p *PG) UpdateCommandType(ctx context.Context, actorID, name string, patch 
 			instance_param = case when $16::text is null then instance_param else nullif($16, '') end,
 			value_param = case when $17::text is null then value_param else nullif($17, '') end,
 			intended_value = case when $18::boolean then $19::jsonb else intended_value end,
-			disruptive_when = case when $20::boolean then $21::jsonb else disruptive_when end
+			disruptive_when = case when $20::boolean then $21::jsonb else disruptive_when end,
+			value_map = case when $22::boolean then $23::jsonb else value_map end,
+			settle_after_seconds = case when $24::boolean then $25::integer else settle_after_seconds end
 		where id = (select id from command_type_in_effect() command_type where name = $1)`,
 		name, labelVal, patch.Description, schemaArg(patch.ParamsSchema), patch.SettleWindowSeconds,
 		patch.TargetPropertyType != nil, propTarget, patch.TargetMetricType != nil, metricTarget, setLabel,
 		patch.Disruptive, patch.QuietSeconds, patch.HoldSeconds, patch.PowerOutletParam,
 		patch.Write.Has(CommandTypeFieldParamsSchema), patch.InstanceParam,
 		patch.ValueParam, patch.Write.Has(CommandTypeFieldIntendedValue), schemaArg(patch.IntendedValue),
-		patch.Write.Has(CommandTypeFieldDisruptiveWhen), schemaArg(patch.DisruptiveWhen)); err != nil {
+		patch.Write.Has(CommandTypeFieldDisruptiveWhen), schemaArg(patch.DisruptiveWhen),
+		patch.Write.Has(CommandTypeFieldValueMap), schemaArg(patch.ValueMap),
+		patch.Write.Has(CommandTypeFieldSettleAfterSeconds), patch.SettleAfterSeconds); err != nil {
 		if isValueSourceViolation(err) {
 			return nil, fmt.Errorf("%w: intended_value and value_param are exclusive: the merged row would carry both", ErrCommandTypeInvalid)
+		}
+		if isSettleGateViolation(err) {
+			return nil, fmt.Errorf("%w: the merged row's settle_after_seconds or value_map does not fit it (a delay below the window, a value map beside a value_param)", ErrCommandTypeInvalid)
 		}
 		if isDisruptiveWhenViolation(err) {
 			return nil, fmt.Errorf("%w: disruptive_when is only for a disruptive type: the merged row would carry one on a type that is not", ErrCommandTypeInvalid)

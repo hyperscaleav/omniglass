@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -225,11 +226,16 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			if err != nil {
 				return err
 			}
-			verdict := Settle(intended, observed, ct.SettleWindowSeconds, now)
+			verdict, why, err := p.commandVerdict(ctx, q, ct, ownerKind, arc, pc, intended, observed, now)
+			if err != nil {
+				return err
+			}
 			if verdict == SettlementPending {
 				continue
 			}
-			if o, err = p.observationOutcome(ctx, q, ct, pc.id, verdict, intended, observed); err != nil {
+			if why != "" {
+				o = settlementOutcome{status: "timed-out", by: SettledByWindow, observed: observed, reason: why}
+			} else if o, err = p.observationOutcome(ctx, q, ct, pc.id, verdict, intended, observed); err != nil {
 				return err
 			}
 			// A named instance with no live reading may be one a complete
@@ -250,6 +256,39 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 		}
 	}
 	return nil
+}
+
+// commandVerdict judges one command on its observation: Settle, or, for a
+// command issued with a settle gate (#2891), gatedVerdict on the instance's
+// last complete-read confirmation and whether its through value was seen. A
+// reason is a timeout the gate names.
+func (p *PG) commandVerdict(ctx context.Context, q querier, ct *CommandType, ownerKind, arc string, pc pendingCommand,
+	intended, observed *CurrentValue, now time.Time) (Settlement, string, error) {
+	issued, gate, err := commandGate(ctx, q, pc.id)
+	if err != nil {
+		return "", "", err
+	}
+	if gate.empty() {
+		return Settle(intended, observed, ct.SettleWindowSeconds, now), "", nil
+	}
+	instance, _ := observerSeries(pc.instance)
+	match := observed != nil && sameValue(observed.Value, intended.Value)
+	var confirmed *time.Time
+	if gate.After != nil {
+		if confirmed, err = confirmedAt(ctx, q, ownerKind, arc, instance); err != nil {
+			return "", "", err
+		}
+	} else if observed != nil {
+		confirmed = &observed.TS
+	}
+	seen := false
+	if len(bytes.TrimSpace(gate.Through)) > 0 && ct.TargetPropertyType != "" {
+		if seen, err = throughSeen(ctx, q, ct, ownerKind, arc, instance, gate.Through, issued); err != nil {
+			return "", "", err
+		}
+	}
+	verdict, why := gatedVerdict(gate, match, confirmed, seen, issued, ct.SettleWindowSeconds, now)
+	return verdict, why, nil
 }
 
 // deliveryWindowPassed reports a command issued longer ago than its delivery
@@ -490,8 +529,12 @@ func (p *PG) SweepCommandSettlements(ctx context.Context) error {
 	rows, err := p.pool.Query(ctx, `select distinct c.owner_kind,
 			coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text, ct.name, c.instance
 		from command c join command_type ct on ct.id = c.command_type_id
-		where c.status = 'issued' and c.ts < now() - case when `+commandOpensIntendedSQL+`
-			then make_interval(secs => ct.settle_window_seconds) else interval '`+deliveryTTL+`' end`)
+		where c.status = 'issued' and (c.ts < now() - case when `+commandOpensIntendedSQL+`
+			then make_interval(secs => ct.settle_window_seconds) else interval '`+deliveryTTL+`' end
+			-- A delayed command (#2891) settles on a complete read's
+			-- confirmation, which writes no property row to wake it, so it
+			-- is judged each sweep once its delay has passed.
+			or (c.settle_after_seconds is not null and c.ts < now() - make_interval(secs => c.settle_after_seconds)))`)
 	if err != nil {
 		return fmt.Errorf("storage: sweep settlements: %w", err)
 	}

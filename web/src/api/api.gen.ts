@@ -1798,12 +1798,16 @@ export type CommandTypeBody = {
   power_outlet_param?: string;
   /** A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive */
   quiet_seconds: number;
+  /** A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window */
+  settle_after_seconds?: number;
   /** How long the device is given to actuate before a mismatch is a failed command */
   settle_window_seconds: number;
   /** The metric this command sets (the other arm of the arc; never set together with target_property_type) */
   target_metric_type?: string;
   /** The property this command sets (one arm of the exclusive target arc; empty for fire-and-forget or a metric target) */
   target_property_type?: string;
+  /** Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay: { */
+  value_map?: unknown;
   /** The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value */
   value_param?: string;
 };
@@ -2350,6 +2354,23 @@ export type CreateCalcRuleInputBody = {
   selector?: CalcSelectorBody;
 };
 
+export type ValueMapEntryBody = {
+  /** The value the issue intends on the target */
+  intended: unknown;
+  /**
+     * This value's own settle delay, in place of the type's
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /** A value the target must be observed passing through since issue before the intended one settles it */
+  through?: unknown;
+};
+
+/**
+ * Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay: {
+ */
+export type CreateCommandTypeInputBodyValueMap = {[key: string]: ValueMapEntryBody};
+
 export type DisruptiveWhenBody = {
   /**
      * The values of the param that hold
@@ -2406,6 +2427,11 @@ export type CreateCommandTypeInputBody = {
      */
   quiet_seconds?: number;
   /**
+     * A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /**
      * The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so.
      * @minimum 0
      */
@@ -2414,6 +2440,8 @@ export type CreateCommandTypeInputBody = {
   target_metric_type?: string;
   /** The property this command sets, for settlement (at most one target arm) */
   target_property_type?: string;
+  /** Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay: { */
+  value_map?: CreateCommandTypeInputBodyValueMap;
   /**
      * The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value
      * @maxLength 64
@@ -9315,6 +9343,11 @@ export type UpdateCalcRuleInputBody = {
   selector?: CalcSelectorBody;
 };
 
+/**
+ * The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row
+ */
+export type UpdateCommandTypeInputBodyValueMap = {[key: string]: ValueMapEntryBody};
+
 export type UpdateCommandTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -9351,6 +9384,11 @@ export type UpdateCommandTypeInputBody = {
      */
   quiet_seconds?: number;
   /**
+     * The settle delay; omit to leave unchanged, or name settle_after_seconds in update_mask with no value here to CLEAR it. Checked against the window and the target on the merged row
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /**
      * The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately)
      * @minimum 0
      */
@@ -9364,6 +9402,8 @@ export type UpdateCommandTypeInputBody = {
      * @nullable
      */
   update_mask?: string[] | null;
+  /** The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row */
+  value_map?: UpdateCommandTypeInputBodyValueMap;
   /**
      * The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row
      * @maxLength 64

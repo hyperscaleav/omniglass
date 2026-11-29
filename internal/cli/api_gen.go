@@ -1613,9 +1613,11 @@ func generatedCommands() []*cobra.Command {
 				var fParamsSchema string
 				var fPowerOutletParam string
 				var fQuietSeconds int
+				var fSettleAfterSeconds int
 				var fSettleWindowSeconds int
 				var fTargetMetricType string
 				var fTargetPropertyType string
+				var fValueMap string
 				var fValueParam string
 				cmd := &cobra.Command{
 					Use:     "create",
@@ -1659,6 +1661,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("quiet-seconds") {
 							body["quiet_seconds"] = fQuietSeconds
 						}
+						if cmd.Flags().Changed("settle-after-seconds") {
+							body["settle_after_seconds"] = fSettleAfterSeconds
+						}
 						if cmd.Flags().Changed("settle-window-seconds") {
 							body["settle_window_seconds"] = fSettleWindowSeconds
 						}
@@ -1667,6 +1672,9 @@ func generatedCommands() []*cobra.Command {
 						}
 						if cmd.Flags().Changed("target-property-type") {
 							body["target_property_type"] = fTargetPropertyType
+						}
+						if cmd.Flags().Changed("value-map") {
+							body["value_map"] = jsonOrString(fValueMap)
 						}
 						if cmd.Flags().Changed("value-param") {
 							body["value_param"] = fValueParam
@@ -1686,9 +1694,11 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fParamsSchema, "params-schema", "", "A JSON Schema fragment for the params")
 				cmd.Flags().StringVar(&fPowerOutletParam, "power-outlet-param", "", "Marks a power command: the name of the param that carries the outlet, so its hold set is what that outlet feeds. Only on a disruptive type")
 				cmd.Flags().IntVar(&fQuietSeconds, "quiet-seconds", 0, "A disruptive type's quiet period in seconds: no poll, probe or session dial runs against the held endpoints. Only on a disruptive type")
+				cmd.Flags().IntVar(&fSettleAfterSeconds, "settle-after-seconds", 0, "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window")
 				cmd.Flags().IntVar(&fSettleWindowSeconds, "settle-window-seconds", 0, "The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so.")
 				cmd.Flags().StringVar(&fTargetMetricType, "target-metric-type", "", "The metric this command sets, for settlement (at most one target arm)")
 				cmd.Flags().StringVar(&fTargetPropertyType, "target-property-type", "", "The property this command sets, for settlement (at most one target arm)")
+				cmd.Flags().StringVar(&fValueMap, "value-map", "", "Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay: {")
 				cmd.Flags().StringVar(&fValueParam, "value-param", "", "The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value")
 				return cmd
 			}()
@@ -1757,10 +1767,12 @@ func generatedCommands() []*cobra.Command {
 				var fParamsSchema string
 				var fPowerOutletParam string
 				var fQuietSeconds int
+				var fSettleAfterSeconds int
 				var fSettleWindowSeconds int
 				var fTargetMetricType string
 				var fTargetPropertyType string
 				var fUpdateMask string
+				var fValueMap string
 				var fValueParam string
 				cmd := &cobra.Command{
 					Use:     "update <name>",
@@ -1801,6 +1813,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("quiet-seconds") {
 							body["quiet_seconds"] = fQuietSeconds
 						}
+						if cmd.Flags().Changed("settle-after-seconds") {
+							body["settle_after_seconds"] = fSettleAfterSeconds
+						}
 						if cmd.Flags().Changed("settle-window-seconds") {
 							body["settle_window_seconds"] = fSettleWindowSeconds
 						}
@@ -1812,6 +1827,9 @@ func generatedCommands() []*cobra.Command {
 						}
 						if cmd.Flags().Changed("update-mask") {
 							body["update_mask"] = jsonOrString(fUpdateMask)
+						}
+						if cmd.Flags().Changed("value-map") {
+							body["value_map"] = jsonOrString(fValueMap)
 						}
 						if cmd.Flags().Changed("value-param") {
 							body["value_param"] = fValueParam
@@ -1829,10 +1847,12 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fParamsSchema, "params-schema", "", "A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it")
 				cmd.Flags().StringVar(&fPowerOutletParam, "power-outlet-param", "", "The param that carries a power command's outlet (empty clears it); only on a disruptive type, checked on the merged row")
 				cmd.Flags().IntVar(&fQuietSeconds, "quiet-seconds", 0, "A disruptive type's quiet period in seconds")
+				cmd.Flags().IntVar(&fSettleAfterSeconds, "settle-after-seconds", 0, "The settle delay; omit to leave unchanged, or name settle_after_seconds in update_mask with no value here to CLEAR it. Checked against the window and the target on the merged row")
 				cmd.Flags().IntVar(&fSettleWindowSeconds, "settle-window-seconds", 0, "The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately)")
 				cmd.Flags().StringVar(&fTargetMetricType, "target-metric-type", "", "The metric this command sets (empty clears it; a non-empty arm clears the other)")
 				cmd.Flags().StringVar(&fTargetPropertyType, "target-property-type", "", "The property this command sets (empty clears it; a non-empty arm clears the other)")
 				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fValueMap, "value-map", "", "The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row")
 				cmd.Flags().StringVar(&fValueParam, "value-param", "", "The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row")
 				return cmd
 			}()

@@ -1619,7 +1619,7 @@
   {
    "name": "set-outlet",
    "label": "Set Outlet",
-   "description": "Switch one outlet of a PDU on or off. A settleable command: it intends the state at the outlet's instance of outlet-state and settles when the PDU reports that outlet in that state within the settle window. A power command when it cuts the outlet: state off closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, each reopening on its own first up reading after the quiet period with the hold as the backstop; state on holds nothing."
+   "description": "Switch one outlet of a PDU on or off, or reboot it (off, then on again after the PDU's reboot delay). A settleable command: it intends the state at the outlet's instance of outlet-state (on, for a reboot) and settles when the PDU reports that outlet in that state within the settle window; a reboot settles only once the outlet was seen off and then confirmed on after its delay. A power command when it cuts the outlet: state off or reboot closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, each reopening on its own first up reading after the quiet period with the hold as the backstop; state on holds nothing."
   },
   {
    "name": "set-volume",

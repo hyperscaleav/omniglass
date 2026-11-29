@@ -66,7 +66,7 @@ func (t valueTarget) jsonTypes() []string {
 // accepts. A target with validation (an enum, a pattern) needs the param to
 // enumerate its values, each one the target accepts; one without needs the
 // param typed as the target's data type. Empty declares nothing.
-func checkValueParam(schema []byte, param, instanceParam string, target valueTarget) error {
+func checkValueParam(schema []byte, param, instanceParam string, target valueTarget, valueMap json.RawMessage) error {
 	if param == "" {
 		return nil
 	}
@@ -102,8 +102,17 @@ func checkValueParam(schema []byte, param, instanceParam string, target valueTar
 	if err := json.Unmarshal(prop, &p); err != nil {
 		return fmt.Errorf("%w: value_param %q: its schema is not an object: %w", ErrCommandTypeInvalid, param, err)
 	}
+	mapped, _ := parseValueMap(valueMap)
 	if len(p.Enum) > 0 {
 		for _, v := range p.Enum {
+			// A value the value map maps (reboot) intends its entry's value,
+			// which checkValueMap holds to the target.
+			var text string
+			if json.Unmarshal(v, &text) == nil {
+				if _, ok := mapped[text]; ok {
+					continue
+				}
+			}
 			if !target.accepts(v) {
 				return fmt.Errorf("%w: value_param %q may carry %s, which the target refuses", ErrCommandTypeInvalid, param, v)
 			}
@@ -146,20 +155,51 @@ func checkIntendedValue(value json.RawMessage, valueParam string, target valueTa
 	return nil
 }
 
-// checkCommandValue is both checks of a command type's value source, against
-// the target its ids name (each nil for no target on that arm).
-func checkCommandValue(ctx context.Context, q querier, schema []byte, valueParam, instanceParam string, intended json.RawMessage, propID, metricID *string) error {
-	if valueParam == "" && len(bytes.TrimSpace(intended)) == 0 {
+// commandValueRow is a command type's value source and settle gate as one
+// write would store them, with its target's ids.
+type commandValueRow struct {
+	Schema                    []byte
+	ValueParam, InstanceParam string
+	Intended, ValueMap        json.RawMessage
+	SettleAfter               *int
+	Window                    int
+	PropID, MetricID          *string
+	// TargetName is the target's name, for the table-read check.
+	TargetName string
+}
+
+// checkCommandValue is every check of a command type's value source and
+// settle gate against the target its ids name. requireTable holds a delay to
+// a target some stored driver reads as a table; the seed passes false and
+// checks its own shipped drivers instead, since it writes the command types
+// before the drivers that read their targets.
+func checkCommandValue(ctx context.Context, q querier, r commandValueRow, requireTable bool) error {
+	if err := checkSettleAfter("settle_after_seconds", r.SettleAfter, r.Window); err != nil {
+		return err
+	}
+	if r.ValueParam == "" && len(bytes.TrimSpace(r.Intended)) == 0 && len(bytes.TrimSpace(r.ValueMap)) == 0 && r.SettleAfter == nil {
 		return nil
 	}
-	target, err := loadValueTarget(ctx, q, propID, metricID)
+	target, err := loadValueTarget(ctx, q, r.PropID, r.MetricID)
 	if err != nil {
 		return err
 	}
-	if err := checkValueParam(schema, valueParam, instanceParam, target); err != nil {
+	if err := checkValueParam(r.Schema, r.ValueParam, r.InstanceParam, target, r.ValueMap); err != nil {
 		return err
 	}
-	return checkIntendedValue(intended, valueParam, target)
+	if err := checkIntendedValue(r.Intended, r.ValueParam, target); err != nil {
+		return err
+	}
+	if err := checkValueMap(r.ValueMap, r.ValueParam, paramProp(r.Schema, r.ValueParam), target, r.Window); err != nil {
+		return err
+	}
+	if (r.SettleAfter != nil || valueMapDelays(r.ValueMap)) && requireTable {
+		if target.Lane == "" {
+			return fmt.Errorf("%w: settle_after_seconds needs a target: it delays the observation of one", ErrCommandTypeInvalid)
+		}
+		return checkTableRead(ctx, q, r.TargetName)
+	}
+	return nil
 }
 
 // loadValueTarget reads the target a command type's ids name.
@@ -192,23 +232,26 @@ func checkStoredCommandValue(ctx context.Context, q querier, name string) error 
 	return checkCommandTypeRow(ctx, q, id)
 }
 
-// checkCommandTypeRow is checkStoredCommandValue on the row id, locked.
+// checkCommandTypeRow is checkStoredCommandValue on the row id, locked. A
+// shipped type's delay is the seed's to check against its own drivers.
 func checkCommandTypeRow(ctx context.Context, q querier, id string) error {
-	var schema []byte
-	var valueParam, instanceParam string
-	var intended, when json.RawMessage
-	var disruptive bool
-	var propID, metricID *string
+	var r commandValueRow
+	var when json.RawMessage
+	var disruptive, official bool
 	if err := q.QueryRow(ctx, `select params_schema, coalesce(value_param, ''), coalesce(instance_param, ''), intended_value,
-			target_property_type_id::text, target_metric_type_id::text, disruptive, disruptive_when
+			target_property_type_id::text, target_metric_type_id::text, disruptive, disruptive_when,
+			value_map, settle_after_seconds, settle_window_seconds, official,
+			coalesce((select pt.name from property_type pt where pt.id = command_type.target_property_type_id),
+				(select mt.name from metric_type mt where mt.id = command_type.target_metric_type_id), '')
 		from command_type where id = $1::uuid for update`, id).
-		Scan(&schema, &valueParam, &instanceParam, &intended, &propID, &metricID, &disruptive, &when); err != nil {
+		Scan(&r.Schema, &r.ValueParam, &r.InstanceParam, &r.Intended, &r.PropID, &r.MetricID, &disruptive, &when,
+			&r.ValueMap, &r.SettleAfter, &r.Window, &official, &r.TargetName); err != nil {
 		return fmt.Errorf("storage: load command type %s: %w", id, err)
 	}
-	if err := checkDisruptiveWhen(schema, disruptive, when); err != nil {
+	if err := checkDisruptiveWhen(r.Schema, disruptive, when); err != nil {
 		return err
 	}
-	return checkCommandValue(ctx, q, schema, valueParam, instanceParam, intended, propID, metricID)
+	return checkCommandValue(ctx, q, r, !official)
 }
 
 // recheckCommandTypesTargeting holds every command type whose value source
@@ -256,24 +299,44 @@ func valueFromParams(params json.RawMessage, param string) (json.RawMessage, err
 	return raw, nil
 }
 
-// intendedFor is an issue's intended value: the type's own, its value param's,
-// or the body's, refusing a body value beside either of the first two.
-func intendedFor(ct *CommandType, value, params json.RawMessage) (json.RawMessage, error) {
+// intendedFor is an issue's intended value and the settle gate it is
+// stamped with: the type's own value, its value param's (mapped through its
+// value map, where an entry intends another value through a third), or the
+// body's, refusing a body value beside either of the first two. The gate's
+// delay is the entry's, else the type's.
+func intendedFor(ct *CommandType, value, params json.RawMessage) (json.RawMessage, settleGate, error) {
+	gate := settleGate{After: ct.SettleAfterSeconds}
 	body := len(bytes.TrimSpace(value)) > 0
 	switch {
 	case len(bytes.TrimSpace(ct.IntendedValue)) > 0:
 		if body {
-			return nil, fmt.Errorf("%w: %s always intends %s; leave value empty (got %s)", ErrCommandValueNamedTwice, ct.Name, ct.IntendedValue, value)
+			return nil, gate, fmt.Errorf("%w: %s always intends %s; leave value empty (got %s)", ErrCommandValueNamedTwice, ct.Name, ct.IntendedValue, value)
 		}
-		return ct.IntendedValue, nil
+		return ct.IntendedValue, gate, nil
 	case ct.ValueParam != "":
 		if body {
-			return nil, fmt.Errorf("%w: %s carries its intended value in its %q param; send it there and leave value empty (got %s)",
+			return nil, gate, fmt.Errorf("%w: %s carries its intended value in its %q param; send it there and leave value empty (got %s)",
 				ErrCommandValueNamedTwice, ct.Name, ct.ValueParam, value)
 		}
-		return valueFromParams(params, ct.ValueParam)
+		raw, err := valueFromParams(params, ct.ValueParam)
+		if err != nil {
+			return nil, gate, err
+		}
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			if m, _ := parseValueMap(ct.ValueMap); m != nil {
+				if e, ok := m[text]; ok {
+					gate.Through = e.Through
+					if e.SettleAfterSeconds != nil {
+						gate.After = e.SettleAfterSeconds
+					}
+					return e.Intended, gate, nil
+				}
+			}
+		}
+		return raw, gate, nil
 	}
-	return value, nil
+	return value, gate, nil
 }
 
 // isValueSourceViolation reports the schema's backstop for the two value

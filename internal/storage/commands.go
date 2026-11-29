@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -114,7 +116,8 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	// The intended value comes from the type's own source where it names one
 	// (#2891): its fixed intended_value, else its value_param, else the body.
 	// A body value beside either is refused, never silently overridden.
-	if value, err = intendedFor(ct, value, params); err != nil {
+	var gate settleGate
+	if value, gate, err = intendedFor(ct, value, params); err != nil {
 		return nil, err
 	}
 	opensIntended := (ct.TargetPropertyType != "" || ct.TargetMetricType != "") && len(value) > 0
@@ -181,10 +184,14 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	// outpost's execution report like any other, so it reads issued until the
 	// outpost says it ran it (#1630).
 	var cmd Command
-	cmdSQL := fmt.Sprintf(`insert into command (owner_kind, %s, command_type_id, instance, params, actor, caused_event_id, status)
-		values ($1, $2, (select id from command_type_in_effect() command_type where name = $3), $4, $5, $6, $7, 'issued')
+	// The settle gate it was issued with is stamped on it (#2891), so
+	// settlement judges it on that, whatever the type says later.
+	cmdSQL := fmt.Sprintf(`insert into command (owner_kind, %s, command_type_id, instance, params, actor, caused_event_id, status,
+			settle_after_seconds, settle_through)
+		values ($1, $2, (select id from command_type_in_effect() command_type where name = $3), $4, $5, $6, $7, 'issued', $8, $9::jsonb)
 		returning id, ts`, col)
-	if err := tx.QueryRow(ctx, cmdSQL, ownerKind, arc, commandType, instance, params, actorID, causedID).Scan(&cmd.ID, &cmd.TS); err != nil {
+	if err := tx.QueryRow(ctx, cmdSQL, ownerKind, arc, commandType, instance, params, actorID, causedID,
+		gate.After, schemaArg(gate.Through)).Scan(&cmd.ID, &cmd.TS); err != nil {
 		return nil, fmt.Errorf("storage: insert command %q: %w", commandType, err)
 	}
 
@@ -334,9 +341,46 @@ func (p *PG) CommandSettlement(ctx context.Context, ownerKind, ownerID, commandT
 			return "", err
 		}
 		verdict = Settle(intended, observed, ct.SettleWindowSeconds, now)
+		// A command issued with a settle gate (#2891) is judged on more than
+		// its observation, so its verdict is the one the settle-check
+		// recorded on it: pending while issued.
+		if gated, err := latestGatedStatus(ctx, tx, ct, ownerKind, arc, instance); err != nil {
+			return "", err
+		} else if gated != "" {
+			verdict = gated
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", fmt.Errorf("storage: commit settle check: %w", err)
 	}
 	return verdict, nil
+}
+
+// latestGatedStatus is the verdict of the newest command of ct on the series
+// when it was issued with a settle gate (#2891): its recorded status, pending
+// while issued; empty when that command has no gate, so Settle's verdict
+// stands.
+func latestGatedStatus(ctx context.Context, q querier, ct *CommandType, ownerKind, arc, instance string) (Settlement, error) {
+	col, err := ownerColumn(ownerKind)
+	if err != nil {
+		return "", err
+	}
+	var status string
+	var gated bool
+	err = q.QueryRow(ctx, fmt.Sprintf(`select status, settle_after_seconds is not null or settle_through is not null from command
+		where owner_kind = $1 and %s = $2::uuid and command_type_id = $3::uuid and instance = $4 order by id desc limit 1`, col),
+		ownerKind, arc, ct.ID, instance).Scan(&status, &gated)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !gated) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("storage: newest %s on %s: %w", ct.Name, instance, err)
+	}
+	switch status {
+	case "issued":
+		return SettlementPending, nil
+	case "settled":
+		return SettlementSettled, nil
+	}
+	return SettlementFailed, nil
 }
