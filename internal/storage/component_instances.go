@@ -98,8 +98,8 @@ type instancePerspective struct {
 // native probe keys): its newest value (as jsonb), the observer as a read
 // shows it, whether it is live (liveInstanceSQL, the owner-level reads'
 // test), whether the instance names an endpoint, and the table row its
-// observer reads the instance as, with that row's presence, last observed and
-// missing since (an ended row's too, so the reduction can leave it out).
+// observer reads the instance as (a row of a table whose poll emits the key),
+// with that row's presence, last observed and missing since (an ended row's too, so the reduction can leave it out).
 func instancePerspectivesSQL(lane, metricLane string) string {
 	var walk, from, value string
 	switch lane {
@@ -118,10 +118,15 @@ func instancePerspectivesSQL(lane, metricLane string) string {
 		left join lateral (
 			select ` + presenceSQL("ti", "tr") + ` as presence, e.name as endpoint_name, ti.function_name, ti.last_observed_at, ti.missing_since
 			from endpoint e
+			join driver d on d.id = e.driver_id
 			join table_instance ti on ti.endpoint_id = e.id
 			join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
 			where x.source_conduit_id is null and x.instance <> ''
 			  and e.component = $2::uuid and e.name = x.source and ti.instance = x.instance
+			  -- A row of a table whose poll emits this key, never another
+			  -- table's row that shares its name (driverEmitsSQL's test).
+			  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f).emits[*] ? (@.name == $k)',
+				jsonb_build_object('f', ti.function_name, 'k', $3::text))
 			order by (ti.ended_at is null) desc, ti.last_observed_at desc limit 1) t on true`
 }
 

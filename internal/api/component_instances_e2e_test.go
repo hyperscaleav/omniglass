@@ -196,3 +196,59 @@ func TestTheInstanceReadNamesOneKeyAndIsScopedAsTheComponent(t *testing.T) {
 	// A component that does not exist is not found.
 	f.c.do(f.viewer, http.MethodGet, "/components/no-such-thing/instances", nil, http.StatusNotFound)
 }
+
+// twoTablesSpec reads two tables on one endpoint whose rows share names (an
+// outlet table and a sensor table, each 1..N), each emitting its own key.
+var twoTablesSpec = []byte(`{"version": 1, "transport": "http",
+	"inputs": [{"name": "host", "kind": "string", "required": true}],
+	"polls": [
+		{"name": "ports", "schedule": {"every": "30s"}, "request": {"path": "/outlets"},
+			"records": "outlets", "instance": {"jsonpath": "id"},
+			"emits": [{"name": "outlet-state", "extract": {"jsonpath": "state"}}]},
+		{"name": "sensors", "schedule": {"every": "30s"}, "request": {"path": "/sensors"},
+			"records": "sensors", "instance": {"jsonpath": "id"},
+			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
+
+// A missing row of one table is missing even when another table of the same
+// endpoint still sees a row of that name: each key is read against the
+// tables that emit it (the review of #2889).
+func TestAMissingRowStaysMissingBesideAnotherTablesLiveRowOfItsName(t *testing.T) {
+	t.Parallel()
+	f := newTableFixtureSpec(t, twoTablesSpec)
+	var sensors string
+	if err := f.conn.QueryRow(f.ctx, `select t.id from task t join endpoint e on e.id = t.endpoint_id
+		where e.component = $1::uuid and t.spec->>'function' = 'sensors'`, f.compID).Scan(&sensors); err != nil {
+		t.Fatalf("the sensors poll's task: %v", err)
+	}
+	land := func(task string, props map[string]string, metrics map[string]float64, order ...string) {
+		t.Helper()
+		f.seq++
+		ts := time.Now().UTC().Add(time.Duration(f.seq-100) * time.Minute)
+		w := storage.OutpostWriter(f.compID, "http")
+		w.Outpost = f.outpost
+		g := storage.IngestGroup{TaskID: task, Writer: w, TableRead: &storage.TableReadWrite{Instances: order}}
+		for _, in := range order {
+			if v, ok := props[in]; ok {
+				g.Properties = append(g.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: f.compID, Key: "outlet-state", Instance: in, Source: "http", Value: v, TS: ts})
+			}
+			if v, ok := metrics[in]; ok {
+				g.Metrics = append(g.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: f.compID, Key: "fan-speed", Instance: in, Source: "http", Value: v, TS: ts})
+			}
+		}
+		res, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: fmt.Sprintf("two-%d", f.seq), Groups: []storage.IngestGroup{g}})
+		if err != nil || !res.Landed || len(res.Refused) != 0 {
+			t.Fatalf("land read %d: %+v %v", f.seq, res, err)
+		}
+	}
+	land(f.task, map[string]string{"1": "on", "2": "on"}, nil, "1", "2")
+	land(f.task, map[string]string{"2": "on"}, nil, "2")
+	land(sensors, nil, map[string]float64{"1": 900, "2": 950}, "1", "2")
+
+	k := f.instances(t, f.viewer, "")["outlet-state"]
+	if got := fmt.Sprint(instanceNames(k)); got != "[2:live 1:missing]" {
+		t.Fatalf("outlet-state: %s, want [2:live 1:missing]", got)
+	}
+	if k.Instances[1].TablePoll != "ports" {
+		t.Fatalf("outlet 1's row: want the ports table's, got %+v", k.Instances[1])
+	}
+}
