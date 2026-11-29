@@ -15,7 +15,9 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
   and so are point 2 with its backfill (#2885), point 4's static instance (#1252), point 3's
 JSON table read with the live state of its rows and point 11's refusal (#2886), and point 3's SNMP
 walk with point 7's per-read row cap (#2853), and point 4's lifecycle with point 7's per-owner cap
-and retention (#2887), and point 5's held alarm and its clear on the instance's end (#2888).
+and retention (#2887), and point 5's held alarm and its clear on the instance's end (#2888), and
+point 9's declared instance param with its settlement on the named instance from any endpoint
+(#2890); point 9's behavior for a missing instance is not yet decided.
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -177,6 +179,16 @@ and retention (#2887), and point 5's held alarm and its clear on the instance's 
      declares which parameter carries the instance (the PDU's `outlet`), so `outlet-off` for outlet 3
      opens an intended `outlet-state` at instance `3` and settles against the observed `outlet-state`
      at `3` from whichever endpoint reads it: the PDU is read over snmp and switched over http.
+     **Amended (#2890, as built):** the declaration is `command_type.instance_param`, a param the
+     type's `params_schema` declares and requires, typed a string or an integer (an instance is one
+     name); the create, the merged-row patch and the seed refuse any other. An issue of such a type
+     takes its instance from that param alone, an integer as its digits, and refuses an `instance`
+     sent beside it, so the command, its caused event and its intended value sit at that instance and
+     settlement reads that instance's observed series from any source (the existing named-instance
+     path). The seeded `outlet-off` and `outlet-on` declare `outlet`; they stay fire-and-forget until
+     #2891 gives them `outlet-state` to settle on. What an issue for a missing instance does, and
+     whether a named instance's settlement reads only a live row (point 6), are not settled by this
+     point and are left open (#2877).
   10. **The PDU's outlets** (ruled). The four `outlet-N-state` types are backfilled to `outlet-state`
       instances and retired.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`

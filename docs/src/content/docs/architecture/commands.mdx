@@ -39,6 +39,13 @@ carries what the abstract signal does not:
 - **`power_outlet_param`**: marks a power command, naming the param that carries the outlet. The
   seeded `outlet-off` is disruptive and power-marked; `outlet-on` is neither. Both require `outlet` as
   an integer from 1 to 4.
+- **`instance_param`**: names the param that carries the
+  [instance](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)
+  a command acts on, for a command that sets one value of many on its component (a PDU's outlet)
+  ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+  It must be a param the `params_schema` declares and requires, typed a string or an integer; the
+  create, the patch (on the merged row, so a schema patch that drops the param is refused too) and
+  the seed refuse anything else (422). The seeded `outlet-off` and `outlet-on` name `outlet`.
 
 ```bash
 omniglass component command issue power-1 --command-type outlet-off --params '{"outlet": 2}'
@@ -82,6 +89,12 @@ transaction:
    ([writer class](/architecture/properties/#who-writes-a-key-the-writer-class));
 3. for a settleable command, an **intended** row in the target lane naming the command as its
    lineage: the **told** of want, told, is.
+
+All three sit at the command's **instance**. A type with an `instance_param` takes it from that
+param alone, as the series names it (outlet `3` is instance `3`), so `outlet-off` for outlet 3 is
+recorded at instance `3`; an issue that also sends `instance` is refused (422) saying where the
+instance goes, since the param is the one way to name it. Any other type takes the issue's
+`instance`, empty for the component's own value.
 
 The fence is the **issue scope**, not the read scope
 ([ADR-0117](/architecture/decisions/#adr-0117-an-actuation-is-fenced-by-the-permission-that-authorizes-it)):
@@ -170,19 +183,22 @@ each command whose window has passed, so one nothing settles reaches `timed-out`
 
 **Which observation judges it** follows its
 [instance](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner): a
-named instance is judged on that series; one with no instance on what the endpoint carrying it
+named instance is judged on that instance's observed series from whichever endpoint observes it, so
+a command switched over one endpoint settles on the instance another reads (the PDU switches an
+outlet over http and reads it over snmp); one with no instance on what the endpoint carrying it
 observes of the component's own value (the empty instance, that endpoint its `source`, #2885), where
 its reply is recorded too; one no endpoint can carry on every live instance of its target, settled
 when any agrees. A command
 still queued when its window closes is a timeout that says where it stopped, never a failure.
 
-:::design[A command addresses an instance through a declared parameter (ADR-2877), tracked in #2877]
-Once an instance names the row and its observer is its `source`
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
-a command type declares which parameter carries the instance (a PDU's `outlet`), so switching outlet 3
-opens an intended `outlet-state` at instance `3` and settles against the observed `outlet-state` at
-`3` from whichever endpoint reads it: the PDU is read over snmp and switched over http. Only live
-instances count toward settlement.
+:::design[A command on a missing instance, tracked in #2877]
+Only live instances count toward settlement
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)
+point 6): a named instance is judged today on its latest observation whether or not its table row
+is live, and what an issue for an instance a complete read no longer sees does (refused, held, or
+issued and judged on live evidence alone) is still to be decided. The seeded outlet commands are
+fire-and-forget until the outlets collect as `outlet-state` instances (#2891), when they settle on
+the outlet they name.
 :::
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads
@@ -231,6 +247,7 @@ neither reply nor error.
     quiet_seconds: 'Nothing runs against a held endpoint for this long',
     hold_seconds: 'The backstop: a held endpoint with no up reading by then reopens',
     power_outlet_param: 'The param naming the outlet, on a power command',
+    instance_param: 'The param naming the instance the command acts on',
   }}
 />
 

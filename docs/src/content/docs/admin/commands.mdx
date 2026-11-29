@@ -75,6 +75,11 @@ visible to every reader; the write gates decide who may change it.
   and the stored schema is **enforced at issue**: an invocation whose params violate it is
   refused (422, naming the violated constraint), and absent params validate as the empty
   object, so a schema with required fields refuses a bare invocation.
+- A command type that acts on one value of many on its component (one outlet of a PDU) names
+  the param that carries it as its **instance param** (`instance_param`, through the API): a param
+  its params schema declares and requires, typed a string or an integer. A name the schema does
+  not declare, does not require, or types otherwise is refused (422, naming the param), and so is
+  a schema edit that drops it. The shipped `outlet-off` and `outlet-on` name `outlet`.
 - An **official** command type is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   The shared vocabulary is the same from install to
   install, the same deliberate exception to the operator-owned rule the
@@ -108,10 +113,17 @@ non-disclosing 404. One transaction records three things:
   so every want traces to the invocation that wanted it. A metric target's intended value must
   be a JSON number (422 otherwise).
 
+All three land at the command's **instance**. A type with an instance param takes it from that
+param, so `outlet-off` with `{"outlet": 3}` is recorded at instance `3`, and sending `instance`
+beside it is refused (422) naming the param; any other type takes the issue's `instance`, empty for
+the component's own value.
+
 The issue response returns the computed **settlement** (`none` for fire-and-forget,
 else `pending`, `settled`, or `failed`): a matching observation taken after the intent settles
 the command as soon as it arrives, within the window a difference is still pending, and past it
-the latest observed value either matches the intended one or does not. A command given no
+the latest observed value either matches the intended one or does not. A command on a named
+instance is judged on that instance, whichever endpoint observes it, so one switched over one
+endpoint settles on the instance another endpoint reads. A command given no
 instance is judged on what the endpoint that carries it (the one it went out over, or the one it is
 queued for) observes of the component's own value, and one no endpoint can carry on every live
 observation of its target, settling when any of them agrees
