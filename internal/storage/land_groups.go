@@ -31,6 +31,19 @@ type IngestGroup struct {
 	// seen (endpoint_live) in the batch's transaction unless the group is
 	// refused (#933, #1928). Empty stamps nothing.
 	SeenEndpoint string
+	// TableRead is a complete read of the table the group's task reads
+	// (#2886): which rows it saw, recorded in the batch's transaction unless
+	// the group is refused, so a row instance is live while its table's
+	// latest complete read saw it. Nil records nothing.
+	TableRead *TableReadWrite
+}
+
+// TableReadWrite is one complete table read: when it was read (its group's
+// observation time; zero stamps the transaction's) and the instance of every
+// row it saw, none for an empty table.
+type TableReadWrite struct {
+	ReadAt    time.Time
+	Instances []string
 }
 
 // GroupRefusal is one group a batch dropped: its position in

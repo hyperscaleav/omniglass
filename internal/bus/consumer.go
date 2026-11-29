@@ -13,6 +13,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
@@ -479,13 +480,16 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 
 	views := make([]*ogv1.TelemetryBatch, 0, len(ev.GetGroups()))
 	var tasks []string
+	var tables []*storage.TableReadWrite // parallel to views
 	for _, g := range ev.GetGroups() {
 		v := groupView(ev, g)
-		if taskBound(v) == 0 {
+		table := tableReadOf(g, outpost)
+		if taskBound(v) == 0 && table == nil {
 			continue // nothing the group's task owns: no owner to resolve
 		}
 		views = append(views, v)
 		tasks = append(tasks, g.GetTaskId())
+		tables = append(tables, table)
 	}
 	var owners map[string]storage.TaskOwner
 	if len(tasks) > 0 {
@@ -501,11 +505,12 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		view  *ogv1.TelemetryBatch
 		owner storage.TaskOwner
 		bind  ingestBinding
+		table *storage.TableReadWrite
 	}
 	resolved := make([]resolvedGroup, 0, len(views))
 	wants := map[string][]storage.IdentityKey{}
 	var sampled []*ogv1.TelemetryBatch
-	for _, v := range views {
+	for i, v := range views {
 		owner, ok := owners[v.GetTaskId()]
 		if !ok {
 			// The fence drops an orphan group by design, but never silently
@@ -520,7 +525,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 			sampled = append(sampled, v)
 			identityWants(wants, v, bind.Conduit)
 		}
-		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind})
+		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i]})
 	}
 	var reg collection.Catalog
 	var identities map[string]*storage.IdentityResolution
@@ -537,7 +542,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	for _, r := range resolved {
 		v := r.view
 		group := storage.IngestGroup{TaskID: v.GetTaskId(), Writer: r.bind.Writer, LogLines: taskLogWrites(v, r.owner),
-			SeenEndpoint: r.owner.EndpointID}
+			SeenEndpoint: r.owner.EndpointID, TableRead: r.table}
 		if sampleCount(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events
@@ -591,6 +596,41 @@ func declaredShortfall(t *delivery.Tally, stamp delivery.Stamp, ev *ogv1.Telemet
 		}
 	}
 }
+
+// maxTableRows bounds the rows one table read may name: the most records a
+// paged poll may gather (driver.HardMaxPagedRecords), past which no outpost reads.
+const maxTableRows = driver.HardMaxPagedRecords
+
+// tableReadOf is a group's complete table read (#2886) as the gateway
+// records it, at the group's observation time, or nil when it carries none.
+// A read naming more rows than any read may, or a row name no instance may
+// be (empty, untrimmed, too long, a control character), is not the
+// outpost's word on its table: it is dropped with a warning, its samples
+// still landing, and the table's latest read stands.
+func tableReadOf(g *ogv1.TaskGroup, outpost string) *storage.TableReadWrite {
+	tr := g.GetTableRead()
+	if tr == nil {
+		return nil
+	}
+	rows := tr.GetInstances()
+	if len(rows) > maxTableRows {
+		slog.Warn(tableReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "rows", len(rows), "error", "more rows than a read may hold")
+		return nil
+	}
+	for _, r := range rows {
+		if err := driver.ValidIdentity(driver.Identity{Key: "instance", Value: r}); err != nil {
+			slog.Warn(tableReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "error", "a row's instance "+err.Error())
+			return nil
+		}
+	}
+	var at time.Time
+	if g.GetTs() != nil {
+		at = g.GetTs().AsTime()
+	}
+	return &storage.TableReadWrite{ReadAt: at, Instances: rows}
+}
+
+const tableReadRefusedLog = "table read refused: the rows it names are not a read's, the table's latest read stands"
 
 // groupView is one task group read as the single-task batch every derivation
 // already takes: the group's task, rows and ts (its observation time, so a

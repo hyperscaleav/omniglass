@@ -287,6 +287,9 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 				return err
 			}
 		}
+		if err := recordTableReads(ctx, bt, b.tableReads(res.Refused)); err != nil {
+			return err
+		}
 		if err := stampEndpointsSeen(ctx, bt, b.seenEndpoints(res.Refused)); err != nil {
 			return err
 		}
@@ -322,6 +325,61 @@ func (b IngestBatch) seenEndpoints(refused []GroupRefusal) []string {
 		}
 	}
 	return out
+}
+
+// tableRead is one group's table read with the task that read it.
+type tableRead struct {
+	task string
+	read TableReadWrite
+}
+
+// tableReads is the table reads the batch records: each group's, but a
+// refused group's, in batch order.
+func (b IngestBatch) tableReads(refused []GroupRefusal) []tableRead {
+	skip := make(map[int]bool, len(refused))
+	for _, r := range refused {
+		skip[r.Index] = true
+	}
+	var out []tableRead
+	for i, g := range b.Groups {
+		if !skip[i] && g.TableRead != nil && g.TaskID != "" {
+			out = append(out, tableRead{task: g.TaskID, read: *g.TableRead})
+		}
+	}
+	return out
+}
+
+// recordTableReads records each complete table read (#2886): the table (its
+// task's endpoint and function) read at the read's time, and each row it saw
+// last observed then, so a row is live while its last observed time is its
+// table's latest read. A read older than the table's latest (a redelivery,
+// a slow outpost) changes nothing: the latest read is the table's word.
+func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
+	for _, r := range reads {
+		var at *time.Time
+		if !r.read.ReadAt.IsZero() {
+			at = &r.read.ReadAt
+		}
+		instances := r.read.Instances
+		if instances == nil {
+			instances = []string{}
+		}
+		if _, err := tx.Exec(ctx, `with t as (
+				insert into table_read (endpoint_id, function_name, read_at)
+				select k.endpoint_id, k.spec->>'function', coalesce($2::timestamptz, now()) from task k
+					where k.id = $1 and coalesce(k.spec->>'function', '') <> ''
+				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at
+					where table_read.read_at <= excluded.read_at
+				returning endpoint_id, function_name, read_at)
+			insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
+			select t.endpoint_id, t.function_name, i.instance, t.read_at from t,
+				(select distinct instance from unnest($3::text[]) as u(instance)) i
+			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at`,
+			r.task, at, instances); err != nil {
+			return fmt.Errorf("storage: land batch: record table read of task %s: %w", r.task, err)
+		}
+	}
+	return nil
 }
 
 // stampEndpointsSeen stamps ids seen as the batch's last statement before

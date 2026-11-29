@@ -168,28 +168,36 @@ func instanceLiveSQL(instance, ownerKind, arc, transports, key, native string) s
 // current spec must emit it (#1217, driverEmitsSQL).
 func endpointEmitsSQL(e, key, instance, native string) string {
 	return fmt.Sprintf(`(%[1]s.driver_id is null or %[2]s = any(%[3]s::text[]) or %[4]s)`,
-		e, key, native, driverEmitsSQL(e+".driver_id", key, instance))
+		e, key, native, driverEmitsSQL(e, key, instance))
 }
 
-// driverEmitsSQL is whether the driver a row names (a driver id expression)
-// still emits key at instance in its current spec: a poll's or a listener's
-// emit of that name (Poll.Emits, Listener.Emits in internal/driver/spec.go),
-// read off the spec column so a spec update or a seeded upgrade that drops
-// the emit takes effect on the next read with nothing to re-derive. The
-// owner's own value (the empty instance) is the bare key's emit; any other
-// instance is a static one (#1252, ADR-2877 point 4), the emit the driver
-// authored as `key[instance]`, so a static instance is live while the spec
-// names it and ends when it stops, and the bare key's emit keeps no
-// instance live but the empty one. It is the one place that says what a
-// driver emits, so a table's rows (#2886) extend it, not a second test
-// beside it.
-func driverEmitsSQL(driverID, key, instance string) string {
+// driverEmitsSQL is whether the endpoint row e's driver (an alias) still
+// emits key at instance in its current spec: a poll's or a listener's emit
+// of that name (Poll.Emits, Listener.Emits in internal/driver/spec.go), read
+// off the spec column so a spec update or a seeded upgrade that drops the
+// emit takes effect on the next read with nothing to re-derive. The owner's
+// own value (the empty instance) is the bare key's emit. Any other instance
+// is a static one (#1252, ADR-2877 point 4), the emit the driver authored as
+// `key[instance]`, live while the spec names it and ended when it stops, or
+// a table's row (#2886, ADR-2877 points 3 and 4): live while the latest
+// complete read of a table the endpoint reads saw it (table_instance last
+// observed at its table_read's read), and the poll that reads the table
+// still reads records with no identity and emits the bare key, so a spec
+// that stops reading the table keeps none of its rows live. The bare key's
+// emit keeps no instance live but the empty one. It is the one place that
+// says what a driver emits.
+func driverEmitsSQL(e, key, instance string) string {
 	return fmt.Sprintf(`exists (select 1 from driver d
 				cross join lateral (select jsonb_build_object('n', case when %[3]s = '' then %[2]s else %[2]s || '[' || %[3]s || ']' end) as v) emit
-				where d.id = %[1]s
+				where d.id = %[1]s.driver_id
 				and (jsonb_path_exists(d.spec, '$.polls[*].emits[*] ? (@.name == $n)', emit.v)
-				  or jsonb_path_exists(d.spec, '$.listeners[*].emits[*] ? (@.name == $n)', emit.v)))`,
-		driverID, key, instance)
+				  or jsonb_path_exists(d.spec, '$.listeners[*].emits[*] ? (@.name == $n)', emit.v)
+				  or (%[3]s <> '' and exists (select 1 from table_instance ti
+					join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
+					where ti.endpoint_id = %[1]s.id and ti.instance = %[3]s and ti.last_observed_at >= tr.read_at
+					  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && exists(@.records) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
+						jsonb_build_object('f', ti.function_name, 'k', %[2]s))))))`,
+		e, key, instance)
 }
 
 // nativeKeys is every key liveInstanceSQL keeps live on its own endpoint
