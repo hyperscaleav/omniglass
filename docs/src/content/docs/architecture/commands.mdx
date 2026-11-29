@@ -37,15 +37,18 @@ carries what the abstract signal does not:
   `reboot` is seeded disruptive (quiet 15 s, hold 300 s); a CHECK refuses a quiet or hold on a type
   that is not.
 - **`power_outlet_param`**: marks a power command, naming the param that carries the outlet. The
-  seeded `outlet-off` is disruptive and power-marked; `outlet-on` is neither. Both require `outlet` as
-  an integer from 1 to 4.
+  seeded `set-outlet` is disruptive and power-marked, holding only when it cuts the outlet
+  (`disruptive_when`, below); it requires `outlet` as an integer from 1 to 4 and a state of on or
+  off. **BREAKING (#2891):** it replaced `outlet-off` and `outlet-on`, which are no longer shipped; a
+  one-time migration rewrote every command an install issued of either to `set-outlet` with the
+  state it switched to, its history kept and the rewrite audited, then deleted the two types.
 - **`instance_param`**: names the param that carries the
   [instance](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)
   a command acts on, for a command that sets one value of many on its component (a PDU's outlet)
   ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
   It must be a param the `params_schema` declares and requires, typed a string or an integer; the
   create, the patch (on the merged row, so a schema patch that drops the param is refused too) and
-  the seed refuse anything else (422). The seeded `outlet-off` and `outlet-on` name `outlet`.
+  the seed refuse anything else (422). The seeded `set-outlet` names `outlet`.
 - **`disruptive_when`**: makes a disruptive type hold only for some issues (#2891),
   `{"param": <name>, "in": [<values>]}`: a delivery holds when the issue's param is one of the
   values, compared as JSON values. The param must be one the `params_schema` declares and requires,
@@ -55,7 +58,7 @@ carries what the abstract signal does not:
   issue's body (below).
 
 ```bash
-omniglass component command issue power-1 --command-type outlet-off --params '{"outlet": 2}'
+omniglass component command issue power-1 --command-type set-outlet --params '{"outlet": 2, "state": "off"}'
 ```
 
 A command intends its value in the canonical unit (`set-volume` intends a ratio, `0.41`), and the
@@ -98,7 +101,7 @@ transaction:
    lineage: the **told** of want, told, is.
 
 All three sit at the command's **instance**. A type with an `instance_param` takes it from that
-param alone, as the series names it (outlet `3` is instance `3`), so `outlet-off` for outlet 3 is
+param alone, as the series names it (outlet `3` is instance `3`), so `set-outlet` for outlet 3 is
 recorded at instance `3`; an issue that also sends `instance` is refused (422) saying where the
 instance goes, since the param is the one way to name it. Any other type takes the issue's
 `instance`, empty for the component's own value.
@@ -213,11 +216,14 @@ its reply is recorded too; one no endpoint can carry on every live instance of i
 when any agrees. A command
 still queued when its window closes is a timeout that says where it stopped, never a failure.
 
-:::design[The outlet commands settle on their outlet, tracked in #2877]
-The seeded `outlet-off` and `outlet-on` name their outlet as their instance, and the PDU now reads
-each outlet as `outlet-state` at its number (#2891), but both stay fire-and-forget: settling on
-`outlet-state` needs an intended value, and a command type has no way yet to name the one it sets
-(`off` for `outlet-off`), so an issue sending none opens nothing to settle on.
+**The PDU's outlet settles on its walk** (#2891): `set-outlet {"outlet": 3, "state": "off"}` intends
+`off` at `outlet-state[3]` and is switched over the PDU's http API, and it settles when the PDU's snmp
+walk next reads outlet 3 off; on an outlet the walk no longer finds it times out naming it.
+
+:::design[A reboot that cycles an outlet, and a settle delay, tracked in #2877]
+A `reboot` state for `set-outlet` (the PDU's one-shot off-then-on cycle) and a delay before an
+observation counts toward settlement are ruled but not built: a property is stored only when it
+changes, so a reading inside the delay is not followed by another one to settle on.
 :::
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads

@@ -213,9 +213,21 @@ point 9's declared instance param with its settlement on the named instance from
       `instance == "N" && (...)`, a short form lowered first and one that does not lower left for
       the judge to hold; its open alarms close with point 2's reason, its firings and streaks go.
       Each old type is then deleted where nothing references it, else kept; a calc rule reading one
-      keeps it but is not carried over, its input having no instance to hold. The outlet commands stay
-      fire-and-forget: point 9 gives them their instance, but settling needs an intended value and a
-      command type has no way to name the one it sets, a question this record does not decide.
+      keeps it but is not carried over, its input having no instance to hold. **Amended (the
+      architect's rulings of 2026-11-29 under #2891, as built):** a command type says where its
+      intended value comes from: `value_param`, the param that carries it, or `intended_value`, one
+      value every issue opens (a fixed command), exclusive, each needing a target and held to the
+      target's schema on every write (a patch on its merged row), and a body value beside either is a
+      422. A disruptive type's `disruptive_when` (`{param, in}`) makes it hold only for issues whose
+      param is one of the values. `outlet-off` and `outlet-on` are dropped outright for one
+      `set-outlet` (`outlet` its instance param, `state` its value param, target `outlet-state`, a
+      90 s window, holding on `off` and never on `on`), by a one-time migration (`20261129164424`)
+      rewriting every issued command of either to it with the state it switched to, audited, then
+      deleting the two types; no reconcile-and-delete carve-out. Ruled but not built, pending a
+      decision this record does not make: the `reboot` state (`value_map` to an intended `on`
+      through an `off`) and `settle_after_seconds`, whose rule that an observation before the delay
+      never counts meets the property lane's transition-only storage: a reading inside the delay is
+      not followed by another to settle on.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`
       fans out as ADR-1282 has it; one with an `instance` and no identity is a table on its own
       component. A poll carrying both is refused in this epic.

@@ -79,8 +79,8 @@ visible to every reader; the write gates decide who may change it.
   the param that carries it as its **instance param** (`instance_param`, through the API): a param
   its params schema declares and requires, typed a string or an integer. A name the schema does
   not declare, does not require, or types otherwise is refused (422, naming the param), and so is
-  a schema edit that drops it. The shipped `outlet-off` and `outlet-on` name `outlet`, the
-  instance the PDU reads each outlet's `outlet-state` at (#2891).
+  a schema edit that drops it. The shipped `set-outlet` names `outlet`, the instance the PDU reads
+  each outlet's `outlet-state` at (#2891).
 - A settleable command type can say where its **intended value** comes from (#2891, through the
   API): a **value param** (`value_param`) names the param that carries it, one its params schema
   declares and requires (not the instance param) and enumerates with values the target accepts
@@ -89,6 +89,12 @@ visible to every reader; the write gates decide who may change it.
   target, the two are exclusive, and each is checked on the merged row of a patch, so a target or
   schema patch the declaration no longer fits is refused (422, naming it). With neither, an issue
   sends its value in the body as before.
+- **BREAKING (#2891):** the shipped `outlet-off` and `outlet-on` are replaced by one `set-outlet`
+  (`{"outlet": N, "state": "on" | "off"}`), which intends the state at `outlet-state[N]`, settles on
+  the PDU's walk of it, and holds what the outlet feeds only when it switches it off. A one-time
+  migration rewrote every command issued of either to `set-outlet` with the state it switched to,
+  keeping its history and auditing the rewrite, and deleted the two types; a script issuing them
+  issues `set-outlet` instead.
 - A disruptive command type can hold only for some of its issues (#2891, through the API): its
   **hold condition** (`disruptive_when`, `{"param": <name>, "in": [<values>]}`) names a param the
   params schema declares and requires and the values of it that hold, each one that param allows.
@@ -130,7 +136,8 @@ non-disclosing 404. One transaction records three things:
   be a JSON number (422 otherwise).
 
 All three land at the command's **instance**. A type with an instance param takes it from that
-param, so `outlet-off` with `{"outlet": 3}` is recorded at instance `3`, and sending `instance`
+param, so `set-outlet` with `{"outlet": 3, "state": "off"}` is recorded at instance `3` intending
+`off`, and sending `instance`
 beside it is refused (422) naming the param; any other type takes the issue's `instance`, empty for
 the component's own value.
 
