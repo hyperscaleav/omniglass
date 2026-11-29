@@ -9,7 +9,7 @@
 -- exist and it does not yet (the seed runs after the migrations and is
 -- authoritative on it from then on). A type an operator's own driver still
 -- binds is kept whole, its commands untouched, since that driver still
--- carries them; every command of any other shipped (og) outlet-off or
+-- carries them, and becomes the operator's own (below); every command of any other shipped (og) outlet-off or
 -- outlet-on is rewritten in place to set-outlet, its params
 -- gaining the state it switched to (off or on), its id, status, timeline,
 -- instance and caused event kept, each rewrite audited as the platform. The
@@ -56,6 +56,15 @@ FROM moved m;
 DELETE FROM public.command_type t
 WHERE t.id IN (SELECT id FROM og_outlet_command)
   AND NOT EXISTS (SELECT 1 FROM public.command c WHERE c.command_type_id = t.id);
+
+-- A type kept for an operator's driver is no longer shipped, so no seed
+-- reconciles or retires it: it becomes the operator's own (the local
+-- namespace, not official), to edit or delete once their driver moves to
+-- set-outlet, unless they already have a local type of that name.
+UPDATE public.command_type t SET namespace = 'local', official = false
+WHERE t.namespace = 'og' AND t.name IN ('outlet-off', 'outlet-on')
+  AND t.id NOT IN (SELECT id FROM og_outlet_command)
+  AND NOT EXISTS (SELECT 1 FROM public.command_type l WHERE l.namespace = 'local' AND l.name = t.name);
 
 -- migrate:down
 -- Forward-only: the rewrite keeps its record in the audit log, not in a form

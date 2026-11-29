@@ -138,6 +138,9 @@ func checkValueMap(raw json.RawMessage, valueParam string, paramProp json.RawMes
 			return fmt.Errorf("%w: value_map %q intends %s, which the target refuses", ErrCommandTypeInvalid, k, e.Intended)
 		}
 		if len(bytes.TrimSpace(e.Through)) > 0 {
+			if target.Lane != "property" {
+				return fmt.Errorf("%w: value_map %q passes through a value only on a property target, whose readings are stored as they change", ErrCommandTypeInvalid, k)
+			}
 			if !target.accepts(e.Through) {
 				return fmt.Errorf("%w: value_map %q passes through %s, which the target refuses", ErrCommandTypeInvalid, k, e.Through)
 			}
@@ -206,23 +209,30 @@ func commandGate(ctx context.Context, q querier, id int64) (time.Time, settleGat
 	return issued, g, nil
 }
 
-// confirmedAt is when a complete table read last saw a component's instance
-// live on any of its endpoints, nil when none has.
-func confirmedAt(ctx context.Context, q querier, ownerKind, arc, instance string) (*time.Time, error) {
+// confirmedAt is when a complete read of a table that emits key last saw a
+// component's instance live on any of its endpoints, nil when none has. A
+// row of another table with the same name (a phase 3 beside outlet 3)
+// confirms nothing about the key.
+func confirmedAt(ctx context.Context, q querier, ownerKind, arc, instance, key string) (*time.Time, error) {
 	if ownerKind != "component" {
 		return nil, nil
 	}
 	var at *time.Time
 	if err := q.QueryRow(ctx, `select max(ti.last_observed_at) from endpoint e join table_instance ti on ti.endpoint_id = e.id
-		where e.component = $1::uuid and ti.instance = $2 and ti.missing_since is null and ti.ended_at is null`, arc, instance).Scan(&at); err != nil {
+			join driver d on d.id = e.driver_id
+		where e.component = $1::uuid and ti.instance = $2 and ti.missing_since is null and ti.ended_at is null
+		  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && (exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
+			jsonb_build_object('f', ti.function_name, 'k', $3::text))`, arc, instance, key).Scan(&at); err != nil {
 		return nil, fmt.Errorf("storage: confirmation of instance %s: %w", instance, err)
 	}
 	return at, nil
 }
 
 // throughSeen is whether the through value was observed at the instance
-// since issue, from any observer.
-func throughSeen(ctx context.Context, q querier, ct *CommandType, ownerKind, arc, instance string, through json.RawMessage, since time.Time) (bool, error) {
+// since issue, from any observer: a row written after the command's intended
+// row, ordered by the database's id rather than the observer's ts, which an
+// outpost stamps by its own clock (#667's one-clock rule).
+func throughSeen(ctx context.Context, q querier, ct *CommandType, ownerKind, arc, instance string, through json.RawMessage, commandID int64) (bool, error) {
 	col, err := ownerColumn(ownerKind)
 	if err != nil {
 		return false, err
@@ -231,7 +241,9 @@ func throughSeen(ctx context.Context, q querier, ct *CommandType, ownerKind, arc
 	if err := q.QueryRow(ctx, fmt.Sprintf(`select exists (select 1 from property p
 		where p.owner_kind = $1 and p.%s = $2::uuid and p.instance = $3 and p.provenance = 'observed'
 		  and p.property_type_id = (select k.id from property_type_in_effect() k where k.name = $4)
-		  and p.value = $5::jsonb and p.ts >= $6)`, col), ownerKind, arc, instance, ct.TargetPropertyType, string(through), since).Scan(&seen); err != nil {
+		  and p.value = $5::jsonb
+		  and p.id > (select min(i.id) from property i where i.command_id = $6))`, col),
+		ownerKind, arc, instance, ct.TargetPropertyType, string(through), commandID).Scan(&seen); err != nil {
 		return false, fmt.Errorf("storage: was %s seen at %s: %w", through, instance, err)
 	}
 	return seen, nil
@@ -244,4 +256,40 @@ func isSettleGateViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23514" &&
 		(pgErr.ConstraintName == "command_type_settle_after_check" || pgErr.ConstraintName == "command_type_value_map_check")
+}
+
+// recheckDelayedCommandTypes holds every operator's command type that delays
+// its settlement to a target some driver still reads as a table, after a
+// driver write in this transaction: the driver that read it cannot stop.
+func recheckDelayedCommandTypes(ctx context.Context, q querier) (string, error) {
+	rows, err := q.Query(ctx, `select ct.name, coalesce(pt.name, mt.name, '') from command_type ct
+		left join property_type pt on pt.id = ct.target_property_type_id
+		left join metric_type mt on mt.id = ct.target_metric_type_id
+		where not ct.official and (ct.settle_after_seconds is not null
+			or jsonb_path_exists(coalesce(ct.value_map, '{}'::jsonb), '$.*.settle_after_seconds'))
+		order by ct.name`)
+	if err != nil {
+		return "", fmt.Errorf("storage: delayed command types: %w", err)
+	}
+	type row struct{ name, target string }
+	var delayed []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.name, &r.target); err != nil {
+			rows.Close()
+			return "", err
+		}
+		delayed = append(delayed, r)
+	}
+	rows.Close()
+	for _, r := range delayed {
+		var ok bool
+		if err := q.QueryRow(ctx, `select `+tableReadEmitSQL, r.target).Scan(&ok); err != nil {
+			return "", fmt.Errorf("storage: is %s read as a table: %w", r.target, err)
+		}
+		if !ok {
+			return fmt.Sprintf("command type %q delays its settlement on %q, which no driver would read as a table", r.name, r.target), nil
+		}
+	}
+	return "", nil
 }

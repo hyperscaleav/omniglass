@@ -275,7 +275,7 @@ func (p *PG) commandVerdict(ctx context.Context, q querier, ct *CommandType, own
 	match := observed != nil && sameValue(observed.Value, intended.Value)
 	var confirmed *time.Time
 	if gate.After != nil {
-		if confirmed, err = confirmedAt(ctx, q, ownerKind, arc, instance); err != nil {
+		if confirmed, err = confirmedAt(ctx, q, ownerKind, arc, instance, ct.TargetPropertyType+ct.TargetMetricType); err != nil {
 			return "", "", err
 		}
 	} else if observed != nil {
@@ -283,7 +283,7 @@ func (p *PG) commandVerdict(ctx context.Context, q querier, ct *CommandType, own
 	}
 	seen := false
 	if len(bytes.TrimSpace(gate.Through)) > 0 && ct.TargetPropertyType != "" {
-		if seen, err = throughSeen(ctx, q, ct, ownerKind, arc, instance, gate.Through, issued); err != nil {
+		if seen, err = throughSeen(ctx, q, ct, ownerKind, arc, instance, gate.Through, pc.id); err != nil {
 			return "", "", err
 		}
 	}

@@ -96,6 +96,13 @@ func TestCheckSettleAfterAndValueMap(t *testing.T) {
 			t.Errorf("value map, %s: err = %v, want %q", tc.name, err, tc.refused)
 		}
 	}
+	// A through value is observed on the property lane, so a metric target
+	// takes none.
+	level := valueTarget{Lane: "metric", DataType: "float"}
+	if err := checkValueMap(json.RawMessage(`{"reboot": {"intended": 1, "through": 0}}`), "state", prop, level, 60); !errors.Is(err, ErrCommandTypeInvalid) ||
+		!strings.Contains(err.Error(), "passes through a value only on a property target") {
+		t.Errorf("a through value on a metric target: err = %v, want refused", err)
+	}
 	// A value param's enum may carry a value the target refuses when the value
 	// map maps it to one it accepts.
 	schema := `{"type": "object", "required": ["state"], "properties": {"state": ` + string(prop) + `}}`

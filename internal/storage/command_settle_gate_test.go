@@ -126,14 +126,27 @@ func TestASettleDelayCountsOnlyAConfirmationAfterIt(t *testing.T) {
 		t.Errorf("a delay at the window: err = %v, want refused", err)
 	}
 	if _, err := r.gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "power-hold", TargetPropertyType: "power-state",
+		ParamsSchema: []byte(`{"type": "object", "required": ["unit"], "properties": {"unit": {"type": "integer"}}}`), InstanceParam: "unit",
 		IntendedValue: json.RawMessage(`"on"`), SettleWindowSeconds: 60, SettleAfterSeconds: &five}); !errors.Is(err, storage.ErrCommandTypeInvalid) ||
 		!strings.Contains(err.Error(), "read as a table") {
 		t.Errorf("a delay on a key no driver reads as a table: err = %v, want refused", err)
 	}
 
+	// A delay judges a named instance, so it needs the param naming one.
+	unnamed := spec
+	unnamed.Name, unnamed.InstanceParam = "outlet-any", ""
+	if _, err := r.gw.CreateCommandType(ctx, "", unnamed); !errors.Is(err, storage.ErrCommandTypeInvalid) || !strings.Contains(err.Error(), "needs an instance_param") {
+		t.Errorf("a delay with no instance param: err = %v, want refused", err)
+	}
+
 	id, issued := r.issue(t, "outlet-hold", `{"outlet": 3, "state": "off"}`, 20*time.Second)
 	r.observe(t, "3", "off", issued.Add(time.Second))
 	r.confirm(t, "3", issued.Add(3*time.Second))
+	// Another table on the endpoint with a row of the same name confirms
+	// nothing about the outlets.
+	r.exec(t, `insert into table_read (endpoint_id, function_name, read_at) values ($1::uuid, 'phases', $2)`, r.endpoint, issued.Add(10*time.Second))
+	r.exec(t, `insert into table_instance (endpoint_id, function_name, instance, last_observed_at) values ($1::uuid, 'phases', '3', $2)`,
+		r.endpoint, issued.Add(10*time.Second))
 	if status, _ := r.status(t, "outlet-hold", "3", id); status != "issued" {
 		t.Fatalf("confirmed only inside the delay: status %s, want still issued", status)
 	}
@@ -166,10 +179,12 @@ func TestARebootSettlesOnlyAfterItsOffThenOn(t *testing.T) {
 		t.Fatalf("a reboot whose off was missed, past its window: %s (%s), want timed out saying no off was seen", status, reason)
 	}
 
-	// Outlet 3 is seen off, then on, the on confirmed after the delay.
+	// Outlet 3 is seen off, then on, the on confirmed after the delay. The
+	// outpost's clock runs 3 s behind the database's, so the off it saw just
+	// after the issue is stamped before it: written after the issue, it counts.
 	seen, issued := r.issue(t, "set-outlet", `{"outlet": 3, "state": "reboot"}`, 30*time.Second)
 	r.observe(t, "3", "on", issued.Add(-time.Hour))
-	r.observe(t, "3", "off", issued.Add(2*time.Second))
+	r.observe(t, "3", "off", issued.Add(-time.Second))
 	r.observe(t, "3", "on", issued.Add(7*time.Second))
 	r.confirm(t, "3", issued.Add(8*time.Second))
 	if status, reason := r.status(t, "set-outlet", "3", seen); status != "issued" {
@@ -178,5 +193,40 @@ func TestARebootSettlesOnlyAfterItsOffThenOn(t *testing.T) {
 	r.confirm(t, "3", issued.Add(20*time.Second))
 	if status, reason := r.status(t, "set-outlet", "3", seen); status != "settled" {
 		t.Fatalf("a reboot seen off then on, confirmed after its delay: status %s (%s), want settled", status, reason)
+	}
+}
+
+// TestADriverCannotLeaveADelayedCommandTypeBehind (#2891): a custom command
+// type's delay was accepted because a driver reads its target as a table, so
+// editing that driver to stop, or deleting it, is refused naming the type.
+func TestADriverCannotLeaveADelayedCommandTypeBehind(t *testing.T) {
+	t.Parallel()
+	r := newGateRig(t)
+	ctx := context.Background()
+	if _, err := r.gw.CreatePropertyType(ctx, "", storage.PropertyTypeSpec{Name: "fan-mode", DataType: "string",
+		Validation: []byte(`{"enum": ["auto", "full"]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	walk := `{"version": 1, "transport": "snmp", "inputs": [{"name": "host", "kind": "string", "required": true},
+		{"name": "port", "kind": "number", "default": "161"}, {"name": "community", "kind": "secret", "secret_type": "snmp-community", "required": true}],
+		"polls": [{"name": "fans", "schedule": {"every": "30s"}, "request": {"walk": {"columns": ["1.3.6.1.4.1.9.1.2"]}},
+			"emits": [{"name": "fan-mode", "extract": {"oid": "1.3.6.1.4.1.9.1.2"}}]}]}`
+	drv, err := r.gw.CreateDriver(ctx, "", storage.Driver{Name: "fan-snmp", Label: "Fans", Version: "1.0.0", Spec: []byte(walk)})
+	if err != nil {
+		t.Fatalf("create the walking driver: %v", err)
+	}
+	five := 5
+	if _, err := r.gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "fan-set", TargetPropertyType: "fan-mode",
+		ParamsSchema:  []byte(`{"type": "object", "required": ["fan", "mode"], "properties": {"fan": {"type": "integer"}, "mode": {"enum": ["auto", "full"]}}}`),
+		InstanceParam: "fan", ValueParam: "mode", SettleWindowSeconds: 60, SettleAfterSeconds: &five}); err != nil {
+		t.Fatalf("create a delayed type on the walked key: %v", err)
+	}
+	get := strings.Replace(walk, `"request": {"walk": {"columns": ["1.3.6.1.4.1.9.1.2"]}}`, `"request": {"get": ["1.3.6.1.4.1.9.1.2.1"]}`, 1)
+	get = strings.Replace(get, `"oid": "1.3.6.1.4.1.9.1.2"`, `"oid": "1.3.6.1.4.1.9.1.2.1"`, 1)
+	if _, err := r.gw.UpdateDriver(ctx, "", drv.ID, storage.DriverPatch{Spec: []byte(get)}); !errors.Is(err, storage.ErrSpecInvalid) || !strings.Contains(err.Error(), "fan-set") {
+		t.Errorf("editing the driver to stop walking the key: err = %v, want refused naming fan-set", err)
+	}
+	if err := r.gw.DeleteDriver(ctx, "", drv.ID); !errors.Is(err, storage.ErrTypeInUse) || !strings.Contains(err.Error(), "fan-set") {
+		t.Errorf("deleting the driver: err = %v, want refused naming fan-set", err)
 	}
 }

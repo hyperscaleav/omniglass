@@ -95,8 +95,8 @@ func TestOutletCommandsBecomeSetOutlet(t *testing.T) {
 	}); !slices.Equal(got, want) {
 		t.Errorf("commands after the backfill:\n got %v\nwant %v", got, want)
 	}
-	if got := snapshotRows(t, conn, `select name from command_type where name in ('outlet-off', 'outlet-on')`, true); !slices.Equal(got, []string{"outlet-on"}) {
-		t.Errorf("the retired types after the backfill: %v, want outlet-on alone, which an operator's driver binds", got)
+	if got := snapshotRows(t, conn, `select namespace || '/' || name || ' official=' || official from command_type where name in ('outlet-off', 'outlet-on')`, true); !slices.Equal(got, []string{"local/outlet-on official=false"}) {
+		t.Errorf("the retired types after the backfill: %v, want outlet-on alone, which an operator's driver binds, now the operator's to edit or delete", got)
 	}
 	var audits int
 	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'command' and verb = 'update' and actor_user_id is null

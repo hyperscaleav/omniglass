@@ -193,7 +193,11 @@ func checkCommandValue(ctx context.Context, q querier, r commandValueRow, requir
 	if err := checkValueMap(r.ValueMap, r.ValueParam, paramProp(r.Schema, r.ValueParam), target, r.Window); err != nil {
 		return err
 	}
-	if (r.SettleAfter != nil || valueMapDelays(r.ValueMap)) && requireTable {
+	delays := r.SettleAfter != nil || valueMapDelays(r.ValueMap)
+	if delays && r.InstanceParam == "" {
+		return fmt.Errorf("%w: settle_after_seconds needs an instance_param: a complete table read confirms one row, the instance an issue names", ErrCommandTypeInvalid)
+	}
+	if delays && requireTable {
 		if target.Lane == "" {
 			return fmt.Errorf("%w: settle_after_seconds needs a target: it delays the observation of one", ErrCommandTypeInvalid)
 		}
