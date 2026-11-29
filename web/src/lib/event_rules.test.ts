@@ -412,5 +412,7 @@ describe("a rule on one instance", () => {
 
   it("says the instance in the condition's words", () => {
     expect(conditionWords({ lane: "property", fireOp: "eq", fireValue: "off", fireExpr: null, instance: "3" }, "Outlet State")).toBe("Outlet State on instance 3 is off");
+    // The read's row noun names the instance when it declares one (#2889).
+    expect(conditionWords({ lane: "property", fireOp: "eq", fireValue: "off", fireExpr: null, instance: "3" }, "Outlet State", undefined, "outlet")).toBe("Outlet State on outlet 3 is off");
   });
 });

@@ -28,6 +28,7 @@ import { ChevronRight } from "./icons";
 import { CalcRuleLink } from "./RuleLink";
 import AlarmOnThis from "./AlarmOnThis";
 import InstanceTable from "./InstanceTable";
+import { instanceGroups } from "../lib/instance_groups";
 import KeyedFor from "./KeyedFor";
 import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys, sparkLimit, sparkLines, tableKeys } from "../lib/component_instances";
 import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
@@ -199,6 +200,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     refetchInterval: LEAF_POLL_MS,
   }));
   const drawn = createMemo(() => tableKeys(instancesQ.data));
+  const groups = createMemo(() => instanceGroups(drawn()));
   const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
   const sparkHours = (lane: string) => (lane === "metric" ? 1 : 24);
   const instanceSeries = useQueries(() => ({
@@ -219,7 +221,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
-  const endRow = async (instance: string) => {
+  const removeRow = async (instance: string) => {
     await removeInstance(id(), instance);
     await Promise.all([
       qc.invalidateQueries({ queryKey: [...COMPONENT_INSTANCES_PREFIX] }),
@@ -589,19 +591,20 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </dl>
               </section>
             </Show>
-            {/* Each key with several values (an outlet, a port per row),
-                one table each (#2889). */}
-            <KeyedFor each={drawn()} by={(k) => k.key}>
-              {(k) => (
+            {/* Each table read (an outlet, a port per row), one table with a
+                column per key it reads (#2889). */}
+            <KeyedFor each={groups()} by={(g) => g.id}>
+              {(g) => (
                 <InstanceTable
-                  entry={k()}
+                  group={g()}
                   componentId={component()?.id ?? id()}
-                  series={sparkByKey().get(k().key)?.lines}
-                  seriesHours={sparkHours(k().lane)}
-                  seriesNow={sparkByKey().get(k().key)?.at ?? pageNow()}
+                  reporter={component() ? entityLabel(component()!) : "the component"}
+                  series={(key) => sparkByKey().get(key)?.lines}
+                  seriesHours={sparkHours}
+                  seriesNow={sparkByKey().get(g().keys[0].key)?.at ?? pageNow()}
                   now={pageNow()}
-                  canEnd={canUpdate()}
-                  onEnd={endRow}
+                  canRemove={canUpdate()}
+                  onRemove={removeRow}
                 />
               )}
             </KeyedFor>

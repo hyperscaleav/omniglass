@@ -594,8 +594,8 @@ export function previewBody(d: RuleDraft, dataType?: string): PreviewEventRule {
 // form read back: "Temperature above 40 °C", "Endpoint reachable is down". A
 // metric's unit rides after its number; an expression the builder cannot say is
 // quoted as written.
-export function conditionWords(d: Pick<RuleDraft, "lane" | "fireOp" | "fireValue" | "fireExpr"> & { instance?: string }, reads: string, unit?: string): string {
-  if (d.instance) reads = `${reads} on instance ${d.instance}`;
+export function conditionWords(d: Pick<RuleDraft, "lane" | "fireOp" | "fireValue" | "fireExpr"> & { instance?: string }, reads: string, unit?: string, noun = ""): string {
+  if (d.instance) reads = `${reads} on ${noun || "instance"} ${d.instance}`;
   if (d.fireExpr !== null) return `${reads} where ${d.fireExpr}`;
   if (d.lane === "property") return `${reads} ${d.fireOp === "ne" ? "is anything but" : "is"} ${d.fireValue}`;
   const n = unit ? `${d.fireValue} ${unit}` : d.fireValue;

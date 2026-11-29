@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { expiryWords, instanceTableKeys, instanceValueText, levelsOf, missingWords, sparkLimit, sparkLines, staleTables } from "./component_instances";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { api } from "../api/client";
+import { removeInstance, expiryWords, instanceTableKeys, instanceValueText, levelsOf, missingWords, sparkLimit, sparkLines, staleTables } from "./component_instances";
 
 describe("component instances", () => {
   it("says a table's expiry in the largest whole unit", () => {
@@ -57,5 +58,16 @@ describe("component instances", () => {
   it("names the keys drawn as tables and the stale tables", () => {
     expect([...instanceTableKeys([{ key: "outlet-state", table: true } as never, { key: "fan-speed", static: true } as never, { key: "icmp-rtt-avg" } as never])]).toEqual(["outlet-state", "fan-speed"]);
     expect(staleTables({ tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 60, read_at: "x", stale_since: "y" }, { endpoint: "snmp", poll: "b", expiry_seconds: 60, read_at: "x" }] }).map((t) => t.poll)).toEqual(["outlets"]);
+  });
+});
+
+// The operator's remove is the soft DELETE (the alarm clear's precedent), not
+// a custom method: the row leaves its tables, its history kept.
+describe("removeInstance", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("deletes the instance on the component", async () => {
+    const spy = vi.spyOn(api, "DELETE").mockResolvedValue({ data: undefined, error: undefined } as never);
+    await removeInstance("pdu-1", "3");
+    expect(spy).toHaveBeenCalledWith("/components/{name}/instances/{instance}", { params: { path: { name: "pdu-1", instance: "3" } } });
   });
 });

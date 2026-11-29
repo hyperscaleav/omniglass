@@ -37,6 +37,7 @@ import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics"
 import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
 import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { nounWords, rowNoun } from "../lib/instance_groups";
 import { componentOptions, humanizeName, placeOf, readsKeyFromParam, readsOptions, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
 import { createFieldFocus, formProblems } from "../lib/form_problems";
 import { previewWords, seriesLabel } from "../lib/rule_preview";
@@ -816,8 +817,11 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     queryFn: () => componentInstances(watched()!.id, d.sampleKey),
     enabled: !!watched() && !!d.sampleKey,
   }));
+  const instanceKey = createMemo(() => (ownInstances.data ?? []).find((x) => x.key === d.sampleKey && x.lane === d.lane));
+  // The field says the read's row noun (#2889): an Outlet, a Port, else an Instance.
+  const instanceWords = createMemo(() => nounWords(instanceKey() ? rowNoun(instanceKey()!) : ""));
   const instanceChoices = createMemo(() => {
-    const k = (ownInstances.data ?? []).find((x) => x.key === d.sampleKey && x.lane === d.lane);
+    const k = instanceKey();
     const out = (k?.instances ?? []).filter((i) => i.instance !== "").map((i) => ({ value: i.instance, label: i.presence === "missing" ? `${i.instance} (missing)` : i.instance }));
     if (d.instance && !out.some((o) => o.value === d.instance)) out.push({ value: d.instance, label: d.instance });
     return out;
@@ -1180,13 +1184,13 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       </div>
 
       <Show when={instanceChoices().length > 0}>
-        <FieldRow label="Instance" info={RULE_HINTS.instance}>
+        <FieldRow label={instanceWords().title} info={RULE_HINTS.instance}>
           <select
             ref={bindSelectValue(() => d.instance, () => instanceChoices())}
             class="select select-bordered w-full font-data"
             onChange={(e) => setD("instance", e.currentTarget.value)}
           >
-            <option value="">Every instance</option>
+            <option value="">Every {instanceWords().one}</option>
             <For each={instanceChoices()}>{(o) => <option value={o.value}>{o.label}</option>}</For>
           </select>
         </FieldRow>
@@ -1206,7 +1210,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         dataType={dataType()}
         ready={!!d.sampleKey && !errors().fireValue && !errors().fireExpr && !errors().clearValue && !errors().clearExpr && !exprBad()}
         reads={readsLabel()}
-        condition={conditionWords(d, readsLabel(), readsUnit())}
+        condition={conditionWords(d, readsLabel(), readsUnit(), instanceKey() ? rowNoun(instanceKey()!) : "")}
         whereIs={(id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; }}
       />
     </form>

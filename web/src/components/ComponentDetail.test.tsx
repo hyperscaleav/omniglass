@@ -338,7 +338,7 @@ describe("a nested open stacks on the ambient stack", () => {
 describe("a key's instances", () => {
   const outlets: ComponentKeyInstances = {
     key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true, static: false,
-    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "outlets" }],
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
     instances: [
       { instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
       { instance: "3", value: "off", ts: iso(900), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", last_observed_at: iso(800),
@@ -364,14 +364,14 @@ describe("a key's instances", () => {
     expect(within(table).getByTestId("instance-row-3").dataset.presence).toBe("missing");
     expect(within(screen.getByTestId("leaf-identity")).queryByText("Outlet State")).toBeNull();
     expect(within(screen.getByTestId("leaf-identity")).getByText("Serial Number")).toBeTruthy();
-    expect(within(table).getByRole("button", { name: "End instance 3" })).toBeTruthy();
+    expect(within(table).getByRole("button", { name: "Remove outlet 3" })).toBeTruthy();
   });
 
-  it("offers a viewer the rows and no end", async () => {
+  it("offers a viewer the rows and no remove", async () => {
     mountPage(`/web/components/${CID}`, seeded(["*:read"]));
     const table = await screen.findByTestId("instances-outlet-state");
     expect(within(table).getByTestId("instance-row-3")).toBeTruthy();
-    expect(within(table).queryByRole("button", { name: /^End instance/ })).toBeNull();
+    expect(within(table).queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 });
 
@@ -450,5 +450,25 @@ describe("which keys are drawn as instance tables", () => {
     const tgrid = await within(timeline).findByTestId("metrics-grid");
     expect(within(tgrid).getByTestId("metric-card-icmp-rtt-avg")).toBeTruthy();
     expect(within(tgrid).queryByTestId("metric-card-port-poe-power")).toBeNull();
+  });
+  // One table per table read (the architect's rulings of 2026-11-29 on
+  // #2910): the switch's ports poll emits link state and PoE power, so its
+  // ports are one table with a column for each, named Port.
+  it("draws the keys one poll reads as one table, named by its row noun", async () => {
+    const ports = [{ endpoint: "snmp", poll: "ports", row: "port" }];
+    const tables = [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }];
+    const at = (instance: string, value: unknown) => ({ instance, value, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" as const, last_observed_at: iso(20) });
+    const state: ComponentKeyInstances = { key: "link-state", lane: "property", label: "Link State", data_type: "string", table: true, static: false, tables, polls: ports, instances: [at("ge1", "up"), at("ge2", "down")] };
+    const power: ComponentKeyInstances = { key: "port-poe-power", lane: "metric", label: "Port PoE Power", data_type: "float", unit: "W", table: true, static: false, tables, polls: ports, instances: [at("ge1", 6.2), at("ge2", 0)] };
+    const qc = seed();
+    qc.setQueryData([...componentInstancesKey(CID)], [state, power]);
+    qc.setQueryData([...propertySeriesKey("components", CID, "link-state", 24), 500], []);
+    qc.setQueryData([...metricSeriesKey("components", CID, "port-poe-power", 1), 500], []);
+    mountPage(`/web/components/${CID}`, qc);
+    const table = await screen.findByTestId("instances-link-state+port-poe-power");
+    expect(within(table).getByRole("columnheader", { name: /^Port$/ })).toBeTruthy();
+    expect(within(table).getByTestId("instances-count").textContent).toBe("2 ports live");
+    expect(within(within(table).getByTestId("instance-row-ge1")).getByTestId("cell-port-poe-power").textContent).toBe("6.2 W");
+    expect(screen.queryByTestId("instances-link-state")).toBeNull();
   });
 });
