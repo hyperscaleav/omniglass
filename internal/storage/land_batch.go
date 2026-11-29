@@ -383,8 +383,10 @@ func (g IngestGroup) collectionFailed() bool {
 // arrival, and fresh: each row it saw is live, last observed then, a row it
 // saw that was missing or ended live again; each row it lacks that was live
 // is missing since then (ADR-2877 point 4), its last observed time the read
-// before. A failed read changes no row and marks the table stale from the
-// first such read, until the next complete one. Arrival orders the reads:
+// before, and an open rule alarm on a row now missing, or back, gets its
+// hold or resume line (recordAlarmHolds, #2888). A failed read changes no
+// row and marks the table stale from the first such read, until the next
+// complete one. Arrival orders the reads:
 // the outpost lane lands one publisher's batches in order, and an outpost's
 // own clock may run ahead (a read it future-dated would otherwise outrank
 // every later one).
@@ -421,6 +423,9 @@ func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 			where k.id = $1 and ti.endpoint_id = tr.endpoint_id and ti.function_name = tr.function_name
 			  and ti.last_observed_at < tr.read_at and ti.missing_since is null and ti.ended_at is null`, r.task); err != nil {
 			return fmt.Errorf("storage: land batch: mark the rows the read of task %s lacks missing: %w", r.task, err)
+		}
+		if err := recordAlarmHolds(ctx, tx, r.task); err != nil {
+			return err
 		}
 	}
 	return nil
