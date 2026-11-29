@@ -187,8 +187,8 @@ property_types:
       Whether a component is on, off, or in standby. A settable state: the set-power
       command tells the component which to enter, and its report settles it.
   # A switched outlet's state on a power conditioner (#1368). One name per
-  # outlet until a driver can name an instance (#1252), when they become one
-  # outlet-state with the outlet as its instance.
+  # outlet until the outlets collect as one outlet-state with the outlet as
+  # its instance (#2891).
   - name: outlet-1-state
     data_type: string
     validation: { enum: ["on", "off"] }

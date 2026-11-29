@@ -233,6 +233,8 @@ var IdentityShapes = map[string]TableIdentity{
 	"webhook_token":       {Shape: ShapeIDOnly, Reason: "a webhook endpoint's token binding, keyed by the endpoint's uuid and found by the token's digest; nothing addresses it by name"},
 	"unclaimed_source":    {Shape: ShapeIDOnly, Reason: "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name"},
 	"identity_binding":    {Shape: ShapeIDOnly, Reason: "a conduit's identity tied to its owner, addressed by its conduit, match key and value; nothing names it"},
+	"table_read":          {Shape: ShapeIDOnly, Reason: "when a table an endpoint's poll reads was last read whole (#2886), keyed by the endpoint's uuid and its poll's function; nothing addresses it by name"},
+	"table_instance":      {Shape: ShapeIDOnly, Reason: "a row a table read has seen (#2886), keyed by its table and the instance the read named it; read by liveness, never addressed on its own"},
 	"unbound_identity":    {Shape: ShapeIDOnly, Reason: "an identity a conduit reported that no binding places, one row per conduit, match key and value; read as the conduit's list, never addressed by name"},
 	"system_slot_product": {Shape: ShapeIDOnly}, "system_slot_type": {Shape: ShapeIDOnly},
 	"tag_binding": {Shape: ShapeIDOnly},

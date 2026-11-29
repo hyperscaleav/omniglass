@@ -74,14 +74,14 @@ describe("paramRows", () => {
 
 describe("pollRows", () => {
   const metric = (over: Partial<EffectiveMetric>): EffectiveMetric => ({
-    data_type: "float", from_contract: true, instance: "", instance_count: 0, is_sampled: false, metric_type_id: "m", metric_type_name: "x", required: false, ...over,
+    data_type: "float", from_contract: true, instance: "", source: "", instance_count: 0, missing_count: 0, is_sampled: false, metric_type_id: "m", metric_type_name: "x", required: false, ...over,
   });
   const metrics: EffectiveMetric[] = [
-    metric({ metric_type_name: "cpu-load", unit: "percent", instance: "ssh", instance_count: 1, is_sampled: true, value: 12.5, sample_value: 12.5 }),
-    metric({ metric_type_name: "uptime", unit: "s", instance: "tcp", instance_count: 1, is_sampled: true, value: 9 }),
+    metric({ metric_type_name: "cpu-load", unit: "percent", instance: "", source: "ssh", instance_count: 1, is_sampled: true, value: 12.5, sample_value: 12.5 }),
+    metric({ metric_type_name: "uptime", unit: "s", instance: "", source: "tcp", instance_count: 1, is_sampled: true, value: 9 }),
     metric({
       metric_type_name: "poll-duration", unit: "ms", instance: "ssh", instance_count: 2, is_sampled: true, value: 41,
-      instances: [{ endpoint: true, instance: "ssh", ts: "2026-11-23T10:00:00Z", value: 41 }, { endpoint: true, instance: "tcp", ts: "2026-11-23T09:00:00Z", value: 7 }],
+      instances: [{ endpoint: true, presence: "live", instance: "ssh", source: "ssh", ts: "2026-11-23T10:00:00Z", value: 41 }, { endpoint: true, presence: "live", instance: "tcp", source: "tcp", ts: "2026-11-23T09:00:00Z", value: 7 }],
     }),
   ];
   it("gives each poll its interval, last read values and duration", () => {
@@ -92,8 +92,8 @@ describe("pollRows", () => {
   });
   it("reads a property the poll emits from what this endpoint observed", () => {
     const props = [
-      { property_type_name: "uptime", reconciliation: { is: "3d", is_instance: "ssh", drift: false, want: null, told: null } },
-      { property_type_name: "gone", reconciliation: { is: "x", is_instance: "tcp", drift: false, want: null, told: null } },
+      { property_type_name: "uptime", reconciliation: { is: "3d", is_instance: "", is_source: "ssh", drift: false, want: null, told: null } },
+      { property_type_name: "gone", reconciliation: { is: "x", is_instance: "", is_source: "tcp", drift: false, want: null, told: null } },
     ] as never;
     const [status, idle] = pollRows(spec, "ssh", [], props, null);
     expect(status.reads).toEqual([{ name: "uptime", value: "3d" }]);
@@ -105,6 +105,45 @@ describe("pollRows", () => {
   });
   it("is empty without a spec", () => {
     expect(pollRows(undefined, "ssh", metrics, [], null)).toEqual([]);
+  });
+  // Two endpoints of one component read one plain key: both land at the empty
+  // instance (ADR-2877), the read shows the newest observer's, and the
+  // observers list carries each one's latest. The older endpoint's poll still
+  // reads its own value, from its own observer's line.
+  it("reads its own observer's value when another endpoint's is the one shown", () => {
+    const shared = [
+      metric({
+        metric_type_name: "cpu-load", unit: "percent", instance: "", source: "tcp", instance_count: 1, is_sampled: true, value: 30, sample_value: 30,
+        observers: [{ instance: "", source: "tcp", value: 30, ts: "2026-11-23T10:00:00Z", endpoint: true }, { instance: "", source: "ssh", value: 12.5, ts: "2026-11-23T09:59:30Z", endpoint: true }],
+      }),
+    ];
+    const props = [
+      {
+        property_type_name: "uptime",
+        reconciliation: {
+          is: "4d", is_instance: "", is_source: "tcp", drift: false, want: null, told: null,
+          observers: [{ instance: "", source: "tcp", value: "4d", ts: "2026-11-23T10:00:00Z", endpoint: true }, { instance: "", source: "ssh", value: "3d", ts: "2026-11-23T09:59:00Z", endpoint: true }],
+        },
+      },
+    ] as never;
+    const [status] = pollRows(spec, "ssh", shared, props, null);
+    expect(status.result).toBe("read 2 of 2 values");
+    expect(status.reads).toEqual([{ name: "cpu-load", value: 12.5, unit: "percent" }, { name: "uptime", value: "3d" }]);
+    expect(status.lastRun).toBe("2026-11-23T09:59:30Z");
+    const [tcp] = pollRows(spec, "tcp", shared, props, null);
+    expect(tcp.reads).toEqual([{ name: "cpu-load", value: 30, unit: "percent" }, { name: "uptime", value: "4d" }]);
+  });
+  it("reads a suffixed emit at its instance (#1252)", () => {
+    const fans = {
+      version: 1, transport: "tcp",
+      polls: [{ name: "fans", schedule: { every: "30s" }, request: {}, emits: [{ name: "fan-speed[intake]", extract: {} }, { name: "fan-speed[exhaust]", extract: {} }, { name: "fan-speed[spare]", extract: {} }] }],
+    };
+    const fanMetrics = [metric({
+      metric_type_name: "fan-speed", unit: "rpm", instance: "exhaust", source: "ssh", instance_count: 2, is_sampled: true, value: 1400,
+      instances: [{ endpoint: false, presence: "live", instance: "exhaust", source: "ssh", ts: "2026-11-23T10:00:00Z", value: 1400 }, { endpoint: false, presence: "live", instance: "intake", source: "ssh", ts: "2026-11-23T09:59:00Z", value: 1200 }],
+    })];
+    const [row] = pollRows(fans, "ssh", fanMetrics, [], null);
+    expect(row.reads).toEqual([{ name: "fan-speed[intake]", value: 1200, unit: "rpm" }, { name: "fan-speed[exhaust]", value: 1400, unit: "rpm" }]);
   });
 });
 

@@ -1829,14 +1829,47 @@ export type ComponentDependencyBody = {
   upstream_id: string;
 };
 
+/**
+ * live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
+ */
+export type MetricInstanceBodyPresence = typeof MetricInstanceBodyPresence[keyof typeof MetricInstanceBodyPresence];
+
+
+export const MetricInstanceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  ended: 'ended',
+} as const;
+
 export type MetricInstanceBody = {
-  /** True when the instance names an endpoint the owner has; false for the owner-level series and an instance a push named */
+  /** True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key */
   endpoint: boolean;
-  /** The instance: the endpoint that collected the sample, or empty for the owner-level series */
+  /** The instance: which value of the metric it is, empty for the owner's own value */
   instance: string;
+  /** When a complete read of its table last saw the row; absent for a value that is no table's row */
+  last_observed_at?: string;
+  /** When the first complete read of its table without the row arrived; absent while it is live and for a value that is no table's row */
+  missing_since?: string;
+  /** live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read */
+  presence: MetricInstanceBodyPresence;
+  /** Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint> */
+  source: string;
   /** When that sample was taken */
   ts: string;
   /** That instance's latest sample */
+  value: unknown;
+};
+
+export type ObserverBody = {
+  /** True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value */
+  endpoint: boolean;
+  /** The instance observed: which value of the key it is, empty for the owner's own value */
+  instance: string;
+  /** The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value */
+  source: string;
+  /** When that reading was taken */
+  ts: string;
+  /** That observer's latest reading of the instance */
   value: unknown;
 };
 
@@ -1847,12 +1880,12 @@ export type EffectiveMetricBody = {
   default_value?: unknown;
   /** True when the owner's classifier declares the metric; false for a series landing directly on the owner */
   from_contract: boolean;
-  /** The instance the shown sample came from (ADR-0456): for an observed sample the endpoint that collected it, empty for the owner-level series (a calculated sample, or a push naming no endpoint) and when nothing is sampled */
+  /** The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled */
   instance: string;
-  /** How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading is not counted); the shown sample is the newest of them. 0 when nothing is sampled */
+  /** How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled */
   instance_count: number;
   /**
-     * Each live instance's latest sample, newest first; present only when instance_count is above 1, so a single-instance metric carries none
+     * Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none
      * @nullable
      */
   instances?: MetricInstanceBody[] | null;
@@ -1864,10 +1897,19 @@ export type EffectiveMetricBody = {
   metric_type_id: string;
   /** The catalog metric name */
   metric_type_name: string;
+  /** How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample */
+  missing_count: number;
+  /**
+     * Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer
+     * @nullable
+     */
+  observers?: ObserverBody[] | null;
   /** Whether the contract requires the metric; always false off-contract */
   required: boolean;
   /** The series' latest sample; omitted when none has arrived */
   sample_value?: unknown;
+  /** Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled */
+  source: string;
   /** The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample */
   source_rule?: string;
   /** That calc rule's uuid, the stable form of source_rule */
@@ -1891,8 +1933,15 @@ export type ReconciliationBody = {
   drift: boolean;
   /** The observed value, resolved across every live instance of the property (a deleted endpoint's frozen reading left out): an instance that disagrees with want if any does (the newest such), else the newest observed; null when nothing observes it */
   is: unknown;
-  /** The instance the observed value came from: the endpoint that observed it or the instance its sender named, empty for the owner-level series (and when is is null) */
+  /** The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null) */
   is_instance: string;
+  /** Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named */
+  is_source: string;
+  /**
+     * Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer
+     * @nullable
+     */
+  observers?: ObserverBody[] | null;
   /** The newest intended value a command set, on any instance; null until commanded */
   told: unknown;
   /** The declared value, resolved live from the cascade (the owner's set value, else the contract default); null when nothing declares the property */
@@ -3762,6 +3811,45 @@ export type EffectiveVariablesOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   variables: ResolvedVariableBody[] | null;
+};
+
+/**
+ * Why it ended: operator for this end; for one already ended, its reason (expired, operator, table_gone)
+ */
+export type EndedInstanceBodyEndReason = typeof EndedInstanceBodyEndReason[keyof typeof EndedInstanceBodyEndReason];
+
+
+export const EndedInstanceBodyEndReason = {
+  expired: 'expired',
+  operator: 'operator',
+  table_gone: 'table_gone',
+} as const;
+
+/**
+ * The instance's presence now: ended
+ */
+export type EndedInstanceBodyPresence = typeof EndedInstanceBodyPresence[keyof typeof EndedInstanceBodyPresence];
+
+
+export const EndedInstanceBodyPresence = {
+  ended: 'ended',
+} as const;
+
+export type EndedInstanceBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The component's name, as the request addressed it */
+  component: string;
+  /** Why it ended: operator for this end; for one already ended, its reason (expired, operator, table_gone) */
+  end_reason: EndedInstanceBodyEndReason;
+  /** When the instance ended: now, or, for one already ended, when it did */
+  ended_at: string;
+  /** The instance ended */
+  instance: string;
+  /** When a complete read of its table last saw it */
+  last_observed_at: string;
+  /** The instance's presence now: ended */
+  presence: EndedInstanceBodyPresence;
 };
 
 export type WebhookRefusedBody = {
@@ -7491,7 +7579,7 @@ export type PropertySeriesOutputBody = {
 };
 
 export type PushEvent = {
-  /** The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422 */
+  /** Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422 */
   instance?: string;
   /** The occurrence's human-readable line */
   message?: string;
@@ -7525,7 +7613,7 @@ export type PushLog = {
 };
 
 export type PushMetric = {
-  /** The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422 */
+  /** Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422 */
   instance?: string;
   /**
      * A registered metric_type name
@@ -7539,7 +7627,7 @@ export type PushMetric = {
 };
 
 export type PushProperty = {
-  /** The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422 */
+  /** Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422 */
   instance?: string;
   /**
      * A registered property_type name
@@ -7577,7 +7665,7 @@ export type PushInputBody = {
      * @nullable
      */
   properties?: PushProperty[] | null;
-  /** Who observed this batch (recorded as the provenance source on every row) */
+  /** Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422 */
   source?: string;
   /** Batch timestamp; a per-item timestamp overrides it */
   ts?: string;
@@ -14687,6 +14775,52 @@ export const setComponentImpairment = async (name: string,
 
 
 
+export type endComponentInstanceResponse200 = {
+  data: EndedInstanceBody
+  status: 200
+}
+
+export type endComponentInstanceResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type endComponentInstanceResponseSuccess = (endComponentInstanceResponse200) & {
+  headers: Headers;
+};
+export type endComponentInstanceResponseError = (endComponentInstanceResponseDefault) & {
+  headers: Headers;
+};
+
+export type endComponentInstanceResponse = (endComponentInstanceResponseSuccess | endComponentInstanceResponseError)
+
+export const getEndComponentInstanceUrl = (name: string,
+    instance: string,) => {
+
+
+
+
+  return `/components/${name}/instances/${instance}:end`
+}
+
+/**
+ * Ends an instance a table of the component's endpoints reads (a port, an outlet) now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. Every row of the instance, whichever endpoint's table reads it, ends with the reason operator, and the end is audited on the component. A later complete read that sees the row makes it live again, its series the one it had. Ending an instance already ended changes nothing and returns it as it is; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * @summary End an instance of a component early
+ */
+export const endComponentInstance = async (name: string,
+    instance: string, options?: Parameters<typeof ogFetch>[1]): Promise<endComponentInstanceResponse> => {
+
+  return ogFetch<endComponentInstanceResponse>(getEndComponentInstanceUrl(name,instance),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
 export type listComponentLogsResponse200 = {
   data: LogsOutputBody
   status: 200
@@ -14911,7 +15045,7 @@ export const getListComponentPropertiesUrl = (name: string,) => {
 }
 
 /**
- * Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's properties and where each stands
  */
 export const listComponentProperties = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentPropertiesResponse> => {
@@ -24175,7 +24309,7 @@ export const getListSystemPropertiesUrl = (name: string,) => {
 }
 
 /**
- * Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's properties and where each stands
  */
 export const listSystemProperties = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemPropertiesResponse> => {
@@ -25626,7 +25760,7 @@ export const getPushTelemetryUrl = () => {
 }
 
 /**
- * Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. An observation's instance is the endpoint it came through: one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, and a system has none, so a system's observations name no instance. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.
+ * Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.
  * @summary Push telemetry for an owner
  */
 export const pushTelemetry = async (pushInputBody: NonReadonly<PushInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<pushTelemetryResponse> => {

@@ -148,7 +148,9 @@ export type VitalRow = { name: string; label: string; value: unknown; unit?: str
 
 // One live instance's latest sample, and the spread a multi-instance row
 // carries: the instance shown, how many there are, and each one's latest,
-// newest first (the server's order).
+// newest first (the server's order). A key with one instance and several
+// observers spreads over its observers instead, each line's instance then
+// naming the observer.
 export type VitalInstance = { instance: string; value: unknown; ts: string; endpoint: boolean };
 export type VitalSpread = { shown: string; count: number; instances: VitalInstance[] };
 
@@ -163,7 +165,16 @@ export function vitalRows(metrics: EffectiveMetricBody[]): VitalRow[] {
       if (m.unit) row.unit = m.unit;
       if (m.source_rule && m.source_rule_id) Object.assign(row, { sourceRule: m.source_rule, sourceRuleId: m.source_rule_id });
       if ((m.instance_count ?? 0) > 1 && m.instances?.length) {
-        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: m.instances.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint })) };
+        // The read lists missing and ended table rows too (#2887); the spread
+        // is the live series alone.
+        const live = m.instances.filter((i) => (i.presence ?? "live") === "live");
+        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: live.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint })) };
+      } else if ((m.observers?.length ?? 0) > 1) {
+        // One instance, several observers (ADR-2877): two endpoints reading
+        // the component's own value. The row shows the newest observer's and
+        // spreads over each one's latest, named by its observer.
+        const obs = m.observers!;
+        row.spread = { shown: m.source ?? "", count: obs.length, instances: obs.map((o) => ({ instance: o.source, value: o.value, ts: o.ts, endpoint: o.endpoint })) };
       }
       return row;
     });

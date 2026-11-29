@@ -79,8 +79,9 @@ func (r *livenessRig) emits(t *testing.T, key string) {
 	}
 }
 
-// observe lands a video-input reading on the endpoint named instance, as the
-// outpost lane stamps it.
+// observe lands a video-input reading at instance from the tcp endpoint, its
+// source, as the outpost lane stamps it (a plain value at the empty instance,
+// #2885).
 func (r *livenessRig) observe(t *testing.T, instance, value string, at time.Duration) {
 	t.Helper()
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.OutpostWriter(r.comp.ID, "tcp"), []storage.PropertySampleWrite{{
@@ -97,27 +98,27 @@ func TestReconciliationLeavesOutAnEndpointWhoseDriverStoppedEmitting(t *testing.
 	if _, err := r.gw.SetProperty(r.ctx, "", "component", "panel-1", "video-input", "", json.RawMessage(`"hdmi1"`), all, all); err != nil {
 		t.Fatalf("declare video-input: %v", err)
 	}
-	r.observe(t, "tcp", "hdmi4", time.Second)
-	if rec := reconOf(t, r.gw, "component", "panel-1", "video-input"); string(rec.Is) != `"hdmi4"` || rec.IsInstance != "tcp" || !rec.Drift {
-		t.Fatalf("a driver that emits the key: want is=hdmi4 from tcp, drift; got is=%s from %q drift=%v", rec.Is, rec.IsInstance, rec.Drift)
+	r.observe(t, "", "hdmi4", time.Second)
+	if rec := reconOf(t, r.gw, "component", "panel-1", "video-input"); string(rec.Is) != `"hdmi4"` || rec.IsSource != "tcp" || !rec.Drift {
+		t.Fatalf("a driver that emits the key: want is=hdmi4 from tcp, drift; got is=%s from %q drift=%v", rec.Is, rec.IsSource, rec.Drift)
 	}
 
 	// The spec renames its emit: the endpoint is still there, but nothing
 	// refreshes video-input on it, so its last reading is no longer current.
 	r.emits(t, "power-state")
 	if rec := reconOf(t, r.gw, "component", "panel-1", "video-input"); rec.Is != nil || rec.Drift {
-		t.Fatalf("a driver that dropped the key: want no is and no drift; got is=%s from %q drift=%v", rec.Is, rec.IsInstance, rec.Drift)
+		t.Fatalf("a driver that dropped the key: want no is and no drift; got is=%s from %q drift=%v", rec.Is, rec.IsSource, rec.Drift)
 	}
 
 	// A spec that emits the key again makes the endpoint's reading live: the
 	// rule is the spec's current word, so no false pruning is left behind.
 	r.emits(t, "video-input")
-	if rec := reconOf(t, r.gw, "component", "panel-1", "video-input"); string(rec.Is) != `"hdmi4"` || rec.IsInstance != "tcp" || !rec.Drift {
-		t.Fatalf("a spec that emits the key again: want the frozen hdmi4 live from tcp, drift; got is=%s from %q drift=%v", rec.Is, rec.IsInstance, rec.Drift)
+	if rec := reconOf(t, r.gw, "component", "panel-1", "video-input"); string(rec.Is) != `"hdmi4"` || rec.IsSource != "tcp" || !rec.Drift {
+		t.Fatalf("a spec that emits the key again: want the frozen hdmi4 live from tcp, drift; got is=%s from %q drift=%v", rec.Is, rec.IsSource, rec.Drift)
 	}
-	r.observe(t, "tcp", "hdmi1", 3*time.Second)
-	if rec := reconOf(t, r.gw, "component", "panel-1", "video-input"); string(rec.Is) != `"hdmi1"` || rec.IsInstance != "tcp" || rec.Drift {
-		t.Fatalf("a spec that emits the key again: want is=hdmi1 from tcp, no drift; got is=%s from %q drift=%v", rec.Is, rec.IsInstance, rec.Drift)
+	r.observe(t, "", "hdmi1", 3*time.Second)
+	if rec := reconOf(t, r.gw, "component", "panel-1", "video-input"); string(rec.Is) != `"hdmi1"` || rec.IsSource != "tcp" || rec.Drift {
+		t.Fatalf("a spec that emits the key again: want is=hdmi1 from tcp, no drift; got is=%s from %q drift=%v", rec.Is, rec.IsSource, rec.Drift)
 	}
 
 	// The spec drops it again. A sender's own instance (no transport) is not the driver's to retire,

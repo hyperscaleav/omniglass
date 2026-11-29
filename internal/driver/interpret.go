@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/hyperscaleav/omniglass/internal/logline"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 )
 
 // The compiled runtime unit and its interpreter (#814). Attach bakes each spec
@@ -29,9 +31,12 @@ import (
 // so interpretation never consults a catalog. A log line's lane is "log" and
 // it has no name. The fields beside the extract (#1145) are omitted when
 // unset, so a spec that declares none bakes to the bytes it always did and
-// its task keeps its content hash.
+// its task keeps its content hash. Name is the catalog key, the bare name of
+// an emit authored `name[instance]` (#1252), and Instance its suffix, empty
+// for the key's own value.
 type BakedEmit struct {
 	Name       string           `json:"name,omitempty"`
+	Instance   string           `json:"instance,omitempty"`
 	Lane       string           `json:"lane"`
 	Extract    Extract          `json:"extract,omitzero"`
 	Transform  *Transform       `json:"transform,omitempty"`
@@ -57,6 +62,8 @@ type BakedFunction struct {
 	// task keeps its content hash.
 	Records  string        `json:"records,omitempty"`
 	Identity *IdentitySpec `json:"identity,omitempty"`
+	// Instance is a table poll's row name (#2886), omitted when unset.
+	Instance *Extract `json:"instance,omitempty"`
 	// Unmatched rides listen tasks: the spec's unmatched-line policy (#817).
 	Unmatched string `json:"unmatched,omitempty"`
 	// Log rides a push transport's listen tasks: whether a claimed message
@@ -95,7 +102,12 @@ func IsBaked(raw []byte) bool {
 // html answer (#902). A fetcher fills the forms its transport produces and
 // leaves the rest zero.
 type Payload struct {
-	Values     map[string]string
+	Values map[string]string
+	// Walked is an snmp walk's answer (#2853), nil when the poll walks
+	// nothing or its walk could not be read. Over a walk poll, Values is the
+	// get's answer, nil when the get could not be read: the two are two
+	// reads, and a read the fetch could not make lands nothing.
+	Walked     *Walked
 	Text       string
 	JSON       []byte
 	Body       []byte
@@ -128,7 +140,10 @@ func HTTPPayload(body []byte, req *Request) Payload {
 // them. Clamped marks a payload time ahead of arrival past the window,
 // landed at arrival instead.
 type Emitted struct {
-	Name       string
+	Name string
+	// Instance is the emit's authored instance (#1252), which the outpost
+	// carries on the wire; empty for the key's own value and a log line.
+	Instance   string
 	Lane       string
 	Value      float64
 	Text       string
@@ -148,6 +163,10 @@ type Emitted struct {
 	// read, nil on a log line and on a function declaring none.
 	Record   int
 	Identity *Identity
+	// Rows is a table read's (LaneTable, #2886): the instance of every row
+	// a complete read of the table saw, in its order. An empty table is a
+	// read of no rows; a failed or capped read yields no table read at all.
+	Rows []string
 }
 
 // ClampWindow is how far ahead of its arrival a payload's time may claim to
@@ -162,8 +181,11 @@ const ClampWindow = 5 * time.Minute
 // independent: a payload missing one emit still lands the rest.
 func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error) {
 	prefix := fmt.Sprintf("driver: %s/%s", fn.Driver, fn.Function)
+	if fn.Walks() {
+		return fn.interpretWalk(prefix, p, ts)
+	}
 	if fn.Records == "" {
-		out, rf := fn.interpretRecord(p, ts, 0)
+		out, rf := fn.interpretRecord(p, ts, 0, nil)
 		var faults []error
 		if rf.identity != nil {
 			faults = append(faults, fmt.Errorf("%s identity %q: %w; the record lands nothing", prefix, fn.Identity.Key, rf.identity))
@@ -187,36 +209,98 @@ func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error)
 		capped = fmt.Errorf("%s records %q hold %d records, past the cap of %d: the first %d were read and the last %d not read", prefix, fn.Records, len(records), limit, limit, len(records)-limit)
 		records = records[:limit]
 	}
-	var out []Emitted
-	missed := faultTally{}
-	emitFaults := map[int]*faultTally{}
+	payloads := make([]Payload, len(records))
 	for i, rec := range records {
-		e, rf := fn.interpretRecord(recordPayload(rec), ts, i)
-		out = append(out, e...)
-		if rf.identity != nil {
-			missed.add(i, rf.identity)
-		}
-		for _, ef := range rf.emits {
-			if emitFaults[ef.emit] == nil {
-				emitFaults[ef.emit] = &faultTally{}
-			}
-			emitFaults[ef.emit].add(i, ef.err)
-		}
+		payloads[i] = recordPayload(rec)
 	}
+	out, rt := fn.interpretRows(payloads, ts, nil)
 	// One fault per kind per run, however many records share it: ten
 	// thousand records with a renamed id field are one fault, not a flood
 	// of collection-failed events or one unbounded raw-line attribute.
 	var faults []error
-	if missed.count > 0 {
-		faults = append(faults, fmt.Errorf("%s identity %q missed on %d of %d records (%s): %w; those records land nothing", prefix, fn.Identity.Key, missed.count, len(records), missed.which(), missed.first))
-	}
-	for i, em := range fn.Emits {
-		if t := emitFaults[i]; t != nil {
-			faults = append(faults, fmt.Errorf("%s emit %q faulted on %d of %d records (%s): %w", prefix, em.label(), t.count, len(records), t.which(), t.first))
+	if fn.IsTable() {
+		labels := make([]rowLabel, len(records))
+		for i := range records {
+			labels[i].index = strconv.Itoa(i)
+			if fn.Instance != nil {
+				labels[i].name, labels[i].err = rowName(*fn.Instance, payloads[i])
+				labels[i].declared = true
+			}
 		}
+		out, faults = fn.tableRead(prefix, "records", out, labels, capped == nil, ts)
 	}
+	faults = append(faults, rt.faults(prefix, fn, len(records), "records")...)
 	if capped != nil {
 		faults = append(faults, capped)
+	}
+	return out, faults
+}
+
+// rowTally is what a run of records did not yield, one tally per kind: the
+// records whose identity missed, and each emit's faults by emit index.
+type rowTally struct {
+	missed faultTally
+	emits  map[int]*faultTally
+}
+
+// interpretRows reads each payload as one record of the function (a JSON
+// record, a walk's row), skipping the emits skip names, and tallies what
+// each did not yield.
+func (fn *BakedFunction) interpretRows(rows []Payload, ts time.Time, skip func(BakedEmit) bool) ([]Emitted, rowTally) {
+	var out []Emitted
+	rt := rowTally{emits: map[int]*faultTally{}}
+	for i, row := range rows {
+		e, rf := fn.interpretRecord(row, ts, i, skip)
+		out = append(out, e...)
+		if rf.identity != nil {
+			rt.missed.add(i, rf.identity)
+		}
+		for _, ef := range rf.emits {
+			if rt.emits[ef.emit] == nil {
+				rt.emits[ef.emit] = &faultTally{}
+			}
+			rt.emits[ef.emit].add(i, ef.err)
+		}
+	}
+	return out, rt
+}
+
+// faults renders the tally, one fault per kind across n records (noun names
+// them: records, or a walk's rows).
+func (rt rowTally) faults(prefix string, fn *BakedFunction, n int, noun string) []error {
+	var faults []error
+	if rt.missed.count > 0 {
+		faults = append(faults, fmt.Errorf("%s identity %q missed on %d of %d %s (%s): %w; those records land nothing", prefix, fn.Identity.Key, rt.missed.count, n, noun, rt.missed.which(noun), rt.missed.first))
+	}
+	for i, em := range fn.Emits {
+		if t := rt.emits[i]; t != nil {
+			faults = append(faults, fmt.Errorf("%s emit %q faulted on %d of %d %s (%s): %w", prefix, em.label(), t.count, n, noun, t.which(noun), t.first))
+		}
+	}
+	return faults
+}
+
+// tableRead names a table read's rows (rowNames) and stamps each row's emits
+// with its row's instance; a complete read (ADR-2877 point 4: reached its
+// rows, not capped) also says which rows it saw, on the table lane. The
+// faults are the naming's: the rows a declared name did not name, and the
+// names more than one row shared. noun names the rows (records, rows).
+func (fn *BakedFunction) tableRead(prefix, noun string, out []Emitted, labels []rowLabel, complete bool, ts time.Time) ([]Emitted, []error) {
+	names, unnamed, dups := rowNames(labels)
+	for i := range out {
+		if out[i].Lane != LaneLog {
+			out[i].Instance = names[out[i].Record]
+		}
+	}
+	var faults []error
+	if unnamed.count > 0 {
+		faults = append(faults, fmt.Errorf("%s instance %q named no row on %d of %d %s (%s): %w; those rows land at their index", prefix, fn.Instance.selector(), unnamed.count, len(labels), noun, unnamed.which(noun), unnamed.first))
+	}
+	if dups != "" {
+		faults = append(faults, fmt.Errorf("%s instance %q names more than one row: %s", prefix, fn.Instance.selector(), dups))
+	}
+	if complete {
+		out = append(out, Emitted{Lane: LaneTable, TS: ts, Rows: names})
 	}
 	return out, faults
 }
@@ -225,6 +309,129 @@ func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error)
 // record multiplies every emit, so past it the rest are not read and one
 // fault says how many.
 const MaxRecords = 2048
+
+// IsTable reports whether the function reads a table (#2886, ADR-2877
+// point 3): records with no identity and a sample emit, each record a row on
+// the function's own component. Records with only log emits name no row.
+func (fn *BakedFunction) IsTable() bool {
+	if fn.Records == "" || fn.Identity != nil {
+		return false
+	}
+	return slices.ContainsFunc(fn.Emits, func(em BakedEmit) bool { return em.Lane != LaneLog })
+}
+
+// rowLabel is one row of a table read as its namer sees it: its index (a
+// JSON record's position in the read, a walk row's OID index), and, when the
+// table declares a name column, the name read off the row or why none was.
+type rowLabel struct {
+	index    string
+	declared bool
+	name     string
+	err      error
+}
+
+// rowNames names every row of a table read (ADR-2877 points 3 and 8): the
+// declared name column's value, held to an identity value's bounds and
+// naming no transport (an endpoint is an observer, never a row), else the
+// row's index; a declared column that names no row (missing, empty, out of
+// bounds) falls back to the index and is tallied in unnamed. Two rows
+// sharing a name land as `<name>#<index>`, deterministic while the collision
+// lasts, and dups names each such name and where its rows landed; a renamed
+// row meeting a row already so named is renamed again, so the read's names
+// are distinct. One namer for every table, a JSON records poll's and an snmp
+// walk's alike. Pure.
+func rowNames(labels []rowLabel) (names []string, unnamed faultTally, dups string) {
+	names = make([]string, len(labels))
+	for i, l := range labels {
+		names[i] = l.index
+		if !l.declared {
+			continue
+		}
+		if l.err != nil {
+			unnamed.add(i, l.err)
+			continue
+		}
+		names[i] = l.name
+	}
+	var said []string
+	for pass := 0; pass <= len(names); pass++ {
+		at := map[string][]int{}
+		for i, n := range names {
+			at[n] = append(at[n], i)
+		}
+		var shared []string
+		for n, rows := range at {
+			if len(rows) > 1 {
+				shared = append(shared, n)
+			}
+		}
+		if len(shared) == 0 {
+			break
+		}
+		slices.Sort(shared)
+		for _, n := range shared {
+			landed := make([]string, 0, len(at[n]))
+			for _, i := range at[n] {
+				names[i] = suffixed(n, labels[i].index)
+				landed = append(landed, names[i])
+			}
+			if len(said) < faultRecordsShown {
+				said = append(said, fmt.Sprintf("%q on %d rows, landed as %s", n, len(at[n]), strings.Join(landed, ", ")))
+			}
+		}
+	}
+	return names, unnamed, strings.Join(said, "; ")
+}
+
+// suffixed is a duplicate row's `<name>#<index>`, its name cut on a rune
+// boundary (and trimmed) when the whole would pass an instance's bound, so a
+// long shared name still lands as an instance the server takes. Pure.
+func suffixed(name, index string) string {
+	tail := "#" + index
+	if len(name)+len(tail) > MaxIdentityValue {
+		cut := max(MaxIdentityValue-len(tail), 0)
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = strings.TrimSpace(name[:cut])
+	}
+	return name + tail
+}
+
+// rowName reads one row's declared name: located as an identity value is (a
+// JSON number as its literal; a walk row's cell by its column), trimmed,
+// bounded, and naming no transport.
+func rowName(ex Extract, p Payload) (string, error) {
+	var raw string
+	var err error
+	if ex.JSONPath != "" {
+		raw, err = jsonLiteral(p.JSON, ex.JSONPath)
+	} else {
+		raw, err = locate(ex, p)
+	}
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(raw)
+	if err := boundedText(v); err != nil {
+		return "", fmt.Errorf("the name %w", err)
+	}
+	if _, ok := transport.ByName(v); ok {
+		return "", fmt.Errorf("the name %q is a transport's: an endpoint is a value's observer, never a row", v)
+	}
+	return v, nil
+}
+
+// selector names the extract in a fault: its jsonpath or its oid.
+func (ex *Extract) selector() string {
+	if ex == nil {
+		return ""
+	}
+	if ex.JSONPath != "" {
+		return ex.JSONPath
+	}
+	return ex.OID
+}
 
 // faultRecordsShown is how many record numbers a collapsed fault lists.
 const faultRecordsShown = 10
@@ -248,13 +455,14 @@ func (t *faultTally) add(record int, err error) {
 	}
 }
 
-// which names the records a fault met: the first few, and how many more.
-func (t *faultTally) which() string {
+// which names the records (or rows: noun) a fault met: the first few, and
+// how many more.
+func (t *faultTally) which(noun string) string {
 	parts := make([]string, len(t.shown))
 	for i, n := range t.shown {
 		parts[i] = strconv.Itoa(n)
 	}
-	s := "records " + strings.Join(parts, ", ")
+	s := noun + " " + strings.Join(parts, ", ")
 	if more := t.count - len(t.shown); more > 0 {
 		s += fmt.Sprintf(", and %d more", more)
 	}
@@ -274,10 +482,11 @@ type emitFault struct {
 }
 
 // interpretRecord reads one record (the whole payload when the function
-// declares no records): its identity, then every emit. A record whose
-// identity does not resolve lands nothing but its log lines (a log line
-// never fans out and carries no identity).
-func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int) ([]Emitted, recordFaults) {
+// declares no records): its identity, then every emit skip does not name (a
+// walk reads its get's emits and its rows' apart). A record whose identity
+// does not resolve lands nothing but its log lines (a log line never fans
+// out and carries no identity).
+func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int, skip func(BakedEmit) bool) ([]Emitted, recordFaults) {
 	if p.docs == nil {
 		p.docs = &parsedDocs{}
 	}
@@ -296,6 +505,9 @@ func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int) ([
 		if rf.identity != nil && em.Lane != LaneLog {
 			continue
 		}
+		if skip != nil && skip(em) {
+			continue
+		}
 		e, landed, err := interpretEmit(em, p, ts)
 		if err != nil {
 			rf.emits = append(rf.emits, emitFault{emit: i, err: err})
@@ -303,7 +515,7 @@ func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int) ([
 		if landed {
 			e.Emit, e.Record = i, record
 			if em.Lane != LaneLog {
-				e.Identity = id
+				e.Instance, e.Identity = em.Instance, id
 			}
 			out = append(out, e)
 		}
@@ -413,10 +625,19 @@ func recordPayload(rec []byte) Payload {
 	return Payload{JSON: rec, Text: string(rec), Body: rec, Format: FormatJSON}
 }
 
+// extracts is every extract a baked emit carries (its value, a message, an
+// attribute, a severity, a time), as Emit.extracts is an authored one's.
+func (em BakedEmit) extracts() []Extract {
+	return Emit{Extract: em.Extract, Message: em.Message, Attributes: em.Attributes, Log: em.Log, TS: em.TS}.extracts()
+}
+
 // label names a baked emit in a fault: its key, or "log" for a log line.
 func (em BakedEmit) label() string {
 	if em.Lane == LaneLog && em.Name == "" {
 		return "log"
+	}
+	if em.Instance != "" {
+		return em.Name + "[" + em.Instance + "]"
 	}
 	return em.Name
 }

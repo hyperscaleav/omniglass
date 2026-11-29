@@ -1,4 +1,4 @@
-## frozen-fact-served-as-current (fixed; found by the #1035 review, regressed and fixed in the #821, #456, #1297, #1626, #1644, #1645 and #1646 reviews, open again from the #1629 review as #1673)
+## frozen-fact-served-as-current (fixed; found by the #1035 review, regressed and fixed in the #821, #456, #1297, #1626, #1644, #1645, #1646 and #2884 reviews, open again from the #1629 review as #1673)
 
 - **Cue:** a read that serves a latest-ever sample (a certificate's days left, a handshake's
   result) beside a gate or state that stops the probe from refreshing it.
@@ -66,3 +66,11 @@
   in every window after, over a cumulative received count. Fix: subtract the residual already
   standing at the window's start, and take the in figure from the start's read
   (`startUnsettled`, internal/closedloop/reconcile.go; `Ratios`, internal/closedloop/ratio.go).
+- **Tenth instance (#2884, fixed in review):** a perspective keyed by a stored string that embeds a
+  renamable name. A fanned row's source is `<conduit name>/<endpoint>`, written under the name the
+  conduit had then, so keying the property lane's guard and the owner-level reads on the raw source
+  split a renamed conduit into two observers, and the old one's frozen reading stayed live under a
+  liveness test keyed by the conduit's id. Cue: a series, guard or distinct-on keyed on a text
+  column that a renamable entity's name is written into, beside an id column the liveness test
+  reads. Fix: compare a fanned row's observer by its conduit id and endpoint (`observerKeySQL`,
+  `sameObserverSQL`, internal/storage/instance_values.go and property_samples.go).

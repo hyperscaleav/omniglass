@@ -146,6 +146,10 @@ type Request struct {
 	// walks every page in one poll and reads the function's records out of
 	// all of them. Absent, the request is one page.
 	Paginate *Pagination `json:"paginate,omitempty"`
+	// Walk is an snmp poll's table read (#2853): the columns of one table
+	// the engine walks, each row an instance of every emit reading a column.
+	// Beside a get, the walk and the get are two reads in one task.
+	Walk *Walk `json:"walk,omitempty"`
 }
 
 // The retry defaults and bound (#1037). A poll or the request rung re-asks
@@ -237,7 +241,7 @@ func (r *Reply) Fails(line string) bool {
 
 // Empty reports whether the request says nothing at all.
 func (r Request) Empty() bool {
-	return len(r.Get) == 0 && r.Line == "" && r.Path == "" && !r.hasHTTPFields()
+	return len(r.Get) == 0 && r.Walk == nil && r.Line == "" && r.Path == "" && !r.hasHTTPFields()
 }
 
 // Extract locates one emitted value in a response: exactly one of the
@@ -316,11 +320,14 @@ type TimeField struct {
 }
 
 // The lanes an emit lands on: three catalogs, and the untyped log line.
+// LaneTable is no emit's: it is a complete table read's account of the rows
+// it saw (#2886), which the interpreter yields beside the rows' samples.
 const (
 	LaneMetric   = "metric"
 	LaneProperty = "property"
 	LaneEvent    = "event"
 	LaneLog      = "log"
+	LaneTable    = "table"
 )
 
 // label names an emit in a refusal: its key, or "log" for a log line.
@@ -371,10 +378,59 @@ type Poll struct {
 	Schedule Schedule `json:"schedule"`
 	Request  Request  `json:"request"`
 	// Records and Identity read a response about many owners (#1386): see
-	// Listener.
+	// Listener. Records with no identity read a table on the poll's own
+	// component (#2886, ADR-2877 point 3): each record is a row, and each
+	// row an instance of every emit's type, named by Instance (a jsonpath
+	// into the record) when declared, else by its index in the read.
 	Records  string        `json:"records,omitempty"`
 	Identity *IdentitySpec `json:"identity,omitempty"`
-	Emits    []Emit        `json:"emits"`
+	Instance *Extract      `json:"instance,omitempty"`
+	// Expiry is how long after a missing row of the poll's table was last
+	// observed it ends (#2887, ADR-2877 point 4): a duration, a minute to a
+	// year, declared only on a poll that reads a table; DefaultTableExpiry
+	// when absent.
+	Expiry string `json:"expiry,omitempty"`
+	Emits  []Emit `json:"emits"`
+}
+
+// The bounds of a table's expiry (ADR-2877 point 4, current-best): seven
+// days when a table declares none, the age-out the unbound-identity and
+// unclaimed-source inboxes hold to, and a minute to a year when it does.
+const (
+	DefaultTableExpiry = 7 * 24 * time.Hour
+	MinTableExpiry     = time.Minute
+	MaxTableExpiry     = 365 * 24 * time.Hour
+)
+
+// ReadsTable reports whether the poll reads a table on its own component
+// (#2886, #2853): records with no identity, or an snmp walk.
+func (p Poll) ReadsTable() bool {
+	return (p.Records != "" && p.Identity == nil) || p.Request.Walk != nil
+}
+
+// ExpiryOr is the poll's table expiry: the declared one, else
+// DefaultTableExpiry, and the default on a malformed value too (Validate
+// refuses those, so a validated spec never reads one).
+func (p Poll) ExpiryOr() time.Duration {
+	if d, err := time.ParseDuration(p.Expiry); err == nil && d >= MinTableExpiry && d <= MaxTableExpiry {
+		return d
+	}
+	return DefaultTableExpiry
+}
+
+// validateExpiry holds a poll's expiry to its shape. Pure.
+func validateExpiry(p Poll) error {
+	if p.Expiry == "" {
+		return nil
+	}
+	if !p.ReadsTable() {
+		return fmt.Errorf("driver: poll %q declares an expiry and reads no table: an expiry says when a missing row of a table ends, so declare it on a poll reading records with no identity, or a walk", p.Name)
+	}
+	d, err := time.ParseDuration(p.Expiry)
+	if err != nil || d < MinTableExpiry || d > MaxTableExpiry {
+		return fmt.Errorf("driver: poll %q expiry %q is not a duration of %v to %v (e.g. 168h)", p.Name, p.Expiry, MinTableExpiry, MaxTableExpiry)
+	}
+	return nil
 }
 
 // IdentitySpec is a function's identity (#1386, ADR-1282): the match key (a
@@ -737,11 +793,20 @@ func (s *Spec) Validate(cat Catalog) error {
 		if err := validateEmits("poll", p.Name, p.Emits, cat); err != nil {
 			return err
 		}
+		if err := validateTable(p); err != nil {
+			return err
+		}
+		if err := validateExpiry(p); err != nil {
+			return err
+		}
 		if err := validateIdentity("poll", p.Name, p.Identity, p.Records, p.Emits, cat); err != nil {
 			return err
 		}
 		if p.Records != "" && (!IsHTTP(s.Transport) || p.Request.FormatOf() != FormatJSON) {
 			return fmt.Errorf("driver: poll %q declares records, which read an array out of a JSON body; a %s answer is not one (records ride an http poll of format json)", p.Name, pollAnswer(s.Transport, p.Request))
+		}
+		if p.Request.Walk != nil && s.Transport != "snmp" {
+			return fmt.Errorf("driver: poll %q declares a walk, which reads an snmp table; a %s poll has none (walk rides an snmp poll)", p.Name, s.Transport)
 		}
 		if p.Request.Paginate != nil && p.Records == "" {
 			return fmt.Errorf("driver: poll %q paginates, which gathers the records of every page; declare records, the array each page carries", p.Name)
@@ -894,6 +959,9 @@ func (s *Spec) Validate(cat Catalog) error {
 		if c.Request.Empty() {
 			return fmt.Errorf("driver: command binding %q has an empty request", c.CommandType)
 		}
+		if c.Request.Walk != nil {
+			return fmt.Errorf("driver: command binding %q declares a walk, which only an snmp poll reads", c.CommandType)
+		}
 		if c.Transform != nil {
 			if err := validateCommandTransform(c.CommandType, *c.Transform); err != nil {
 				return err
@@ -979,6 +1047,41 @@ func pollAnswer(tr string, r Request) string {
 	return tr
 }
 
+// validateTable holds a poll's table read to its shape (#2886, ADR-2877
+// points 3 and 11): an instance key names a row of records, so it needs
+// records and reads its record's JSON by one jsonpath; a poll declaring an
+// identity as well is refused naming both, since an identified record fans
+// out to its owner's own value and an instance names a row on the poll's own
+// component; and a table poll's emit names no static instance, since the row
+// is its instance. Pure.
+func validateTable(p Poll) error {
+	if p.Identity != nil && p.Instance != nil {
+		return fmt.Errorf("driver: poll %q declares both identity and instance: an identity fans each record out to its owner's own value, and an instance names each record as a row of a table on the poll's own component; declare one (ADR-2877 point 11)", p.Name)
+	}
+	if p.Instance != nil && p.Request.Walk != nil {
+		// A walk's rows are named by one of its columns (#2853), checked
+		// with the walk's shape (validateWalk).
+		return nil
+	}
+	if p.Instance != nil {
+		if p.Records == "" {
+			return fmt.Errorf("driver: poll %q declares an instance and no records: an instance names each record of a table, so declare records, the array of rows (or, over snmp, a walk)", p.Name)
+		}
+		if p.Instance.JSONPath == "" || p.Instance.count() != 1 {
+			return fmt.Errorf("driver: poll %q instance reads a row's name by one jsonpath into its record (instance: { jsonpath: <field> })", p.Name)
+		}
+	}
+	if p.Records == "" || p.Identity != nil {
+		return nil
+	}
+	for _, em := range p.Emits {
+		if _, instance, err := SplitEmitName(em.Name); err == nil && instance != "" {
+			return fmt.Errorf("driver: poll %q emit %q names an instance, and a table poll lands each emit at its row's instance; drop the suffix", p.Name, em.Name)
+		}
+	}
+	return nil
+}
+
 // validateIdentity holds a function's identity and records to their shape
 // (#1386, ADR-1282): the identity names a key and reads it through exactly
 // one extract, records is a dotted path with no empty step, and a function
@@ -988,9 +1091,11 @@ func pollAnswer(tr string, r Request) string {
 // keyed by property type; without one, structure only. The transport binding
 // of the identity's extract is the caller's, as an emit's is.
 func validateIdentity(family, fn string, id *IdentitySpec, records string, emits []Emit, cat Catalog) error {
-	if records != "" && id == nil {
+	if records != "" && id == nil && family != "poll" {
 		// Without an identity every record's samples would land on one
-		// conduit series, each record overwriting the last.
+		// conduit series, each record overwriting the last. A poll's
+		// records with no identity are a table instead (validateTable): a
+		// complete read of every row, which a pushed message is not.
 		for _, em := range emits {
 			if em.Log == nil {
 				return fmt.Errorf("driver: %s %q declares records and emits %q with no identity, so every record would land on the one conduit series; declare an identity, or emit only log lines", family, fn, em.Name)
@@ -1006,6 +1111,15 @@ func validateIdentity(family, fn string, id *IdentitySpec, records string, emits
 	}
 	if id == nil {
 		return nil
+	}
+	// An identified record fans out to the owner its identity's binding
+	// names, at that owner's own value (ADR-1282), so an emit's instance
+	// would be dropped on the way: refused, as ADR-2877 point 11 refuses
+	// identity and instance together on a records poll.
+	for _, em := range emits {
+		if _, instance, err := SplitEmitName(em.Name); err == nil && instance != "" {
+			return fmt.Errorf("driver: %s %q emit %q names an instance, and an identified function fans each record out to its owner's own value; drop the instance or the identity", family, fn, em.Name)
+		}
 	}
 	if strings.TrimSpace(id.Key) == "" {
 		return fmt.Errorf("driver: %s %q identity names no key (a registered property type)", family, fn)
@@ -1072,16 +1186,23 @@ func validateEmit(family, fn string, em Emit, cat Catalog) error {
 		// worklist would deliver it back as the pin (#1035 review). The
 		// writer-class ruling decides it (ADR-0161), the one the push lane
 		// and the gateway read.
-		if err := emittable(em.Name); err != nil {
+		// A trailing name[instance] suffix names which value of the key the
+		// emit is (#1252): the catalog holds the bare name, so every check
+		// below is the bare name's.
+		name, _, err := SplitEmitName(em.Name)
+		if err != nil {
+			return fmt.Errorf("driver: %s %q emit %q %w", family, fn, em.Name, err)
+		}
+		if err := emittable(name); err != nil {
 			return fmt.Errorf("driver: %s %q may not emit %w", family, fn, err)
 		}
 		if cat != nil {
-			l, ok := cat.LaneOf(em.Name)
+			l, ok := cat.LaneOf(name)
 			if !ok {
-				return fmt.Errorf("driver: %s %q emits %q, which no catalog holds", family, fn, em.Name)
+				return fmt.Errorf("driver: %s %q emits %q, which no catalog holds", family, fn, name)
 			}
-			if c := cat.WriterClass(em.Name); c != writerclass.Collected {
-				return fmt.Errorf("driver: %s %q may not emit %q: %s", family, fn, em.Name, writerclass.Refusal(c, em.Name, writerclass.Outpost, ""))
+			if c := cat.WriterClass(name); c != writerclass.Collected {
+				return fmt.Errorf("driver: %s %q may not emit %q: %s", family, fn, name, writerclass.Refusal(c, name, writerclass.Outpost, ""))
 			}
 			lane = l
 		}
@@ -1149,11 +1270,53 @@ func validateEmit(family, fn string, em Emit, cat Catalog) error {
 		}
 	}
 	if lane == LaneEvent && cat != nil {
-		if err := checkPayloadSchema(what, em, cat.EventPayloadSchema(em.Name)); err != nil {
+		name, _, _ := SplitEmitName(em.Name)
+		if err := checkPayloadSchema(what, em, cat.EventPayloadSchema(name)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// SplitEmitName parses an emit's name (#1252, ADR-2877 point 1): a trailing
+// `name[instance]` suffix names which value of the key the emit is (a fan, a
+// port, a channel), the bare name the catalog key it lands under; a name with
+// no bracket is the key's own value, its instance empty. The name splits on
+// its last `[`, which the closing `]` must end; the bare name and the
+// instance are each non-empty and hold no bracket of their own, so a nested
+// or unmatched bracket is refused. The instance is held to the identity
+// value's bounds (trimmed, at most MaxIdentityValue bytes, valid UTF-8, no
+// control character), since it lands in a text column and an operator reads
+// it. An instance may not name a transport: an
+// endpoint is a value's observer, named in source, never one of its
+// instances. The error reads after the emit it names. Pure.
+func SplitEmitName(name string) (string, string, error) {
+	open := strings.LastIndex(name, "[")
+	if open < 0 {
+		if strings.Contains(name, "]") {
+			return "", "", fmt.Errorf("has a ] with no [: an instance suffix is name[instance], at the end of the name")
+		}
+		return name, "", nil
+	}
+	if !strings.HasSuffix(name, "]") {
+		return "", "", fmt.Errorf("has a [ its name does not close with a ]: an instance suffix is name[instance], at the end of the name")
+	}
+	bare, instance := name[:open], name[open+1:len(name)-1]
+	switch {
+	case bare == "":
+		return "", "", fmt.Errorf("names an instance and no key: an instance suffix is name[instance], the key before the bracket")
+	case instance == "":
+		return "", "", fmt.Errorf("names an empty instance: write name[instance], or the bare name for the key's own value")
+	case strings.ContainsAny(bare, "[]") || strings.Contains(instance, "]"):
+		return "", "", fmt.Errorf("nests or repeats its brackets: an instance suffix is one name[instance], at the end of the name")
+	}
+	if err := boundedText(instance); err != nil {
+		return "", "", fmt.Errorf("names an instance that %w: an instance is a name a read shows and a rule matches", err)
+	}
+	if _, ok := transport.ByName(instance); ok {
+		return "", "", fmt.Errorf("names the transport %q as its instance: an endpoint is a value's observer, its source, never one of its instances", instance)
+	}
+	return bare, instance, nil
 }
 
 // attributeName is the shape of an attribute's name: a JSON key an operator
@@ -1332,8 +1495,8 @@ func checkPollShape(tr string, p Poll) error {
 	}
 	switch tr {
 	case "snmp":
-		if len(p.Request.Get) == 0 {
-			return fmt.Errorf("driver: snmp poll %q needs a get request (the scalar OIDs to read)", p.Name)
+		if len(p.Request.Get) == 0 && p.Request.Walk == nil {
+			return fmt.Errorf("driver: snmp poll %q needs a get request (the scalar OIDs to read) or a walk (a table's columns)", p.Name)
 		}
 		for _, em := range p.Emits {
 			if (em.Log != nil || em.Extract.empty()) && em.Message == nil {
@@ -1344,6 +1507,9 @@ func checkPollShape(tr string, p Poll) error {
 			if l.ex.OID == "" {
 				return fmt.Errorf("driver: snmp poll %q emit %q must locate by oid", p.Name, l.emit)
 			}
+		}
+		if err := validateWalk(p); err != nil {
+			return err
 		}
 	case "http", "https":
 		// The request is checked whole by validateHTTPRequest; here each

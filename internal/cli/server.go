@@ -357,6 +357,11 @@ func auditWriterRuling(ctx context.Context, log *slog.Logger, gw *storage.PG) {
 	} else if n > 0 {
 		log.Info("re-judged the event rule series a retirement touched", "series", n)
 	}
+	if n, err := gw.HealRekeyedHealth(ctx); err != nil {
+		log.Warn("re-keyed health heal failed", "error", err.Error())
+	} else if n > 0 {
+		log.Info("recomputed the health of the components a re-key closed an alarm on", "components", n)
+	}
 	vs, err := gw.WriterRulingViolations(ctx)
 	if err != nil {
 		log.Warn("writer ruling audit failed", "error", err.Error())

@@ -312,6 +312,9 @@ type Component struct {
 	goCommands []surface.Commander
 	goRoutes   []surface.Route
 	goOIDs     []surface.OID
+	// goSubtrees are read when each SNMP request arrives (#2853): a table's
+	// rows, which come and go with the state.
+	goSubtrees []surface.Subtree
 
 	// behaviorMu guards the behaviors slice, the overrides slice, and
 	// every entry's stop/done channels. Separate from mu (which guards

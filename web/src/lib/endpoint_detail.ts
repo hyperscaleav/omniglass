@@ -1,5 +1,5 @@
 import type { Endpoint } from "./endpoints";
-import type { DriverSpec } from "./drivers";
+import { emitKey, type DriverSpec } from "./drivers";
 import type { EffectiveMetric } from "./component_metrics";
 import type { EffectiveProperty } from "./component_properties";
 
@@ -91,20 +91,43 @@ export type PollRow = {
 // last delivery. There is no per-poll run record on the server; a run now
 // (PollTest) shows the exact read.
 export function pollRows(spec: DriverSpec | undefined, endpoint: string, metrics: EffectiveMetric[], properties: EffectiveProperty[], lastSeen: string | null): PollRow[] {
-  const mine = (m: EffectiveMetric) => m.instance === endpoint || !!m.instances?.some((i) => i.instance === endpoint);
+  // A driver's value is the component's own, at the empty instance, its
+  // endpoint the source that observed it; a probe key's instance is its
+  // endpoint (ADR-2877). Either names this endpoint's reading. Two endpoints
+  // reading one key are two observers of one instance: the read shows the
+  // newest, and its observers list holds each one's latest, so this
+  // endpoint's line is looked for there before the per-instance list.
+  const ours = (i: { instance: string; source?: string }) => i.instance === endpoint || i.source === endpoint;
+  const lineFor = (m: EffectiveMetric) => m.observers?.find(ours) ?? m.instances?.find(ours);
+  const mine = (m: EffectiveMetric) => ours(m) || !!lineFor(m);
   const valueFor = (m: EffectiveMetric): unknown => {
-    const inst = m.instances?.find((i) => i.instance === endpoint);
-    return inst ? inst.value : m.instance === endpoint ? (m.sample_value ?? m.value) : undefined;
+    const line = lineFor(m);
+    return line ? line.value : ours(m) ? (m.sample_value ?? m.value) : undefined;
   };
-  const tsFor = (m: EffectiveMetric): string | undefined => m.instances?.find((i) => i.instance === endpoint)?.ts;
+  const tsFor = (m: EffectiveMetric): string | undefined => lineFor(m)?.ts;
   const dur = metrics.find((m) => m.metric_type_name === "poll-duration" && mine(m));
   const durValue = dur ? valueFor(dur) : undefined;
   return (spec?.polls ?? []).map((p) => {
     const reads: PollRow["reads"] = [];
     let newest: string | undefined;
     for (const e of p.emits) {
+      // A nameless emit (a log line) lands under no key: nothing to read back.
+      if (!e.name) continue;
       // An emit lands as a metric sample or, for a declared property, as the
       // property's observed value (reconciliation.is, by the instance that saw it).
+      // An emit authored `name[instance]` (#1252) lands at that instance of its
+      // bare key, this endpoint its source.
+      const { key, instance } = emitKey(e.name);
+      if (instance) {
+        const m = metrics.find((x) => x.metric_type_name === key);
+        const at = (i: { instance: string; source?: string }) => i.instance === instance && i.source === endpoint;
+        const hit = m?.observers?.find(at) ?? m?.instances?.find(at) ?? (m && at(m) ? { value: m.sample_value ?? m.value, ts: undefined } : undefined);
+        if (m && hit && hit.value !== undefined && hit.value !== null) {
+          reads.push({ name: e.name, value: hit.value, ...(m.unit ? { unit: m.unit } : {}) });
+          if (hit.ts && (!newest || hit.ts > newest)) newest = hit.ts;
+        }
+        continue;
+      }
       const m = metrics.find((x) => x.metric_type_name === e.name && mine(x));
       const v = m ? valueFor(m) : undefined;
       if (m && v !== undefined && v !== null) {
@@ -113,8 +136,11 @@ export function pollRows(spec: DriverSpec | undefined, endpoint: string, metrics
         if (ts && (!newest || ts > newest)) newest = ts;
         continue;
       }
-      const prop = properties.find((x) => x.property_type_name === e.name && x.reconciliation?.is_instance === endpoint);
-      const observed = prop?.reconciliation?.is;
+      const prop = properties.find(
+        (x) => x.property_type_name === e.name && !!x.reconciliation && (!!x.reconciliation.observers?.some(ours) || ours({ instance: x.reconciliation.is_instance, source: x.reconciliation.is_source })),
+      );
+      const line = prop?.reconciliation?.observers?.find(ours);
+      const observed = line ? line.value : prop?.reconciliation?.is;
       if (observed !== undefined && observed !== null) reads.push({ name: e.name, value: observed });
     }
     const lastRun = newest ?? (reads.length ? (tsFor(dur ?? ({} as EffectiveMetric)) ?? lastSeen) : lastSeen);

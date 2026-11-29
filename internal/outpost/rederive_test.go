@@ -112,7 +112,7 @@ func TestDriverFixReachesTheNextPoll(t *testing.T) {
 		}
 	}
 	latest := func() string {
-		v, err := gw.LatestProperty(ctx, comp, "video-input", ep.Name)
+		v, err := gw.LatestProperty(ctx, comp, "video-input", observedAt("video-input", ep.Name))
 		if err != nil || v == nil {
 			return ""
 		}

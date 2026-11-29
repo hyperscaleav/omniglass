@@ -102,12 +102,14 @@ Write each test before the code it needs; watch it fail for the right reason.
 - **SNMP** is `Spec.Surface` returning `spec.Surface{OIDs: ...}` from `snmp.System`, `snmp.Identity` and
   typed scalars (`surface.Text(oid, get).At(path)`, `surface.Integer`). The OID set is built **once**, when
   the component is built: identity tokens in its state are expanded first, so a sparse table (LLDP rows,
-  FDB rows) is built from the resolved start state, and OIDs cannot appear or disappear at runtime.
+  FDB rows) is built from the resolved start state, and a scalar cannot appear or disappear at runtime.
   `spectest.NewFake` does not expand identity tokens, so a family must treat an unresolved
   `{room-component:...}` as absent. `Conform` requires `Get() != nil` and a non-empty `Path` per OID.
-- **A table-shaped surface** (no shipped family has one yet) follows the ifTable row pattern: the column
-  OID plus the row's index as its suffix (`<column>.<index>`), one OID per column per row, each reading
-  its own state path, so a row is one loop over the index.
+- **A table-shaped surface** is an `snmp.Table` in `Surface.Subtrees` (#2853): the ifTable row pattern,
+  each column OID plus the row's index as its suffix (`<column>.<index>`), its `Rows` a function over the
+  family's state read as each request arrives, so rows come and go with the state and a walk (GETNEXT or
+  GETBULK) sees the rows of its moment. `Conform` holds each subtree's rows at the fake's state to the
+  scalars' rules.
 - **A line protocol** is `spec.Command` (each names its `Face`) or a `surface.Commander` in
   `Surface.Commanders` with `ListedOn` naming the interface that lists it; the commander also implements
   `surface.Described` so each line carries a summary. `sim/surface/nvp` is the shared NVP surface.

@@ -24,9 +24,12 @@ refs: [456, 430, 1020]
      `source` as `<conduit component>/<endpoint>`, since the conduit's endpoint is no endpoint of
      that owner and would read as a retired observer
      ([ADR-1282](#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)).
-     **Amended (#2877, design, not built):** an observed value's observer moves out of `instance`
+     **Amended (#2877):** an observed value's observer moves out of `instance`
      into `source` on every lane, the instance naming the row (a port, an outlet) and a plain driver
-     value landing at the empty instance by a one-time backfill
+     value landing at the empty instance by a one-time backfill. Built (#2884): the property lane
+     keys an observed series on `source`, and the push lane's check moved from the instance to the
+     batch's source (a source naming a transport must name an endpoint of the owner); the move of
+     plain values and the backfill are design under #2885
      ([ADR-2877](#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)). *Declared*: the operator. Every
      shipped route (a component's, a system's and a location's properties) declares owner-level,
      the empty instance, and a per-instance declaration waits for a surface that addresses
@@ -50,7 +53,7 @@ refs: [456, 430, 1020]
      that still exists but whose driver's current spec no longer emits the key (#1217), and a native
      probe key stays live on its own endpoint. When driver-named instances land (#430), the liveness rule must cover them too, since
      an instance naming no transport would then no longer mean a series no lane writes.
-     **Amended (#2877, design, not built):** an observed series is live when its `source` names an
+     **Amended (#2877; built in #2884 but for table rows):** an observed series is live when its `source` names an
      endpoint the owner still has whose driver still emits the key (a conduit-fanned value, whose
      `source` is the conduit's endpoint, is live while that endpoint exists, its driver still emits
      the key, and the conduit's binding for the owner exists), and a table row's instance when

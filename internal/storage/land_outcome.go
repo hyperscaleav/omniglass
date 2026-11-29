@@ -90,6 +90,7 @@ func (b IngestBatch) outcome(groups, live []landGroup, refused []GroupRefusal, c
 	props := 0
 	for _, g := range live {
 		props += tallyGroup(&t, g.IngestGroup, delivery.Stored)
+		t.Merge(g.capRefused)
 	}
 	t.Add(delivery.Property, delivery.Stored, props-coalesced)
 	t.Add(delivery.Property, delivery.Coalesced, coalesced)

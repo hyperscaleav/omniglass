@@ -257,6 +257,9 @@ type Surface struct {
 	Routes []surface.Route
 	// OIDs are SNMP scalars served beside the interface's OID map.
 	OIDs []surface.OID
+	// Subtrees are SNMP subtrees read as each request arrives (#2853): a
+	// table whose rows come and go with the state (snmp.Table).
+	Subtrees []surface.Subtree
 	// Subjects are the subscription subjects of a persistent interface, by
 	// the interface's name: each face declares its own set.
 	Subjects map[string][]surface.Subject

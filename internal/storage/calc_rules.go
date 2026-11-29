@@ -602,7 +602,8 @@ func writeCalcInputs(ctx context.Context, tx pgx.Tx, r CalcRule) error {
 // refused before it, by name (prepareCalcRule); this reads the one remaining
 // declaration, never sample history (one hand-posted or simulated sample would
 // otherwise block a key forever): a stored driver whose spec declares the key
-// among a poll's or a listener's emits.
+// among a poll's or a listener's emits, bare or at an instance (`key[intake]`,
+// #1252).
 //
 // A key a command type targets is refused the same way: a command writes its
 // intended value and its reply. The reverse order is held too (ADR-0161): a
@@ -614,7 +615,7 @@ func collectedBy(ctx context.Context, q querier, key string) error {
 	err := q.QueryRow(ctx, `select d.name from driver d
 		cross join lateral jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
 		cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
-		where e->>'name' = $1 order by d.name limit 1`, key).Scan(&driver)
+		where e->>'name' = $1 or left(e->>'name', length($1) + 1) = $1 || '[' order by d.name limit 1`, key).Scan(&driver)
 	switch {
 	case err == nil:
 		return invalidCalc("output_key", "%q is collected: the driver %s emits it, and a calc rule may not write a key a collection writes", key, driver)

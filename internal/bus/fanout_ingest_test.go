@@ -404,6 +404,56 @@ func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
 	}
 }
 
+// TestARulesFannedAlarmClearsAcrossAConduitRename (#2885): a rule reduces
+// across an instance's observers, and a fanned row's observer is its
+// conduit and endpoint, never the conduit's name when it was written. So
+// after a rename the conduit's clearing value is the same observer as its
+// firing one, not a second observer whose frozen reading holds the alarm
+// open.
+func TestARulesFannedAlarmClearsAcrossAConduitRename(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	all := scope.Set{All: true}
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-r"}, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-r",
+		storage.IdentityBindingOwner{Kind: "component", Name: "bar-r"}, f.scopes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{Name: "in-a-call-r", SampleKey: "call-state",
+		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	callState := func(state string) *ogv1.TelemetryBatch {
+		return &ogv1.TelemetryBatch{Properties: []*ogv1.PropertySample{{Name: "call-state", ValueJson: `"` + state + `"`, Identity: room("zr-r")}}}
+	}
+	open := func() int {
+		got, err := f.gw.ListAlarms(f.ctx, "bar-r", storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got)
+	}
+	subject, ev := f.webhookLane(callState("active"))
+	f.deliver(t, subject, ev, "")
+	if n := open(); n != 1 {
+		t.Fatalf("the fanned call active: %d alarms on the owner, want 1", n)
+	}
+	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all); err != nil {
+		t.Fatalf("rename the conduit: %v", err)
+	}
+	subject, ev = f.webhookLane(callState("idle"))
+	f.deliver(t, subject, ev, "")
+	if n := open(); n != 0 {
+		var dump string
+		_ = f.conn.QueryRow(f.ctx, `select string_agg(p.instance || '|' || p.source || '|' || coalesce(p.source_conduit_id::text,'-') || '|' || (p.value #>> '{}'), ' ; ') from property p join component c on c.id = p.component_id where c.name = 'bar-r'`).Scan(&dump)
+		t.Fatalf("the renamed conduit's call idle: %d alarms on the owner, want the alarm cleared; rows %s", n, dump)
+	}
+}
+
 // TestAFannedSampleNamesItsConduitAcrossARename: a fanned sample records its
 // conduit by uuid, so renaming the conduit never orphans the history that
 // says where a value came from: the sample still resolves to it and reads
@@ -478,4 +528,106 @@ func TestATickResolvesEveryConduitInOneRead(t *testing.T) {
 	if got := f.landed(t); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("landed:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+}
+
+// TestAFannedValueIsLiveWhileItsConduitStillReportsIt holds ADR-2877 point 6
+// for a conduit-fanned value: its source names the conduit's endpoint, not
+// one of the owner's, so it is live while that endpoint exists and the
+// conduit's binding for the owner exists. Removing the binding ends it, as
+// deleting the conduit's endpoint does: the value is frozen (nothing
+// refreshes it) and the owner-level read leaves it out, while its rows stay
+// on their series.
+func TestAFannedValueIsLiveWhileItsConduitStillReportsIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	callState := func(f *fanIngest) string {
+		t.Helper()
+		effs, err := f.gw.EffectiveProperties(f.ctx, "system", "room-a", scope.Set{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range effs {
+			if e.PropertyTypeName == "call-state" && e.Reconciliation != nil {
+				return string(e.Reconciliation.Is)
+			}
+		}
+		return ""
+	}
+	f := newFanIngest(t)
+	subject, ev := f.outpostLane(rooms("zr-a"))
+	f.deliver(t, subject, ev, "")
+	if got := callState(f); got != `"active"` {
+		t.Fatalf("a bound room: call-state is %q, want active", got)
+	}
+	if err := f.gw.DeleteIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-a", f.scopes()); err != nil {
+		t.Fatalf("unbind zr-a: %v", err)
+	}
+	if got := callState(f); got != "" {
+		t.Fatalf("the binding removed: call-state is %q, want no live value", got)
+	}
+	if n := f.count(t, `select count(*) from property p join system s on s.id = p.system_id where s.name = 'room-a' and p.provenance = 'observed'`); n != 1 {
+		t.Fatalf("the binding removed: room-a holds %d property rows, want its one row kept", n)
+	}
+
+	// Bound again it is live again; its conduit's endpoint deleted ends it.
+	f.bind(t, "zr-a", "room-a")
+	if got := callState(f); got != `"active"` {
+		t.Fatalf("rebound: call-state is %q, want active", got)
+	}
+	if _, err := f.conn.Exec(f.ctx, `delete from endpoint where name = 'http'`); err != nil {
+		t.Fatalf("delete the conduit's endpoint: %v", err)
+	}
+	if got := callState(f); got != "" {
+		t.Fatalf("the conduit's endpoint deleted: call-state is %q, want no live value", got)
+	}
+}
+
+// TestARenamedConduitIsStillOneObserver: a fanned value's source carries the
+// conduit's name as it was when written, so the observer it names is the
+// conduit by id and its endpoint, never the name. Across a rename, an
+// unchanged value is no transition of the conduit's series, and a changed
+// one replaces the old reading rather than standing beside it as a second
+// live observer whose frozen value holds the owner in drift.
+func TestARenamedConduitIsStillOneObserver(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	all := scope.Set{All: true}
+	callState := func(state string) *ogv1.TelemetryBatch {
+		return &ogv1.TelemetryBatch{Properties: []*ogv1.PropertySample{{Name: "call-state", ValueJson: `"` + state + `"`, Identity: room("zr-a")}}}
+	}
+	rows := func() int {
+		return f.count(t, `select count(*) from property p join system s on s.id = p.system_id
+			where s.name = 'room-a' and p.provenance = 'observed'`)
+	}
+	subject, ev := f.outpostLane(callState("active"))
+	f.deliver(t, subject, ev, "")
+	if _, err := f.gw.SetProperty(f.ctx, "", "system", "room-a", "call-state", "", []byte(`"idle"`), all, all); err != nil {
+		t.Fatalf("declare call-state: %v", err)
+	}
+	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all); err != nil {
+		t.Fatalf("rename the conduit: %v", err)
+	}
+	subject, ev = f.outpostLane(callState("active"))
+	f.deliver(t, subject, ev, "")
+	if n := rows(); n != 1 {
+		t.Fatalf("an unchanged value after the rename: room-a holds %d observed rows, want 1", n)
+	}
+	subject, ev = f.outpostLane(callState("idle"))
+	f.deliver(t, subject, ev, "")
+	effs, err := f.gw.EffectiveProperties(f.ctx, "system", "room-a", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range effs {
+		if e.PropertyTypeName == "call-state" {
+			if r := e.Reconciliation; r == nil || string(r.Is) != `"idle"` || r.Drift {
+				t.Fatalf("the renamed conduit agreeing with want: want is=idle and no drift, got %+v", r)
+			}
+			return
+		}
+	}
+	t.Fatal("call-state is not among room-a's properties")
 }

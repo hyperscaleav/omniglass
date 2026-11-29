@@ -32,17 +32,45 @@ type effectiveMetricBody struct {
 	Value          json.RawMessage      `json:"value,omitempty" doc:"The effective value: the latest sample, or the contract default until one arrives"`
 	SourceRule     string               `json:"source_rule,omitempty" required:"false" doc:"The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample"`
 	SourceRuleID   string               `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
-	Instance       string               `json:"instance" doc:"The instance the shown sample came from (ADR-0456): for an observed sample the endpoint that collected it, empty for the owner-level series (a calculated sample, or a push naming no endpoint) and when nothing is sampled"`
-	InstanceCount  int                  `json:"instance_count" doc:"How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading is not counted); the shown sample is the newest of them. 0 when nothing is sampled"`
-	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each live instance's latest sample, newest first; present only when instance_count is above 1, so a single-instance metric carries none"`
+	Instance       string               `json:"instance" doc:"The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled"`
+	Source         string               `json:"source" doc:"Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"`
+	InstanceCount  int                  `json:"instance_count" doc:"How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled"`
+	MissingCount   int                  `json:"missing_count" doc:"How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample"`
+	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"`
+	Observers      []observerBody       `json:"observers,omitempty" required:"false" doc:"Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer"`
+}
+
+// observerBody is one live observer's latest reading of one instance of a
+// key, a line of a read's observers list.
+type observerBody struct {
+	Instance string          `json:"instance" doc:"The instance observed: which value of the key it is, empty for the owner's own value"`
+	Source   string          `json:"source" doc:"The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value"`
+	Value    json.RawMessage `json:"value" doc:"That observer's latest reading of the instance"`
+	TS       time.Time       `json:"ts" doc:"When that reading was taken"`
+	Endpoint bool            `json:"endpoint" doc:"True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value"`
+}
+
+func toObserverBodies(in []storage.ObserverSample) []observerBody {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]observerBody, len(in))
+	for i, o := range in {
+		out[i] = observerBody{Instance: o.Instance, Source: o.Source, Value: o.Value, TS: o.TS, Endpoint: o.Endpoint}
+	}
+	return out
 }
 
 // metricInstanceBody is one live instance's latest sample of a metric.
 type metricInstanceBody struct {
-	Instance string          `json:"instance" doc:"The instance: the endpoint that collected the sample, or empty for the owner-level series"`
-	Value    json.RawMessage `json:"value" doc:"That instance's latest sample"`
-	TS       time.Time       `json:"ts" doc:"When that sample was taken"`
-	Endpoint bool            `json:"endpoint" doc:"True when the instance names an endpoint the owner has; false for the owner-level series and an instance a push named"`
+	Instance       string          `json:"instance" doc:"The instance: which value of the metric it is, empty for the owner's own value"`
+	Source         string          `json:"source" doc:"Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint>"`
+	Value          json.RawMessage `json:"value" doc:"That instance's latest sample"`
+	TS             time.Time       `json:"ts" doc:"When that sample was taken"`
+	Endpoint       bool            `json:"endpoint" doc:"True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key"`
+	Presence       string          `json:"presence" enum:"live,missing,ended" doc:"live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read"`
+	LastObservedAt *time.Time      `json:"last_observed_at,omitempty" required:"false" doc:"When a complete read of its table last saw the row; absent for a value that is no table's row"`
+	MissingSince   *time.Time      `json:"missing_since,omitempty" required:"false" doc:"When the first complete read of its table without the row arrived; absent while it is live and for a value that is no table's row"`
 }
 
 func toEffectiveMetricBody(e *storage.EffectiveMetric) effectiveMetricBody {
@@ -61,8 +89,11 @@ func toEffectiveMetricBody(e *storage.EffectiveMetric) effectiveMetricBody {
 		SourceRule:     e.SourceRule,
 		SourceRuleID:   e.SourceRuleID,
 		Instance:       e.Instance,
+		Source:         e.Source,
 		InstanceCount:  e.InstanceCount,
+		MissingCount:   e.MissingCount,
 		Instances:      toMetricInstanceBodies(e.Instances),
+		Observers:      toObserverBodies(e.Observers),
 	}
 }
 
@@ -72,7 +103,8 @@ func toMetricInstanceBodies(in []storage.MetricInstanceSample) []metricInstanceB
 	}
 	out := make([]metricInstanceBody, len(in))
 	for i, s := range in {
-		out[i] = metricInstanceBody{Instance: s.Instance, Value: s.Value, TS: s.TS, Endpoint: s.Endpoint}
+		out[i] = metricInstanceBody{Instance: s.Instance, Source: s.Source, Value: s.Value, TS: s.TS, Endpoint: s.Endpoint,
+			Presence: s.Presence, LastObservedAt: s.LastObservedAt, MissingSince: s.MissingSince}
 	}
 	return out
 }

@@ -1298,25 +1298,26 @@ func seedReachSamples(ctx context.Context, gw storage.Gateway, iface string, fla
 	states := []storage.PropertySampleWrite{}
 	if flapped {
 		states = append(states,
-			storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "endpoint-reachable", Instance: iface, Value: "up", Source: "reachability", TS: now.Add(-2 * time.Hour)},
-			storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "endpoint-reachable", Instance: iface, Value: "down", Source: "reachability", TS: now.Add(-6 * time.Minute)},
+			storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "endpoint-reachable", Instance: iface, Value: "up", Source: iface, TS: now.Add(-2 * time.Hour)},
+			storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "endpoint-reachable", Instance: iface, Value: "down", Source: iface, TS: now.Add(-6 * time.Minute)},
 		)
 	}
 	states = append(states,
-		storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "endpoint-reachable", Instance: iface, Value: "up", Source: "reachability", TS: recovered},
+		storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "endpoint-reachable", Instance: iface, Value: "up", Source: iface, TS: recovered},
 		// The probe results beside the verdict: states, not numbers (#1592).
-		storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "icmp-reachable", Instance: iface, Value: "up", Source: "icmp", TS: recovered},
-		storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "tcp-open", Instance: iface, Value: "open", Source: "tcp", TS: recovered},
+		storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "icmp-reachable", Instance: iface, Value: "up", Source: iface, TS: recovered},
+		storage.PropertySampleWrite{OwnerKind: "component", OwnerID: reachComponent, Key: "tcp-open", Instance: iface, Value: "open", Source: iface, TS: recovered},
 	)
 	// Native probe keys: written as the outpost that holds the endpoint would,
-	// under that endpoint alone (ADR-0161).
+	// under that endpoint alone (ADR-0161), naming it as their observer in
+	// source (ADR-2877), which liveness reads.
 	outpost := storage.OutpostWriter(reachComponent, iface)
 	if err := gw.InsertPropertySamples(ctx, outpost, states); err != nil {
 		return fmt.Errorf("devseed: insert %s property samples: %w", iface, err)
 	}
 	if err := gw.InsertMetricSamples(ctx, outpost, []storage.MetricSampleWrite{
-		{OwnerKind: "component", OwnerID: reachComponent, Key: "icmp-rtt-avg", Instance: iface, Value: rttMs, Source: "icmp", TS: recovered},
-		{OwnerKind: "component", OwnerID: reachComponent, Key: "tcp-connect-time", Instance: iface, Value: connMs, Source: "tcp", TS: recovered},
+		{OwnerKind: "component", OwnerID: reachComponent, Key: "icmp-rtt-avg", Instance: iface, Value: rttMs, Source: iface, TS: recovered},
+		{OwnerKind: "component", OwnerID: reachComponent, Key: "tcp-connect-time", Instance: iface, Value: connMs, Source: iface, TS: recovered},
 	}); err != nil {
 		return fmt.Errorf("devseed: insert %s metric samples: %w", iface, err)
 	}

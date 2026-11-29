@@ -108,7 +108,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	}()
 
 	latest := func(key string) string {
-		v, err := gw.LatestProperty(ctx, comp, key, ep.Name)
+		v, err := gw.LatestProperty(ctx, comp, key, observedAt(key, ep.Name))
 		if err != nil || v == nil {
 			return ""
 		}

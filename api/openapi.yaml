@@ -4498,14 +4498,14 @@ components:
           description: True when the owner's classifier declares the metric; false for a series landing directly on the owner
           type: boolean
         instance:
-          description: "The instance the shown sample came from (ADR-0456): for an observed sample the endpoint that collected it, empty for the owner-level series (a calculated sample, or a push naming no endpoint) and when nothing is sampled"
+          description: "The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled"
           type: string
         instance_count:
-          description: How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading is not counted); the shown sample is the newest of them. 0 when nothing is sampled
+          description: How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled
           format: int64
           type: integer
         instances:
-          description: Each live instance's latest sample, newest first; present only when instance_count is above 1, so a single-instance metric carries none
+          description: "Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"
           items:
             $ref: "#/components/schemas/MetricInstanceBody"
           type:
@@ -4523,11 +4523,25 @@ components:
         metric_type_name:
           description: The catalog metric name
           type: string
+        missing_count:
+          description: "How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample"
+          format: int64
+          type: integer
+        observers:
+          description: "Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer"
+          items:
+            $ref: "#/components/schemas/ObserverBody"
+          type:
+            - array
+            - "null"
         required:
           description: Whether the contract requires the metric; always false off-contract
           type: boolean
         sample_value:
           description: The series' latest sample; omitted when none has arrived
+        source:
+          description: "Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"
+          type: string
         source_rule:
           description: The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample
           type: string
@@ -4547,7 +4561,9 @@ components:
         - is_sampled
         - from_contract
         - instance
+        - source
         - instance_count
+        - missing_count
       type: object
     EffectivePropertyBody:
       additionalProperties: false
@@ -4736,6 +4752,50 @@ components:
             - "null"
       required:
         - variables
+      type: object
+    EndedInstanceBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/EndedInstanceBody.json
+          format: uri
+          readOnly: true
+          type: string
+        component:
+          description: The component's name, as the request addressed it
+          type: string
+        end_reason:
+          description: "Why it ended: operator for this end; for one already ended, its reason (expired, operator, table_gone)"
+          enum:
+            - expired
+            - operator
+            - table_gone
+          type: string
+        ended_at:
+          description: "When the instance ended: now, or, for one already ended, when it did"
+          format: date-time
+          type: string
+        instance:
+          description: The instance ended
+          type: string
+        last_observed_at:
+          description: When a complete read of its table last saw it
+          format: date-time
+          type: string
+        presence:
+          description: "The instance's presence now: ended"
+          enum:
+            - ended
+          type: string
+      required:
+        - component
+        - instance
+        - presence
+        - ended_at
+        - end_reason
+        - last_observed_at
       type: object
     EndpointBody:
       additionalProperties: false
@@ -8015,10 +8075,28 @@ components:
       additionalProperties: false
       properties:
         endpoint:
-          description: True when the instance names an endpoint the owner has; false for the owner-level series and an instance a push named
+          description: True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key
           type: boolean
         instance:
-          description: "The instance: the endpoint that collected the sample, or empty for the owner-level series"
+          description: "The instance: which value of the metric it is, empty for the owner's own value"
+          type: string
+        last_observed_at:
+          description: When a complete read of its table last saw the row; absent for a value that is no table's row
+          format: date-time
+          type: string
+        missing_since:
+          description: When the first complete read of its table without the row arrived; absent while it is live and for a value that is no table's row
+          format: date-time
+          type: string
+        presence:
+          description: live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
+          enum:
+            - live
+            - missing
+            - ended
+          type: string
+        source:
+          description: "Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint>"
           type: string
         ts:
           description: When that sample was taken
@@ -8028,9 +8106,11 @@ components:
           description: That instance's latest sample
       required:
         - instance
+        - source
         - value
         - ts
         - endpoint
+        - presence
       type: object
     MetricSampleBody:
       additionalProperties: false
@@ -8557,6 +8637,31 @@ components:
         - client_name
         - redirect_uris
         - roles
+      type: object
+    ObserverBody:
+      additionalProperties: false
+      properties:
+        endpoint:
+          description: True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value
+          type: boolean
+        instance:
+          description: "The instance observed: which value of the key it is, empty for the owner's own value"
+          type: string
+        source:
+          description: "The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value"
+          type: string
+        ts:
+          description: When that reading was taken
+          format: date-time
+          type: string
+        value:
+          description: That observer's latest reading of the instance
+      required:
+        - instance
+        - source
+        - value
+        - ts
+        - endpoint
       type: object
     OptOutOutputBody:
       additionalProperties: false
@@ -10188,7 +10293,7 @@ components:
       additionalProperties: false
       properties:
         instance:
-          description: The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422
+          description: Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422
           type: string
         message:
           description: The occurrence's human-readable line
@@ -10248,7 +10353,7 @@ components:
             - array
             - "null"
         source:
-          description: Who observed this batch (recorded as the provenance source on every row)
+          description: "Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422"
           type: string
         ts:
           description: Batch timestamp; a per-item timestamp overrides it
@@ -10287,7 +10392,7 @@ components:
       additionalProperties: false
       properties:
         instance:
-          description: The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422
+          description: Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422
           type: string
         name:
           description: A registered metric_type name
@@ -10331,7 +10436,7 @@ components:
       additionalProperties: false
       properties:
         instance:
-          description: The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422
+          description: Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422
           type: string
         name:
           description: A registered property_type name
@@ -10690,8 +10795,18 @@ components:
         is:
           description: "The observed value, resolved across every live instance of the property (a deleted endpoint's frozen reading left out): an instance that disagrees with want if any does (the newest such), else the newest observed; null when nothing observes it"
         is_instance:
-          description: "The instance the observed value came from: the endpoint that observed it or the instance its sender named, empty for the owner-level series (and when is is null)"
+          description: "The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null)"
           type: string
+        is_source:
+          description: "Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named"
+          type: string
+        observers:
+          description: "Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer"
+          items:
+            $ref: "#/components/schemas/ObserverBody"
+          type:
+            - array
+            - "null"
         told:
           description: The newest intended value a command set, on any instance; null until commanded
         want:
@@ -10701,6 +10816,7 @@ components:
         - told
         - is
         - is_instance
+        - is_source
         - drift
       type: object
     RenameCalcRuleInputBody:
@@ -19051,6 +19167,44 @@ paths:
           description: Error
       summary: Break or repair a simulated component
       x-omniglass-permission: simulation:update
+  /components/{name}/instances/{instance}:end:
+    post:
+      description: "Ends an instance a table of the component's endpoints reads (a port, an outlet) now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. Every row of the instance, whichever endpoint's table reads it, ends with the reason operator, and the end is audited on the component. A later complete read that sees the row makes it live again, its series the one it had. Ending an instance already ended changes nothing and returns it as it is; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split."
+      operationId: end-component-instance
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            examples:
+              - core-switch
+            type: string
+        - description: The instance to end, as a row of a table the component's endpoints read names it (a port, an outlet); percent-encode a slash
+          in: path
+          name: instance
+          required: true
+          schema:
+            description: The instance to end, as a row of a table the component's endpoints read names it (a port, an outlet); percent-encode a slash
+            examples:
+              - ge-0/0/2
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EndedInstanceBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: End an instance of a component early
+      x-omniglass-permission: component:update
   /components/{name}/logs:
     get:
       description: Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
@@ -19240,7 +19394,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/properties:
     get:
-      description: "Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
+      description: "Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
       operationId: list-component-properties
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -25300,7 +25454,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/properties:
     get:
-      description: "Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: list-system-properties
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -26254,7 +26408,7 @@ paths:
       x-omniglass-permission: task:read
   /telemetry:push:
     post:
-      description: "Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. An observation's instance is the endpoint it came through: one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, and a system has none, so a system's observations name no instance. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403."
+      description: "Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403."
       operationId: push-telemetry
       requestBody:
         content:

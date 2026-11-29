@@ -612,9 +612,12 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 	if err != nil {
 		return nil, fmt.Errorf("storage: command type %s: %w", commandType, err)
 	}
-	series := instance
+	// An un-instanced command's reply is the endpoint's observation of the
+	// component's own value: the empty instance, the endpoint its source
+	// (ADR-2877, #2885), the series commandSeriesSQL names `@<endpoint>`.
+	series, at, observer := instance, instance, transport
 	if series == "" {
-		series = epName
+		series, observer = "@"+epName, epName
 	}
 	// The reply is an observation of a property target, recorded where the
 	// driver's polls of it land: held to the property's validation like any
@@ -644,7 +647,7 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 			if err != nil {
 				return nil, err
 			}
-			if err := writeReplyObservation(ctx, tx, ownerKind, arc, ct.TargetPropertyType, series, verdict.Value, transport, now); err != nil {
+			if err := writeReplyObservation(ctx, tx, ownerKind, arc, ct.TargetPropertyType, at, verdict.Value, observer, now); err != nil {
 				return nil, fmt.Errorf("storage: record command %d reply as an observation: %w", commandID, err)
 			}
 		}

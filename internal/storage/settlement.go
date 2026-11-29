@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -149,15 +150,17 @@ func (p *PG) settleCheck(ctx context.Context, q txQuerier, ct *CommandType, owne
 
 // commandSeriesSQL is the series a command (aliased c) is judged on
 // (ADR-0456): its own instance when it names one; else the endpoint that
-// carries it, where that driver's observations of the target land: the one
+// carries it, as `@<endpoint>` (observerSeries), where that driver's
+// observations of the target land, at the empty instance with the endpoint
+// as their source (ADR-2877, #2885): the one
 // it was dispatched over (#900), or, before an outpost takes it, the one queued
 // to carry it (the endpoint commandRideSQL and PendingOutpostCommands pick: the
 // first by name whose driver binds the type); else the empty string, an
 // owner-level intent no endpoint can carry, judged on every observed instance
 // of its target (agreeingValue).
 const commandSeriesSQL = `coalesce(nullif(c.instance, ''),
-	(select e.name from endpoint e where e.id = c.dispatched_endpoint_id),
-	(select e.name from endpoint e join driver dr on dr.id = e.driver_id
+	(select '@' || e.name from endpoint e where e.id = c.dispatched_endpoint_id),
+	(select '@' || e.name from endpoint e join driver dr on dr.id = e.driver_id
 		where c.dispatched_endpoint_id is null and c.owner_kind = 'component' and e.component = c.component_id
 		  and jsonb_path_exists(dr.spec, '$.commands[*] ? (@.command_type == $ct)',
 			jsonb_build_object('ct', (select ct.name from command_type ct where ct.id = c.command_type_id)))
@@ -286,6 +289,17 @@ func (p *PG) judgedObservation(ctx context.Context, q querier, ct *CommandType, 
 	return agreeingValue(intended, reads.every), nil
 }
 
+// observerSeries splits a series commandSeriesSQL names into the instance
+// and the source it reads: `@<endpoint>` is the endpoint's own observation
+// of the component's value (the empty instance, that source); any other is
+// an instance, from any source.
+func observerSeries(series string) (instance, source string) {
+	if ep, ok := strings.CutPrefix(series, "@"); ok {
+		return "", ep
+	}
+	return series, ""
+}
+
 // intendedSeries is the series the command behind an owner's latest intended
 // row of a target on instance is judged on (commandSeriesSQL), so the
 // computed verdict reads the observation the recorded one did: empty for no
@@ -361,7 +375,7 @@ func (p *PG) settleOnObservation(ctx context.Context, q txQuerier, ownerKind, ar
 		// one, and never a command on another series.
 		sql := fmt.Sprintf(`select c.id, `+commandSeriesSQL+` from command c
 			where c.status = 'issued' and c.owner_kind = $1 and c.%s = $2 and c.command_type_id = $3
-			  and `+commandSeriesSQL+` in ($4::text, '')
+			  and (`+commandSeriesSQL+` in ($4::text, '') or ($4::text = '' and `+commandSeriesSQL+` like '@%%'))
 			order by c.id`, col)
 		pending, err := p.pendingCommands(ctx, q, sql, ownerKind, arc, ct.ID, instance)
 		if err != nil {
@@ -509,11 +523,12 @@ func (p *PG) commandIntendedValue(ctx context.Context, q querier, ct *CommandTyp
 // scope is passed through rather than threading one more scope parameter
 // down a chain that never needs to narrow twice.
 func (p *PG) latestTargetValue(ctx context.Context, q querier, ct *CommandType, ownerKind, ownerID, instance, provenance string) (*CurrentValue, error) {
+	instance, source := observerSeries(instance)
 	switch {
 	case ct.TargetMetricType != "":
-		return p.latestMetricValue(ctx, q, ownerKind, ownerID, ct.TargetMetricType, instance, provenance)
+		return p.latestMetricValue(ctx, q, ownerKind, ownerID, ct.TargetMetricType, instance, source, provenance)
 	case ct.TargetPropertyType != "":
-		return p.latestValue(ctx, q, ownerKind, ownerID, ct.TargetPropertyType, instance, provenance, scope.Set{All: true})
+		return p.latestValue(ctx, q, ownerKind, ownerID, ct.TargetPropertyType, instance, source, provenance, scope.Set{All: true})
 	default:
 		return nil, nil
 	}
@@ -523,7 +538,7 @@ func (p *PG) latestTargetValue(ctx context.Context, q querier, ct *CommandType, 
 // (type, owner, instance, provenance), the double rendered as canonical float
 // text so the settlement comparison is float equality. ownerID is resolved
 // once, folding an unknown owner to nil (see latestValue in current_values.go).
-func (p *PG) latestMetricValue(ctx context.Context, q querier, ownerKind, ownerID, key, instance, provenance string) (*CurrentValue, error) {
+func (p *PG) latestMetricValue(ctx context.Context, q querier, ownerKind, ownerID, key, instance, source, provenance string) (*CurrentValue, error) {
 	if _, err := ownerColumn(ownerKind); err != nil {
 		return nil, err
 	}
@@ -552,14 +567,14 @@ func (p *PG) latestMetricValue(ctx context.Context, q querier, ownerKind, ownerI
 	sql := `select n.value, n.ts, s.provenance from metric_series s
 		cross join lateral (` + newest + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
-		  and s.instance = $4 and s.provenance = $5
+		  and s.instance = $4 and s.provenance = $5 and ($6 = '' or s.source = $6)
 		order by ` + order + `
 		limit 1`
 	var (
 		cv CurrentValue
 		v  float64
 	)
-	err = q.QueryRow(ctx, sql, ownerKind, arc, key, instance, provenance).Scan(&v, &cv.TS, &cv.Provenance)
+	err = q.QueryRow(ctx, sql, ownerKind, arc, key, instance, provenance, source).Scan(&v, &cv.TS, &cv.Provenance)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

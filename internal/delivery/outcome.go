@@ -20,7 +20,8 @@ const (
 	// RefusedWriter is a key whose writer class refuses the writer.
 	RefusedWriter Outcome = "refused-writer"
 	// RefusedInstance is an outpost-probe sample at an instance the probe does
-	// not own.
+	// not own, or a table row's sample past the component's instance cap
+	// (#2887, ADR-2877 point 7).
 	RefusedInstance Outcome = "refused-instance"
 	// RefusedInvalid is a value or payload its type's validation refuses.
 	RefusedInvalid Outcome = "refused-invalid"

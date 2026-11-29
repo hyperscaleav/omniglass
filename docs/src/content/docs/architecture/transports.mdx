@@ -305,17 +305,24 @@ input references. Any response is an answer, `noSuchObject` included: the rung r
 not responsive and retryable, indistinguishable from a stopped agent. Only an agent that answers
 `authorizationError` refuses detectably: a terminal `auth` at the session rung, and since v2c has no
 request without the community, nothing more is sent under that fingerprint. Beneath that gate the rung
-reads up with the reason `held: auth since <ts>`, never a down it did not observe. Polls are scalar gets
-only: no walk, no tables, no v1.
+reads up with the reason `held: auth since <ts>`, never a down it did not observe.
 
-:::design[The held transports and protocol features still ahead, tracked in #1036, #1039, #1040, #1041, #1083, #1057 and #1252]
+A poll reads scalars by `get` and a table by **`walk`** (#2853): the columns of one table, each walked
+by GETBULK from its column OID to the end of its subtree, `max_repetitions` OIDs a request (25 by
+default, 100 at most). Each row is an instance, named by a declared name column (`ifName`) else by its
+OID index, and the walk is bounded by the end of the subtree, its row cap (`max_rows`, 10,000 by default,
+100,000 at most) and the poll's timeout across the whole walk. A refused community is the get's
+terminal `auth`, an agent's error status or an out-of-order answer is a fault naming the column, and a
+silent agent a timeout naming it. Every GETBULK counts on the outpost's request tally, and one endpoint's
+walks run one at a time ([collection](/architecture/collection/#an-snmp-poll-walks-a-table)). No v1:
+a v1 agent has no GETBULK, and v1 is its own issue.
+
+:::design[The held transports and protocol features still ahead, tracked in #1036, #1039, #1040, #1041, #1083 and #1057]
 - **mqtt** (#1036), **modbus/tcp** (#1039), **bacnet/ip** (#1040) and **knxnet/ip** (#1041) are each
   their own transport issue.
 - **snmp v3** with USM, whose report PDUs make an auth refusal detectable, is #1083.
 - A held session's answer is delimited by its declared reply shape today; a driver's declared
   **prompt** delimiting it (Q-SYS-style framing) is #1057.
-- An extract's trailing **`name[instance]`** suffix (`fan-speed[intake]`) filling the sample's
-  `instance` label is #1252 ([the instance dimension](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
 :::
 
 :::design[Probe timings as one observation, tracked in #1063]

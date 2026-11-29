@@ -75,6 +75,7 @@ type Server struct {
 	sims              *simhub.Registry   // the simulators beside this server's outposts
 	stopSweep         chan struct{}      // ends the settlement sweep
 	stopReconcile     context.CancelFunc // ends the rule reconcile loop
+	stopInstanceEnd   context.CancelFunc // ends the table row expiry sweep (#2887)
 	stopCalc          context.CancelFunc // ends the calc tick
 	stopNudge         context.CancelFunc // ends the worklist nudge forwarder (#1945)
 	stopPrune         context.CancelFunc // ends the receipt retention pass
@@ -250,6 +251,7 @@ func (s *Server) subscribe() error {
 	s.startPeerSweepAges()
 	s.startCommandHealth()
 	s.startRuleReconcile()
+	s.startInstanceEnd()
 	s.startCalcTick()
 	if err := s.startWorklistNudge(); err != nil {
 		return err
@@ -330,6 +332,9 @@ func (s *Server) Shutdown() {
 	// what it reads through.
 	if s.stopReconcile != nil {
 		s.stopReconcile()
+	}
+	if s.stopInstanceEnd != nil {
+		s.stopInstanceEnd()
 	}
 	if s.stopCalc != nil {
 		s.stopCalc()
@@ -680,6 +685,46 @@ func (s *Server) startRuleReconcile() {
 			done()
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("event rule reconcile failed", "facility", "rules", "error", err.Error())
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}
+
+// The table row expiry sweep (#2887, ADR-2877 point 4): how often the
+// server ends the missing table rows past their table's expiry and the rows
+// of tables no longer read, and the deadline on one pass. An expiry is days
+// by default, so a minute's lag is noise; the end is stamped at the
+// expiry's own instant whenever the pass runs.
+const (
+	tableInstanceSweepEvery   = time.Minute
+	tableInstanceSweepTimeout = 50 * time.Second
+)
+
+// startInstanceEnd runs the table row expiry sweep on a goroutine of its
+// own: once at start (a restart ends what came due while it was down) and
+// every tableInstanceSweepEvery after. A failed pass is logged and the next
+// retries it; a row ended a minute late costs nothing.
+func (s *Server) startInstanceEnd() {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.stopInstanceEnd = cancel
+	s.sweepDone.Add(1)
+	go func() {
+		defer s.sweepDone.Done()
+		t := time.NewTicker(tableInstanceSweepEvery)
+		defer t.Stop()
+		for {
+			pass, done := context.WithTimeout(ctx, tableInstanceSweepTimeout)
+			n, err := s.store.EndTableInstances(pass, time.Now())
+			done()
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("table row expiry sweep failed", "facility", "collection", "error", err.Error())
+			} else if n.Expired+n.TableGone > 0 {
+				slog.Info("table rows ended", "facility", "collection", "expired", n.Expired, "table_gone", n.TableGone)
 			}
 			select {
 			case <-ctx.Done():

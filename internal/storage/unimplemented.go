@@ -1207,6 +1207,12 @@ func (UnimplementedGateway) SweepEventRules(context.Context, time.Time) error { 
 func (UnimplementedGateway) ReconcileEventRules(context.Context, *RuleReconcileState) error {
 	return nil
 }
+func (UnimplementedGateway) EndTableInstances(context.Context, time.Time) (TableInstanceEnds, error) {
+	return TableInstanceEnds{}, nil
+}
+func (UnimplementedGateway) EndInstance(context.Context, string, string, string, scope.Set, scope.Set) (*EndedInstance, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) UpsertEventRule(context.Context, EventRuleSpec) error { return nil }
 func (UnimplementedGateway) ResolveSampleKey(context.Context, string) (SampleKeyRef, error) {
 	return SampleKeyRef{}, ErrSampleKeyNotFound
@@ -1430,6 +1436,9 @@ func (UnimplementedGateway) ReleaseAssistantRun(context.Context, string, string,
 }
 func (UnimplementedGateway) DeleteAssistantConversation(context.Context, string, string, string) error {
 	return ErrAssistantConversationNotFound
+}
+func (UnimplementedGateway) PruneEndedInstances(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
 }
 func (UnimplementedGateway) PruneAssistantConversations(context.Context, time.Time, int) (int64, error) {
 	return 0, nil

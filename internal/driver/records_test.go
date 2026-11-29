@@ -436,20 +436,27 @@ func TestRecordsAreCapped(t *testing.T) {
 	}
 }
 
-// Records without an identity would land every record's samples on one
-// conduit series, so a function reading records with a sample emit must
-// name an identity (#1386 review); one emitting only log lines need not.
+// Records without an identity read a table on the poll's own component
+// (#2886, ADR-2877 point 11), each record one row; a listener's records
+// without one would land every record's samples on one conduit series, so a
+// listener reading records with a sample emit must name an identity (#1386
+// review); one emitting only log lines need not.
 func TestRecordsWithoutIdentityRefused(t *testing.T) {
 	s := identifiedHTTPSpec()
 	s.Polls[3].Identity = nil
-	if err := s.Validate(identityCatalog()); err == nil || !strings.Contains(err.Error(), "identity") || !strings.Contains(err.Error(), "records") {
-		t.Fatalf("err = %v, want records without an identity refused", err)
+	if err := s.Validate(identityCatalog()); err != nil {
+		t.Fatalf("a records poll with no identity (a table) refused: %v", err)
 	}
-	if err := s.Validate(nil); err == nil {
+	w := identifiedWebhookSpec()
+	w.Listeners[0].Identity = nil
+	if err := w.Validate(identityCatalog()); err == nil || !strings.Contains(err.Error(), "identity") || !strings.Contains(err.Error(), "records") {
+		t.Fatalf("err = %v, want a listener's records without an identity refused", err)
+	}
+	if err := w.Validate(nil); err == nil {
 		t.Fatal("refused only with a catalog; the shape alone decides it")
 	}
-	s.Polls[3].Emits = []driver.Emit{{Log: &driver.LogEmit{}}}
-	if err := s.Validate(identityCatalog()); err != nil {
+	w.Listeners[0].Emits = []driver.Emit{{Log: &driver.LogEmit{}}}
+	if err := w.Validate(identityCatalog()); err != nil {
 		t.Fatalf("records with only log emits refused: %v", err)
 	}
 }

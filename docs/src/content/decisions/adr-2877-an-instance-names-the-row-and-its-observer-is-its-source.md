@@ -9,8 +9,13 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
 - **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [metrics and properties](/architecture/properties/), [alarms and actions](/architecture/alarms-actions/), [commands](/architecture/commands/)
 - **Decision:** (#2877, the architect's rulings of 2026-11-28 on the research proposal.) Points marked
   *ruled* are the architect's; points marked *current-best* are this record's recommendation, settled
-  by the review of this record before any build, and open to change in it. None of it is built: the
-  pages carry it behind design fences until the epic's slices land.
+  by the review of this record before any build, and open to change in it. The
+  pages carry it behind design fences until the epic's slices land; the observer half of points 1 and
+  6 (`source` keyed and read as the observer, the push lane's check on `source`) is built (#2884),
+  and so are point 2 with its backfill (#2885), point 4's static instance (#1252), point 3's
+JSON table read with the live state of its rows and point 11's refusal (#2886), and point 3's SNMP
+walk with point 7's per-read row cap (#2853), and point 4's lifecycle with point 7's per-owner cap
+and retention (#2887).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -22,11 +27,40 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      This amends ADR-0456 point 2 (the observed stamper) and ADR-1282's `source` stamp. *Current-best:*
      a probe key (`icmp-reachable`, `tcp-connect-time`) keeps its endpoint as its instance, since its
      value is about the endpoint rather than observed by it, and the push lane's check that a named
-     instance is an endpoint of its owner becomes a check on `source`.
+     instance is an endpoint of its owner becomes a check on `source`. **Amended (#2884, as built):** the
+     check holds a source that names a transport (one claiming an endpoint of the owner, which an
+     endpoint is named by) to an endpoint the owner has, and lets a source naming no transport land:
+     a push sender's own name (`webex-cloud`) is how the lane has always named a cloud observer, and
+     liveness keeps such a source live, so refusing it would break every such sender for nothing.
+     Until #2885 moves plain values to the empty instance, liveness also keeps ADR-0456's test of an
+     instance naming a transport, which is what a probe key's endpoint-named instance needs after it,
+     and the push lane still refuses an instance naming a transport the owner has no endpoint of, so
+     it never lands a row no read shows; any other instance lands.
   2. **Plain driver values move to the empty instance** (ruled). An un-instanced driver emit lands at
      the empty instance with its endpoint in `source`, so the empty instance is the component's value
      everywhere and `source` says who saw it. A one-time data migration rewrites today's
      endpoint-named observed instances, with alarm keys and rules following (Consequences).
+     **Amended (#2885, as built, the architect's ruling of 2026-11-29 on #2877):** no production
+     installs exist, so the migration (`20261129014821`) carries history and rebuilds derived state
+     rather than merging it. Each observed non-probe series a component holds at an instance naming a
+     transport is rewritten in place to the empty instance with that endpoint in `source` where its
+     source was empty or named an endpoint; a pushed row whose source is the sender's own name
+     (`webex-cloud`) keeps it, the sender being its observer (the architect's ruling of 2026-11-29),
+     so it stays live and two senders stay two series; metric series
+     the rewrite lands on one key fold onto the lowest, their samples, declared rows, trend hours and
+     blocks kept. A rule alarm open on a moved series closes with the reason "re-keyed by ADR-2877",
+     audited as the platform, its firings and streaks go, and the rule raises afresh on the new key at
+     the next sample; closed alarms keep their keys, and the boot recomputes the health a closed alarm
+     held. With the move, an instance naming a transport is live only on a probe key, and the push
+     lane refuses one on any other key. The rule evaluator gains the `source` binding and judges each
+     observer of an instance on its own series, reducing worst-case (any observer firing holds the
+     instance firing), so alarms stay keyed by instance as the Consequences have them; a reconciliation
+     names its `is`'s observer beside its instance (`is_source`), and the metrics read names its shown
+     sample's (`source`). **Amended (#2877, as built):** the reduction alone hid what each observer saw,
+     so an endpoint's page lost a value another endpoint of its component read more recently. Where some
+     instance has more than one live observer, the metrics read and the reconciliation also list
+     `observers`, each live observer's latest of each live instance (`instance`, `source`, `value`,
+     `ts`, `endpoint`), newest first; the shown value and `is` stay the reductions.
   3. **A table row's instance is its declared name** (ruled): a declared column of the same row,
      else the row index. *Current-best:* an SNMP driver declares the column (the shipped IF-MIB
      drivers declare `ifName`, never `ifDescr`, which vendors repeat, or `ifAlias`, which is operator
@@ -34,6 +68,28 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      index, which is physical, its operator-editable name riding as a property of the instance. A
      name that changes is a new instance: the old one goes missing and the new one is live, with no
      rename inference. A row whose name column is empty falls back to its index, with a fault.
+     **Amended (#2886, as built):** a JSON records poll with no identity is a table on its own
+     component, its row named by `instance: { jsonpath: <field> }` on the poll, else by its 0-based
+     index in the read (a JSON array's own numbering). A declared name that is missing, empty, out of
+     an identity value's bounds or a transport's name falls back to the index, one fault counting the
+     rows. A complete read is one that reached its records and was not capped; an emit that faults
+     on a row, an empty name and a duplicate do not make it incomplete, since the row was still seen.
+     The outpost sends a complete read's rows in its task group's `table_read`, and the server keeps
+     which rows each table's latest complete read saw (`table_read`, `table_instance`, the reads
+     ordered by their arrival, since the outpost lane lands a publisher's batches in order and an
+     outpost's clock may run ahead); a row is live while that read saw it and its poll still reads
+     records with no identity emitting the key (driverEmitsSQL). A row the read lacks keeps its last
+     observed time, which #2887 grows into missing and ended. A listener's records still need an
+     identity: a pushed message is no complete read of a table.
+     **Amended (#2853, as built):** an snmp poll reads a table by `walk`, the column OIDs of one table,
+     each walked by GETBULK to the end of its subtree; a row is named by `instance: { oid: <column> }`,
+     a column of the walk, else by its OID index (the suffix after its column), through the one namer
+     a JSON table's rows take, so the fallback, the fault and point 8's `<name>#<index>` (the OID
+     index) are the same. A complete walk is one that reached the end of every column: a walk past its
+     row cap or the poll's timeout, or one the agent refused or erred on, says nothing of which rows
+     exist. A `get` beside the `walk` is a second read in the same task, each landing or faulting on its
+     own, and one endpoint's walks run one at a time. The walk counts as a table in liveness beside a
+     records poll with no identity.
   4. **Lifecycle** (ruled). A table instance is **live** while complete reads of its table see it. One
      complete read without it makes it **missing since T**, T that read's time; its last observed time
      is the read before. A failed, faulted or capped read changes no instance: it marks the table
@@ -44,7 +100,32 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      row that returns, missing or ended, resumes its series under the same instance, its history
      continuous. *Current-best:* a static instance (`name[instance]`) is live while its driver's spec
      emits it and ends when the spec stops; it is never missing, and a static OID that answers no
-     such instance is a fault on that emit.
+     such instance is a fault on that emit. **Amended (#2887, as built):** missing since is the
+     arrival of the first complete read without the row. A failed, faulted or capped read is the
+     group that carries its task's collection-failed and no table read; #2608 has built no staleness
+     to reuse, so the table carries its own (`table_read.stale_since`, from the first such read until
+     the next complete one). The expiry is the table poll's `expiry`, a minute to a year, 7 days when
+     absent, and a sweep every minute ends each missing row past it, stamping the expiry's instant
+     (a sweep rather than an evaluation on read, since #2888 and retention act on the end), and every
+     row of a table its driver no longer reads (`table_gone`). Deleting the endpoint removes its
+     tables' rows with it, as #2886 made them; their series' alarms are #2888's to clear on that
+     delete. The operator end is `POST /components/{name}/instances/{instance}:end`, ending every row
+     of the instance on the component's endpoints, gated by `component:update`, scoped as a property
+     write, audited on the component (`end_instance`); ending an ended instance is a no-op, and a
+     later complete read that sees the row makes it live again. **Amended (#1252, as built):** the suffix is parsed once at
+     the spec's write, one grammar for every emit of every poll and listener (a command binding has
+     no emits): it splits at the last `[`, a `]` must end it, the bare name and the instance are
+     non-empty and bracket-free, and an instance naming a transport is refused, since an endpoint is
+     an observer (point 1). The catalog is held to the bare name, the bake carries the instance, and
+     the outpost and the webhook receiver send it in the wire's `instance`. Liveness asks the driver
+     about the row's instance: the empty instance is live while the spec emits the bare key, any
+     other while it emits `key[instance]`, so a spec emitting only the bare key keeps no suffixed
+     instance live. A function with an `identity` refuses a suffix, since its records fan out to each
+     owner's own value (point 11's refusal carried to the static case). The webhook receiver had
+     still stamped its endpoint as every emit's instance, which liveness reads as no value of a
+     non-probe key; it now stamps the authored instance, else the empty one, its endpoint the source.
+     An emit that locates nothing (a static OID with no such instance) faults naming the suffixed
+     emit (`fan-speed[intake]`), as any emit that does not locate does.
   5. **Alarms on a missing instance** (ruled). An open alarm on an instance that goes missing is held
      and annotated ("instance missing since 14:02"), never resolved by the absence, since an outlet
      that vanished while off is often the fault. When the instance ends, its firings end and the
@@ -64,7 +145,19 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      land, and past the per-owner cap a new instance is refused and counted while existing ones keep
      landing. Ended instances stop costing: retention drops an ended instance's series rows once
      their samples are pruned, since nothing deletes a series row today and a churning table would
-     otherwise grow without bound.
+     otherwise grow without bound. **Amended (#2853, as built):** an snmp walk declares its row cap as
+     `max_rows` (the figures above), held per column, so a walk stops reading a column at the cap and
+     faults naming it (`max_rows`), the rows read before it landing and no table read made; a JSON
+     table's read keeps the cap it had (2048 unpaged, a paged poll's `max_records`).
+     **Amended (#2887, as built):** the per-owner cap counts, per key a read's poll emits, the
+     instances not ended of every table on the component's endpoints emitting it; a complete read's
+     new rows past it are left out before they land (no instance, no series, each sample counted
+     `refused-instance`) and the read carries a collection-failed naming `max_instances`, told when
+     the refused rows change. Retention is a `table_instance` lane of the existing pass, at the longer
+     of the metric and property windows: an ended row goes with its observed property rows and metric
+     series once the metric window has pruned their raw samples, their trend hours and blocks going
+     with them (the trend window is two years and blocks have no prune, so waiting on either would
+     keep an ended row for years or for ever).
   8. **Duplicate row names** (current-best). Two rows sharing a name in one read land as
      `<name>#<index>`, deterministic while the collision lasts, and the read records a fault naming
      the duplicate. The read stays complete, so a permanent collision neither stops rows from ending
@@ -124,7 +217,8 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
     their series (to the empty instance, or to `:N` for the outlets), and rules naming
     `outlet-N-state` are rewritten to `outlet-state` with `instance == "N"`. Two endpoints firing one
     rule on one component today hold two alarms that the move would key alike, so the backfill must
-    say which survives; the build slice settles it. Both the retired catalog names and the changed
+    say which survives; the build slice settles it (#2885: neither, every open alarm on a moved series
+    closes and its rule raises afresh, point 2's amendment). Both the retired catalog names and the changed
     meaning of `instance` are a BREAKING CHANGE.
   - **The rule criteria** bind `instance` as which value of the key, no longer the sample's endpoint,
     and gain a `source` binding naming the observer (current-best), so a rule written against

@@ -597,6 +597,14 @@ type Gateway interface {
 	// took a sample past from, and corrects any rule state that disagrees
 	// with it; it returns the mark to read past next.
 	ReconcileEventRules(ctx context.Context, st *RuleReconcileState) error
+	// EndTableInstances is the table row lifecycle's sweep (#2887, ADR-2877
+	// point 4): the missing rows past their table's expiry end at it, and
+	// the rows of a table its driver no longer reads end now.
+	EndTableInstances(ctx context.Context, now time.Time) (TableInstanceEnds, error)
+	// EndInstance ends an instance of a component early, an operator's
+	// audited write (#2887): every row of it a table of the component's
+	// endpoints holds ends now.
+	EndInstance(ctx context.Context, actorID, componentRef, instance string, read, action scope.Set) (*EndedInstance, error)
 	// The severity level catalog (#917): official levels from the boot seed,
 	// operator levels created, renamed, recolored, re-ranked and deleted.
 	UpsertSeverityLevel(ctx context.Context, l SeverityLevel) error
@@ -1340,6 +1348,10 @@ type Gateway interface {
 	// PruneAssistantConversations deletes up to limit conversations last
 	// changed before before (#2113).
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneEndedInstances is retention for ended table instances (#2887,
+	// ADR-2877 point 7): up to limit rows ended before before, with their
+	// series, once no sample of those series is left.
+	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
 	// AssistantSettings is the effective assistant namespace (#2113).
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	// Group opt-out (#1354): a person opts out of a platform rule that

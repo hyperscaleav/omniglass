@@ -438,16 +438,24 @@ func bakeEmits(emits []driver.Emit, cat catalogMaps) ([]driver.BakedEmit, error)
 			out = append(out, driver.BakedEmit{Lane: driver.LaneLog, Message: em.Message, Attributes: em.Attributes, Log: em.Log, TS: em.TS})
 			continue
 		}
-		if !emitAdmitted(em.Name, cat.calcOwned) {
+		// A name[instance] suffix (#1252) bakes as its bare name and its
+		// instance, so the outpost never parses the grammar.
+		name, instance, err := driver.SplitEmitName(em.Name)
+		if err != nil {
+			// Validated at spec write, so only a spec stored unchecked
+			// reaches here.
+			return nil, fmt.Errorf("%w: emit %q %v", ErrAttachInvalid, em.Name, err)
+		}
+		if !emitAdmitted(name, cat.calcOwned) {
 			continue
 		}
-		lane, ok := cat.LaneOf(em.Name)
+		lane, ok := cat.LaneOf(name)
 		if !ok {
 			// Validated at spec write; a catalog row deleted since is the one
 			// path here, and refusing names it.
-			return nil, fmt.Errorf("%w: emitted name %q is no longer in any catalog", ErrAttachInvalid, em.Name)
+			return nil, fmt.Errorf("%w: emitted name %q is no longer in any catalog", ErrAttachInvalid, name)
 		}
-		out = append(out, driver.BakedEmit{Name: em.Name, Lane: lane, Extract: em.Extract, Transform: em.Transform,
+		out = append(out, driver.BakedEmit{Name: name, Instance: instance, Lane: lane, Extract: em.Extract, Transform: em.Transform,
 			Message: em.Message, Attributes: em.Attributes, TS: em.TS})
 	}
 	return out, nil
@@ -501,7 +509,7 @@ func derivedDriverTasks(endpointID string, d *Driver, sp *driver.Spec, cat catal
 		if err := add("poll", driver.BakedFunction{
 			Driver: d.Name, Version: d.Version, Function: p.Name,
 			Schedule: &sched, Request: &req, Emits: emits,
-			Records: p.Records, Identity: p.Identity,
+			Records: p.Records, Identity: p.Identity, Instance: p.Instance,
 		}); err != nil {
 			return nil, err
 		}

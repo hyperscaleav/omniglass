@@ -131,8 +131,9 @@ Polled against `{"rooms":[{"id":"r1","state":"in-call"},{"id":"r2","state":"idle
 function yields two `call-state` values, one naming room `r1` and one naming `r2`. An element with
 no `id` lands nothing while the others land; however many elements miss, the run reports one fault
 counting them and naming the first ten. At most 2048 elements are read from one answer, and one
-fault says how many past that were not. A function reading `records` must declare an `identity`
-unless it emits only log lines. Log lines carry no
+fault says how many past that were not. A listener reading `records` must declare an `identity`
+unless it emits only log lines; a poll reading `records` with no `identity` reads a table on its own
+component instead (a table, one instance per row; see [the driver spec](/developer/driver-spec/)). Log lines carry no
 identity and land as before. A save refuses a key that is not a registered property type, an
 extract the transport cannot read, and `records` on anything but a JSON body. A
 [preview](#check-preview-and-run-a-poll-now) shows each sample's identity.
@@ -200,6 +201,32 @@ match key, the value, how often it was heard and the keys it carried; binding it
 land on its owner. A binding costs update on both ends: on the conduit component and on the owner.
 Only collected keys fan out, and a fanned value lands at the owner's own (empty) instance, its
 source naming the conduit and its endpoint (`ucc-platform/http`).
+
+## Tables over SNMP: walk
+
+A switch's ports or a PDU's outlets are rows of an SNMP table. An snmp poll reads one by declaring
+`walk` on its request, the table's column OIDs, and every row the walk finds lands as one instance of
+each emit reading a column, so a port added to the switch is collected on the next poll with no
+driver edit:
+
+```yaml
+polls:
+  - name: ports
+    schedule: { every: 60s }
+    request:
+      walk: { columns: ["1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.2.2.1.8"] }   # ifName, ifOperStatus
+    instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }                           # rows named by ifName
+    emits:
+      - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+```
+
+That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. With no
+`instance`, a row is named by its OID index (`10101`). A walk stops at the end of each column, at its
+row cap (`max_rows`, 10,000 by default and 100,000 at most) or at the poll's timeout, and says which
+rows exist only when it read every column to its end: past the cap it lands the rows it read and a
+fault names the cap, and a timeout is a fault naming the column. A `get` beside the `walk` reads its
+scalars as a second read in the same poll. The full field list is in
+[the driver spec](/developer/driver-spec/).
 
 ## Check, preview, and run a poll now
 

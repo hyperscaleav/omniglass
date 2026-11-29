@@ -50,6 +50,15 @@ func TestPayloadExcerpt(t *testing.T) {
 	if cut || got != "1.3.6.1.2.1.1.1.0 = Boreal\n1.3.6.1.2.1.1.3.0 = 812" {
 		t.Errorf("snmp excerpt = %q (cut %v)", got, cut)
 	}
+	// A walk's rows (#2853) follow the get's, one line per cell in OID order.
+	walked := &driver.Walked{Columns: map[string]map[string]string{"1.3.6.1.2.1.2.2.1.8": {"10": "2", "2": "1"}}}
+	got, _ = collection.PayloadExcerpt(driver.Payload{Values: map[string]string{"1.3.6.1.2.1.1.3.0": "812"}, Walked: walked}, 1024)
+	if got != "1.3.6.1.2.1.1.3.0 = 812\n1.3.6.1.2.1.2.2.1.8.2 = 1\n1.3.6.1.2.1.2.2.1.8.10 = 2" {
+		t.Errorf("walk excerpt = %q", got)
+	}
+	if got, _ = collection.PayloadExcerpt(driver.Payload{Walked: walked}, 1024); !strings.HasPrefix(got, "1.3.6.1.2.1.2.2.1.8.2 = 1") {
+		t.Errorf("a walk alone = %q", got)
+	}
 	got, cut = collection.PayloadExcerpt(driver.Payload{Text: strings.Repeat("a", 50)}, 10)
 	if !cut || got != strings.Repeat("a", 10) {
 		t.Errorf("long text excerpt = %q (cut %v)", got, cut)

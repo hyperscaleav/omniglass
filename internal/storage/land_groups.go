@@ -31,6 +31,29 @@ type IngestGroup struct {
 	// seen (endpoint_live) in the batch's transaction unless the group is
 	// refused (#933, #1928). Empty stamps nothing.
 	SeenEndpoint string
+	// TableRead is a complete read of the table the group's task reads
+	// (#2886): which rows it saw, recorded in the batch's transaction unless
+	// the group is refused, so a row instance is live while its table's
+	// latest complete read saw it, and missing once one lacks it (#2887).
+	// Nil records no read; a group with none that carries its task's
+	// collection-failed is a read that did not complete, which marks the
+	// task's table stale and changes none of its rows.
+	TableRead *TableReadWrite
+}
+
+// TableReadWrite is one complete table read: the instance of every row it
+// saw, none for an empty table. Its time is its arrival, the batch
+// transaction's clock, since an outpost's clock may run ahead or step back
+// and the outpost lane lands each publisher's batches in order.
+type TableReadWrite struct {
+	Instances []string
+	// Refused is how many new rows the read named past the instance cap
+	// (MaxInstancesPerKey, #2887), left out of Instances; the landing sets
+	// it (capTableReads).
+	Refused int
+	// RefusedDigest names those rows (refusedDigest), so the cap's fault is
+	// told when they change.
+	RefusedDigest string
 }
 
 // GroupRefusal is one group a batch dropped: its position in
@@ -62,6 +85,9 @@ type landGroup struct {
 	IngestGroup
 	index int
 	whole bool
+	// capRefused is the rows the instance cap left out of the group
+	// (capTableReads), each refused at its instance.
+	capRefused delivery.Tally
 }
 
 // groups is the batch as the groups it lands: its top-level rows first, when

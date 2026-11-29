@@ -38,7 +38,9 @@ is a metric
 ([ADR-1592](/architecture/decisions/#adr-1592-a-probes-state-is-a-transition-only-property-not-a-metric-row)).
 
 A **sample** is one timestamped reading, `(owner, type, instance, ts, value, provenance, source,
-lineage)`. A **series** is one stream of them, `(type, owner, instance, provenance)`. Which lane a
+lineage)`. A **series** is one stream of them, `(type, owner, instance, provenance, source)`: an
+observed value's observer is its `source`, so two observers of one value are two series
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)). Which lane a
 name belongs to is decided by catalog membership alone: `volume` is a metric because `metric_type`
 holds it
 ([ADR-0079](/architecture/decisions/#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus)).
@@ -58,60 +60,108 @@ holds one row per measurement (`fan-speed`), and an `instance` text column, empt
 discriminates. Each provenance has exactly one stamper
 ([ADR-0456](/architecture/decisions/#adr-0456-an-instance-names-which-value-of-one-key-on-one-owner-a-row-is-and-an-owner-level-read-reduces-across-every-instance)):
 
-- **observed**: the observer. An outpost-lane sample is stamped with the name of the endpoint whose
-  task collected it, so two endpoints reporting one name stay two series. A push names an endpoint
-  of its owner, or lands owner-level; naming anything else is a 422 that lists the owner's endpoints.
-  A value a conduit fans out to another owner lands owner-level, its observer named in `source`
+- **observed**: an outpost-lane sample is the component's own value, at the empty instance, with the
+  name of the endpoint whose task collected it in `source`; a driver naming its own instance keeps
+  it, and a probe key (`icmp-reachable`, `tcp-connect-time`) keeps its endpoint as its instance,
+  since its value is about the endpoint rather than observed by it
+  ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+  A one-time migration moved every series that held its endpoint as its instance to the empty
+  instance with the endpoint in `source`, its history carried (#2885). The observer is `source`, on
+  every lane: the property lane keys an observed series' transition guard
+  and its reads on it as the metric lane keys its series rows, so two endpoints reporting one value
+  are two perspectives and neither overwrites the other. A push names its observer in the batch's
+  `source`: an endpoint of the owner, or the sender's own name (a cloud service), and a source naming
+  a transport the owner has no endpoint of is a 422 that lists the owner's endpoints. Its
+  `instance` names which value of the key it is, or none for the owner's own; one naming a
+  transport names an endpoint, an observer, so it is a 422 that points the endpoint at `source`.
+  A value a conduit
+  fans out to another owner lands owner-level, its observer named in `source` as
+  `<conduit>/<endpoint>`
   ([ADR-1282](/architecture/decisions/#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)).
 - **declared**: owner-level, the empty instance, on every shipped route.
 - **intended**: the command's instance, empty for an owner-level command.
 - **calculated** and **health**: always the empty instance. An entity has one health.
 
-A question about the owner reduces across every **live** instance of the key; a question naming an
-instance reads that series alone. An instance is not live once its endpoint is deleted, or once its
-driver's current spec no longer emits the key, so a frozen last reading never stands against the
-owner forever. [Reconciliation](#reconciliation-want-told-is) reduces worst-case,
+A question about the owner reduces across every **live** instance of the key and every live source of
+each; a question naming an instance reads that instance alone, newest across its sources. Liveness
+reads the observer from `source`: a series is not live once the endpoint its source names is
+deleted, or once that endpoint's driver no longer emits the key, so a frozen last reading never
+stands against the owner forever. A fanned value is live while the conduit's endpoint exists, its
+driver still emits the key, and the conduit's binding for the owner exists, so unbinding an identity
+retires what it last fanned out. A source naming no transport (a push sender's own name) stays
+live, and a probe key, whose value is about its endpoint, also ends with the endpoint its instance
+names; on any other key an instance naming a transport is no value of the key and is never live.
+[Reconciliation](#reconciliation-want-told-is) reduces worst-case and names the instance and the
+observer its `is` came from (`is_instance`, `is_source`),
 [command settlement](/architecture/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)
 reduces any-instance-agrees, and a current-value read shows the newest live value and says which
-instance it came from, with `instance_count` and each instance's latest beside it.
+instance and observer it came from, with `instance_count` and each instance's latest beside it.
+Where some instance has more than one live observer (two endpoints reading the component's own
+volume), the metric read and the reconciliation also carry `observers`: each live observer's latest
+of each live instance, newest first, so an endpoint's page shows what that endpoint read even when
+another's reading is the one shown.
+An [event rule](/architecture/alarms-actions/) judges each observer's series of an instance and
+reduces them worst-case, so one observer's healthy reading never clears what another reports.
 
-:::design[A driver names its own instance, tracked in #1252]
-A driver's extract spec names the instance with a `name[instance]` suffix
-(`fan-speed[intake]=<oid>`): the parser strips the bracket so the catalog lookup matches the bare
-name, and the instance rides into the column, one series per port.
-:::
+**A driver names a static instance** with a `name[instance]` suffix on an emit
+([the driver spec](/developer/driver-spec/)): `fan-speed[intake]` and
+`fan-speed[exhaust]` are two values of the one catalog key `fan-speed`, each its own series on the
+component, the endpoint that collected them in `source`. The suffix is parsed once, when the spec is
+written, so the catalog is held to the bare name, and it is one grammar for every emit of every
+function family. A static instance is live while its driver's current spec still emits it and ends
+when the spec stops, so dropping `fan-speed[exhaust]` from the spec takes exhaust out of every
+owner-level read at once; it is never missing (a table row is, below). A rule on `fan-speed` judges
+each instance on its own and raises one alarm per hot instance, named by it.
 
-:::design[The instance names the row and its observer is its source (ADR-2877), tracked in #2877]
-The stamping above changes to the split the original design had
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
-`instance` says which value of the key a row is (a port, an outlet, a channel, a static suffix, or
-empty for the owner's own value), and an observed value's observer is named in `source` on every lane:
-the endpoint whose task collected it, `<conduit component>/<endpoint>` for a fanned value. The
-property lane keys an observed series on `source` as the metric lane already does, so two observers of
-one row stay two perspectives that never overwrite each other. A plain driver value lands at the empty
-instance, and a one-time backfill moves today's endpoint-named series there with the endpoint in
-`source`; a probe key keeps its endpoint as its instance, since its value is about the endpoint.
-
-**A table row's instance is its declared name**: a column of the same row the driver declares
-(`ifName` on IF-MIB), else the row index. Two rows sharing a name in one read land as
-`<name>#<index>` with a fault. A read is capped at 10,000 rows by default (100,000 at most) and an
-owner at 4,096 instances per key; either cap reached is a fault that names it, never a silent
-truncation.
-
+**A table read lands one instance per row.** A JSON poll that reads `records` with no `identity`
+reads a table on its own component ([the driver spec](/developer/driver-spec/)): each record is a
+row, named by the poll's declared `instance` field, else by its index in the read, and each row is an
+instance of every emit's type, the endpoint that read it in `source`. A row whose declared name is
+empty falls back to its index with a fault, and two rows sharing a name in one read land as
+`<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both an
+`identity` and an `instance` is refused. An SNMP poll reads a table by **walking** its columns
+(`walk:`, [the driver spec](/developer/driver-spec/)): each row is an instance of every emit reading a
+column, named by a declared name column of the same row (`ifName` on IF-MIB), else by its OID index
+(the suffix after the column), through the same naming rules. A walk reads at most 10,000 rows by
+default (100,000 at most); one past its cap lands the rows read before it and faults naming the cap.
 **A table instance is live, missing, or ended:**
 
-- **Live** while complete reads of its table see it. Owner-level reads, reconciliation and settlement
-  count live instances only.
-- **Missing since T** after one complete read without it, last observed at the read before. Its own
-  series stays readable. A failed, faulted or capped read changes no instance; it marks the table stale.
-- **Ended** when its table's expiry passes (7 days after last observed by default), when an operator
-  ends it early (audited), or when its endpoint or table goes away. Retention then drops its series.
+- **Live** while the latest complete read of its table saw it: owner-level reads, reconciliation and
+  settlement count it only then.
+- **Missing since T** after the first complete read without it, T that read's arrival, its last
+  observed time the read before. Its own series stays readable, its last value kept. A read that
+  failed, faulted or was capped changes no row: it marks the table stale until the next complete
+  read, since not seeing the switch is not port 7 being gone.
+- **Ended** when its table's expiry passes after it was last observed (the poll's `expiry`, 7 days
+  when it declares none), when an operator ends it early, or when its driver stops reading the table.
+  A sweep ends expired rows each minute, stamping the expiry's own instant. Deleting the endpoint
+  removes its tables and their rows.
 
-A row that returns, missing or ended, resumes its series under the same instance. A static instance
-(`name[instance]`) is live while its driver's spec emits it and is never missing. A current-value read
-gives each instance its `presence`, `last_observed_at` and `missing_since`, with `missing_count`
-beside `instance_count`, and the console shows a key with several instances as a table, missing rows
-dimmed with when they end.
+A row that returns, missing or ended, is live again on the series it had, its history continuous.
+A static instance is never missing. **An operator ends an instance early** with
+`POST /components/{name}/instances/{instance}:end`, gated by `component:update` and audited on the
+component (`end_instance`, its presence before and after); ending one already ended changes nothing.
+
+**A component holds at most 4,096 instances of a key**, live and missing together, counted across
+every table of its endpoints that emits the key. Past it a complete read's new rows are refused before
+they land (no instance, no series, each sample counted `refused-instance`) and the read carries a
+`collection-failed` naming the cap (`max_instances`) and the rows, told when the refused rows change.
+The instances it holds keep landing, and an ended one stops counting.
+
+**The metric read** gives each instance its `presence` (`live`, `missing`, `ended`),
+`last_observed_at` and `missing_since`, listing the missing and ended after the live, and counts
+`missing_count` beside `instance_count`; the shown value and `instance_count` are the live ones'.
+**Retention** drops an ended instance's row with its observed property rows and metric series once
+the metric window has pruned their raw samples (their trend hours and blocks go with them), at the
+longer of the metric and property windows,
+so a churning table does not grow without bound
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+
+:::design[A key's instances in the console and alarms on a missing instance, tracked in #2889 and #2888]
+The console shows a key with several instances as a table (instance, value, presence, last observed),
+missing rows dimmed at the bottom with when they end, ended rows behind a filter (#2889). An open alarm
+on an instance that goes missing is held and annotated, and clears with a reason when the instance
+ends (#2888, [alarms and actions](/architecture/alarms-actions/)).
 :::
 
 ### The has-a-value-now razor (sample vs event)

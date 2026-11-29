@@ -359,6 +359,7 @@ func collectDriverTask(ctx context.Context, runner *collection.Runner, task coll
 		Fn:          fn,
 		Transport:   task.Transport,
 		Target:      p.Target,
+		Endpoint:    task.EndpointID,
 		Secrets:     task.Secrets,
 		Timeout:     timeout,
 		Session:     sessions.lookup(task.EndpointID),
@@ -747,7 +748,9 @@ func parseICMPTask(task collection.TaskSpec) (collection.ICMPTask, error) {
 // groupFor maps one task's produced samples to a per-lane task group (#594,
 // #1582), one of the groups of the tick's batch. Pure: no I/O. The probes
 // know their lanes statically: a numeric probe value rides the metric lane, a
-// text verdict rides the property lane as canonical JSON text. A sample the
+// text verdict rides the property lane as canonical JSON text. A driver
+// emit's authored instance (#1252) rides with it; one naming none rides
+// none, and the consumer lands it at the empty instance. A sample the
 // probe did not stamp carries NO per-sample ts (the group ts governs at
 // ingest); stamping the zero time would read as the year one downstream. The
 // per-sample labels are carried but not persisted in this checkpoint.
@@ -762,11 +765,17 @@ func groupFor(taskID string, dps []collection.Sample) *ogv1.TaskGroup {
 			ts = timestamppb.New(d.TS)
 		}
 		switch d.Lane {
+		case driver.LaneTable:
+			// A complete table read (#2886): the rows it saw, the group's
+			// own account of the table, never a sample.
+			ev.TableRead = &ogv1.TableRead{Instances: d.Rows}
+			continue
 		case driver.LaneEvent:
 			// A driver's event (#1145): its message and payload, validated
 			// against the event type at ingest.
 			ev.Events = append(ev.Events, &ogv1.EventSample{
 				Name:     d.Name,
+				Instance: d.Instance,
 				Message:  strings.ToValidUTF8(d.Text, "\uFFFD"),
 				Payload:  d.Attributes,
 				Ts:       ts,
@@ -792,6 +801,7 @@ func groupFor(taskID string, dps []collection.Sample) *ogv1.TaskGroup {
 			vj, _ := json.Marshal(d.Text)
 			ev.Properties = append(ev.Properties, &ogv1.PropertySample{
 				Name:      d.Name,
+				Instance:  d.Instance,
 				ValueJson: string(vj),
 				Ts:        ts,
 				Labels:    validLabels(d.Labels),
@@ -801,6 +811,7 @@ func groupFor(taskID string, dps []collection.Sample) *ogv1.TaskGroup {
 		}
 		ev.Metrics = append(ev.Metrics, &ogv1.MetricSample{
 			Name:     d.Name,
+			Instance: d.Instance,
 			Value:    d.Value,
 			Ts:       ts,
 			Labels:   validLabels(d.Labels),

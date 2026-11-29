@@ -42,7 +42,7 @@ func TestDeriveMetrics(t *testing.T) {
 		t.Fatalf("derived %d metrics, want 2 (unregistered and cross-lane names dropped): %+v", len(metrics), metrics)
 	}
 	for _, e := range metrics {
-		if e.OwnerKind != "component" || e.OwnerID != "disp-1" || e.Source != "tcp" || e.Instance != "disp-1-tcp" {
+		if e.OwnerKind != "component" || e.OwnerID != "disp-1" || e.Source != "disp-1-tcp" || e.Instance != "disp-1-tcp" {
 			t.Fatalf("owner stamping wrong: %+v", e)
 		}
 		if e.Key == "not.registered" || e.Key == "video-input" {
@@ -79,7 +79,7 @@ func TestDeriveProperties(t *testing.T) {
 	}
 	s := states[0]
 	if s.Key != "endpoint-reachable" || s.Value != "up" || s.OwnerKind != "component" ||
-		s.OwnerID != "disp-1" || s.Instance != "disp-1-tcp" || s.Source != "tcp" {
+		s.OwnerID != "disp-1" || s.Instance != "disp-1-tcp" || s.Source != "disp-1-tcp" {
 		t.Fatalf("property owner stamping wrong: %+v", s)
 	}
 	if states[1].Key != "serial-number" || states[1].Value != "SN-1" {
@@ -115,8 +115,8 @@ func TestDeriveEvents(t *testing.T) {
 	e := events[0]
 	if e.Key != "call-started" || e.Message != "call started" || string(e.Attributes) != `{"participants":4}` ||
 		e.Origin != "caught" || e.OwnerKind != "component" || e.OwnerID != "disp-1" ||
-		e.Instance != "disp-1-tcp" || e.Source != "tcp" {
-		t.Fatalf("event routing/owner wrong: %+v", e)
+		e.Instance != "" || e.Source != "disp-1-tcp" {
+		t.Fatalf("event routing/owner wrong (a driver's event is the component's own, its endpoint the source): %+v", e)
 	}
 	if events[1].Key != "note" || events[1].Message != "line" {
 		t.Fatalf("message-only event = %+v, want note/line", events[1])

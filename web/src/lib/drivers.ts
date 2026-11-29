@@ -17,11 +17,32 @@ export type DriverSpecInput = {
   required?: boolean;
   default?: string;
 };
+// An emit's name is optional on the wire (internal/driver/spec.go's Emit): a
+// log line emit carries its message and severity and no name, so it lands
+// under no catalog key. Typed optional so every reader has to say what a
+// nameless emit means to it.
+type DriverExtract = { oid?: string; regex?: string; jsonpath?: string; key?: string };
+type DriverTransform = { cast?: string; scale?: number; map?: Record<string, string> };
+type DriverField = { value?: string; extract?: DriverExtract; transform?: DriverTransform };
 export type DriverEmit = {
-  name: string;
-  extract: { oid?: string; regex?: string; jsonpath?: string; key?: string };
-  transform?: { cast?: string; scale?: number; map?: Record<string, string> };
+  name?: string;
+  extract?: DriverExtract;
+  transform?: DriverTransform;
+  message?: DriverField;
+  log?: { severity?: DriverField; facility?: DriverField; source?: string };
 };
+// emitKey splits an emit's name into the catalog key it lands under and the
+// instance its `name[instance]` suffix names (#1252), "" for none. The server
+// refuses a malformed suffix at the spec's write (driver.SplitEmitName), so
+// a name that does not end in one is read whole.
+export function emitKey(name: string): { key: string; instance: string } {
+  const open = name.lastIndexOf("[");
+  if (open > 0 && name.endsWith("]") && open < name.length - 2) {
+    return { key: name.slice(0, open), instance: name.slice(open + 1, -1) };
+  }
+  return { key: name, instance: "" };
+}
+
 export type DriverSpec = {
   version: number;
   transport: string;

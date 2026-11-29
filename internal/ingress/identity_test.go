@@ -40,8 +40,8 @@ func TestABatchedPostCarriesEachRecordsIdentity(t *testing.T) {
 	}
 	state := map[string]string{}
 	for _, p := range b.GetProperties() {
-		if p.GetIdentity().GetKey() != "ucc-room-id" || p.GetInstance() != "webhook" {
-			t.Fatalf("property %v, want identity ucc-room-id under the endpoint's instance", p)
+		if p.GetIdentity().GetKey() != "ucc-room-id" || p.GetInstance() != "" {
+			t.Fatalf("property %v, want identity ucc-room-id at the empty instance", p)
 		}
 		state[p.GetIdentity().GetValue()] = p.GetValueJson()
 	}

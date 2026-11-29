@@ -161,7 +161,13 @@ func (p *PG) WriterRulingViolations(ctx context.Context) ([]RulingViolation, err
 		return nil, fmt.Errorf("storage: audit the stored emits: %w", err)
 	}
 	for _, n := range found {
-		add(n.where, n.key)
+		// A driver spec's emit may carry an instance suffix (#1252): its
+		// writer class is its bare key's. A task's baked emit is bare already.
+		key := n.key
+		if bare, _, err := driver.SplitEmitName(key); err == nil {
+			key = bare
+		}
+		add(n.where, key)
 	}
 	contracts, err := p.pool.Query(ctx, `
 		select 'product ' || o.name || ' contract', t.name from product_property c join product o on o.id = c.product_id join property_type t on t.id = c.property_type_id

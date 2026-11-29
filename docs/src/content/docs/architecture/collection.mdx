@@ -231,7 +231,9 @@ room, one post naming two. A poll or a listener may declare two fields for it
 
 - **`records`**: a dotted path to an array in a JSON body. Each element is read as its own payload,
   and the function's emits and identity read once per record, at most 2048 per payload. Records ride a
-  JSON body only, and a function reading records that emits any sample must declare an identity.
+  JSON body only. A listener reading records that emits any sample must declare an identity; a poll
+  reading records with none reads a table on its own component instead, each record a row named by its
+  declared `instance` field or its index ([the driver spec](/developer/driver-spec/), #2886).
 - **`identity`**: a match `key` (a registered property type such as `ucc-room-id`) and the extract
   that reads its value off each record. The value is trimmed and bounded (non-empty, at most 256
   bytes, no control character), or it is a fault.
@@ -252,6 +254,21 @@ nothing, and record faults collapse to one per kind per run, so a renamed id fie
 than thousands. A log line never carries an identity: it stays on the conduit's component. The identity
 is a claim, never an owner: only the conduit's bindings turn it into one
 ([below](#shared-api-collection-one-component-many-owners)).
+
+### An snmp poll walks a table
+
+An snmp poll reads a table by declaring **`walk`** on its request: the column OIDs of one table, which
+the outpost walks by GETBULK (v2c) from each column to the end of its subtree, a declared
+`max_repetitions` per request ([the driver spec](/developer/driver-spec/), #2853). Each row the walk
+finds is an instance of every emit reading a column, named by the poll's `instance: { oid: <column> }`
+(ifName) else by its OID index, by the same rules a JSON table's rows take. Three bounds hold a walk:
+the end of its subtree, its row cap (`max_rows`, 10,000 by default and 100,000 at most) and the
+poll's timeout, which covers the whole walk. A walk past its cap lands the rows read before it and
+faults naming the cap; a walk past its timeout is a fault naming the column, never an empty table; and
+only a walk that reached the end of every column says which rows exist. Every request counts on the
+outpost's request tally, and a walk never runs beside a still-running walk of the same endpoint: it
+waits for it, or ends with its own poll. A `get` beside the `walk` is a second read in the same task,
+each landing or faulting on its own.
 
 ## Sessions
 

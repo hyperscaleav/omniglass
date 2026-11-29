@@ -864,6 +864,16 @@ export interface paths {
       error: og.setComponentImpairmentResponseError["data"];
     };
   };
+  "/components/{name}/instances/{instance}:end": {
+    post: {
+      path: { "name": string; "instance": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.endComponentInstanceResponseSuccess["data"];
+      error: og.endComponentInstanceResponseError["data"];
+    };
+  };
   "/components/{name}/logs": {
     get: {
       path: { "name": string };

@@ -229,6 +229,20 @@ message TaskGroup {
   // task_logs is the log lines this task collected from its component; same
   // contract as TelemetryBatch.task_logs.
   repeated LogLine task_logs = 6;
+
+  // table_read is a complete read of the table the task's poll reads
+  // (#2886, ADR-2877 point 3): the instance of every row it saw. Absent when
+  // the task reads no table, or its read failed or was capped, which says
+  // nothing of which rows exist; present and empty for an empty table.
+  TableRead table_read = 7;
+}
+
+// TableRead names the rows one complete read of a table saw, each by the
+// instance its samples land at. The server keeps which rows its task's
+// latest complete read saw, and a row instance is live while that read
+// contained it.
+message TableRead {
+  repeated string instances = 1;
 }
 
 // Owner is an exclusive-arc address: which kind of estate entity owns the batch,

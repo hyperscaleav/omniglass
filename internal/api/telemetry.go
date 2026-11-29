@@ -13,8 +13,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -52,21 +54,21 @@ type TelemetryPublisher interface {
 
 type pushMetric struct {
 	Name     string    `json:"name" minLength:"1" doc:"A registered metric_type name"`
-	Instance string    `json:"instance,omitempty" doc:"The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422"`
+	Instance string    `json:"instance,omitempty" doc:"Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422"`
 	Value    float64   `json:"value" doc:"The numeric observation"`
 	TS       time.Time `json:"ts,omitempty" doc:"When this was observed; defaults to the batch timestamp, then to ingest time"`
 }
 
 type pushProperty struct {
 	Name     string    `json:"name" minLength:"1" doc:"A registered property_type name"`
-	Instance string    `json:"instance,omitempty" doc:"The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422"`
+	Instance string    `json:"instance,omitempty" doc:"Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422"`
 	Value    any       `json:"value" doc:"The observed value, shaped by the type's data_type and validated against its validation schema"`
 	TS       time.Time `json:"ts,omitempty" doc:"When this was observed; defaults to the batch timestamp, then to ingest time"`
 }
 
 type pushEvent struct {
 	Name     string    `json:"name" minLength:"1" doc:"A registered event_type name"`
-	Instance string    `json:"instance,omitempty" doc:"The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422"`
+	Instance string    `json:"instance,omitempty" doc:"Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422"`
 	Message  string    `json:"message,omitempty" doc:"The occurrence's human-readable line"`
 	Payload  any       `json:"payload,omitempty" doc:"The occurrence's structured payload, validated against the event_type's payload schema"`
 	TS       time.Time `json:"ts,omitempty" doc:"When this occurred; defaults to the batch timestamp, then to ingest time"`
@@ -87,7 +89,7 @@ type pushInput struct {
 			Kind string `json:"kind" enum:"component,system" doc:"The owner arc: a component, or a system (telemetry about the system as a whole, such as a cloud service's account of the room it serves). A system batch carries no log lines, since a log line is component-owned"`
 			Ref  string `json:"ref" minLength:"1" doc:"The owning entity, by name or id"`
 		} `json:"owner" doc:"The entity every row in the batch lands under"`
-		Source     string         `json:"source,omitempty" doc:"Who observed this batch (recorded as the provenance source on every row)"`
+		Source     string         `json:"source,omitempty" doc:"Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422"`
 		TS         time.Time      `json:"ts,omitempty" doc:"Batch timestamp; a per-item timestamp overrides it"`
 		Metrics    []pushMetric   `json:"metrics,omitempty" doc:"Numeric observations, validated against metric_type"`
 		Properties []pushProperty `json:"properties,omitempty" doc:"Categorical observations, validated against property_type and each type's validation schema"`
@@ -131,9 +133,12 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			"observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected " +
 			"by name on every lane; a key a calc rule outputs is rejected " +
 			"naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is " +
-			"component-owned), refused with a 422. An observation's instance is the endpoint it came through: one naming " +
-			"no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, and a " +
-			"system has none, so a system's observations name no instance. Gated by telemetry:push, whose scope must " +
+			"component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims " +
+			"one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it " +
+			"and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An " +
+			"observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own " +
+			"value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. " +
+			"Gated by telemetry:push, whose scope must " +
 			"cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the " +
 			"owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's " +
 			"read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
@@ -349,11 +354,11 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		if accepted == 0 {
 			return out, nil
 		}
-		// An observation's instance is its observer (ADR-0456): on this lane, an
-		// endpoint of the owner, named, or none (the owner-level series). One
-		// naming no endpoint refuses the batch, checked once per batch over
-		// what would be published.
-		if err := checkInstances(ctx, gw, kind, ownerID, batch); err != nil {
+		// An observation's observer is its source (ADR-2877): on this lane, an
+		// endpoint of the owner, named, or the sender's own name, or none. One
+		// naming a transport the owner has no endpoint of refuses the batch,
+		// checked once per batch.
+		if err := checkObservers(ctx, gw, kind, ownerID, batch); err != nil {
 			return nil, err
 		}
 		if err := pub.PublishTelemetry(ctx, batch); err != nil {
@@ -431,32 +436,51 @@ func itemTS(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t.UTC())
 }
 
-// maxListedEndpoints bounds the endpoints an unknown-instance refusal lists, so
+// maxListedEndpoints bounds the endpoints an unknown-source refusal lists, so
 // a component with many endpoints costs the refusal a fixed size.
 const maxListedEndpoints = 10
 
-// checkInstances refuses a batch any of whose observations names an instance
-// that is no endpoint on its owner (ADR-0456: an observed row's instance is
-// its observer, and on the push lane that is one of the owner's endpoints).
-// It reads the owner's endpoint names once, and only when an instance is
-// named at all, so its cost is per batch, never per sample. A system has no
-// endpoints (ADR-0422), so on a system any named instance refuses, with no
-// read at all. The refusal names the first unknown instance and lists the
-// owner's endpoints, bounded: the caller already resolved the owner within
-// its own scope.
-func checkInstances(ctx context.Context, gw storage.Gateway, kind, ownerID string, b *ogv1.TelemetryBatch) error {
+// checkObservers refuses a batch whose source names a transport that is no
+// endpoint on its owner (ADR-2877: an observed row's observer is its source,
+// and a source naming a transport claims one of the owner's endpoints, which
+// an endpoint is named by, ADR-1133). It is the test liveness makes
+// (observerLiveSQL), held at the door, so a push never lands a series every
+// owner-level read would treat as a retired observer's. A source naming no
+// transport is the sender's own name and lands, as does none. An instance
+// names which value of the key a row is (a port, an outlet), so one naming a
+// transport names an observer instead and is refused, whatever endpoints the
+// owner has: only a probe key keeps its endpoint as its instance
+// (instanceLiveSQL), and the push lane may write no probe key, which its
+// writer class refuses on its own. The owner's endpoint names are read once,
+// and only when the source names a transport, so the cost is per batch,
+// never per sample. A system has no endpoints (ADR-0422), so on a system
+// such a source refuses with no read at all. The refusal names the first
+// offender and lists the owner's endpoints, bounded: the caller already
+// resolved the owner within its own scope.
+func checkObservers(ctx context.Context, gw storage.Gateway, kind, ownerID string, b *ogv1.TelemetryBatch) error {
 	named := map[string]bool{}
+	note := func(key, inst string) {
+		if !probekeys.IsOutpostOnly(key) {
+			named[inst] = true
+		}
+	}
 	for _, m := range b.Metrics {
-		named[m.GetInstance()] = true
+		note(m.GetName(), m.GetInstance())
 	}
 	for _, p := range b.Properties {
-		named[p.GetInstance()] = true
+		note(p.GetName(), p.GetInstance())
 	}
 	for _, e := range b.Events {
-		named[e.GetInstance()] = true
+		note(e.GetName(), e.GetInstance())
 	}
-	delete(named, "")
-	if len(named) == 0 {
+	for _, inst := range slices.Sorted(maps.Keys(named)) {
+		if _, ok := transport.ByName(inst); ok {
+			return huma.Error422UnprocessableEntity(fmt.Sprintf(
+				"instance %q names a transport, so an endpoint: an endpoint is the value's observer and goes in source (#2885); name a value of the key (a port, an outlet) as the instance, or none for the %s as a whole",
+				inst, kind))
+		}
+	}
+	if _, ok := transport.ByName(b.GetSource()); !ok {
 		return nil
 	}
 	var names []string
@@ -466,16 +490,10 @@ func checkInstances(ctx context.Context, gw storage.Gateway, kind, ownerID strin
 			return huma.Error500InternalServerError("read the owner's endpoints")
 		}
 	}
-	known := make(map[string]bool, len(names))
-	for _, n := range names {
-		known[n] = true
-	}
-	for _, inst := range slices.Sorted(maps.Keys(named)) {
-		if !known[inst] {
-			return huma.Error422UnprocessableEntity(fmt.Sprintf(
-				"instance %q names no endpoint on this %s: an observation's instance is the endpoint it came through, or none for the %s as a whole; %s",
-				inst, kind, kind, endpointListing(names)))
-		}
+	if !slices.Contains(names, b.GetSource()) {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf(
+			"source %q names no endpoint on this %s: a source naming a transport is the owner's endpoint that observed the batch; name one, name the sender, or omit it; %s",
+			b.GetSource(), kind, endpointListing(names)))
 	}
 	return nil
 }

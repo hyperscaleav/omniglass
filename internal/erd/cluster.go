@@ -58,6 +58,10 @@ var Subsystems = []Cluster{
 		// the system or component it names (#1385, ADR-1282); unbound_identity
 		// is the conduit's inbox of identities no binding places (#1388).
 		"identity_binding", "unbound_identity",
+		// table_read and table_instance are which rows each table a task
+		// reads last saw (#2886, ADR-2877): a table row is live while the
+		// latest complete read of its table saw it.
+		"table_read", "table_instance",
 	}},
 	{Name: "config", Tables: []string{
 		"setting_binding", "variable",
