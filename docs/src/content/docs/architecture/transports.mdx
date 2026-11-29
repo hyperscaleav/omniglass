@@ -308,14 +308,12 @@ request without the community, nothing more is sent under that fingerprint. Bene
 reads up with the reason `held: auth since <ts>`, never a down it did not observe. Polls are scalar gets
 only: no walk, no tables, no v1.
 
-:::design[The held transports and protocol features still ahead, tracked in #1036, #1039, #1040, #1041, #1083, #1057 and #1252]
+:::design[The held transports and protocol features still ahead, tracked in #1036, #1039, #1040, #1041, #1083 and #1057]
 - **mqtt** (#1036), **modbus/tcp** (#1039), **bacnet/ip** (#1040) and **knxnet/ip** (#1041) are each
   their own transport issue.
 - **snmp v3** with USM, whose report PDUs make an auth refusal detectable, is #1083.
 - A held session's answer is delimited by its declared reply shape today; a driver's declared
   **prompt** delimiting it (Q-SYS-style framing) is #1057.
-- An extract's trailing **`name[instance]`** suffix (`fan-speed[intake]`) filling the sample's
-  `instance` label is #1252 ([the instance dimension](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
 :::
 
 :::design[Probe timings as one observation, tracked in #1063]

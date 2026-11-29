@@ -78,6 +78,31 @@ listeners:
           facility: { value: panel }
         message: { extract: { regex: "^LOG (?:\\S+\\s+)?(.+)$" } }
 ```
+An emit's name may end in an **instance suffix**, `name[instance]`, naming which of several values
+of one key it is: a fan, a port, a channel
+([the instance dimension](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
+`fan-speed[intake]` and `fan-speed[exhaust]` land two series of the one catalog key `fan-speed` on
+the component, each at its instance, the endpoint that collected them in `source`; an emit with no
+suffix is the component's own value, at the empty instance. The spec's write parses the suffix once:
+the name splits at its last `[`, which a `]` must close at the end, the bare name is held to the
+catalog as any emit's is, and a write is refused, naming the function and the emit, when the bare
+name or the instance is empty (`[intake]`, `fan-speed[]`), a bracket does not close (`fan-speed[`,
+`fan-speed]x[`), the brackets nest or repeat (`fan[a][b]`), or the instance names a transport
+(`fan-speed[snmp]`: an endpoint is a value's observer, its `source`, never one of its instances). It is
+one grammar on every lane of every poll and listener. A function with an `identity` refuses a
+suffix, since its records fan out to each owner's own value. A static instance is live while the
+driver's spec still emits it: drop `fan-speed[exhaust]` from the spec and exhaust leaves every
+owner-level read, the fan's history kept.
+
+```yaml
+polls:
+  - name: fans
+    schedule: { every: 30s }
+    request: { line: "GET FANS" }
+    emits:
+      - { name: "fan-speed[intake]", extract: { regex: "INTAKE (\\d+)" } }
+      - { name: "fan-speed[exhaust]", extract: { regex: "EXHAUST (\\d+)" } }
+```
 A spec may declare a **session** block, the auth step the held session runs before anything rides
 it ([auth and rejection](/architecture/collection/#auth-and-rejection)). `session.login` is a login
 dialog: its `steps` each wait for a prompt (`expect`, a `prefix` or `regex` that may match a prompt

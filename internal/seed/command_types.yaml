@@ -34,7 +34,7 @@ command_types:
     hold_seconds: 300
   # A PDU's outlet switching (#1653), issued on the PDU with the outlet as a
   # param. Settling against the per-outlet state waits on one outlet-state
-  # property with the outlet as its instance (#1252); the next status poll
+  # property with the outlet as its instance (#2890, #2891); the next status poll
   # reads the new state.
   - name: outlet-off
     label: Outlet Off

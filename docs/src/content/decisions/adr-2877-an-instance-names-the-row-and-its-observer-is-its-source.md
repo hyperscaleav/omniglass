@@ -12,7 +12,7 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
   by the review of this record before any build, and open to change in it. The
   pages carry it behind design fences until the epic's slices land; the observer half of points 1 and
   6 (`source` keyed and read as the observer, the push lane's check on `source`) is built (#2884),
-  and so is point 2 with its backfill (#2885).
+  and so are point 2 with its backfill (#2885) and point 4's static instance (#1252).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -71,7 +71,20 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      row that returns, missing or ended, resumes its series under the same instance, its history
      continuous. *Current-best:* a static instance (`name[instance]`) is live while its driver's spec
      emits it and ends when the spec stops; it is never missing, and a static OID that answers no
-     such instance is a fault on that emit.
+     such instance is a fault on that emit. **Amended (#1252, as built):** the suffix is parsed once at
+     the spec's write, one grammar for every emit of every poll and listener (a command binding has
+     no emits): it splits at the last `[`, a `]` must end it, the bare name and the instance are
+     non-empty and bracket-free, and an instance naming a transport is refused, since an endpoint is
+     an observer (point 1). The catalog is held to the bare name, the bake carries the instance, and
+     the outpost and the webhook receiver send it in the wire's `instance`. Liveness asks the driver
+     about the row's instance: the empty instance is live while the spec emits the bare key, any
+     other while it emits `key[instance]`, so a spec emitting only the bare key keeps no suffixed
+     instance live. A function with an `identity` refuses a suffix, since its records fan out to each
+     owner's own value (point 11's refusal carried to the static case). The webhook receiver had
+     still stamped its endpoint as every emit's instance, which liveness reads as no value of a
+     non-probe key; it now stamps the authored instance, else the empty one, its endpoint the source.
+     An emit that locates nothing (a static OID with no such instance) faults naming the suffixed
+     emit (`fan-speed[intake]`), as any emit that does not locate does.
   5. **Alarms on a missing instance** (ruled). An open alarm on an instance that goes missing is held
      and annotated ("instance missing since 14:02"), never resolved by the absence, since an outlet
      that vanished while off is often the fault. When the instance ends, its firings end and the
