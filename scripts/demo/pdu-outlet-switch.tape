@@ -1,6 +1,6 @@
 # An operator switches a PDU outlet, and switching it off holds what it powers
 #
-# The rack's Ferrite PDU 4C gains a driver for its http control face, and with it two command types:
+# The rack's Ferrite PDU 4C gains a driver for its http control face, and with it one command type,
 # set-outlet (#2891, which replaced outlet-off and outlet-on), naming the outlet and the state; it is a power
 # command whose state off is disruptive, its outlet parameter the power marker.
 # Switching an outlet off closes the gate of every endpoint of the component that outlet feeds, so the
