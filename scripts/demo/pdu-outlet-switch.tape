@@ -4,7 +4,7 @@
 # outlet-on, and outlet-off, which is disruptive and names its outlet parameter as the power marker.
 # Switching an outlet off closes the gate of every endpoint of the component that outlet feeds, so the
 # outpost holds its polls instead of reading the cut as failures, while the PDU itself and what its other
-# outlets feed stay open. The outlet reads off over SNMP, and switching it back on with the device's
+# outlets feed stay open. The outlet reads off over SNMP (outlet-state at instance 2, #2891), and switching it back on with the device's
 # first up verdict reopens the gate (#1653).
 
 Type "# outlet-off is disruptive, and its outlet parameter is the power marker"
@@ -28,7 +28,7 @@ Enter
 Wait
 
 Hide
-Type `demo_until 150 'omniglass component property list "$p" | jq -e ".properties[] | select(.property_type_name == \"outlet-2-state\") | .reconciliation.is == \"on\""'`
+Type `demo_until 150 'omniglass component property sample list "$p" outlet-state | jq -e "[.samples[] | select(.instance == \"2\" and .provenance == \"observed\")][0].value == \"on\""'`
 Enter
 Wait@180s
 Type `demo_until 150 'omniglass endpoint poll run "$a/snmp" status > /dev/null 2>&1'`
@@ -81,7 +81,7 @@ Enter
 Wait
 
 Hide
-Type `demo_until 150 'omniglass component property list "$p" | jq -e ".properties[] | select(.property_type_name == \"outlet-2-state\") | .reconciliation.is == \"off\""'`
+Type `demo_until 150 'omniglass component property sample list "$p" outlet-state | jq -e "[.samples[] | select(.instance == \"2\" and .provenance == \"observed\")][0].value == \"off\""'`
 Enter
 Wait@180s
 Type `demo_until 150 'omniglass component reachability list "$a" | jq -e "[.endpoints[] | .gate_reasons // [] | .[] | .kind] | index(\"unreachable\")"'`
@@ -92,10 +92,10 @@ Enter
 Wait
 Show
 
-Type "# The PDU reads outlet 2 off over SNMP"
+Type "# The PDU reads outlet 2 off over SNMP, one outlet-state instance per outlet"
 Enter
 Wait
-Type `omniglass component property list "$p" | jq -c '.properties[] | select(.property_type_name | test("^outlet-")) | {property: .property_type_name, is: .reconciliation.is}'`
+Type `omniglass component property sample list "$p" outlet-state | jq -c '[.samples[] | select(.provenance == "observed")] | group_by(.instance)[] | {outlet: .[0].instance, is: (max_by(.ts) | .value)}'`
 Enter
 Wait
 Type "# Past the quiet the amplifier is still dark: its probe reads it down, and a down verdict releases nothing"

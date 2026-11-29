@@ -373,12 +373,10 @@ drivers:
       # request behind basic auth, switching one outlet on or off by its id.
       # It carries the PDU's commands, and reads only the identity the JSON
       # document's agent block names (the poll that carries its login to the
-      # outpost); ferrite-pdu-snmp reads the outlets, so its next status poll
-      # shows the switch. Both
-      # commands are fire-and-forget, settled at their issue, so no reply
-      # settles them; settling against the outlet's state waits on one
-      # outlet-state property with the outlet as its instance (#2891); each
-      # command already names its outlet as its instance (#2890).
+      # outpost); ferrite-pdu-snmp reads the outlets, so its next walk of the
+      # outlet table shows the switch at outlet-state[N] (#2891). Both
+      # commands are fire-and-forget, settled by their execution report, so no
+      # reply settles them; each names its outlet as its instance (#2890).
       transport: http
       inputs:
         - { name: host, kind: string, required: true }

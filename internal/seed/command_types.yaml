@@ -37,9 +37,10 @@ command_types:
     hold_seconds: 300
   # A PDU's outlet switching (#1653), issued on the PDU with the outlet as a
   # param, which is also the instance the command acts on (#2890): outlet 3 is
-  # instance "3". Settling against the per-outlet state waits on the outlets
-  # collecting as one outlet-state property with the outlet as its instance
-  # (#2891); the next status poll reads the new state.
+  # instance "3", and the PDU's next walk reads it as outlet-state[3] (#2891).
+  # Both stay fire-and-forget: settling on outlet-state needs an intended
+  # value, and a command type has no way yet to name the one it sets (off for
+  # outlet-off), so an issue that sends none opens nothing to settle on.
   - name: outlet-off
     label: Outlet Off
     description: >-
