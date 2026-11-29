@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/jackc/pgx/v5"
@@ -327,15 +328,21 @@ func (b IngestBatch) seenEndpoints(refused []GroupRefusal) []string {
 	return out
 }
 
-// tableRead is one group's table read with the task that read it.
+// tableRead is one group's account of the table its task reads: a
+// complete read (read set), or a read that failed, faulted or was capped
+// (read nil), which the outpost sends as the task's collection-failed and
+// no table read.
 type tableRead struct {
 	task string
-	read TableReadWrite
+	read *TableReadWrite
 }
 
 // tableReads is the table reads the batch records: each group's, but a
-// refused group's, and of two reads of one task in one batch (a run now
-// beside a scheduled run) only the later, in batch order.
+// refused group's, and of two accounts of one task in one batch (a run now
+// beside a scheduled run, a failed run beside an earlier complete one) only
+// the later, in batch order. A group with no table read is a failed read
+// when it carries a collection-failed (ADR-2877 point 4), which marks the
+// task's table stale if it has one; any other group says nothing of it.
 func (b IngestBatch) tableReads(refused []GroupRefusal) []tableRead {
 	skip := make(map[int]bool, len(refused))
 	for _, r := range refused {
@@ -344,27 +351,48 @@ func (b IngestBatch) tableReads(refused []GroupRefusal) []tableRead {
 	at := map[string]int{}
 	var out []tableRead
 	for i, g := range b.Groups {
-		if skip[i] || g.TableRead == nil || g.TaskID == "" {
+		if skip[i] || g.TaskID == "" {
+			continue
+		}
+		read := g.TableRead
+		if read == nil && !g.collectionFailed() {
 			continue
 		}
 		if j, ok := at[g.TaskID]; ok {
-			out[j].read = *g.TableRead
+			out[j].read = read
 			continue
 		}
 		at[g.TaskID] = len(out)
-		out = append(out, tableRead{task: g.TaskID, read: *g.TableRead})
+		out = append(out, tableRead{task: g.TaskID, read: read})
 	}
 	return out
 }
 
-// recordTableReads records each complete table read (#2886): the table (its
-// task's endpoint and function) read now, the batch's arrival, and each row
-// it saw last observed then, so a row is live while its last observed time
-// is its table's latest read. Arrival orders the reads: the outpost lane
-// lands one publisher's batches in order, and an outpost's own clock may run
-// ahead (a read it future-dated would otherwise outrank every later one).
+// collectionFailed reports whether the group carries its task's
+// collection-failed, the outpost's account of a read that did not complete.
+func (g IngestGroup) collectionFailed() bool {
+	return slices.ContainsFunc(g.Events, func(e EventWrite) bool { return e.Key == probekeys.CollectionFailed })
+}
+
+// recordTableReads records each table read (#2886, #2887). A complete read
+// is the table (its task's endpoint and function) read now, the batch's
+// arrival, and fresh: each row it saw is live, last observed then, a row it
+// saw that was missing or ended live again; each row it lacks that was live
+// is missing since then (ADR-2877 point 4), its last observed time the read
+// before. A failed read changes no row and marks the table stale from the
+// first such read, until the next complete one. Arrival orders the reads:
+// the outpost lane lands one publisher's batches in order, and an outpost's
+// own clock may run ahead (a read it future-dated would otherwise outrank
+// every later one).
 func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 	for _, r := range reads {
+		if r.read == nil {
+			if _, err := tx.Exec(ctx, `update table_read tr set stale_since = coalesce(tr.stale_since, now())
+				from task k where k.id = $1 and tr.endpoint_id = k.endpoint_id and tr.function_name = k.spec->>'function'`, r.task); err != nil {
+				return fmt.Errorf("storage: land batch: mark the table of task %s stale: %w", r.task, err)
+			}
+			continue
+		}
 		instances := r.read.Instances
 		if instances == nil {
 			instances = []string{}
@@ -373,14 +401,21 @@ func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 				insert into table_read (endpoint_id, function_name, read_at)
 				select k.endpoint_id, k.spec->>'function', now() from task k
 					where k.id = $1 and coalesce(k.spec->>'function', '') <> ''
-				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at
+				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null
 				returning endpoint_id, function_name, read_at)
 			insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
 			select t.endpoint_id, t.function_name, i.instance, t.read_at from t,
 				(select distinct instance from unnest($2::text[]) as u(instance)) i
-			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at`,
+			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at,
+				missing_since = null, ended_at = null, end_reason = null`,
 			r.task, instances); err != nil {
 			return fmt.Errorf("storage: land batch: record table read of task %s: %w", r.task, err)
+		}
+		if _, err := tx.Exec(ctx, `update table_instance ti set missing_since = tr.read_at
+			from task k join table_read tr on tr.endpoint_id = k.endpoint_id and tr.function_name = k.spec->>'function'
+			where k.id = $1 and ti.endpoint_id = tr.endpoint_id and ti.function_name = tr.function_name
+			  and ti.last_observed_at < tr.read_at and ti.missing_since is null and ti.ended_at is null`, r.task); err != nil {
+			return fmt.Errorf("storage: land batch: mark the rows the read of task %s lacks missing: %w", r.task, err)
 		}
 	}
 	return nil

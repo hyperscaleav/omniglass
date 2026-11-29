@@ -34,7 +34,10 @@ type IngestGroup struct {
 	// TableRead is a complete read of the table the group's task reads
 	// (#2886): which rows it saw, recorded in the batch's transaction unless
 	// the group is refused, so a row instance is live while its table's
-	// latest complete read saw it. Nil records nothing.
+	// latest complete read saw it, and missing once one lacks it (#2887).
+	// Nil records no read; a group with none that carries its task's
+	// collection-failed is a read that did not complete, which marks the
+	// task's table stale and changes none of its rows.
 	TableRead *TableReadWrite
 }
 

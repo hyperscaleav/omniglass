@@ -195,7 +195,7 @@ func driverEmitsSQL(e, key, instance string) string {
 				  or jsonb_path_exists(d.spec, '$.listeners[*].emits[*] ? (@.name == $n)', emit.v)
 				  or (%[3]s <> '' and exists (select 1 from table_instance ti
 					join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
-					where ti.endpoint_id = %[1]s.id and ti.instance = %[3]s and ti.last_observed_at >= tr.read_at
+					where ti.endpoint_id = %[1]s.id and ti.instance = %[3]s and ti.last_observed_at >= tr.read_at and ti.ended_at is null
 					  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && (exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
 						jsonb_build_object('f', ti.function_name, 'k', %[2]s))))))`,
 		e, key, instance)
