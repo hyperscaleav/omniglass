@@ -182,8 +182,9 @@ func endpointEmitsSQL(e, key, instance, native string) string {
 // a table's row (#2886, ADR-2877 points 3 and 4): live while the latest
 // complete read of a table the endpoint reads saw it (table_instance last
 // observed at its table_read's read), and the poll that reads the table
-// still reads records with no identity and emits the bare key, so a spec
-// that stops reading the table keeps none of its rows live. The bare key's
+// still reads one (records with no identity, or an snmp walk, #2853) and
+// emits the bare key, so a spec that stops reading the table keeps none of
+// its rows live. The bare key's
 // emit keeps no instance live but the empty one. It is the one place that
 // says what a driver emits.
 func driverEmitsSQL(e, key, instance string) string {
@@ -195,7 +196,7 @@ func driverEmitsSQL(e, key, instance string) string {
 				  or (%[3]s <> '' and exists (select 1 from table_instance ti
 					join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
 					where ti.endpoint_id = %[1]s.id and ti.instance = %[3]s and ti.last_observed_at >= tr.read_at
-					  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && exists(@.records) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
+					  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && (exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
 						jsonb_build_object('f', ti.function_name, 'k', %[2]s))))))`,
 		e, key, instance)
 }
