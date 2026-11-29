@@ -78,13 +78,20 @@ type keyInstancesBody struct {
 	Table     bool                `json:"table" doc:"True when a table one of the component's endpoints reads emits the key, one instance per row"`
 	Static    bool                `json:"static" doc:"True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake])"`
 	Tables    []instanceTableBody `json:"tables" doc:"Those tables, each with its expiry, latest complete read and staleness"`
+	Polls     []keyPollBody       `json:"polls" doc:"The polls of the component's endpoints that emit the key (a table read, or a poll declaring its static instances), by endpoint then poll, each with the noun its row takes. The keys one table read emits are one table, a column each"`
 	Instances []keyInstanceBody   `json:"instances" doc:"The key's live instances in natural order (outlet 2 before outlet 10), then its missing ones; an ended instance is left out"`
+}
+
+type keyPollBody struct {
+	Endpoint string `json:"endpoint" doc:"The component's endpoint whose driver declares the poll"`
+	Poll     string `json:"poll" doc:"The poll (a function of the endpoint's driver) that emits the key"`
+	Row      string `json:"row,omitempty" required:"false" doc:"What one row the poll reads is, as its driver names it (outlet, port); absent when it names none, read as instance"`
 }
 
 type listInstancesOutput struct {
 	Body struct {
 		Component string             `json:"component" doc:"The component's name, as the request addressed it"`
-		Keys      []keyInstancesBody `json:"keys" doc:"Each key with its instances, by name. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key"`
+		Keys      []keyInstancesBody `json:"keys" doc:"Each key with its instances, in the order its table reads lay them out: by the first poll that emits it (endpoint, then poll), the keys of one poll as it emits them, then by name; a key no poll emits last. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key"`
 	}
 }
 
@@ -92,7 +99,10 @@ func toKeyInstancesBodies(in []storage.KeyInstances) []keyInstancesBody {
 	out := make([]keyInstancesBody, 0, len(in))
 	for _, k := range in {
 		b := keyInstancesBody{Key: k.Key, Lane: k.Lane, Label: k.Label, DataType: k.DataType, Unit: k.Unit, Table: k.Table, Static: k.Static,
-			Tables: make([]instanceTableBody, 0, len(k.Tables)), Instances: make([]keyInstanceBody, 0, len(k.Instances))}
+			Tables: make([]instanceTableBody, 0, len(k.Tables)), Polls: make([]keyPollBody, 0, len(k.Polls)), Instances: make([]keyInstanceBody, 0, len(k.Instances))}
+		for _, p := range k.Polls {
+			b.Polls = append(b.Polls, keyPollBody{Endpoint: p.Endpoint, Poll: p.Poll, Row: p.Row})
+		}
 		for _, t := range k.Tables {
 			b.Tables = append(b.Tables, instanceTableBody{Endpoint: t.Endpoint, Poll: t.Poll, ExpirySeconds: int64(t.Expiry / time.Second),
 				ReadAt: t.ReadAt, StaleSince: t.StaleSince})

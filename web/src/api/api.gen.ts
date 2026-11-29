@@ -4941,6 +4941,15 @@ export const KeyInstancesBodyLane = {
   metric: 'metric',
 } as const;
 
+export type KeyPollBody = {
+  /** The component's endpoint whose driver declares the poll */
+  endpoint: string;
+  /** The poll (a function of the endpoint's driver) that emits the key */
+  poll: string;
+  /** What one row the poll reads is, as its driver names it (outlet, port); absent when it names none, read as instance */
+  row?: string;
+};
+
 export type KeyInstancesBody = {
   /** The key's value type, from its catalog */
   data_type: string;
@@ -4955,6 +4964,11 @@ export type KeyInstancesBody = {
   label?: string;
   /** Which catalog the key is: a property (a state) or a metric (a number) */
   lane: KeyInstancesBodyLane;
+  /**
+     * The polls of the component's endpoints that emit the key (a table read, or a poll declaring its static instances), by endpoint then poll, each with the noun its row takes. The keys one table read emits are one table, a column each
+     * @nullable
+     */
+  polls: KeyPollBody[] | null;
   /** True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake]) */
   static: boolean;
   /** True when a table one of the component's endpoints reads emits the key, one instance per row */
@@ -5333,7 +5347,7 @@ export type ListInstancesOutputBody = {
   /** The component's name, as the request addressed it */
   component: string;
   /**
-     * Each key with its instances, by name. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key
+     * Each key with its instances, in the order its table reads lay them out: by the first poll that emits it (endpoint, then poll), the keys of one poll as it emits them, then by name; a key no poll emits last. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key
      * @nullable
      */
   keys: KeyInstancesBody[] | null;

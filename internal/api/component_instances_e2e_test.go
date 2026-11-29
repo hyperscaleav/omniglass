@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -96,11 +97,28 @@ type keyInstancesWire struct {
 	Table     bool                `json:"table"`
 	Static    bool                `json:"static"`
 	Tables    []instanceTableWire `json:"tables"`
+	Polls     []keyPollWire       `json:"polls"`
 	Instances []keyInstanceWire   `json:"instances"`
+}
+
+type keyPollWire struct {
+	Endpoint string `json:"endpoint"`
+	Poll     string `json:"poll"`
+	Row      string `json:"row"`
 }
 
 // instances reads the component's instance read as tok, with query appended.
 func (f *tableFixture) instances(t *testing.T, tok, query string) map[string]keyInstancesWire {
+	t.Helper()
+	out := map[string]keyInstancesWire{}
+	for _, k := range f.instanceKeys(t, tok, query) {
+		out[k.Key] = k
+	}
+	return out
+}
+
+// instanceKeys is the instance read's keys in the order it lists them.
+func (f *tableFixture) instanceKeys(t *testing.T, tok, query string) []keyInstancesWire {
 	t.Helper()
 	var body struct {
 		Component string             `json:"component"`
@@ -113,11 +131,7 @@ func (f *tableFixture) instances(t *testing.T, tok, query string) map[string]key
 	if body.Component != f.comp {
 		t.Fatalf("the read names the component %q, want %q", body.Component, f.comp)
 	}
-	out := map[string]keyInstancesWire{}
-	for _, k := range body.Keys {
-		out[k.Key] = k
-	}
-	return out
+	return body.Keys
 }
 
 func instanceNames(k keyInstancesWire) []string {
@@ -278,5 +292,48 @@ func TestAStaticKeyIsReadAsAnInstanceTable(t *testing.T) {
 	k, ok := f.instances(t, f.viewer, "")["fan-speed"]
 	if !ok || !k.Static || k.Table || fmt.Sprint(instanceNames(k)) != "[exhaust:live intake:live]" {
 		t.Fatalf("fan-speed: want a static key's two instances, got %+v", k)
+	}
+}
+
+// A table read names its row (#2889, the architect's ruling of 2026-11-29 on
+// #2910): each key says which polls read it and the noun each poll's row
+// takes, so the console draws one table per table read, its column named by
+// the noun ("Outlet") or "Instance" when the poll declares none; and the keys
+// come in the order their poll emits them (the table's columns), not by name.
+func TestTheInstanceReadNamesEachKeysPollAndItsRowNoun(t *testing.T) {
+	t.Parallel()
+	spec := bytes.Replace(outletTableSpec, []byte(`"expiry": "48h",`), []byte(`"expiry": "48h", "row": "outlet",`), 1)
+	f := newTableFixtureSpec(t, spec)
+	f.readOutlets(t, map[string]string{"1": "on", "2": "off"}, "1", "2")
+	keys := f.instanceKeys(t, f.viewer, "")
+	var order []string
+	for _, k := range keys {
+		order = append(order, k.Key)
+		if fmt.Sprint(k.Polls) != "[{http ports outlet}]" {
+			t.Fatalf("%s: polls %+v, want the ports poll on http naming its row outlet", k.Key, k.Polls)
+		}
+	}
+	if fmt.Sprint(order) != "[outlet-state fan-speed]" {
+		t.Fatalf("the keys %v, want the ports poll's emit order [outlet-state fan-speed]", order)
+	}
+	// A poll that declares no noun names its row by none: the console says
+	// Instance.
+	g := newTableFixtureSpec(t, outletTableSpec)
+	g.readOutlets(t, map[string]string{"1": "on"}, "1")
+	if k := g.instances(t, g.viewer, "")["outlet-state"]; fmt.Sprint(k.Polls) != "[{http ports }]" {
+		t.Fatalf("no row declared: polls %+v, want the ports poll with no noun", k.Polls)
+	}
+	// A static key names the poll that emits it, and that poll's noun.
+	h := newTableFixtureSpec(t, bytes.Replace(staticSpec, []byte(`"request": {"path": "/fans"},`), []byte(`"request": {"path": "/fans"}, "row": "fan",`), 1))
+	ts := time.Now().UTC()
+	w := storage.OutpostWriter(h.compID, "http")
+	w.Outpost = h.outpost
+	grp := storage.IngestGroup{TaskID: h.task, Writer: w, Metrics: []storage.MetricSampleWrite{
+		{OwnerKind: "component", OwnerID: h.compID, Key: "fan-speed", Instance: "intake", Source: "http", Value: 1200, TS: ts}}}
+	if res, err := h.gw.LandBatch(h.ctx, storage.IngestBatch{BatchID: "fans-1", Groups: []storage.IngestGroup{grp}}); err != nil || !res.Landed {
+		t.Fatalf("land: %+v %v", res, err)
+	}
+	if k := h.instances(t, h.viewer, "")["fan-speed"]; !k.Static || fmt.Sprint(k.Polls) != "[{http ports fan}]" {
+		t.Fatalf("a static key: polls %+v, want the ports poll naming its row fan", k.Polls)
 	}
 }

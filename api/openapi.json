@@ -8589,6 +8589,16 @@
             ],
             "type": "string"
           },
+          "polls": {
+            "description": "The polls of the component's endpoints that emit the key (a table read, or a poll declaring its static instances), by endpoint then poll, each with the noun its row takes. The keys one table read emits are one table, a column each",
+            "items": {
+              "$ref": "#/components/schemas/KeyPollBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "static": {
             "description": "True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake])",
             "type": "boolean"
@@ -8619,7 +8629,30 @@
           "table",
           "static",
           "tables",
+          "polls",
           "instances"
+        ],
+        "type": "object"
+      },
+      "KeyPollBody": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The component's endpoint whose driver declares the poll",
+            "type": "string"
+          },
+          "poll": {
+            "description": "The poll (a function of the endpoint's driver) that emits the key",
+            "type": "string"
+          },
+          "row": {
+            "description": "What one row the poll reads is, as its driver names it (outlet, port); absent when it names none, read as instance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint",
+          "poll"
         ],
         "type": "object"
       },
@@ -9513,7 +9546,7 @@
             "type": "string"
           },
           "keys": {
-            "description": "Each key with its instances, by name. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key",
+            "description": "Each key with its instances, in the order its table reads lay them out: by the first poll that emits it (endpoint, then poll), the keys of one poll as it emits them, then by name; a key no poll emits last. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key",
             "items": {
               "$ref": "#/components/schemas/KeyInstancesBody"
             },

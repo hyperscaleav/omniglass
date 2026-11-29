@@ -39,9 +39,26 @@ type KeyInstances struct {
 	Table bool
 	// Static is whether a driver of the component's endpoints declares
 	// static instances of the key (#1252, `name[instance]`).
-	Static    bool
-	Tables    []InstanceTable
+	Static bool
+	Tables []InstanceTable
+	// Polls are the driver polls on the component's endpoints that emit the
+	// key (a table read, or a poll declaring its static instances), each
+	// with the noun its row takes (#2889): the console draws the keys one
+	// table read emits as one table, named by that noun.
+	Polls     []KeyPoll
 	Instances []KeyInstance
+}
+
+// KeyPoll is a poll of one of the component's endpoints that emits a key:
+// the endpoint, the poll, and its declared row noun (driver.Poll.Row, empty
+// when it declares none).
+type KeyPoll struct {
+	Endpoint string
+	Poll     string
+	Row      string
+	// emit is the key's place among the poll's emits, which orders the
+	// keys of one table read as its poll lists them.
+	emit int
 }
 
 // InstanceTable is a table a component's endpoint reads: its endpoint and
@@ -160,7 +177,7 @@ func (p *PG) ComponentInstances(ctx context.Context, componentRef, key string, r
 	if err != nil {
 		return nil, err
 	}
-	static, err := p.staticKeys(ctx, arc)
+	polls, static, err := p.componentEmits(ctx, arc)
 	if err != nil {
 		return nil, err
 	}
@@ -193,10 +210,32 @@ func (p *PG) ComponentInstances(ctx context.Context, componentRef, key string, r
 		if !drawnAsTable(k, key != "") {
 			continue
 		}
-		k.Label, k.DataType, k.Unit = c.label, c.dataType, c.unit
+		k.Label, k.DataType, k.Unit, k.Polls = c.label, c.dataType, c.unit, polls[c.key]
 		out = append(out, k)
 	}
+	orderByRead(out)
 	return out, nil
+}
+
+// orderByRead orders a component's keys as their table reads lay them out:
+// by the first poll that emits each (its endpoint, then its name), the keys
+// of one poll in the order it emits them (a table's columns), then by name;
+// a key no poll emits comes after, by name. Pure.
+func orderByRead(keys []KeyInstances) {
+	slices.SortStableFunc(keys, func(a, b KeyInstances) int {
+		if len(a.Polls) == 0 || len(b.Polls) == 0 {
+			return cmp.Or(cmp.Compare(btoi(len(a.Polls) == 0), btoi(len(b.Polls) == 0)), cmp.Compare(a.Key, b.Key))
+		}
+		pa, pb := a.Polls[0], b.Polls[0]
+		return cmp.Or(cmp.Compare(pa.Endpoint, pb.Endpoint), cmp.Compare(pa.Poll, pb.Poll), cmp.Compare(pa.emit, pb.emit), cmp.Compare(a.Key, b.Key))
+	})
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // drawnAsTable is whether the read lists a key: one it was asked for by name
@@ -209,39 +248,71 @@ func drawnAsTable(k KeyInstances, named bool) bool {
 	return named || k.Table || k.Static
 }
 
-// staticKeys is every key a driver of the component's endpoints declares a
-// static instance of (an emit named `key[instance]`, #1252), on a poll or a
-// listener.
-func (p *PG) staticKeys(ctx context.Context, arc string) (map[string]bool, error) {
-	rows, err := p.pool.Query(ctx, `select d.spec from endpoint e join driver d on d.id = e.driver_id where e.component = $1::uuid`, arc)
+// componentEmits reads which polls of the component's endpoints emit each
+// key, by its bare name (a static instance's emit, `key[instance]`, names its
+// key), each poll once with its row noun and the key's place among its emits,
+// ordered by endpoint and poll; and every key a driver declares a static
+// instance of (#1252), on a poll or a listener.
+func (p *PG) componentEmits(ctx context.Context, arc string) (map[string][]KeyPoll, map[string]bool, error) {
+	rows, err := p.pool.Query(ctx, `select e.name, d.spec from endpoint e join driver d on d.id = e.driver_id where e.component = $1::uuid order by e.name`, arc)
 	if err != nil {
-		return nil, fmt.Errorf("storage: the component's driver specs: %w", err)
+		return nil, nil, fmt.Errorf("storage: the component's driver specs: %w", err)
 	}
 	defer rows.Close()
-	out := map[string]bool{}
+	polls, static := map[string][]KeyPoll{}, map[string]bool{}
 	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return nil, fmt.Errorf("storage: the component's driver specs: %w", err)
+		var (
+			endpoint string
+			raw      []byte
+		)
+		if err := rows.Scan(&endpoint, &raw); err != nil {
+			return nil, nil, fmt.Errorf("storage: the component's driver specs: %w", err)
 		}
 		var spec driver.Spec
 		if json.Unmarshal(raw, &spec) != nil {
 			continue
 		}
-		var emits []driver.Emit
-		for _, pl := range spec.Polls {
-			emits = append(emits, pl.Emits...)
+		for k, ps := range pollsEmitting(endpoint, spec) {
+			polls[k] = append(polls[k], ps...)
 		}
 		for _, l := range spec.Listeners {
-			emits = append(emits, l.Emits...)
+			for _, e := range l.Emits {
+				if bare, instance, err := driver.SplitEmitName(e.Name); err == nil && instance != "" {
+					static[bare] = true
+				}
+			}
 		}
-		for _, e := range emits {
-			if bare, instance, err := driver.SplitEmitName(e.Name); err == nil && instance != "" {
-				out[bare] = true
+		for _, pl := range spec.Polls {
+			for _, e := range pl.Emits {
+				if bare, instance, err := driver.SplitEmitName(e.Name); err == nil && instance != "" {
+					static[bare] = true
+				}
 			}
 		}
 	}
-	return out, rows.Err()
+	for k := range polls {
+		slices.SortStableFunc(polls[k], func(a, b KeyPoll) int {
+			return cmp.Or(cmp.Compare(a.Endpoint, b.Endpoint), cmp.Compare(a.Poll, b.Poll))
+		})
+	}
+	return polls, static, rows.Err()
+}
+
+// pollsEmitting is, for one endpoint's driver spec, each key its polls emit
+// and the polls that emit it, each poll once per key with its row noun and
+// the key's first place among its emits. Pure.
+func pollsEmitting(endpoint string, spec driver.Spec) map[string][]KeyPoll {
+	out := map[string][]KeyPoll{}
+	for _, pl := range spec.Polls {
+		for i, e := range pl.Emits {
+			bare, _, err := driver.SplitEmitName(e.Name)
+			if err != nil || slices.ContainsFunc(out[bare], func(k KeyPoll) bool { return k.Poll == pl.Name }) {
+				continue
+			}
+			out[bare] = append(out[bare], KeyPoll{Endpoint: endpoint, Poll: pl.Name, Row: pl.Row, emit: i})
+		}
+	}
+	return out
 }
 
 type instanceCandidate struct {
