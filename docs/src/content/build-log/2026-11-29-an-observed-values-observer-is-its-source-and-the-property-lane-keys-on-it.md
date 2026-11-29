@@ -17,7 +17,9 @@ settlement, newest for display. Liveness reads the observer from `source`: a ser
 endpoint its source names is deleted or its driver stops emitting the key, and a value a conduit fans
 out (source `<conduit>/<endpoint>`) is live while that endpoint exists, its driver emits the key, and
 the conduit's binding for the owner exists, so unbinding an identity retires what it last fanned out,
-which before stayed live forever at the empty instance. The node lane stamps a task's endpoint name as
+which before stayed live forever at the empty instance. A fanned row's observer is compared by its
+conduit's id and endpoint, never the conduit name its source text was written under, so a renamed
+conduit stays one observer. The node lane stamps a task's endpoint name as
 `source` (its transport before, the same string for any endpoint the API made).
 
 **Breaking: the push lane checks `source`, not `instance`.** A push batch whose `source` names a

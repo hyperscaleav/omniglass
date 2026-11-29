@@ -532,3 +532,52 @@ func TestAFannedValueIsLiveWhileItsConduitStillReportsIt(t *testing.T) {
 		t.Fatalf("the conduit's endpoint deleted: call-state is %q, want no live value", got)
 	}
 }
+
+// TestARenamedConduitIsStillOneObserver: a fanned value's source carries the
+// conduit's name as it was when written, so the observer it names is the
+// conduit by id and its endpoint, never the name. Across a rename, an
+// unchanged value is no transition of the conduit's series, and a changed
+// one replaces the old reading rather than standing beside it as a second
+// live observer whose frozen value holds the owner in drift.
+func TestARenamedConduitIsStillOneObserver(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	all := scope.Set{All: true}
+	callState := func(state string) *ogv1.TelemetryBatch {
+		return &ogv1.TelemetryBatch{Properties: []*ogv1.PropertySample{{Name: "call-state", ValueJson: `"` + state + `"`, Identity: room("zr-a")}}}
+	}
+	rows := func() int {
+		return f.count(t, `select count(*) from property p join system s on s.id = p.system_id
+			where s.name = 'room-a' and p.provenance = 'observed'`)
+	}
+	subject, ev := f.outpostLane(callState("active"))
+	f.deliver(t, subject, ev, "")
+	if _, err := f.gw.SetProperty(f.ctx, "", "system", "room-a", "call-state", "", []byte(`"idle"`), all, all); err != nil {
+		t.Fatalf("declare call-state: %v", err)
+	}
+	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all); err != nil {
+		t.Fatalf("rename the conduit: %v", err)
+	}
+	subject, ev = f.outpostLane(callState("active"))
+	f.deliver(t, subject, ev, "")
+	if n := rows(); n != 1 {
+		t.Fatalf("an unchanged value after the rename: room-a holds %d observed rows, want 1", n)
+	}
+	subject, ev = f.outpostLane(callState("idle"))
+	f.deliver(t, subject, ev, "")
+	effs, err := f.gw.EffectiveProperties(f.ctx, "system", "room-a", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range effs {
+		if e.PropertyTypeName == "call-state" {
+			if r := e.Reconciliation; r == nil || string(r.Is) != `"idle"` || r.Drift {
+				t.Fatalf("the renamed conduit agreeing with want: want is=idle and no drift, got %+v", r)
+			}
+			return
+		}
+	}
+	t.Fatal("call-state is not among room-a's properties")
+}

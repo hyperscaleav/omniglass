@@ -208,10 +208,10 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 					where owner_kind = $7 and %s = u.owner
 					  and property_type_id = u.type_id
 					  and instance = u.instance and provenance = %s
-					  and source = u.source and source_conduit_id is not distinct from $12::uuid
+					  and source_conduit_id is not distinct from $12::uuid and %s
 					order by ts desc, id desc
 					limit 1) latest
-				where latest.value = to_jsonb(u.value))`, col, prov)
+				where latest.value = to_jsonb(u.value))`, col, prov, sameObserverSQL)
 		}
 		sql := fmt.Sprintf(`with u as (
 				select u.ts, u.owner::uuid as owner, pt.id as type_id, u.instance, u.value, u.source, u.ord
@@ -326,6 +326,15 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	}
 	return coalesced, eval.stampJudged(ctx, tx)
 }
+
+// sameObserverSQL is the transition guard's test that a stored row (its
+// source and source_conduit_id unqualified) has the observer of the row
+// being written (u.source, the batch's conduit $12): the same source, or for
+// a fanned row the same endpoint of the same conduit, its source's name
+// prefix being whatever the conduit was called when it was written
+// (observerKeySQL).
+const sameObserverSQL = `(case when $12::uuid is null then source = u.source
+						else regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '') end)`
 
 // lockPropertySeries takes the transition lock of every property series the
 // batch writes, for the rest of the caller's transaction, in sorted order (so

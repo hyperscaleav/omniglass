@@ -66,3 +66,11 @@
   in every window after, over a cumulative received count. Fix: subtract the residual already
   standing at the window's start, and take the in figure from the start's read
   (`startUnsettled`, internal/closedloop/reconcile.go; `Ratios`, internal/closedloop/ratio.go).
+- **Tenth instance (#2884, fixed in review):** a perspective keyed by a stored string that embeds a
+  renamable name. A fanned row's source is `<conduit name>/<endpoint>`, written under the name the
+  conduit had then, so keying the property lane's guard and the owner-level reads on the raw source
+  split a renamed conduit into two observers, and the old one's frozen reading stayed live under a
+  liveness test keyed by the conduit's id. Cue: a series, guard or distinct-on keyed on a text
+  column that a renamable entity's name is written into, beside an id column the liveness test
+  reads. Fix: compare a fanned row's observer by its conduit id and endpoint (`observerKeySQL`,
+  `sameObserverSQL`, internal/storage/instance_values.go and property_samples.go).

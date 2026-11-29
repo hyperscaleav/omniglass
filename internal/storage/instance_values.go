@@ -29,7 +29,8 @@ import (
 // perspective of one key on an owner arc ($1 owner kind, $2 arc, $3 key, $4
 // the transport names, $5 the native probe keys), newest first. A perspective
 // is an (instance, source) pair, walked source first: which value of the key a row is, and who
-// observed it (ADR-2877), since two observers of one row are two series, the
+// observed it (ADR-2877; a fanned row's observer is its conduit and endpoint,
+// observerKeySQL, so pairs a conduit rename split are one perspective), since two observers of one row are two series, the
 // transition guard keeping each to its own latest (writePropertySets). The
 // pairs are walked one index probe at a time and each one's newest row is a
 // probe of its own (property_source_series_idx leads with owner, type,
@@ -57,14 +58,19 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 					where x.owner_kind = $1 and x.%[3]s = $2 and x.%[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
 					  and x.provenance = 'observed' and (x.source, x.instance) > (inst.source, inst.instance)
 					order by x.source, x.instance limit 1) nx)
-		select n.value, n.ts, n.provenance, i.instance from inst i,
-			lateral (select %[2]s as value, ts, provenance, id, source_conduit_id from %[1]s
-				where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
-				  and instance = i.instance and source = i.source and provenance = 'observed'
-				order by ts desc, id desc limit 1) n
-		where n.value is not null
-		  and %[4]s
-		order by n.ts desc, n.id desc`, lane, value, col, liveInstanceSQL("i.instance", "i.source", "n.source_conduit_id", "$1", "$2", "$4", "$3", "$5"))
+		select x.value, x.ts, x.provenance, x.instance from (
+			select distinct on (i.instance, n.source_conduit_id, %[5]s) n.value, n.ts, n.id, n.provenance, i.instance, i.source, n.source_conduit_id
+			from inst i,
+				lateral (select %[2]s as value, ts, provenance, id, source_conduit_id from %[1]s
+					where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
+					  and instance = i.instance and source = i.source and provenance = 'observed'
+					order by ts desc, id desc limit 1) n
+			where n.value is not null
+			order by i.instance, n.source_conduit_id, %[5]s, n.ts desc, n.id desc) x
+		where %[4]s
+		order by x.ts desc, x.id desc`, lane, value, col,
+		liveInstanceSQL("x.instance", "x.source", "x.source_conduit_id", "$1", "$2", "$4", "$3", "$5"),
+		observerKeySQL("i.source", "n.source_conduit_id"))
 }
 
 // latestObservedMetricPerInstanceSQL is latestObservedPerInstanceSQL on the
@@ -75,12 +81,23 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 // lane's days.
 func latestObservedMetricPerInstanceSQL(lane string) string {
 	return `select x.value, x.ts, x.provenance, x.instance from (
-		select distinct on (s.instance, s.source, s.source_conduit_id) n.value, n.ts, n.id, s.provenance, s.instance
+		select distinct on (s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `) n.value, n.ts, n.id, s.provenance, s.instance
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
 		  and s.provenance = 'observed' and ` + liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "$1", "$2::uuid", "$4", "$3", "$5") + `
-		order by s.instance, s.source, s.source_conduit_id, n.ts desc, n.id desc) x
+		order by s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `, n.ts desc, n.id desc) x
 	order by x.ts desc, x.id desc`
+}
+
+// observerKeySQL is the observer a row's source names, as two rows of one
+// perspective compare it (source and conduit SQL expressions): the source
+// itself, but for a fanned row (ADR-1282) only its endpoint, since its
+// source carries the conduit's name as it was when written and the conduit
+// is the row's source_conduit_id beside it. A renamed conduit is the same
+// observer, so its rows before and after the rename are one perspective, as
+// sourceRendered reads them under one current name.
+func observerKeySQL(source, conduit string) string {
+	return fmt.Sprintf(`(case when %[2]s is null then %[1]s else regexp_replace(%[1]s, '^.*/', '') end)`, source, conduit)
 }
 
 // liveInstanceSQL is the one test of whether an observed perspective (an
