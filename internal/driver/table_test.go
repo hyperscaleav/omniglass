@@ -331,3 +331,46 @@ func TestATableDeclaresItsExpiry(t *testing.T) {
 		})
 	}
 }
+
+// A table read's row noun (#2889, the architect's ruling of 2026-11-29 on
+// #2910): what one row of the poll's table is, said by the console for its
+// column, its counts and its remove dialog ("outlet", "port"). Optional; a
+// lowercase word of at most 20 letters, declared only on a poll that names
+// rows (a table read, or one whose emits declare static instances).
+func TestATableReadNamesItsRow(t *testing.T) {
+	s := tableHTTPSpec()
+	s.Polls[len(s.Polls)-1].Row = "port"
+	if err := s.Validate(identityCatalog()); err != nil {
+		t.Fatalf("a table poll naming its row refused: %v", err)
+	}
+	st := instanceSpec([]string{"fan-speed[intake]", "fan-speed[exhaust]"}, []string{"fan-speed[intake]"})
+	st.Polls[0].Row = "fan"
+	if err := st.Validate(fanCatalog()); err != nil {
+		t.Fatalf("a poll of static instances naming its row refused: %v", err)
+	}
+	for _, c := range []struct {
+		name, row string
+		mutate    func(*driver.Poll)
+		want      string
+	}{
+		{"capitalized", "Port", nil, "lowercase"},
+		{"two words", "power outlet", nil, "lowercase"},
+		{"a digit", "port2", nil, "lowercase"},
+		{"a hyphen", "poe-port", nil, "lowercase"},
+		{"too long", strings.Repeat("p", 21), nil, "20"},
+		{"on a poll that names no rows", "port", func(p *driver.Poll) { p.Records, p.Instance = "", nil }, "names no rows"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := tableHTTPSpec()
+			p := &s.Polls[len(s.Polls)-1]
+			p.Row = c.row
+			if c.mutate != nil {
+				c.mutate(p)
+			}
+			err := s.Validate(identityCatalog())
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "row") {
+				t.Fatalf("row %q = %v, want a refusal naming %q", c.row, err, c.want)
+			}
+		})
+	}
+}

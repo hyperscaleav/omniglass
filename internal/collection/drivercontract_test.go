@@ -626,3 +626,26 @@ func TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance(t *testing.T) {
 		})
 	}
 }
+
+// The shipped table reads name their rows (#2889, the architect's ruling of
+// 2026-11-29 on #2910): the PDU's outlets poll says outlet and the PoE
+// switch's ports poll says port, so the console's tables read "Outlet" and
+// "Port" rather than the generic "Instance".
+func TestTheShippedTableReadsNameTheirRows(t *testing.T) {
+	for _, c := range []struct{ driver, poll, row string }{
+		{"ferrite-pdu-snmp", "outlets", "outlet"},
+		{"gantry-poe-snmp", "ports", "port"},
+	} {
+		sp, err := seed.ShippedDriverSpec(c.driver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(sp.Polls, func(p driver.Poll) bool { return p.Name == c.poll })
+		if i < 0 {
+			t.Fatalf("driver %s declares no %s poll", c.driver, c.poll)
+		}
+		if got := sp.Polls[i].Row; got != c.row {
+			t.Errorf("driver %s poll %s row = %q, want %q", c.driver, c.poll, got, c.row)
+		}
+	}
+}
