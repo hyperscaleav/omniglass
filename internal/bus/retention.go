@@ -66,6 +66,7 @@ type retentionStore interface {
 	CompactMetricBlocks(ctx context.Context, f storage.BlockFold) (storage.BlockCompaction, error)
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
+	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
 }
 
 // retentionLane is one thing a pass prunes to one window: a sample lane, or a
@@ -77,8 +78,9 @@ type retentionLane struct {
 }
 
 // retentionLanes is every lane a pass prunes, in order: the metric and property
-// samples, each type with a window of its own (#417, named <lane>/<type>; the
-// lane's own prune skips it), then each log table's bands
+// samples, the ended table instances (#2887), each type with a window of its
+// own (#417, named <lane>/<type>; the lane's own prune skips it), then each
+// log table's bands
 // (logline.RetentionBands), least severe first: log_line by the shared band
 // window, outpost_log by the outpost override where an admin set one (#1350),
 // then the stored omnibot conversations by conversationDays (#2113), left out
@@ -93,6 +95,10 @@ func retentionLanes(store retentionStore, w settings.RetentionSettings, override
 			return store.PruneSamples(ctx, l.name, before, limit)
 		}})
 	}
+	// The ended table instances (#2887), to the longer of the metric and
+	// property windows: a row and its series go once both lanes' windows
+	// have passed over its samples (PruneEndedInstances waits on them).
+	lanes = append(lanes, retentionLane{"table_instance", max(w.MetricDays, w.PropertyDays), store.PruneEndedInstances})
 	// The hourly trends, to the trend window (#1276).
 	lanes = append(lanes, retentionLane{"metric_trend", w.TrendDays, store.PruneMetricTrends})
 	for _, o := range overrides {

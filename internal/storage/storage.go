@@ -1348,6 +1348,10 @@ type Gateway interface {
 	// PruneAssistantConversations deletes up to limit conversations last
 	// changed before before (#2113).
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneEndedInstances is retention for ended table instances (#2887,
+	// ADR-2877 point 7): up to limit rows ended before before, with their
+	// series, once no sample of those series is left.
+	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
 	// AssistantSettings is the effective assistant namespace (#2113).
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	// Group opt-out (#1354): a person opts out of a platform rule that

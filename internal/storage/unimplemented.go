@@ -1437,6 +1437,9 @@ func (UnimplementedGateway) ReleaseAssistantRun(context.Context, string, string,
 func (UnimplementedGateway) DeleteAssistantConversation(context.Context, string, string, string) error {
 	return ErrAssistantConversationNotFound
 }
+func (UnimplementedGateway) PruneEndedInstances(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) PruneAssistantConversations(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }

@@ -111,6 +111,9 @@ func (f fakeStore) PruneMetricTrends(context.Context, time.Time, int) (int64, er
 func (f fakeStore) AssistantSettings(context.Context) (settings.AssistantSettings, error) {
 	return settings.AssistantSettings{}, nil
 }
+func (f fakeStore) PruneEndedInstances(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (f fakeStore) PruneAssistantConversations(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }

@@ -258,3 +258,54 @@ func instancePresence(rows []string) string {
 	}
 	return PresenceEnded
 }
+
+// PruneEndedInstances is retention for ended table instances (#2887,
+// ADR-2877 point 7): up to limit rows ended before before are dropped with
+// the series they held, so a churning table does not grow without bound.
+// A row's series are its component's observed series at its instance whose
+// source is its endpoint. The lanes' own prunes keep every series' newest
+// row, so this is the only way an ended instance's rows go, and it waits on
+// them: a row is dropped only once no raw metric sample, trend hour or
+// block of its series is left (each lane's own window has taken them), and
+// never while another table of the same endpoint still holds the instance
+// unended. It drops the row's observed property rows, its metric series,
+// and the row, and returns the rows dropped.
+func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error) {
+	if limit <= 0 {
+		return 0, fmt.Errorf("storage: prune ended instances: limit %d, want at least 1", limit)
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("storage: begin prune ended instances: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `with gone as (
+			select ti.endpoint_id, ti.function_name, ti.instance, e.component, e.name as source
+			from table_instance ti join endpoint e on e.id = ti.endpoint_id
+			where ti.ended_at is not null and ti.ended_at < $1
+			  and not exists (select 1 from table_instance o where o.endpoint_id = ti.endpoint_id and o.instance = ti.instance
+				and o.function_name <> ti.function_name and o.ended_at is null)
+			  and not exists (select 1 from metric_series s where s.owner_id = e.component and s.instance = ti.instance
+				and s.source = e.name and s.provenance = 'observed'
+				and (exists (select 1 from metric m where m.series_id = s.id)
+				  or exists (select 1 from metric_trend mt where mt.series_id = s.id)
+				  or exists (select 1 from metric_block mb where mb.series_id = s.id)))
+			order by ti.ended_at
+			limit $2
+			for update of ti skip locked),
+		props as (
+			delete from property x using gone g
+			where x.component_id = g.component and x.instance = g.instance and x.source = g.source and x.provenance = 'observed'),
+		series as (
+			delete from metric_series s using gone g
+			where s.owner_id = g.component and s.instance = g.instance and s.source = g.source and s.provenance = 'observed')
+		delete from table_instance ti using gone g
+		where ti.endpoint_id = g.endpoint_id and ti.function_name = g.function_name and ti.instance = g.instance`, before, limit)
+	if err != nil {
+		return 0, fmt.Errorf("storage: prune ended instances: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("storage: commit prune ended instances: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}

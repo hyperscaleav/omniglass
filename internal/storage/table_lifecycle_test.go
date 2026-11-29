@@ -328,3 +328,68 @@ func TestTheInstanceCapRefusesThe4097thInstanceWithANamedFault(t *testing.T) {
 		t.Fatalf("the missing instances ended: want g1 live, got %+v", m)
 	}
 }
+
+// ADR-2877 point 7: ended instances stop costing. Retention drops an ended
+// instance's table row and its series rows once its samples are pruned (the
+// lanes' own windows), and keeps a live instance's, whose newest rows the
+// lanes' prune never takes.
+func TestRetentionDropsAnEndedInstancesRowsAndKeepsALiveOnes(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	w := storage.OutpostWriter(r.comp, "http")
+	w.Outpost = r.outpost
+	land := func(rows ...string) {
+		r.seq++
+		ts := r.base.Add(time.Duration(r.seq) * time.Minute)
+		g := storage.IngestGroup{TaskID: r.task, Writer: w, TableRead: &storage.TableReadWrite{Instances: rows}}
+		for _, in := range rows {
+			g.Metrics = append(g.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: r.comp, Key: "fan-speed", Instance: in, Source: "http", Value: 1000, TS: ts})
+			g.Properties = append(g.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: r.comp, Key: "link-state", Instance: in, Source: "http", Value: "up", TS: ts})
+		}
+		if res, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: fmt.Sprintf("ret-%d", r.seq), Groups: []storage.IngestGroup{g}}); err != nil || !res.Landed || len(res.Refused) != 0 {
+			t.Fatalf("land: %+v %v", res, err)
+		}
+	}
+	land("f1", "f2")
+	land("f1")
+	r.ends(t, time.Now().Add(8*24*time.Hour)) // f2 ends at its expiry
+	held := func(in string) (rows, series, props int) {
+		rows = r.count(t, `select count(*) from table_instance ti join endpoint e on e.id = ti.endpoint_id where e.component = $1::uuid and ti.instance = '`+in+`'`)
+		series = r.count(t, `select count(*) from metric_series where owner_id = $1::uuid and instance = '`+in+`'`)
+		props = r.count(t, `select count(*) from property where component_id = $1::uuid and instance = '`+in+`'`)
+		return
+	}
+	before := time.Now().Add(30 * 24 * time.Hour)
+
+	// f2's samples are still in their lane's window: nothing goes.
+	if n, err := r.gw.PruneEndedInstances(r.ctx, before, 100); err != nil || n != 0 {
+		t.Fatalf("an ended instance whose samples are kept: want nothing pruned, got %d (%v)", n, err)
+	}
+	if rows, series, props := held("f2"); rows != 1 || series != 1 || props == 0 {
+		t.Fatalf("f2 before its samples are pruned: want its row, series and properties kept, got %d %d %d", rows, series, props)
+	}
+
+	// The metric lane's prune has taken f2's samples (here by hand, as the
+	// lane's own window would): its rows go, f1's stay.
+	if _, err := r.conn.Exec(r.ctx, `delete from metric where series_id in (select id from metric_series where owner_id = $1::uuid)`, r.comp); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.gw.PruneEndedInstances(r.ctx, time.Now(), 100); err != nil || n != 0 {
+		t.Fatalf("an instance ended after the cutoff: want nothing pruned, got %d (%v)", n, err)
+	}
+	if n, err := r.gw.PruneEndedInstances(r.ctx, before, 100); err != nil || n != 1 {
+		t.Fatalf("f2 ended before the cutoff, its samples pruned: want it pruned, got %d (%v)", n, err)
+	}
+	if rows, series, props := held("f2"); rows != 0 || series != 0 || props != 0 {
+		t.Fatalf("f2 pruned: want its row, series and properties gone, got %d %d %d", rows, series, props)
+	}
+	if rows, series, props := held("f1"); rows != 1 || series != 1 || props == 0 {
+		t.Fatalf("f1, live: want its row, series and properties kept, got %d %d %d", rows, series, props)
+	}
+
+	// f2 returns after it was pruned: a new row and series, live.
+	land("f1", "f2")
+	if m := r.fanSpeed(t); m.InstanceCount != 2 {
+		t.Fatalf("f2 back after its prune: want two live instances, got %+v", m)
+	}
+}
