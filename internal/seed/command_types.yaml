@@ -7,7 +7,10 @@
 # names quiet_seconds and hold_seconds, neither of them the settle window. A
 # power command (#1648) also names power_outlet_param, the param that carries
 # the outlet it switches: its hold set is what that outlet feeds, never the
-# PDU it is issued on.
+# PDU it is issued on. A command that acts on one instance of its component
+# (ADR-2877 point 9) names instance_param, the required param that carries it:
+# an issue lands at that instance and settles on that instance's observed
+# series, whichever endpoint reads it.
 command_types:
   - name: set-input
     label: Set Input
@@ -33,9 +36,10 @@ command_types:
     quiet_seconds: 15
     hold_seconds: 300
   # A PDU's outlet switching (#1653), issued on the PDU with the outlet as a
-  # param. Settling against the per-outlet state waits on one outlet-state
-  # property with the outlet as its instance (#2890, #2891); the next status poll
-  # reads the new state.
+  # param, which is also the instance the command acts on (#2890): outlet 3 is
+  # instance "3". Settling against the per-outlet state waits on the outlets
+  # collecting as one outlet-state property with the outlet as its instance
+  # (#2891); the next status poll reads the new state.
   - name: outlet-off
     label: Outlet Off
     description: >-
@@ -61,6 +65,7 @@ command_types:
     quiet_seconds: 15
     hold_seconds: 300
     power_outlet_param: outlet
+    instance_param: outlet
   - name: outlet-on
     label: Outlet On
     description: >-
@@ -77,6 +82,7 @@ command_types:
           maximum: 4
           description: The outlet to switch, numbered from 1 as the PDU numbers it.
     settle_window_seconds: 0
+    instance_param: outlet
   # The http drivers' actuations (#902).
   - name: set-volume
     label: Set Volume

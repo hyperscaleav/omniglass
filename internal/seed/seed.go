@@ -486,6 +486,7 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			QuietSeconds        int            `yaml:"quiet_seconds"`
 			HoldSeconds         int            `yaml:"hold_seconds"`
 			PowerOutletParam    string         `yaml:"power_outlet_param"`
+			InstanceParam       string         `yaml:"instance_param"`
 			ParamsSchema        map[string]any `yaml:"params_schema"`
 		} `yaml:"command_types"`
 	}
@@ -506,7 +507,7 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			TargetPropertyType: c.TargetPropertyType, TargetMetricType: c.TargetMetricType,
 			SettleWindowSeconds: c.SettleWindowSeconds, Official: true,
 			Disruptive: c.Disruptive, QuietSeconds: c.QuietSeconds, HoldSeconds: c.HoldSeconds,
-			PowerOutletParam: c.PowerOutletParam,
+			PowerOutletParam: c.PowerOutletParam, InstanceParam: c.InstanceParam,
 		}); err != nil {
 			return err
 		}
