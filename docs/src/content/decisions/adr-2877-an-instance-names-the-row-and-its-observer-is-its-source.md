@@ -1,0 +1,142 @@
+---
+title: "An instance names the row, its observer is its source, and a missing row ends after its table's expiry"
+date: 2026-11-28
+status: Accepted
+summary: "`instance` names which value of a key on one owner a row is (a port, an outlet, a channel, or empty for the owner's own value), and the observer of an observed value is named in `source`, which the property lane now keys on as the metric lane does. Plain driver values move to the empty instance by a one-time backfill. A table row's instance is its declared name, else its row index. A row is live while complete reads see it, missing since T after one complete read without it (a failed or capped read changes nothing and marks the table stale), and ended after its table's expiry (7 days after last observed by default), by an audited operator end, or when its endpoint or table goes away; a returning row resumes its series. An alarm on a missing instance is held and annotated and clears with a reason when the instance ends. Owner-level reads, reconciliation and settlement count live instances only. The row caps, duplicate names, the SNMP name column, command addressing and identity with instance on one poll are current-best. Amends ADR-0456 points 2 and 3 and ADR-1282's source stamp"
+refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
+---
+
+- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [metrics and properties](/architecture/properties/), [alarms and actions](/architecture/alarms-actions/), [commands](/architecture/commands/)
+- **Decision:** (#2877, the architect's rulings of 2026-11-28 on the research proposal.) Points marked
+  *ruled* are the architect's; points marked *current-best* are this record's recommendation, settled
+  by the review of this record before any build, and open to change in it. None of it is built: the
+  pages carry it behind design fences until the epic's slices land.
+  1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
+     of one key on one owner a row is: a port, an outlet, a channel, a static suffix
+     (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
+     value is named in `source`, never in `instance`: the endpoint whose task collected it on the node
+     lane, `<conduit component>/<endpoint>` for a value a conduit fans out (ADR-1282, now the general
+     rule rather than its exception), the endpoint a webhook or a push arrives for. The property lane
+     keys an observed series' transition guard and latest read on `source` as well, as the metric
+     lane already keys its series rows, so two observers of one row never overwrite each other.
+     This amends ADR-0456 point 2 (the observed stamper) and ADR-1282's `source` stamp. *Current-best:*
+     a probe key (`icmp-reachable`, `tcp-connect-time`) keeps its endpoint as its instance, since its
+     value is about the endpoint rather than observed by it, and the push lane's check that a named
+     instance is an endpoint of its owner becomes a check on `source`.
+  2. **Plain driver values move to the empty instance** (ruled). An un-instanced driver emit lands at
+     the empty instance with its endpoint in `source`, so the empty instance is the component's value
+     everywhere and `source` says who saw it. A one-time data migration rewrites today's
+     endpoint-named observed instances, with alarm keys and rules following (Consequences).
+  3. **A table row's instance is its declared name** (ruled): a declared column of the same row,
+     else the row index. *Current-best:* an SNMP driver declares the column (the shipped IF-MIB
+     drivers declare `ifName`, never `ifDescr`, which vendors repeat, or `ifAlias`, which is operator
+     text and better collected as its own property), and a PDU's outlets are named by their outlet
+     index, which is physical, its operator-editable name riding as a property of the instance. A
+     name that changes is a new instance: the old one goes missing and the new one is live, with no
+     rename inference. A row whose name column is empty falls back to its index, with a fault.
+  4. **Lifecycle** (ruled). A table instance is **live** while complete reads of its table see it. One
+     complete read without it makes it **missing since T**, T that read's time; its last observed time
+     is the read before. A failed, faulted or capped read changes no instance: it marks the table
+     stale under the no-data design (#2608), since not seeing the switch is not port 7 being gone. A
+     missing instance **ends** when its table's expiry passes (per table, default 7 days after last
+     observed), when an operator ends it early (audited), or when its endpoint or its table goes away
+     (the endpoint deleted, or the driver no longer reading the table, #1217's rule carried over). A
+     row that returns, missing or ended, resumes its series under the same instance, its history
+     continuous. *Current-best:* a static instance (`name[instance]`) is live while its driver's spec
+     emits it and ends when the spec stops; it is never missing, and a static OID that answers no
+     such instance is a fault on that emit.
+  5. **Alarms on a missing instance** (ruled). An open alarm on an instance that goes missing is held
+     and annotated ("instance missing since 14:02"), never resolved by the absence, since an outlet
+     that vanished while off is often the fault. When the instance ends, its firings end and the
+     alarm clears with a reason: expired, ended by an operator, or its endpoint or table gone.
+  6. **Reads count live instances** (ruled, ADR-0456 point 3 carried forward). An owner-level read,
+     reconciliation's `is` and settlement reduce over live instances only; a missing or ended
+     instance's series stays readable on its own. Liveness no longer infers the observer from the
+     instance: an observed series is live when its `source` names an endpoint the owner still has
+     whose driver still emits the key, and, for a table instance, when its row is live. A
+     conduit-fanned value (ADR-1282) has a `source` of `<conduit>/<endpoint>`, an endpoint the
+     conduit holds, not the owner, so it is tested separately: live while that conduit endpoint
+     exists, its driver still emits the key, and the conduit's binding for the owner still exists.
+     This amends ADR-0456 point 3.
+  7. **Caps** (current-best). A per-read row cap, 10,000 rows by default and 100,000 at most (the
+     figures pagination already holds), and a per-owner cap of 4,096 instances per key, live and
+     missing together. Each is a named fault, never a silent truncation: the rows read before the cap
+     land, and past the per-owner cap a new instance is refused and counted while existing ones keep
+     landing. Ended instances stop costing: retention drops an ended instance's series rows once
+     their samples are pruned, since nothing deletes a series row today and a churning table would
+     otherwise grow without bound.
+  8. **Duplicate row names** (current-best). Two rows sharing a name in one read land as
+     `<name>#<index>`, deterministic while the collision lasts, and the read records a fault naming
+     the duplicate. The read stays complete, so a permanent collision neither stops rows from ending
+     nor hides.
+  9. **Commands address an instance through a declared parameter** (current-best). A command type
+     declares which parameter carries the instance (the PDU's `outlet`), so `outlet-off` for outlet 3
+     opens an intended `outlet-state` at instance `3` and settles against the observed `outlet-state`
+     at `3` from whichever endpoint reads it: the PDU is read over snmp and switched over http.
+  10. **The PDU's outlets** (ruled). The four `outlet-N-state` types are backfilled to `outlet-state`
+      instances and retired.
+  11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`
+      fans out as ADR-1282 has it; one with an `instance` and no identity is a table on its own
+      component. A poll carrying both is refused in this epic.
+- **Context:** ADR-0456 gave `instance` one meaning but stamped an observed value with its observer,
+  because nothing yet named a row and the endpoint was the only discriminator in play. So on the node
+  lane today `instance` and `source` carry the same fact (`laneInstance` and `laneSource` in
+  `internal/bus/consumer.go`), and almost every observed series is instanced `snmp`, `http` or
+  `telnet`. The original design in #1 (`fe1434031`, the architecture page that held the instance
+  dimension then) had it the other way: `instance` discriminated co-existing values of one key on one
+  owner ("three fan speeds on a switch, per-port counters, per-channel audio levels") and a separate
+  `source` said which sensor or path produced a value. A table read (#2877) needs the row named, and
+  qualifying the row by its endpoint (`snmp/3`) fails on the first real case: the PDU is read over
+  snmp and switched over http, so a command for outlet 3 would have to name the transport that
+  happens to read it, settlement would look where nothing is observed, and every rule, pin and API
+  path naming an instance would rename the day a collector moves from snmp to an http API. Returning
+  to the original split, row in `instance` and observer in `source`, keeps one name per row on every
+  surface, and keying the property lane on `source` keeps ADR-0456's guarantee that two observers
+  never overwrite each other by another column. Liveness had to be restated with it: ADR-0456 judged
+  an instance by whether it named a live endpoint, which a row name cannot answer, and age cannot be
+  the test because a transition-only property carries an old `ts`. A complete table read is a
+  statement of every row that exists, so membership is the test. Last, no path ends a firing when its
+  instance stops being live: a firing ends on a clearing sample, a rule disable, delete or selector
+  narrow, a component leaving the selection, or the boot heal of a series left with no sample
+  (`internal/storage/rule_eval.go`), so a deleted endpoint's open alarm stays open today. Ending an
+  instance is that missing path.
+- **Prior art:** Zabbix low-level discovery is the model. A discovery rule returns the entities it
+  found, and prototypes stamp out one item per entity; an entity a *successful* discovery no longer
+  returns becomes a lost resource, while a failed discovery marks nothing lost. A lost resource is
+  kept for a configurable period and then removed with its history, and one rediscovered in time is
+  the same item again. Missing here is Zabbix's lost, the table's expiry is its removal period, and
+  there is no separate disable step because omniglass never polls an item: a missing row is simply
+  absent from the next read. Zabbix holds a lost item's problems rather than resolving them, the
+  choice point 5 makes. Prometheus marks a series stale the moment a scrape omits it and a failed
+  scrape marks the whole target stale, so an alert on a vanished series resolves, the foot-gun point 5
+  avoids. LibreNMS keeps a port missing from a successful poll as deleted, with its history, until a
+  purge, and lets a device key ports by `ifIndex` or `ifName` because ifIndex renumbers on many
+  agents, the reason point 3 prefers a declared column. In the repo, the unbound-identity and
+  unclaimed-source inboxes already say what a gone thing costs (a count, first and last heard, a
+  bound, an age-out at seven days unheard, and a sentence saying how long it is kept); the instance
+  lifecycle reuses that vocabulary and its seven days.
+- **Consequences:**
+  - **The backfill**, one forward-only data migration: every observed series instanced by an
+    endpoint's name moves to the empty instance with that endpoint in `source` (property rows, and on
+    the metric lane the narrow `metric_series` dimension rows, not the samples); probe keys stay
+    endpoint-instanced. The PDU's `outlet-N-state` series on instance `snmp` move to `outlet-state`
+    at instance `N`. Alarm dedup keys, streaks and firings keyed `rule:<uuid>:<endpoint>` follow
+    their series (to the empty instance, or to `:N` for the outlets), and rules naming
+    `outlet-N-state` are rewritten to `outlet-state` with `instance == "N"`. Two endpoints firing one
+    rule on one component today hold two alarms that the move would key alike, so the backfill must
+    say which survives; the build slice settles it. Both the retired catalog names and the changed
+    meaning of `instance` are a BREAKING CHANGE.
+  - **The rule criteria** bind `instance` as which value of the key, no longer the sample's endpoint,
+    and gain a `source` binding naming the observer (current-best), so a rule written against
+    `instance == "http"` is rewritten to `source == "http"` by the same migration.
+  - **The property lane** keys an observed series on `(type, owner, instance, provenance, source)`,
+    and readers that reduce across instances reduce across instance and source perspectives with the
+    same rules (worst-case for `is`, any-agrees for settlement, newest for display).
+  - **The API reads** (current-best names): a current-value read's per-instance entries gain
+    `presence` (`live`, `missing`, `ended`), `last_observed_at` and `missing_since`, and the read adds
+    `missing_count` beside `instance_count`. An operator ends an instance early through an audited
+    `:end` on it, gated as the component's update.
+  - **The console** shows a key with more than one instance as an instance table (instance, value,
+    presence, last observed, a sparkline), missing rows dimmed at the bottom with the sentence the
+    inboxes use ("Missing since 14:02. Ends 7 days after last observed unless it returns."), ended
+    rows behind a filter.

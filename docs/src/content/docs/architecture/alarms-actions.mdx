@@ -184,6 +184,18 @@ clears only its own. Every path that reads a rule's alarms matches on `raised_by
 instance (#977), so an alarm a replica from before #977 keyed by the rule's name still counts during a
 rolling upgrade, and a key never matches another rule's alarm.
 
+:::design[An alarm on a missing instance is held, then cleared when the instance ends (ADR-2877), tracked in #2877]
+Once an instance names the row and its observer is its `source`
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
+a rule on `port-link-state` holds one alarm per port, keyed by the port, and a plain driver value's
+alarm is keyed at the empty instance. An open alarm whose instance goes missing from a complete read
+of its table is held and annotated ("instance missing since 14:02"), never resolved by the absence.
+When the instance ends (its table's expiry, an operator's end, or its endpoint or table gone), its
+firings end and the alarm clears with that reason, so a deleted endpoint's alarm no longer stays open.
+The criteria's `instance` binding then means which value of the key, and a `source` binding names the
+observer.
+:::
+
 **A hand clear holds until the rule clears and fires again.** Firing is the firing row, not the alarm, so
 an operator clearing a rule's alarm leaves the firing alone, and a further sample that still meets the
 fire criteria does not reopen it. The next alarm opens on the next new edge, the same manual close a

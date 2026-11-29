@@ -174,6 +174,15 @@ named instance is judged on that series; one with no instance on the series of t
 it; one no endpoint can carry on every live instance of its target, settled when any agrees. A command
 still queued when its window closes is a timeout that says where it stopped, never a failure.
 
+:::design[A command addresses an instance through a declared parameter (ADR-2877), tracked in #2877]
+Once an instance names the row and its observer is its `source`
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
+a command type declares which parameter carries the instance (a PDU's `outlet`), so switching outlet 3
+opens an intended `outlet-state` at instance `3` and settles against the observed `outlet-state` at
+`3` from whichever endpoint reads it: the PDU is read over snmp and switched over http. Only live
+instances count toward settlement.
+:::
+
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads
 one clock, the database's
 ([ADR-0108](/architecture/decisions/#adr-0108-settlement-reads-one-clock-and-a-zero-window-is-a-statement-of-intent)).
