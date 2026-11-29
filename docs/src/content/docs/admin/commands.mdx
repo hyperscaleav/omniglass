@@ -81,6 +81,14 @@ visible to every reader; the write gates decide who may change it.
   not declare, does not require, or types otherwise is refused (422, naming the param), and so is
   a schema edit that drops it. The shipped `outlet-off` and `outlet-on` name `outlet`, the
   instance the PDU reads each outlet's `outlet-state` at (#2891).
+- A settleable command type can say where its **intended value** comes from (#2891, through the
+  API): a **value param** (`value_param`) names the param that carries it, one its params schema
+  declares and requires (not the instance param) and enumerates with values the target accepts
+  (or types as the target's data type when the target has no validation); an **intended value**
+  (`intended_value`) is the one value every issue opens, a value the target accepts. Each needs a
+  target, the two are exclusive, and each is checked on the merged row of a patch, so a target or
+  schema patch the declaration no longer fits is refused (422, naming it). With neither, an issue
+  sends its value in the body as before.
 - An **official** command type is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   The shared vocabulary is the same from install to
   install, the same deliberate exception to the operator-owned rule the
@@ -108,7 +116,9 @@ non-disclosing 404. One transaction records three things:
 - the **command row**: the invocation itself, with its params and who issued it;
 - a **caused event**, typed `command-issued`, on the component's
   [event log](/admin/events/#the-occurrences-behind-the-catalog); and
-- for a settleable command given a **value**, an **intended** series row in the target's lane:
+- for a settleable command given a **value** (in the body, from its value param, or the type's
+  own intended value; a body value beside either of the last two is a 422), an **intended** series
+  row in the target's lane:
   the value the device was told to hold, landing beside the observed series so intent and
   reality can be compared. The row names the command that opened it (its `command_id` lineage),
   so every want traces to the invocation that wanted it. A metric target's intended value must

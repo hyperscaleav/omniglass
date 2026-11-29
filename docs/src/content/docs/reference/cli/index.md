@@ -1095,6 +1095,7 @@ Registers a custom command type (official=false). The name must be a single keba
 | `--disruptive` | bool | `false` | The command takes its device down (reboot): its delivery closes the gates of the hold set (the target and what it hosts) on the delivering outpost until each reads up again |
 | `--hold-seconds` | int | `0` | A disruptive type's backstop in seconds, greater than quiet_seconds: an endpoint with no up reading by then reopens anyway, counted. Not the settle window. Only on a disruptive type |
 | `--instance-param` | string | (none) | The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer |
+| `--intended-value` | string | (none) | The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The command type name (lowercase kebab) |
 | `--params-schema` | string | (none) | A JSON Schema fragment for the params |
@@ -1103,6 +1104,7 @@ Registers a custom command type (official=false). The name must be a single keba
 | `--settle-window-seconds` | int | `0` | The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so. |
 | `--target-metric-type` | string | (none) | The metric this command sets, for settlement (at most one target arm) |
 | `--target-property-type` | string | (none) | The property this command sets, for settlement (at most one target arm) |
+| `--value-param` | string | (none) | The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value |
 
 Example:
 
@@ -1166,7 +1168,7 @@ Update a command type
 omniglass command-type update <name> [flags]
 ```
 
-Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
+Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -1174,6 +1176,7 @@ Patches a custom command type's label, description, params schema, settle window
 | `--disruptive` | bool | `false` | Whether the command takes its device down; checked with quiet_seconds and hold_seconds on the merged row |
 | `--hold-seconds` | int | `0` | A disruptive type's backstop in seconds, greater than quiet_seconds; not the settle window |
 | `--instance-param` | string | (none) | The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row |
+| `--intended-value` | string | (none) | The one value every issue intends; omit to leave unchanged, or name intended_value in update_mask with no value here to CLEAR it. Checked against the target and value_param on the merged row |
 | `--label` | string | (none) | A human label |
 | `--params-schema` | string | (none) | A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it |
 | `--power-outlet-param` | string | (none) | The param that carries a power command's outlet (empty clears it); only on a disruptive type, checked on the merged row |
@@ -1182,6 +1185,7 @@ Patches a custom command type's label, description, params schema, settle window
 | `--target-metric-type` | string | (none) | The metric this command sets (empty clears it; a non-empty arm clears the other) |
 | `--target-property-type` | string | (none) | The property this command sets (empty clears it; a non-empty arm clears the other) |
 | `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it |
+| `--value-param` | string | (none) | The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row |
 
 Example:
 

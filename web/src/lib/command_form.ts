@@ -78,14 +78,20 @@ export function controlFromSchema(
 }
 
 // commandControls is every control a command type's issue form shows: its value
-// (from the type it targets) then its params (from its params_schema). A target
+// (from the type it targets, unless the type carries its own) then its params
+// (from its params_schema). A target
 // type the caller could not read leaves the value as free text, the old form.
 export function commandControls(
   ct: CommandTypeRow,
   types: { properties?: readonly PropertyRow[]; metrics?: readonly MetricRow[] },
 ): ControlSpec[] {
   const out: ControlSpec[] = [];
-  if (ct.target_metric_type) {
+  // A type that carries its own intended value (a value_param, or one fixed
+  // intended_value, #2891) takes no body value: the server refuses one.
+  const ownValue = !!ct.value_param || ct.intended_value !== undefined;
+  if (ownValue) {
+    // its value is a param below, or the type's own
+  } else if (ct.target_metric_type) {
     const m = types.metrics?.find((x) => x.name === ct.target_metric_type);
     // A metric lane stores numbers whatever the type could be read.
     const schema = { type: m?.data_type === "int" ? "integer" : "number" };

@@ -15,6 +15,9 @@ export type CommandTypeRow = {
   settle_window_seconds: number;
   target_property_type?: string;
   target_metric_type?: string;
+  // Where its intended value comes from when not the issue's body (#2891).
+  value_param?: string;
+  intended_value?: unknown;
   official: boolean;
 };
 

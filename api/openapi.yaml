@@ -2103,6 +2103,8 @@ components:
         instance_param:
           description: "The param that carries the instance the command acts on (a PDU's outlet): an issue records its intended value at that instance and settles on that instance's observed series, whichever endpoint observes it. A param params_schema declares and requires, typed a string or an integer"
           type: string
+        intended_value:
+          description: "The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param"
         label:
           type: string
         name:
@@ -2127,6 +2129,9 @@ components:
           type: string
         target_property_type:
           description: The property this command sets (one arm of the exclusive target arc; empty for fire-and-forget or a metric target)
+          type: string
+        value_param:
+          description: "The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value"
           type: string
       required:
         - id
@@ -2628,6 +2633,8 @@ components:
           description: The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer
           maxLength: 64
           type: string
+        intended_value:
+          description: "The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param"
         label:
           description: A human label
           type: string
@@ -2656,6 +2663,10 @@ components:
           type: string
         target_property_type:
           description: The property this command sets, for settlement (at most one target arm)
+          type: string
+        value_param:
+          description: "The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value"
+          maxLength: 64
           type: string
       required:
         - name
@@ -14733,6 +14744,8 @@ components:
           description: The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row
           maxLength: 64
           type: string
+        intended_value:
+          description: The one value every issue intends; omit to leave unchanged, or name intended_value in update_mask with no value here to CLEAR it. Checked against the target and value_param on the merged row
         label:
           description: A human label
           type: string
@@ -14765,6 +14778,10 @@ components:
           type:
             - array
             - "null"
+        value_param:
+          description: The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row
+          maxLength: 64
+          type: string
       type: object
     UpdateComponentInputBody:
       additionalProperties: false
@@ -17926,7 +17943,7 @@ paths:
       summary: Get a command type
       x-omniglass-permission: command_type:read
     patch:
-      description: "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update."
+      description: "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update."
       operationId: update-command-type
       parameters:
         - description: The command type's name

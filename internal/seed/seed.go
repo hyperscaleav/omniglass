@@ -487,6 +487,8 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			HoldSeconds         int            `yaml:"hold_seconds"`
 			PowerOutletParam    string         `yaml:"power_outlet_param"`
 			InstanceParam       string         `yaml:"instance_param"`
+			ValueParam          string         `yaml:"value_param"`
+			IntendedValue       any            `yaml:"intended_value"`
 			ParamsSchema        map[string]any `yaml:"params_schema"`
 		} `yaml:"command_types"`
 	}
@@ -502,12 +504,21 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			}
 			params = b
 		}
+		var intended []byte
+		if c.IntendedValue != nil {
+			b, err := json.Marshal(c.IntendedValue)
+			if err != nil {
+				return fmt.Errorf("seed: command type %q: marshal intended_value: %w", c.Name, err)
+			}
+			intended = b
+		}
 		if err := gw.UpsertCommandType(ctx, storage.CommandType{
 			Name: c.Name, Label: c.Label, Description: c.Description, ParamsSchema: params,
 			TargetPropertyType: c.TargetPropertyType, TargetMetricType: c.TargetMetricType,
 			SettleWindowSeconds: c.SettleWindowSeconds, Official: true,
 			Disruptive: c.Disruptive, QuietSeconds: c.QuietSeconds, HoldSeconds: c.HoldSeconds,
 			PowerOutletParam: c.PowerOutletParam, InstanceParam: c.InstanceParam,
+			ValueParam: c.ValueParam, IntendedValue: intended,
 		}); err != nil {
 			return err
 		}

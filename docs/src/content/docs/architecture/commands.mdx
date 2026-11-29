@@ -96,6 +96,15 @@ recorded at instance `3`; an issue that also sends `instance` is refused (422) s
 instance goes, since the param is the one way to name it. Any other type takes the issue's
 `instance`, empty for the component's own value.
 
+**The intended value has one source** (#2891). By default it is the issue's `value`. A type
+naming a `value_param` takes it from that param (a switch's on or off), and a type carrying an
+`intended_value` opens that one value on every issue (a fixed command, `lamp-off` intending
+`off`). An issue sending `value` to either is refused (422) saying where the value comes from. The
+two are exclusive, each needs a target, and each is held to the target's schema at every write
+(the create, the seed, and the patch on the merged row): a value param enumerates its values, each
+one the target accepts (or, on a target with no validation, is typed as its data type), and a
+fixed value is one the target accepts, so an issue can never intend a value its target refuses.
+
 The fence is the **issue scope**, not the read scope
 ([ADR-0117](/architecture/decisions/#adr-0117-an-actuation-is-fenced-by-the-permission-that-authorizes-it)):
 a user with a wide component read and a room-scoped command grant commands that room and no more. A

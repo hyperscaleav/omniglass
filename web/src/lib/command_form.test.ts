@@ -45,6 +45,16 @@ describe("commandControls", () => {
     expect(commandControls(reboot, types)).toEqual([]);
   });
 
+  it("offers no value control when the type carries its own value (#2891)", () => {
+    const setOutlet: CommandTypeRow = {
+      name: "relay-set", settle_window_seconds: 30, target_property_type: "power-state", official: false, value_param: "state",
+      params_schema: { type: "object", required: ["state"], properties: { state: { enum: ["on", "off"] } } },
+    };
+    expect(commandControls(setOutlet, types).map((c) => c.field)).toEqual(["params.state"]);
+    const fixed: CommandTypeRow = { name: "lamp-off", settle_window_seconds: 30, target_property_type: "power-state", official: false, intended_value: "off" };
+    expect(commandControls(fixed, types)).toEqual([]);
+  });
+
   it("generates a param control from the params schema, range included", () => {
     const [c] = commandControls(outletOff, types);
     expect(c).toMatchObject({ field: "params.outlet", kind: "number", integer: true, min: 1, max: 4, required: true });

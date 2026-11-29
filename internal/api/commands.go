@@ -385,7 +385,8 @@ func mapCommandErr(err error) error {
 		return huma.Error422UnprocessableEntity("intended value for a metric target must be numeric")
 	// The params refusal keeps the storage detail: the 422 names the violated
 	// constraint, not just the fact of violation.
-	case errors.Is(err, storage.ErrCommandParamsInvalid), errors.Is(err, storage.ErrCommandInstanceNamedTwice):
+	case errors.Is(err, storage.ErrCommandParamsInvalid), errors.Is(err, storage.ErrCommandInstanceNamedTwice),
+		errors.Is(err, storage.ErrCommandValueNamedTwice):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, storage.ErrCommandNotFound):
 		return huma.Error404NotFound("command not found")

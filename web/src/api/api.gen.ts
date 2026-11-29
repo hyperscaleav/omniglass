@@ -1785,6 +1785,8 @@ export type CommandTypeBody = {
   id: string;
   /** The param that carries the instance the command acts on (a PDU's outlet): an issue records its intended value at that instance and settles on that instance's observed series, whichever endpoint observes it. A param params_schema declares and requires, typed a string or an integer */
   instance_param?: string;
+  /** The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param */
+  intended_value?: unknown;
   label?: string;
   name: string;
   official: boolean;
@@ -1800,6 +1802,8 @@ export type CommandTypeBody = {
   target_metric_type?: string;
   /** The property this command sets (one arm of the exclusive target arc; empty for fire-and-forget or a metric target) */
   target_property_type?: string;
+  /** The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value */
+  value_param?: string;
 };
 
 /**
@@ -2361,6 +2365,8 @@ export type CreateCommandTypeInputBody = {
      * @maxLength 64
      */
   instance_param?: string;
+  /** The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param */
+  intended_value?: unknown;
   /** A human label */
   label?: string;
   /**
@@ -2389,6 +2395,11 @@ export type CreateCommandTypeInputBody = {
   target_metric_type?: string;
   /** The property this command sets, for settlement (at most one target arm) */
   target_property_type?: string;
+  /**
+     * The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value
+     * @maxLength 64
+     */
+  value_param?: string;
 };
 
 /**
@@ -9302,6 +9313,8 @@ export type UpdateCommandTypeInputBody = {
      * @maxLength 64
      */
   instance_param?: string;
+  /** The one value every issue intends; omit to leave unchanged, or name intended_value in update_mask with no value here to CLEAR it. Checked against the target and value_param on the merged row */
+  intended_value?: unknown;
   /** A human label */
   label?: string;
   /** A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it */
@@ -9330,6 +9343,11 @@ export type UpdateCommandTypeInputBody = {
      * @nullable
      */
   update_mask?: string[] | null;
+  /**
+     * The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row
+     * @maxLength 64
+     */
+  value_param?: string;
 };
 
 export type UpdateComponentInputBody = {
@@ -13222,7 +13240,7 @@ export const getUpdateCommandTypeUrl = (name: string,) => {
 }
 
 /**
- * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
+ * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
  * @summary Update a command type
  */
 export const updateCommandType = async (name: string,

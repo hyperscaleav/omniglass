@@ -111,6 +111,12 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 			return nil, err
 		}
 	}
+	// The intended value comes from the type's own source where it names one
+	// (#2891): its fixed intended_value, else its value_param, else the body.
+	// A body value beside either is refused, never silently overridden.
+	if value, err = intendedFor(ct, value, params); err != nil {
+		return nil, err
+	}
 	opensIntended := (ct.TargetPropertyType != "" || ct.TargetMetricType != "") && len(value) > 0
 	// A metric target's intended value parses before anything is written, so a
 	// non-numeric value refuses loudly instead of half-recording the command.
