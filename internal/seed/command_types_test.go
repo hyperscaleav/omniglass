@@ -40,12 +40,12 @@ func TestSeedCommandTypesShipTheOutletCommands(t *testing.T) {
 	byName := map[string]storage.CommandType{}
 	for _, ct := range types {
 		byName[ct.Name] = ct
-		if ct.Name != "outlet-off" && ct.PowerOutletParam != "" {
+		if ct.Name != "outlet-off" && ct.Name != "set-outlet" && ct.PowerOutletParam != "" {
 			t.Errorf("seeded command type %q names power_outlet_param %q, want only outlet-off to", ct.Name, ct.PowerOutletParam)
 		}
 		// The outlet commands act on one outlet, named in their outlet param
 		// (ADR-2877 point 9); every other shipped type acts on its component.
-		if outlet := ct.Name == "outlet-off" || ct.Name == "outlet-on"; outlet != (ct.InstanceParam == "outlet") || (!outlet && ct.InstanceParam != "") {
+		if outlet := ct.Name == "outlet-off" || ct.Name == "outlet-on" || ct.Name == "set-outlet"; outlet != (ct.InstanceParam == "outlet") || (!outlet && ct.InstanceParam != "") {
 			t.Errorf("seeded command type %q instance_param = %q, want outlet on the outlet commands alone", ct.Name, ct.InstanceParam)
 		}
 	}

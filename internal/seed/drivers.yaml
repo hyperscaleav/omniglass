@@ -400,6 +400,8 @@ drivers:
           request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "off" } }
         - command_type: outlet-on
           request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "on" } }
+        - command_type: set-outlet
+          request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "${arg.state}" } }
   - id: kestrel-api
     label: Kestrel Device API
     version: "1.0.0"

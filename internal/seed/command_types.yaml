@@ -84,6 +84,45 @@ command_types:
           description: The outlet to switch, numbered from 1 as the PDU numbers it.
     settle_window_seconds: 0
     instance_param: outlet
+  # A PDU's outlet switching as one command (#2891, the architect's rulings of
+  # 2026-11-29): outlet is the instance it acts on (outlet 3 is
+  # outlet-state[3]) and state the value it intends there, so it settles when
+  # the PDU's next walk reads the outlet in that state. Cutting an outlet off
+  # holds what the outlet feeds; switching it on holds nothing.
+  - name: set-outlet
+    label: Set Outlet
+    description: >-
+      Switch one outlet of a PDU on or off. A settleable command: it intends
+      the state at the outlet's instance of outlet-state and settles when the
+      PDU reports that outlet in that state within the settle window. A power
+      command when it cuts the outlet: state off closes the gates of what that
+      outlet feeds on the outpost (every endpoint of a component with a power
+      dependency on the outlet, its out-of-band ones included, and the in-band
+      endpoints of what those host), never the PDU's own, each reopening on its
+      own first up reading after the quiet period with the hold as the
+      backstop; state on holds nothing.
+    params_schema:
+      type: object
+      required: [outlet, state]
+      properties:
+        outlet:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: The outlet to switch, numbered from 1 as the PDU numbers it.
+        state:
+          type: string
+          enum: ["on", "off"]
+          description: The state to switch the outlet to.
+    target_property_type: outlet-state
+    settle_window_seconds: 90
+    disruptive: true
+    quiet_seconds: 15
+    hold_seconds: 300
+    power_outlet_param: outlet
+    disruptive_when: { param: state, in: ["off"] }
+    instance_param: outlet
+    value_param: state
   # The http drivers' actuations (#902).
   - name: set-volume
     label: Set Volume

@@ -1627,6 +1627,11 @@
    "description": "Switch one outlet of a PDU on. A fire-and-forget command that disrupts nothing: restoring power holds no gate, and what the outlet feeds reads up again on its own probes as it boots."
   },
   {
+   "name": "set-outlet",
+   "label": "Set Outlet",
+   "description": "Switch one outlet of a PDU on or off. A settleable command: it intends the state at the outlet's instance of outlet-state and settles when the PDU reports that outlet in that state within the settle window. A power command when it cuts the outlet: state off closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, each reopening on its own first up reading after the quiet period with the hold as the backstop; state on holds nothing."
+  },
+  {
    "name": "set-volume",
    "label": "Set Volume",
    "description": "Tell a component its output volume, as a fraction of its range (0 to 1). A settleable command: it opens an intended volume and settles when the component reports it, or when its reply confirms the change."
@@ -3935,7 +3940,7 @@
    "version": "1.0.0",
    "transport": "http",
    "polls": 1,
-   "commands": 2
+   "commands": 3
   },
   {
    "id": "kestrel-api",
