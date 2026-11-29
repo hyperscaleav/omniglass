@@ -17,10 +17,10 @@ import (
 )
 
 // TestPushCostsOneScopeCheckPerBatch pins the push route's cost on the ingest
-// path (ADR-0752): its scope check and its instance check are made once per
-// batch, never per sample. A batch of forty-five observations, every one naming
-// the owner's endpoint as its instance, issues exactly the statements a batch
-// of one does, counted at the gateway's pool.
+// path (ADR-0752): its scope check and its source check (ADR-2877) are made
+// once per batch, never per sample. A batch of forty-five observations from
+// the owner's endpoint, every one naming an instance, issues exactly the
+// statements a batch of one does, counted at the gateway's pool.
 func TestPushCostsOneScopeCheckPerBatch(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -51,7 +51,7 @@ func TestPushCostsOneScopeCheckPerBatch(t *testing.T) {
 			properties = append(properties, map[string]any{"name": "firmware-version", "instance": "webhook", "value": fmt.Sprintf("1.%d", i)})
 			events = append(events, map[string]any{"name": "input-changed", "instance": "webhook", "message": fmt.Sprintf("hdmi%d", i)})
 		}
-		return map[string]any{"owner": map[string]any{"kind": "component", "ref": comp},
+		return map[string]any{"owner": map[string]any{"kind": "component", "ref": comp}, "source": "webhook",
 			"metrics": metrics, "properties": properties, "events": events}
 	}
 	push := func(n int) (int, []string) {
@@ -67,8 +67,8 @@ func TestPushCostsOneScopeCheckPerBatch(t *testing.T) {
 			many, one, strings.Join(oneSQL, "\n"), strings.Join(manySQL, "\n"))
 	}
 	// A system owner (ADR-0422) costs the same shape: one fence per batch,
-	// resolved on the system tier, and no endpoint read, since a system's
-	// observations name no instance.
+	// resolved on the system tier, and no endpoint read, since its batch
+	// names no source.
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}

@@ -132,8 +132,8 @@ func TestASystemOwnsItsPushedTelemetry(t *testing.T) {
 	if !strings.Contains(string(resp), "log") {
 		t.Fatalf("the log refusal does not say it is the log lines: %s", resp)
 	}
-	// An instance names the endpoint an observation came through, and a
-	// system has no endpoints: a named one refuses the batch whole.
+	// An instance naming a transport is read as that endpoint's, and a
+	// system has no endpoints: one refuses the batch whole.
 	resp = c.do(ownerTok, http.MethodPost, "/telemetry:push", map[string]any{
 		"owner":   map[string]any{"kind": "system", "ref": "huddle-1"},
 		"metrics": []map[string]any{{"name": "occupancy-count", "instance": "https", "value": 4}},
