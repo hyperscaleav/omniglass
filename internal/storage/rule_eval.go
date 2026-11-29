@@ -616,7 +616,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
 			order by %[6]s, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
-			observerLiveSQL("s.source", "s.source_conduit_id", "'component'", component, transports, key, native),
+			observerLiveSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", component, transports, key, native),
 			observerKeySQL("s.source", "s.source_conduit_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
@@ -643,7 +643,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
-		observerLiveSQL("n.source", "n.source_conduit_id", "'component'", component, transports, key, native), key, native,
+		observerLiveSQL(instance, "n.source", "n.source_conduit_id", "'component'", component, transports, key, native), key, native,
 		observerKeySQL("n.source", "n.source_conduit_id"))
 }
 
@@ -719,7 +719,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 	// (a probe key's observer is its instance's endpoint).
 	live := func(owner string) string {
 		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
-			observerLiveSQL("s.source", "s.source_conduit_id", "'component'", owner, transports, "$1", native) + ")"
+			observerLiveSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", owner, transports, "$1", native) + ")"
 	}
 	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value from (
 			select distinct on (s.component_id, s.instance, %[5]s) s.component_id::text as component_id, s.instance, s.source,
@@ -728,7 +728,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
 			order by s.component_id, s.instance, %[5]s, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
-		observerLiveSQL("x.source", "x.source_conduit_id", "'component'", "x.component_id::uuid", transports, "$1", native))
+		observerLiveSQL("x.instance", "x.source", "x.source_conduit_id", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.

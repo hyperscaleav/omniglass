@@ -110,12 +110,12 @@ func observerKeySQL(source, conduit string) string {
 // transport names as a text array (transportNames), the key's name, and the
 // native probe keys as a text array (probekeys.Native).
 func liveInstanceSQL(instance, source, conduit, ownerKind, arc, transports, key, native string) string {
-	return "(" + observerLiveSQL(source, conduit, ownerKind, arc, transports, key, native) +
+	return "(" + observerLiveSQL(instance, source, conduit, ownerKind, arc, transports, key, native) +
 		" and " + instanceLiveSQL(instance, ownerKind, arc, transports, key, native) + ")"
 }
 
 // observerLiveSQL is whether a row's observer, named in its source
-// (ADR-2877 point 6), still reports the key. A conduit-fanned row
+// (ADR-2877 point 6), still reports the key at the row's instance. A conduit-fanned row
 // (ADR-1282) names `<conduit>/<endpoint>`, an endpoint the conduit holds and
 // the owner does not, so it is live while that endpoint exists, its driver
 // still emits the key, and the conduit's binding for the owner exists: an
@@ -128,7 +128,7 @@ func liveInstanceSQL(instance, source, conduit, ownerKind, arc, transports, key,
 // reading is frozen, since nothing prunes a series' latest row. Age cannot
 // tell it apart, because a property is transition-only and a live, unchanged
 // value carries an old ts.
-func observerLiveSQL(source, conduit, ownerKind, arc, transports, key, native string) string {
+func observerLiveSQL(instance, source, conduit, ownerKind, arc, transports, key, native string) string {
 	return fmt.Sprintf(`(case when %[2]s is not null then
 			exists (select 1 from endpoint e
 				where e.component = %[2]s and e.name = regexp_replace(%[1]s, '^.*/', '')
@@ -140,7 +140,7 @@ func observerLiveSQL(source, conduit, ownerKind, arc, transports, key, native st
 			or exists (select 1 from endpoint e
 				where %[3]s = 'component' and e.component = %[4]s and e.name = %[1]s
 				  and %[8]s)
-		end)`, source, conduit, ownerKind, arc, transports, key, native, endpointEmitsSQL("e", key, native))
+		end)`, source, conduit, ownerKind, arc, transports, key, native, endpointEmitsSQL("e", key, instance, native))
 }
 
 // instanceLiveSQL is whether an observed row's instance still names a value
@@ -162,28 +162,34 @@ func instanceLiveSQL(instance, ownerKind, arc, transports, key, native string) s
 }
 
 // endpointEmitsSQL is whether the endpoint row e (an alias) still reports
-// key: an endpoint with no driver has no spec to have dropped it, a native
-// probe key is the node's own, not a driver's emit, so it stays live on its
-// endpoint whatever the driver emits, and otherwise the driver's current spec
-// must emit it (#1217, driverEmitsSQL).
-func endpointEmitsSQL(e, key, native string) string {
+// key at instance: an endpoint with no driver has no spec to have dropped
+// it, a native probe key is the node's own, not a driver's emit, so it stays
+// live on its endpoint whatever the driver emits, and otherwise the driver's
+// current spec must emit it (#1217, driverEmitsSQL).
+func endpointEmitsSQL(e, key, instance, native string) string {
 	return fmt.Sprintf(`(%[1]s.driver_id is null or %[2]s = any(%[3]s::text[]) or %[4]s)`,
-		e, key, native, driverEmitsSQL(e+".driver_id", key))
+		e, key, native, driverEmitsSQL(e+".driver_id", key, instance))
 }
 
 // driverEmitsSQL is whether the driver a row names (a driver id expression)
-// still emits key in its current spec: a poll's or a listener's emit of that
-// name (Poll.Emits, Listener.Emits in internal/driver/spec.go), read off the
-// spec column so a spec update or a seeded upgrade that drops the emit takes
-// effect on the next read with nothing to re-derive. It is the one place that
-// says what a driver emits, so the per-port form (#430), where a driver names
-// the instance of its own emit (`name[instance]`), extends it by matching the
-// bracketed instance as well, not by a second liveness test beside it.
-func driverEmitsSQL(driverID, key string) string {
-	return fmt.Sprintf(`exists (select 1 from driver d where d.id = %[1]s
-				and (jsonb_path_exists(d.spec, '$.polls[*].emits[*] ? (@.name == $k)', jsonb_build_object('k', %[2]s))
-				  or jsonb_path_exists(d.spec, '$.listeners[*].emits[*] ? (@.name == $k)', jsonb_build_object('k', %[2]s))))`,
-		driverID, key)
+// still emits key at instance in its current spec: a poll's or a listener's
+// emit of that name (Poll.Emits, Listener.Emits in internal/driver/spec.go),
+// read off the spec column so a spec update or a seeded upgrade that drops
+// the emit takes effect on the next read with nothing to re-derive. The
+// owner's own value (the empty instance) is the bare key's emit; any other
+// instance is a static one (#1252, ADR-2877 point 4), the emit the driver
+// authored as `key[instance]`, so a static instance is live while the spec
+// names it and ends when it stops, and the bare key's emit keeps no
+// instance live but the empty one. It is the one place that says what a
+// driver emits, so a table's rows (#2886) extend it, not a second test
+// beside it.
+func driverEmitsSQL(driverID, key, instance string) string {
+	return fmt.Sprintf(`exists (select 1 from driver d
+				cross join lateral (select jsonb_build_object('n', case when %[3]s = '' then %[2]s else %[2]s || '[' || %[3]s || ']' end) as v) emit
+				where d.id = %[1]s
+				and (jsonb_path_exists(d.spec, '$.polls[*].emits[*] ? (@.name == $n)', emit.v)
+				  or jsonb_path_exists(d.spec, '$.listeners[*].emits[*] ? (@.name == $n)', emit.v)))`,
+		driverID, key, instance)
 }
 
 // nativeKeys is every key liveInstanceSQL keeps live on its own endpoint
