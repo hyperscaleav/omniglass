@@ -127,3 +127,17 @@ func TestASuffixedEmitCarriesItsInstance(t *testing.T) {
 		t.Fatalf("faults %v, want one naming the suffixed emit fan-speed[spare]", faults)
 	}
 }
+
+// A function with an identity fans each record out to the owner its
+// identity's binding names, at that owner's own value (ADR-1282), so an
+// instance suffix on its emits would be dropped on the way; it is refused
+// instead, as ADR-2877 point 11 refuses identity and instance together on a
+// records poll.
+func TestAnIdentifiedFunctionRefusesAnInstanceSuffix(t *testing.T) {
+	s := identifiedHTTPSpec()
+	s.Polls[len(s.Polls)-1].Emits[0].Name = "call-state[line-1]"
+	err := s.Validate(identityCatalog())
+	if err == nil || !strings.Contains(err.Error(), `"call-state[line-1]"`) || !strings.Contains(err.Error(), "identity") {
+		t.Fatalf("an identified poll emitting call-state[line-1] = %v, want a refusal naming the emit and the identity", err)
+	}
+}

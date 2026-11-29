@@ -1007,6 +1007,15 @@ func validateIdentity(family, fn string, id *IdentitySpec, records string, emits
 	if id == nil {
 		return nil
 	}
+	// An identified record fans out to the owner its identity's binding
+	// names, at that owner's own value (ADR-1282), so an emit's instance
+	// would be dropped on the way: refused, as ADR-2877 point 11 refuses
+	// identity and instance together on a records poll.
+	for _, em := range emits {
+		if _, instance, err := SplitEmitName(em.Name); err == nil && instance != "" {
+			return fmt.Errorf("driver: %s %q emit %q names an instance, and an identified function fans each record out to its owner's own value; drop the instance or the identity", family, fn, em.Name)
+		}
+	}
 	if strings.TrimSpace(id.Key) == "" {
 		return fmt.Errorf("driver: %s %q identity names no key (a registered property type)", family, fn)
 	}
