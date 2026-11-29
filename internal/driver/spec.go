@@ -390,7 +390,22 @@ type Poll struct {
 	// year, declared only on a poll that reads a table; DefaultTableExpiry
 	// when absent.
 	Expiry string `json:"expiry,omitempty"`
-	Emits  []Emit `json:"emits"`
+	// MinInterval is the fastest a settle watch may read the poll (#2891):
+	// a delivered command whose target the poll emits reads it every second
+	// until it settles, never faster than this. A duration above zero and no
+	// slower than the poll's schedule; absent, a watch reads every second.
+	MinInterval string `json:"min_interval,omitempty"`
+	Emits       []Emit `json:"emits"`
+}
+
+// MinIntervalOr is the poll's declared min_interval, zero when it declares
+// none (Validate refuses a malformed one).
+func (p Poll) MinIntervalOr() time.Duration {
+	d, err := time.ParseDuration(p.MinInterval)
+	if err != nil || d <= 0 {
+		return 0
+	}
+	return d
 }
 
 // The bounds of a table's expiry (ADR-2877 point 4, current-best): seven
@@ -781,6 +796,15 @@ func (s *Spec) Validate(cat Catalog) error {
 		}
 		if p.Request.Empty() {
 			return fmt.Errorf("driver: poll %q has an empty request", p.Name)
+		}
+		if p.MinInterval != "" {
+			d, err := time.ParseDuration(p.MinInterval)
+			if err != nil || d <= 0 {
+				return fmt.Errorf("driver: poll %q has an uninterpretable min_interval %q: a duration above zero", p.Name, p.MinInterval)
+			}
+			if d > p.Schedule.Interval() {
+				return fmt.Errorf("driver: poll %q min_interval %q is slower than its schedule %q: a watch only ever reads faster", p.Name, p.MinInterval, p.Schedule.Every)
+			}
 		}
 		// Validate each emit first (exactly one extractor, a known name, a
 		// compilable regex), then bind the request and extractors to the
