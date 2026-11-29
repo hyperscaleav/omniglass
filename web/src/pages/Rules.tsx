@@ -811,8 +811,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // one, its criteria then wrapped in it. A rule already on an instance the
   // read no longer lists keeps it as a choice.
   const ownInstances = useQuery(() => ({
-    queryKey: componentInstancesKey(watched()?.name ?? "", d.sampleKey),
-    queryFn: () => componentInstances(watched()!.name, d.sampleKey),
+    // By id: a component's name is unique only within its place.
+    queryKey: componentInstancesKey(watched()?.id ?? "", d.sampleKey),
+    queryFn: () => componentInstances(watched()!.id, d.sampleKey),
     enabled: !!watched() && !!d.sampleKey,
   }));
   const instanceChoices = createMemo(() => {

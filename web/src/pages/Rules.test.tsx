@@ -1003,7 +1003,7 @@ describe("the rule form, found and explained (#2432)", () => {
   it("offers the watched component's instances of the key and saves the criteria on the one picked", async () => {
     const writes = catchWrites();
     const m = mount(admin, [reach, hot], opts);
-    m.qc.setQueryData([...componentInstancesKey("display-1", "endpoint-reachable")], [{
+    m.qc.setQueryData([...componentInstancesKey(uuidFor("d1a"), "endpoint-reachable")], [{
       key: "endpoint-reachable", lane: "property", data_type: "string", table: true, tables: [],
       instances: [
         { instance: "1", value: "up", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" },
