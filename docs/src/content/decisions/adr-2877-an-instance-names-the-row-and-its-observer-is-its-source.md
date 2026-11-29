@@ -243,7 +243,9 @@ point 9's declared instance param with its settlement on the named instance from
       the delivering outpost, which the outpost reads every second (never below the poll's
       `min_interval`, a new optional poll field no slower than its schedule) until issue plus the
       window, beside its own cadence, one watch per task shared by the commands that ask (the later
-      end, the faster interval), one due per task so a watch read never doubles a scheduled one.
+      end, the faster interval), one due per task so a watch read never doubles a scheduled one; a
+      slot that comes while a watch read runs is read as it ends, never skipped, and a held or
+      refused poll waits for its gate. The watches of a pull are read in one statement.
       The reads land through the normal batch as complete reads, so confirmation and the through
       check are unchanged and the shipped 30 s walk sees the 5 s reboot's off. The outpost learns
       nothing of settlement, so a watch reads to its end.

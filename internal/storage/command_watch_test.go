@@ -57,6 +57,18 @@ func TestADeliveredCommandCarriesASettleWatchOnThePollThatEmitsItsTarget(t *test
 		t.Fatalf("the watch under a 3s min_interval = %+v, want every 3000 ms", d.Watch)
 	}
 
+	// An emit with a static instance suffix lands under its bare key, so it
+	// is watched as the key.
+	mustExec(t, conn, `update task set spec = jsonb_set(spec, '{emits}', '[{"name": "outlet-state[2]", "lane": "property", "extract": {"oid": "1.3.6.1.4.1.55560.2.1.2.2"}}]')
+		where id::text = $1`, outlets)
+	cmd, err = r.gw.IssueCommand(ctx, r.actor, "component", "pdu-g", "set-outlet", "", nil, json.RawMessage(`{"outlet": 2, "state": "on"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := r.deliveryOf(t, cmd.ID); len(d.Watch) != 1 || d.Watch[0].TaskID != outlets {
+		t.Fatalf("the watch over a suffixed emit = %+v, want the task", d.Watch)
+	}
+
 	if _, err := r.gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "pdu-beep"}); err != nil {
 		t.Fatal(err)
 	}

@@ -240,7 +240,10 @@ and a window carries a watch: each poll that emits its target on the component's
 delivering outpost, which the outpost reads every second (never faster than the poll's
 `min_interval`) beside its own cadence until the command's window closes, then the poll returns to
 its schedule. One watch reads a poll however many commands ask for it, the later end and the faster
-interval holding, and a watch read and a scheduled one never fall at one instant. Its reads are
+interval holding, and a watch read and a scheduled one never fall at one instant: a slot that comes
+while a watch read runs is read the moment it ends, never skipped for it, and a poll its gate holds
+waits for the gate as it would with no watch. An emit carrying a static instance (`key[x]`) is
+watched as its key. Its reads are
 complete reads like any other, landing through the same batch, so the shipped 30 s walk sees a 5 s
 reboot's off and settles it within seconds. The outpost learns nothing of settlement, so a watch
 reads to its window's end. A delay needs an `instance_param` (a complete read confirms one row),
