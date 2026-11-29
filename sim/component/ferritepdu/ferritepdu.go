@@ -288,7 +288,9 @@ func loadTick() spec.Tick {
 
 // surfaceOf is the SNMP agent: the MIB-II system group, then the Ferrite arc.
 // Every scalar past the system group reads as text, as the agent has always
-// reported them.
+// reported them. The outlets are a table (#2891), read as each request
+// arrives: one row per outlet the state holds, indexed by its id, so a walk
+// of a column finds every outlet and a driver names each by its index.
 func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
@@ -299,11 +301,36 @@ func surfaceOf(d spec.Component) spec.Surface {
 		return surface.Text(arc(suffix), func() string { return spec.String(d, path) }).At(path)
 	}
 	oids = append(oids, text("1.1.0", pathVoltage), text("1.2.0", pathTotal), text("1.3.0", pathEnergy))
-	for _, col := range []struct{ column, field string }{{"1", "name"}, {"2", "state"}, {"3", "current_ma"}} {
-		for i := range outletParams {
-			oids = append(oids, text(fmt.Sprintf("2.1.%s.%d", col.column, i+1), outletPath(i, col.field)))
+	oids = append(oids, text("5.1.0", pathFirmware), text("5.2.0", pathSerial))
+	return spec.Surface{OIDs: oids, Subtrees: []surface.Subtree{outletTable(d)}}
+}
+
+// outletTable is the outlet table at .2.1.<column>.<outlet>: column 1 the
+// name, 2 the state, 3 the current in milliamps, each as text.
+func outletTable(d spec.Component) surface.Subtree {
+	cell := func(field string) func(index string) any {
+		return func(index string) any {
+			for _, o := range outletsOf(d) {
+				if text(o["id"]) == index {
+					return text(o[field])
+				}
+			}
+			return ""
 		}
 	}
-	oids = append(oids, text("5.1.0", pathFirmware), text("5.2.0", pathSerial))
-	return spec.Surface{OIDs: oids}
+	column := func(n int, field string) snmp.Column {
+		return snmp.Column{OID: fmt.Sprintf("1.3.6.1.4.1.%d.2.1.%d", enterprise, n), Kind: surface.KindOctetString, Get: cell(field)}
+	}
+	return snmp.Table{
+		Path:    pathOutlets,
+		Columns: []snmp.Column{column(1, "name"), column(2, "state"), column(3, "current_ma")},
+		Rows: func() []string {
+			list := outletsOf(d)
+			out := make([]string, 0, len(list))
+			for _, o := range list {
+				out = append(out, text(o["id"]))
+			}
+			return out
+		},
+	}.Subtree()
 }

@@ -140,14 +140,27 @@ func equal(got []any, want ...int64) bool {
 
 // SNMP reads every outlet's name, state and current beside the mains, as text,
 // the way the agent has always answered them; only the system group is typed.
+// The outlets are a table (#2891): a subtree read as each request arrives,
+// one row per outlet the state holds, indexed by the outlet's id.
 func TestSNMPServesTheOutletTableAsText(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	got := map[string]surface.OID{}
-	for _, o := range Spec().Surface(f).OIDs {
+	sf := Spec().Surface(f)
+	for _, o := range sf.OIDs {
 		got[o.OID] = o
 	}
-	if len(got) != 2+3+12+2 {
-		t.Fatalf("the agent serves %d OIDs, want 19", len(got))
+	if len(got) != 2+3+2 {
+		t.Fatalf("the agent serves %d scalars, want 7", len(got))
+	}
+	if len(sf.Subtrees) != 1 {
+		t.Fatalf("the agent serves %d subtrees, want the outlet table", len(sf.Subtrees))
+	}
+	rows := sf.Subtrees[0].OIDs()
+	if len(rows) != 3*4 {
+		t.Fatalf("the outlet table serves %d cells, want 3 columns of 4 outlets", len(rows))
+	}
+	for _, o := range rows {
+		got[o.OID] = o
 	}
 	for oid, want := range map[string]any{
 		"1.3.6.1.4.1.55560.1.1.0": "230100", "1.3.6.1.4.1.55560.2.1.1.2": "Audio DSP",
@@ -156,6 +169,23 @@ func TestSNMPServesTheOutletTableAsText(t *testing.T) {
 		if o := got[oid]; o.Get() != want || o.Kind != surface.KindOctetString {
 			t.Errorf("OID %s = %v (kind %v), want %v as text", oid, o.Get(), o.Kind, want)
 		}
+	}
+	// A row the state loses is gone from the next read, and a switch reads
+	// through on the row's own cell.
+	if err := f.Write("status.outlets.3.state", "on"); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range sf.Subtrees[0].OIDs() {
+		if o.OID == "1.3.6.1.4.1.55560.2.1.2.4" && o.Get() != "on" {
+			t.Errorf("outlet 4's state after a switch = %v, want on", o.Get())
+		}
+	}
+	list, _ := f.Read("status.outlets").([]any)
+	if err := f.Write("status.outlets", list[:2]); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(sf.Subtrees[0].OIDs()); n != 3*2 {
+		t.Errorf("the outlet table serves %d cells after the state holds two outlets, want 6", n)
 	}
 	if got["1.3.6.1.2.1.1.3.0"].Kind != surface.KindTimeTicks {
 		t.Error("sysUpTime is not TimeTicks")
