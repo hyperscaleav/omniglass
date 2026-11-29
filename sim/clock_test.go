@@ -77,11 +77,15 @@ func TestEngineClockOffsetMovesEveryCalendarFunc(t *testing.T) {
 			t.Errorf("%s: the offset engine reads %v, an engine pinned there reads %v", expr, got, want)
 		}
 	}
-	inMeeting := `{{ with meetingNow }}{{ .organizer }}{{ else }}none{{ end }}`
-	if got := stampBehavior(t, offsetDev, inMeeting); got != caltest.M(e).Organizer {
-		t.Fatalf("the offset engine's room reads %v, want the meeting's %q", got, caltest.M(e).Organizer)
+	// The meeting is told apart by its start, never its organizer: organizers
+	// come from a short list, so the room's meeting at real time can share one
+	// with the meeting three days out (#2896).
+	inMeeting := `{{ with meetingNow }}{{ .start }}{{ else }}none{{ end }}`
+	want := fmt.Sprint(e.Start.Unix())
+	if got := fmt.Sprint(stampBehavior(t, offsetDev, inMeeting)); got != want {
+		t.Fatalf("the offset engine's room reads the meeting starting %v, want the one starting %s", got, want)
 	}
-	if got := stampBehavior(t, realDev, inMeeting); got == caltest.M(e).Organizer {
+	if got := fmt.Sprint(stampBehavior(t, realDev, inMeeting)); got == want {
 		t.Fatalf("the engine on real time reads the meeting three days out")
 	}
 
