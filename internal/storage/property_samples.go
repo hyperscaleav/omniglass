@@ -84,7 +84,10 @@ var propertyOwnerKinds = []string{"component", "system", "location", "outpost"}
 //
 // transitionOnly is the ingest's transition guard (#455, ADR-0311), held in
 // the insert itself: a row whose value equals its series' latest is not
-// written, and a row not written settles nothing and is judged by no rule.
+// written, a series being (owner, type, instance, provenance, source): the
+// observer is part of it (ADR-2877), so two endpoints observing one row each
+// compare against their own latest and never write each other's value as a
+// flip, and a row not written settles nothing and is judged by no rule.
 // The comparison is a conditional insert, and each series it touches is
 // locked first (lockPropertySeries), so the latest it compares against is
 // the committed one: two batches carrying one unchanged value, landed at
@@ -174,13 +177,14 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	}
 	carried := make(map[string]int, len(evs))
 	for i, ev := range evs {
-		carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance)]++
+		carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)]++
 	}
 	// insert lands the rows at idx, all of one owner kind and each of its own
 	// series, in one statement, and marks each row it wrote in landed. The
 	// transition guard is the insert's own condition: the series' latest row
 	// (ts, then id, the latest-value read's order) holding the row's value
-	// means it is not written. An unknown type name fails the insert on
+	// means it is not written, the series keyed on its source and conduit as
+	// the metric lane's series rows are. An unknown type name fails the insert on
 	// property_type_id's NOT NULL, as one row's did.
 	landed := make([]bool, len(evs))
 	insert := func(kind string, idx []int) error {
@@ -190,16 +194,24 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		col, _ := ownerColumn(kind)
 		guard := ""
 		if transitionOnly {
+			// An observed guard names its provenance as a literal, so the
+			// observed series index (property_source_series_idx, partial on
+			// it) answers the probe under a generic plan as well.
+			prov := "$8"
+			if provenance == "observed" {
+				prov = "'observed'"
+			}
 			guard = fmt.Sprintf(`
 			where not exists (
 				select 1 from (
 					select value from property
 					where owner_kind = $7 and %s = u.owner
 					  and property_type_id = u.type_id
-					  and instance = u.instance and provenance = $8
+					  and instance = u.instance and provenance = %s
+					  and source = u.source and source_conduit_id is not distinct from $12::uuid
 					order by ts desc, id desc
 					limit 1) latest
-				where latest.value = to_jsonb(u.value))`, col)
+				where latest.value = to_jsonb(u.value))`, col, prov)
 		}
 		sql := fmt.Sprintf(`with u as (
 				select u.ts, u.owner::uuid as owner, pt.id as type_id, u.instance, u.value, u.source, u.ord
@@ -213,8 +225,8 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 					$8::text, u.source, $9::text, $10::bigint, $11::uuid, $12::uuid
 				from u%[2]s
 				order by u.ord
-				returning %[1]s as owner, property_type_id, instance)
-			select u.ord from ins join u on u.owner = ins.owner and u.type_id = ins.property_type_id and u.instance = ins.instance`, col, guard)
+				returning %[1]s as owner, property_type_id, instance, source)
+			select u.ord from ins join u on u.owner = ins.owner and u.type_id = ins.property_type_id and u.instance = ins.instance and u.source = ins.source`, col, guard)
 		ts := make([]time.Time, len(idx))
 		owners := make([]string, len(idx))
 		keys := make([]string, len(idx))
@@ -251,7 +263,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	for _, kind := range propertyOwnerKinds {
 		var once []int
 		for i, ev := range evs {
-			if ev.OwnerKind == kind && carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance)] == 1 {
+			if ev.OwnerKind == kind && carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] == 1 {
 				once = append(once, i)
 			}
 		}
@@ -293,7 +305,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		}
 	}
 	for i, ev := range evs {
-		if carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance)] > 1 {
+		if carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] > 1 {
 			if err := insert(ev.OwnerKind, []int{i}); err != nil {
 				return 0, err
 			}
@@ -347,7 +359,7 @@ func propertySeriesLockKeys(evs []PropertySampleWrite, arcs []string) []string {
 	keys := make([]string, 0, len(evs))
 	seen := make(map[string]bool, len(evs))
 	for i, ev := range evs {
-		k := propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance)
+		k := propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)
 		if !seen[k] {
 			seen[k] = true
 			keys = append(keys, k)
@@ -358,10 +370,14 @@ func propertySeriesLockKeys(evs []PropertySampleWrite, arcs []string) []string {
 }
 
 // propertySeriesLockKey is the string one property series' transition lock
-// hashes: `property/<kind>/<owner id>/<type>/<instance>`. The owner is its id,
-// never its name, so two owners sharing a name never share a lock (#627).
-func propertySeriesLockKey(ownerKind, ownerID, key, instance string) string {
-	return "property/" + ownerKind + "/" + ownerID + "/" + key + "/" + instance
+// hashes: `property/<kind>/<owner id>/<type>/<instance>/<source>`. The owner
+// is its id, never its name, so two owners sharing a name never share a lock
+// (#627), and the source is the series' observer (ADR-2877), so two observers
+// of one row take two locks as they are two series. An instance or a source
+// holding a slash (a fanned row's `<conduit>/<endpoint>`) can make two series
+// share a key, which only serializes them.
+func propertySeriesLockKey(ownerKind, ownerID, key, instance, source string) string {
+	return "property/" + ownerKind + "/" + ownerID + "/" + key + "/" + instance + "/" + source
 }
 
 // LatestProperty returns the most recent observed property row for a component

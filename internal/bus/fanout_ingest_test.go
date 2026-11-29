@@ -479,3 +479,56 @@ func TestATickResolvesEveryConduitInOneRead(t *testing.T) {
 		t.Errorf("landed:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestAFannedValueIsLiveWhileItsConduitStillReportsIt holds ADR-2877 point 6
+// for a conduit-fanned value: its source names the conduit's endpoint, not
+// one of the owner's, so it is live while that endpoint exists and the
+// conduit's binding for the owner exists. Removing the binding ends it, as
+// deleting the conduit's endpoint does: the value is frozen (nothing
+// refreshes it) and the owner-level read leaves it out, while its rows stay
+// on their series.
+func TestAFannedValueIsLiveWhileItsConduitStillReportsIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	callState := func(f *fanIngest) string {
+		t.Helper()
+		effs, err := f.gw.EffectiveProperties(f.ctx, "system", "room-a", scope.Set{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range effs {
+			if e.PropertyTypeName == "call-state" && e.Reconciliation != nil {
+				return string(e.Reconciliation.Is)
+			}
+		}
+		return ""
+	}
+	f := newFanIngest(t)
+	subject, ev := f.outpostLane(rooms("zr-a"))
+	f.deliver(t, subject, ev, "")
+	if got := callState(f); got != `"active"` {
+		t.Fatalf("a bound room: call-state is %q, want active", got)
+	}
+	if err := f.gw.DeleteIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-a", f.scopes()); err != nil {
+		t.Fatalf("unbind zr-a: %v", err)
+	}
+	if got := callState(f); got != "" {
+		t.Fatalf("the binding removed: call-state is %q, want no live value", got)
+	}
+	if n := f.count(t, `select count(*) from property p join system s on s.id = p.system_id where s.name = 'room-a' and p.provenance = 'observed'`); n != 1 {
+		t.Fatalf("the binding removed: room-a holds %d property rows, want its one row kept", n)
+	}
+
+	// Bound again it is live again; its conduit's endpoint deleted ends it.
+	f.bind(t, "zr-a", "room-a")
+	if got := callState(f); got != `"active"` {
+		t.Fatalf("rebound: call-state is %q, want active", got)
+	}
+	if _, err := f.conn.Exec(f.ctx, `delete from endpoint where name = 'http'`); err != nil {
+		t.Fatalf("delete the conduit's endpoint: %v", err)
+	}
+	if got := callState(f); got != "" {
+		t.Fatalf("the conduit's endpoint deleted: call-state is %q, want no live value", got)
+	}
+}

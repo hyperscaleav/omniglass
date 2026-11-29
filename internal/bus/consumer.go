@@ -1122,8 +1122,9 @@ func lineSource(ev *ogv1.TelemetryBatch, l *ogv1.LogLine) string {
 // lane's OWN catalog is dropped, even when another catalog knows the name. The
 // owner is stamped identically on every lane from the binding: the arc it
 // resolved (the task's component on the outpost lane, the authorized component or
-// system on the push lane), source=the endpoint's transport, instance=the
-// endpoint's name where the sample names none;
+// system on the push lane), source=the endpoint's name (its observer,
+// ADR-2877), instance=the endpoint's name where the sample names none (until
+// #2885 moves a plain value to the empty instance);
 // provenance is observed (the insert path fixes that). A sample whose type's
 // writer class does not admit the batch's writer is dropped too (ADR-0161; the
 // gateway refuses it again, so this keeps one stray row from failing a whole
@@ -1282,12 +1283,18 @@ func laneInstance(class writerclass.Class, name, instance string, owner storage.
 	return owner.EndpointName, ""
 }
 
-// laneSource resolves a batch's provenance source: the batch's own wins, else
-// the task interface's type, the same precedence as laneInstance and for the
-// same reason.
+// laneSource resolves a batch's source, the observer of its values
+// (ADR-2877): the batch's own wins (a push sender's, the webhook receiver's
+// endpoint), else the task's endpoint by name, the same precedence as
+// laneInstance and for the same reason. An endpoint is named by its
+// transport (ADR-1133), so this is the transport a task stamped before, now
+// read as the endpoint liveness tests; with no endpoint name, the transport.
 func laneSource(ev *ogv1.TelemetryBatch, owner storage.TaskOwner) string {
 	if s := ev.GetSource(); s != "" {
 		return s
+	}
+	if owner.EndpointName != "" {
+		return owner.EndpointName
 	}
 	return owner.Transport
 }

@@ -14,94 +14,143 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
-// An owner-level question over an instanced key (ADR-0456). `instance` names
-// which one of several values of one key on one owner a row is: for an
-// observed row, the observer (the endpoint whose task collected it, or the
-// instance a push or a driver names). A reader that asks about the owner as a
-// whole (the empty instance) reduces across every instance of the key on the
-// owner that still has an observer; a reader that names an instance reads
-// exactly that series and never reduces. These are the reads and the two
+// An owner-level question over an instanced key (ADR-0456, ADR-2877).
+// `instance` names which one of several values of one key on one owner a row
+// is, and `source` its observer (the endpoint whose task collected it, the
+// sender a push names, `<conduit>/<endpoint>` for a fanned value). A reader
+// that asks about the owner as a whole (the empty instance) reduces across
+// every perspective (instance and source) of the key on the owner that is
+// still live; a reader that names an instance reads exactly that instance and
+// never reduces across instances. These are the reads and the two
 // reductions the readers share: reconciliation's worst case and settlement's
 // any-instance-agrees.
 
 // latestObservedPerInstanceSQL reads the newest observed row of each live
-// instance of one key on an owner arc ($1 owner kind, $2 arc, $3 key, $4 the
-// transport names, $5 the native probe keys), newest first. The instances are walked one index probe
-// at a time and each one's newest row is a probe of its own (the series index
-// leads with owner, type and instance, the walk readCalcInput makes), never a
-// read of the key's whole history, which on the metric lane is the firehose.
-// Observed only: the series index carries no provenance, so the same walk for
-// a provenance the walked instances rarely hold (intended) would filter their
-// every row (latestIntendedSQL reads told instead).
+// perspective of one key on an owner arc ($1 owner kind, $2 arc, $3 key, $4
+// the transport names, $5 the native probe keys), newest first. A perspective
+// is an (instance, source) pair, walked source first: which value of the key a row is, and who
+// observed it (ADR-2877), since two observers of one row are two series, the
+// transition guard keeping each to its own latest (writePropertySets). The
+// pairs are walked one index probe at a time and each one's newest row is a
+// probe of its own (property_source_series_idx leads with owner, type,
+// source and instance, the walk readCalcInput makes), never a read of the
+// key's whole history, which on the metric lane is the firehose.
+// Observed only, the walk as well as the probe: the index is partial on
+// observed rows, so a pair holding only intended or calculated rows is never
+// walked (latestIntendedSQL reads told).
 //
-// Which instances are live is liveInstanceSQL's to say.
-// Each instance's newest row is by `ts desc, id desc` and ts must lead (#712):
+// Which perspectives are live is liveInstanceSQL's to say.
+// Each perspective's newest row is by `ts desc, id desc` and ts must lead (#712):
 // the lane is observed, whose ts a caller supplies, so a late-arriving older
 // sample must not become current by being written last. The declared and intended lanes'
 // order is insertion instead (seriesOrderSQL).
 // lane is property or metric; value is the column expression read as value.
 func latestObservedPerInstanceSQL(lane, value, col string) string {
-	return fmt.Sprintf(`with recursive inst(instance) as (
-			(select instance from %[1]s
+	return fmt.Sprintf(`with recursive inst(instance, source) as (
+			(select instance, source from %[1]s
 				where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
-				order by instance limit 1)
+				  and provenance = 'observed'
+				order by source, instance limit 1)
 			union all
-			select (select x.instance from %[1]s x
+			select nx.instance, nx.source from inst cross join lateral (
+				select x.instance, x.source from %[1]s x
 					where x.owner_kind = $1 and x.%[3]s = $2 and x.%[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
-					  and x.instance > inst.instance
-					order by x.instance limit 1)
-				from inst where inst.instance is not null)
+					  and x.provenance = 'observed' and (x.source, x.instance) > (inst.source, inst.instance)
+					order by x.source, x.instance limit 1) nx)
 		select n.value, n.ts, n.provenance, i.instance from inst i,
-			lateral (select %[2]s as value, ts, provenance, id from %[1]s
+			lateral (select %[2]s as value, ts, provenance, id, source_conduit_id from %[1]s
 				where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
-				  and instance = i.instance and provenance = 'observed'
+				  and instance = i.instance and source = i.source and provenance = 'observed'
 				order by ts desc, id desc limit 1) n
-		where i.instance is not null and n.value is not null
+		where n.value is not null
 		  and %[4]s
-		order by n.ts desc, n.id desc`, lane, value, col, liveInstanceSQL("i.instance", "$1", "$2", "$4", "$3", "$5"))
+		order by n.ts desc, n.id desc`, lane, value, col, liveInstanceSQL("i.instance", "i.source", "n.source_conduit_id", "$1", "$2", "$4", "$3", "$5"))
 }
 
 // latestObservedMetricPerInstanceSQL is latestObservedPerInstanceSQL on the
 // metric lane (#1275): the owner's observed series of the key, each one's
-// newest sample a probe of its own, the newest per live instance (an
-// instance has a series per source and collecting outpost), newest first. lane
-// is the metric lane's days.
+// newest sample a probe of its own, the newest per live perspective (an
+// instance and the source that observed it; a perspective has a series per
+// collecting outpost, which this merges), newest first. lane is the metric
+// lane's days.
 func latestObservedMetricPerInstanceSQL(lane string) string {
 	return `select x.value, x.ts, x.provenance, x.instance from (
-		select distinct on (s.instance) n.value, n.ts, n.id, s.provenance, s.instance
+		select distinct on (s.instance, s.source, s.source_conduit_id) n.value, n.ts, n.id, s.provenance, s.instance
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
-		  and s.provenance = 'observed' and ` + liveInstanceSQL("s.instance", "$1", "$2::uuid", "$4", "$3", "$5") + `
-		order by s.instance, n.ts desc, n.id desc) x
+		  and s.provenance = 'observed' and ` + liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "$1", "$2::uuid", "$4", "$3", "$5") + `
+		order by s.instance, s.source, s.source_conduit_id, n.ts desc, n.id desc) x
 	order by x.ts desc, x.id desc`
 }
 
-// liveInstanceSQL is the one test of whether an observed instance is live
-// (ADR-0456), the predicate every owner-level read that reduces across
-// instances applies, so no reader can draw the line elsewhere. A live instance
-// is the owner-level one, one naming an endpoint the owner has now, or one
-// that names no transport (an instance a push sender named, its own to keep or
-// move). One naming a transport the owner has no endpoint of is a retired
-// observer: an endpoint's name is its transport (ADR-1133), so it names an
-// endpoint since deleted (a changed transport is a delete and a new endpoint),
-// whose last reading is frozen, since nothing prunes a series' latest row. Age
-// cannot tell it apart, because a property is transition-only and a live,
-// unchanged value carries an old ts. So is an endpoint that still exists
-// whose driver's current spec no longer emits the key (#1217): nothing
-// refreshes the key on it, so its last reading is as frozen as a deleted
-// endpoint's (driverEmitsSQL). A native probe key is the node's own, not a
-// driver's emit, so it stays live on its endpoint, and an endpoint with no
-// driver has no spec to have dropped a key. Only a component has endpoints, so
-// on any other owner an instance naming a transport is never live. Each
-// argument is a SQL expression: the instance, the owner kind, the owner's arc
-// (its uuid), the transport names as a text array (transportNames), the key's
-// name, and the native probe keys as a text array (probekeys.Native).
-func liveInstanceSQL(instance, ownerKind, arc, transports, key, native string) string {
+// liveInstanceSQL is the one test of whether an observed perspective (an
+// instance and the source that observed it) is live (ADR-0456, ADR-2877), the
+// predicate every owner-level read that reduces across instances applies, so
+// no reader can draw the line elsewhere. It is live when its observer is
+// (observerLiveSQL) and its instance is (instanceLiveSQL). Each argument is a
+// SQL expression: the instance, the source, the row's conduit
+// (source_conduit_id), the owner kind, the owner's arc (its uuid), the
+// transport names as a text array (transportNames), the key's name, and the
+// native probe keys as a text array (probekeys.Native).
+func liveInstanceSQL(instance, source, conduit, ownerKind, arc, transports, key, native string) string {
+	return "(" + observerLiveSQL(source, conduit, ownerKind, arc, transports, key, native) +
+		" and " + instanceLiveSQL(instance, ownerKind, arc, transports, key, native) + ")"
+}
+
+// observerLiveSQL is whether a row's observer, named in its source
+// (ADR-2877 point 6), still reports the key. A conduit-fanned row
+// (ADR-1282) names `<conduit>/<endpoint>`, an endpoint the conduit holds and
+// the owner does not, so it is live while that endpoint exists, its driver
+// still emits the key, and the conduit's binding for the owner exists: an
+// unbound identity no longer reaches the owner, so its last value is frozen.
+// Any other row is live when its source is empty, names no transport (a push
+// sender's own name, which nothing retires), or names an endpoint the owner
+// has now whose driver still emits the key. A source naming a transport the
+// owner has no endpoint of is a retired observer: an endpoint's name is its
+// transport (ADR-1133), so it names an endpoint since deleted, whose last
+// reading is frozen, since nothing prunes a series' latest row. Age cannot
+// tell it apart, because a property is transition-only and a live, unchanged
+// value carries an old ts.
+func observerLiveSQL(source, conduit, ownerKind, arc, transports, key, native string) string {
+	return fmt.Sprintf(`(case when %[2]s is not null then
+			exists (select 1 from endpoint e
+				where e.component = %[2]s and e.name = regexp_replace(%[1]s, '^.*/', '')
+				  and %[8]s)
+			and exists (select 1 from identity_binding b
+				where b.conduit_id = %[2]s and ((%[3]s = 'component' and b.component_id = %[4]s)
+					or (%[3]s = 'system' and b.system_id = %[4]s)))
+		else %[1]s = '' or not (%[1]s = any(%[5]s::text[]))
+			or exists (select 1 from endpoint e
+				where %[3]s = 'component' and e.component = %[4]s and e.name = %[1]s
+				  and %[8]s)
+		end)`, source, conduit, ownerKind, arc, transports, key, native, endpointEmitsSQL("e", key, native))
+}
+
+// instanceLiveSQL is whether an observed row's instance still names a value
+// the owner has. A probe key keeps its endpoint as its instance (ADR-2877
+// point 1), since its value is about the endpoint, and a series written
+// before the observer moved into source (#2885) names its observer there
+// too, so an instance naming a transport is live only while the owner has
+// that endpoint and its driver still emits the key; any other instance (the
+// owner-level one, a row a push sender names) is live. Only a component has
+// endpoints, so on any other owner an instance naming a transport is never
+// live.
+func instanceLiveSQL(instance, ownerKind, arc, transports, key, native string) string {
 	return fmt.Sprintf(`(%[1]s = '' or not (%[1]s = any(%[4]s::text[]))
 		       or exists (select 1 from endpoint e
 			where %[2]s = 'component' and e.component = %[3]s and e.name = %[1]s
-			  and (e.driver_id is null or %[5]s = any(%[6]s::text[]) or %[7]s)))`,
-		instance, ownerKind, arc, transports, key, native, driverEmitsSQL("e.driver_id", key))
+			  and %[5]s))`,
+		instance, ownerKind, arc, transports, endpointEmitsSQL("e", key, native))
+}
+
+// endpointEmitsSQL is whether the endpoint row e (an alias) still reports
+// key: an endpoint with no driver has no spec to have dropped it, a native
+// probe key is the node's own, not a driver's emit, so it stays live on its
+// endpoint whatever the driver emits, and otherwise the driver's current spec
+// must emit it (#1217, driverEmitsSQL).
+func endpointEmitsSQL(e, key, native string) string {
+	return fmt.Sprintf(`(%[1]s.driver_id is null or %[2]s = any(%[3]s::text[]) or %[4]s)`,
+		e, key, native, driverEmitsSQL(e+".driver_id", key))
 }
 
 // driverEmitsSQL is whether the driver a row names (a driver id expression)

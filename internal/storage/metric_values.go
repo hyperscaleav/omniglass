@@ -96,10 +96,11 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		return nil, err
 	}
 
-	// The current sample per metric: the latest series row of each instance
-	// on this owner's arc (latest), the live ones of those (live: liveness
-	// depends on the instance alone, so it is judged once per instance after
-	// the reduction, never once per history row), then the newest per metric
+	// The current sample per metric: the latest series row of each
+	// perspective (an instance and the source that observed it, ADR-2877) on
+	// this owner's arc (latest), the newest live one of each instance (live:
+	// liveness depends on the perspective alone, so it is judged once per
+	// perspective after the reduction, never once per history row), then the newest per metric
 	// (sampled) beside the count and the per-instance list (spread), values
 	// rendered to jsonb so the coalesce against the contract default stays in
 	// SQL. Shared by both arms; kindParam and transportsParam are the
@@ -114,8 +115,8 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 	}
 	sampled := fmt.Sprintf(`
 		latest as (
-			select distinct on (s.metric_type_id, s.instance)
-			       s.metric_type_id, s.instance, n.ts, n.id,
+			select distinct on (s.metric_type_id, s.instance, s.source, s.source_conduit_id)
+			       s.metric_type_id, s.instance, s.source, s.source_conduit_id, n.ts, n.id,
 			       to_jsonb(n.value) as value,
 			       case when s.provenance = 'calculated' and n.source_rule_id is not null then n.source_rule end as source_rule,
 			       n.source_rule_id::text as source_rule_id
@@ -123,13 +124,14 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 			join metric_series s on s.owner_id = inst.arc and s.owner_kind = %[3]s
 			cross join lateral (%[1]s) n
 			where s.provenance in ('observed', 'calculated')
-			order by s.metric_type_id, s.instance, n.ts desc, n.id desc
+			order by s.metric_type_id, s.instance, s.source, s.source_conduit_id, n.ts desc, n.id desc
 		),
 		live as (
-			select l.*,
+			select distinct on (l.metric_type_id, l.instance) l.*,
 			       exists (select 1 from endpoint e where %[3]s = 'component' and e.component = inst.arc and e.name = l.instance) as is_endpoint
 			from latest l cross join inst
 			where %[2]s
+			order by l.metric_type_id, l.instance, l.ts desc, l.id desc
 		),
 		spread as (
 			select metric_type_id, count(*)::int as instance_count,
@@ -143,7 +145,7 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 			from live l
 			join spread sp on sp.metric_type_id = l.metric_type_id
 			order by l.metric_type_id, l.ts desc, l.id desc
-		)`, metricNewestSQL("s.id", lane), liveInstanceSQL("l.instance", kindParam, "inst.arc", transportsParam, "(select mt.name from metric_type mt where mt.id = l.metric_type_id)", nativeParam), kindParam)
+		)`, metricNewestSQL("s.id", lane), liveInstanceSQL("l.instance", "l.source", "l.source_conduit_id", kindParam, "inst.arc", transportsParam, "(select mt.name from metric_type mt where mt.id = l.metric_type_id)", nativeParam), kindParam)
 
 	var q string
 	if oc.metricContractTable == "" {

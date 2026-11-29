@@ -54,11 +54,12 @@ func TestReconciliationResolvesEveryObservedInstance(t *testing.T) {
 	}
 	base := time.Now().UTC().Truncate(time.Microsecond).Add(-10 * time.Minute)
 	// observe lands one reading through the outpost lane, as the consumer does
-	// for a task on endpoint ep: the instance is the endpoint's name.
+	// for a task on endpoint ep: the instance and the source (its observer,
+	// ADR-2877) are the endpoint's name.
 	observe := func(ep, value string, at time.Duration) {
 		t.Helper()
 		if err := gw.InsertPropertySamples(ctx, storage.OutpostWriter(comp.ID, ep), []storage.PropertySampleWrite{{
-			OwnerKind: "component", OwnerID: comp.ID, Key: "video-input", Instance: ep, Value: value, Source: "tcp", TS: base.Add(at),
+			OwnerKind: "component", OwnerID: comp.ID, Key: "video-input", Instance: ep, Value: value, Source: ep, TS: base.Add(at),
 		}}); err != nil {
 			t.Fatalf("observe %s on %s: %v", value, ep, err)
 		}
@@ -276,8 +277,9 @@ func rowsRemovedByFilter(t *testing.T, plan string) int {
 	return total
 }
 
-// The multi-instance read walks a key's instances and reads each one's newest
-// row by probes on the series index (the walk readCalcInput makes), never the
+// The multi-instance read walks a key's (instance, source) perspectives and
+// reads each one's newest row by probes on the source series index
+// (property_source_series_idx, ADR-2877; the walk readCalcInput makes), never the
 // key's whole history, which on the metric lane is the firehose. Seqscan is
 // off because the fixture's tables are tiny, as TestSeriesNewestIsAnIndexProbe
 // does for the one-series read.
@@ -296,7 +298,7 @@ func TestLatestPerInstanceIsAnIndexWalk(t *testing.T) {
 	conn := connectDSN(t, dsn)
 	mustExec(t, conn, "set enable_seqscan = off")
 	for _, tc := range []struct{ lane, index string }{
-		{"property", "property_series_idx"},
+		{"property", "property_source_series_idx"},
 		{"metric", "metric_series_ts_idx"},
 	} {
 		rows, err := conn.Query(ctx, "explain "+storage.ExportLatestPerInstanceSQL(tc.lane), "component", uuid.NewString(), "video-input", []string{"tcp", "ssh"}, []string{"tcp-open"})

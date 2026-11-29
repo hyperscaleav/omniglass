@@ -118,8 +118,8 @@ func TestTelemetryRoundTrip(t *testing.T) {
 		t.Fatalf("outpost run: %v", err)
 	}
 	dp := waitProperty(t, ctx, gw, "disp-1", "tcp-open", "disp-1-tcp", func(d *storage.PropertySample) bool { return d != nil && d.Value == "open" })
-	if dp.OwnerKind != "component" || dp.Provenance != "observed" || dp.Source != "tcp" {
-		t.Fatalf("tcp-open row = %+v, want component/observed/tcp", dp)
+	if dp.OwnerKind != "component" || dp.Provenance != "observed" || dp.Source != "disp-1-tcp" {
+		t.Fatalf("tcp-open row = %+v, want component/observed from disp-1-tcp", dp)
 	}
 	// connect_time landed too (the port was open).
 	waitMetric(t, ctx, gw, "disp-1", "tcp-connect-time", func(d *storage.MetricSample) bool { return d != nil })
