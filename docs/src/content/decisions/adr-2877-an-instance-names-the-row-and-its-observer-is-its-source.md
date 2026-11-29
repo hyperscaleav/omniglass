@@ -224,11 +224,16 @@ point 9's declared instance param with its settlement on the named instance from
       90 s window, holding on `off` and never on `on`), by a one-time migration (`20261129164424`)
       rewriting every issued command of either to it with the state it switched to, audited, then
       deleting the two types, except where an operator's own driver still binds one, which keeps it
-      and its commands; no reconcile-and-delete carve-out. Ruled but not built, pending a
-      decision this record does not make: the `reboot` state (`value_map` to an intended `on`
-      through an `off`) and `settle_after_seconds`, whose rule that an observation before the delay
-      never counts meets the property lane's transition-only storage: a reading inside the delay is
-      not followed by another to settle on.
+      and its commands; no reconcile-and-delete carve-out. A settle delay
+      (`settle_after_seconds`) counts an observation only once a complete table read confirms the
+      instance at or after issue plus it (`table_instance.last_observed_at`, stamped on arrival),
+      option A of the ruling, since a property is stored only when it changes; it is refused on a
+      target no driver reads as a table, where settlement is unchanged. A `value_map` maps a value
+      param's value to the value it intends, one it must be seen passing through since issue, and
+      its own delay: `set-outlet`'s `reboot` intends `on` through `off` after 10 s (the simulated
+      PDU's cycle is 5 s) and holds like `off`. A command with a through value never settles on an
+      old matching reading; past its window it times out naming what was missing. The delay and the
+      through value an issue takes are stamped on its command.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`
       fans out as ADR-1282 has it; one with an `instance` and no identity is a table on its own
       component. A poll carrying both is refused in this epic.

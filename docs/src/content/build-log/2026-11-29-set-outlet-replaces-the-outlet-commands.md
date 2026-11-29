@@ -24,5 +24,11 @@ the state it switched to, keeping its id and history and auditing the rewrite, t
 types, except where an operator's own driver still binds one, which keeps it and its commands; the
 boot seed no longer ships them.
 
-**Still ahead.** The `reboot` state and a settle delay wait on a decision: a property is stored only
-when it changes, so a delay that discards readings inside it leaves nothing after it to settle on.
+**A reboot cycles an outlet and settles only on the cycle.** A command type's `settle_after_seconds`
+counts an observation only once a complete table read confirms the instance at or after issue plus
+the delay, since a property is stored only when it changes; it is refused on a target no driver reads
+as a table. A `value_map` maps a value param's value to the value it intends, one it must be seen
+passing through since issue, and its own delay: `set-outlet`'s `reboot` intends `on` through `off`
+after 10 s and holds like `off`. The simulated PDU cuts a rebooted outlet and brings it back on after
+its declared 5 s delay. A reboot never settles on the outlet's reading from before it; one whose off
+the walk missed (a walk slower than the cycle) times out saying so.

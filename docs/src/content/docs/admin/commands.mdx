@@ -90,12 +90,22 @@ visible to every reader; the write gates decide who may change it.
   schema patch the declaration no longer fits is refused (422, naming it). With neither, an issue
   sends its value in the body as before.
 - **BREAKING (#2891):** the shipped `outlet-off` and `outlet-on` are replaced by one `set-outlet`
-  (`{"outlet": N, "state": "on" | "off"}`), which intends the state at `outlet-state[N]`, settles on
-  the PDU's walk of it, and holds what the outlet feeds only when it switches it off. A one-time
+  (`{"outlet": N, "state": "on" | "off" | "reboot"}`), which intends the state at `outlet-state[N]`
+  (`on` for a reboot), settles on the PDU's walk of it, and holds what the outlet feeds only when it
+  cuts it (off or reboot). A one-time
   migration rewrote every command issued of either to `set-outlet` with the state it switched to,
   keeping its history and auditing the rewrite, and deleted the two types, except where an
   operator's own driver still binds one, which keeps it and its commands; a script issuing them
   issues `set-outlet` instead.
+- A settleable command type can **wait for a confirmed reading** (#2891, through the API):
+  `settle_after_seconds`, below the settle window, counts an observation only once a complete
+  table read confirms the instance at or after issue plus it, and is refused (422) on a target no
+  driver reads as a table (an snmp walk or a records poll with no identity), since only a table
+  read confirms a value that has not changed. A **value map** (`value_map`, beside a value param)
+  maps one of the param's values to the value it intends, one it must be seen passing through since
+  issue, and its own delay; the shipped `set-outlet` maps `reboot` to `on` through `off` after 10 s,
+  so a reboot never settles on the outlet's reading from before it, and one whose off the walk
+  missed times out saying so.
 - A disruptive command type can hold only for some of its issues (#2891, through the API): its
   **hold condition** (`disruptive_when`, `{"param": <name>, "in": [<values>]}`) names a param the
   params schema declares and requires and the values of it that hold, each one that param allows.

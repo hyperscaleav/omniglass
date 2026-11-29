@@ -38,8 +38,8 @@ carries what the abstract signal does not:
   that is not.
 - **`power_outlet_param`**: marks a power command, naming the param that carries the outlet. The
   seeded `set-outlet` is disruptive and power-marked, holding only when it cuts the outlet
-  (`disruptive_when`, below); it requires `outlet` as an integer from 1 to 4 and a state of on or
-  off. **BREAKING (#2891):** it replaced `outlet-off` and `outlet-on`, which are no longer shipped; a
+  (`disruptive_when`, below: off or reboot); it requires `outlet` as an integer from 1 to 4 and a
+  state of on, off or reboot. **BREAKING (#2891):** it replaced `outlet-off` and `outlet-on`, which are no longer shipped; a
   one-time migration rewrote every command an install issued of either to `set-outlet` with the
   state it switched to, its history kept and the rewrite audited, then deleted the two types,
   except where an operator's own driver still binds one, which keeps it and its commands.
@@ -221,11 +221,20 @@ still queued when its window closes is a timeout that says where it stopped, nev
 `off` at `outlet-state[3]` and is switched over the PDU's http API, and it settles when the PDU's snmp
 walk next reads outlet 3 off; on an outlet the walk no longer finds it times out naming it.
 
-:::design[A reboot that cycles an outlet, and a settle delay, tracked in #2877]
-A `reboot` state for `set-outlet` (the PDU's one-shot off-then-on cycle) and a delay before an
-observation counts toward settlement are ruled but not built: a property is stored only when it
-changes, so a reading inside the delay is not followed by another one to settle on.
-:::
+**A settle delay and a through value** (#2891, the architect's rulings of 2026-11-29). A type's
+`settle_after_seconds` (below its window) counts an observation only once a **complete table read
+confirms** the instance at or after issue plus the delay: a property is stored only when it changes,
+so the row of a value that held is not rewritten, and the table's last complete read
+(`table_instance.last_observed_at`, stamped on arrival by the database clock the issue time comes
+from) is what says it still held. So a delay is refused on a target no driver reads as a table (an
+snmp walk or a records poll with no identity); on any other key settlement is as it was. A
+`value_map` maps a value param's value to the value it intends, one it must be observed **passing
+through** since issue, and its own delay: `set-outlet`'s `reboot` intends `on` through `off`, a 10 s
+delay past the PDU's 5 s cycle. Such a command settles only when its value matches, the instance was
+confirmed after the delay and the through value was seen; it never settles on a reading from before
+it, and past its window it times out naming what was missing (`no "off" observed since issue, so the
+cycle it passes through was not seen`). A walk slower than the PDU's cycle can miss the off, and then
+the reboot times out with that reason rather than settle on the old `on`.
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads
 one clock, the database's
@@ -277,6 +286,8 @@ neither reply nor error.
     value_param: 'The param carrying the intended value, when the body does not',
     intended_value: 'The one value every issue intends, on a fixed command',
     disruptive_when: 'The param values a disruptive type holds for; null holds on every issue',
+    settle_after_seconds: 'Seconds after issue a complete table read must confirm the value; table-read targets only',
+    value_map: 'A value param value to its intended value, a value it passes through, and its own delay',
   }}
 />
 
