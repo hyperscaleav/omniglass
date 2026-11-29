@@ -189,7 +189,7 @@ property_types:
   # A switched outlet's state on a power conditioner (#1368), one instance
   # per outlet named by its number (#2891, ADR-2877 point 10): outlet 3 is
   # outlet-state[3]. It replaced outlet-1-state .. outlet-4-state, whose
-  # history the migration 20261129160000 carried onto these instances.
+  # history the migration 20261129154749 carried onto these instances.
   - name: outlet-state
     data_type: string
     validation: { enum: ["on", "off"] }
