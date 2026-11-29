@@ -182,7 +182,17 @@ type dispatcher struct {
 	// started is when each task's last scheduled run was dispatched, the
 	// start the next one's gap is read from (#1625).
 	started map[string]time.Time
+	// watches is each settle watch (#2891) by the task it reads: the
+	// interval it reads at and when it ends.
+	watches map[string]settleWatch
 	window  dispatchWindow
+}
+
+// settleWatch is a delivered command's watch on the poll that emits its
+// target: read every `every` until `until`, beside the poll's own cadence.
+type settleWatch struct {
+	every time.Duration
+	until time.Time
 }
 
 func newDispatcher(cfg dispatchConfig) *dispatcher {
@@ -201,7 +211,7 @@ func newDispatcher(cfg dispatchConfig) *dispatcher {
 	return &dispatcher{cfg: cfg, pool: newLanePool(cfg.workers, cfg.clock), wake: make(chan struct{}, 1),
 		entries: map[string]*dueEntry{}, tasks: map[string]collection.TaskSpec{}, kinds: map[string][]delivery.Kind{},
 		inflight: map[string]bool{}, held: map[string]string{}, heldProbes: map[string]string{},
-		started: map[string]time.Time{}}
+		started: map[string]time.Time{}, watches: map[string]settleWatch{}}
 }
 
 // interval is how often a task runs: a driver poll at its declared
@@ -275,6 +285,7 @@ func (d *dispatcher) sync(wl collection.WorklistReply, now time.Time) {
 			delete(d.held, id)
 			delete(d.heldProbes, id)
 			delete(d.started, id)
+			delete(d.watches, id)
 		}
 	}
 	for _, t := range wl.Tasks {
@@ -530,22 +541,73 @@ func (d *dispatcher) runNowLocked(id string, now time.Time) {
 
 // finished ends a task's run: its next due is what the run booked (a retry
 // on a backoff, else the slot its pass booked), or now when nothing is
-// booked (its fingerprint moved while it ran). It wakes the run loop to
-// re-arm its timer.
+// booked (its fingerprint moved while it ran), or sooner while a settle watch
+// reads it. It wakes the run loop to re-arm its timer.
 func (d *dispatcher) finished(id string) {
 	d.mu.Lock()
 	delete(d.inflight, id)
 	if e, ok := d.entries[id]; ok {
+		now := d.cfg.clock()
 		if at, booked := d.cfg.sched.nextOf(id); booked {
 			// A retry ahead of its slot is a run off the schedule, no due.
 			e.at, e.fresh, e.extra = at, false, at.Before(e.slot)
 		} else {
-			e.at, e.fresh, e.extra = d.cfg.clock(), true, false
+			e.at, e.fresh, e.extra = now, true, false
 		}
+		d.watchNextLocked(id, e, now)
 		heap.Fix(&d.due, e.idx)
 	}
 	d.mu.Unlock()
 	d.kick()
+}
+
+// watch reads a task at every until until (#2891): a delivered command's
+// settle watch on the poll that emits its target. A watch already on the task
+// is shared: the later until and the faster interval hold. The task is due at
+// once, unless it is running, when its run's end books the next. A task the
+// outpost does not run is ignored. The watch adds reads off the schedule; the
+// poll's own slots stay where they were, and one due per task means a watch
+// read and a slot never fall at one instant.
+func (d *dispatcher) watch(id string, every time.Duration, until time.Time) {
+	d.mu.Lock()
+	e, ok := d.entries[id]
+	if !ok {
+		d.mu.Unlock()
+		return
+	}
+	w, had := d.watches[id]
+	if !had || until.After(w.until) {
+		w.until = until
+	}
+	if !had || every < w.every {
+		w.every = every
+	}
+	d.watches[id] = w
+	now := d.cfg.clock()
+	if !d.inflight[id] && now.Before(e.at) && !now.After(w.until) {
+		e.at, e.extra = now, now.Before(e.slot)
+		heap.Fix(&d.due, e.idx)
+	}
+	d.mu.Unlock()
+	d.kick()
+}
+
+// watchNextLocked pulls a watched task's next due in to its watch's next
+// read, while that read falls at or before the watch's end; past it the
+// watch ends and the task keeps its own cadence.
+func (d *dispatcher) watchNextLocked(id string, e *dueEntry, now time.Time) {
+	w, ok := d.watches[id]
+	if !ok {
+		return
+	}
+	next := now.Add(w.every)
+	if next.After(w.until) {
+		delete(d.watches, id)
+		return
+	}
+	if next.Before(e.at) {
+		e.at, e.fresh, e.extra = next, false, next.Before(e.slot)
+	}
 }
 
 // kick asks the run loop for a pass now, never blocking.

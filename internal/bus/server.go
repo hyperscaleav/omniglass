@@ -827,6 +827,7 @@ func (s *Server) answerCommands(ctx context.Context, outpost string, respond fun
 			ID: d.ID, CommandType: d.CommandType, Transport: d.Transport, Target: d.Target, Line: d.Line,
 			EndpointID: d.EndpointID, Reply: d.Reply, SessionOnly: d.SessionOnly, Retries: d.Retries, Request: d.Request,
 			Disruptive: d.Disruptive, QuietSeconds: d.QuietSeconds, HoldSeconds: d.HoldSeconds, HoldEndpoints: d.HoldEndpoints,
+			Watch: settleWatches(d.Watch),
 		})
 	}
 	b, err := json.Marshal(reply)
@@ -855,4 +856,13 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 	if err != nil {
 		slog.Warn("command execution report rejected", "facility", "command", "outpost", outpost, "command", st.ID, "error", err.Error())
 	}
+}
+
+// settleWatches is a delivery's settle watch on the wire (#2891).
+func settleWatches(ws []storage.CommandWatch) []collection.SettleWatch {
+	var out []collection.SettleWatch
+	for _, w := range ws {
+		out = append(out, collection.SettleWatch{TaskID: w.TaskID, EveryMs: w.EveryMs, Until: w.Until})
+	}
+	return out
 }

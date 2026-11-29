@@ -223,3 +223,44 @@ func TestSetOutletRebootCyclesTheOutletAndSettlesAfterOffThenOn(t *testing.T) {
 		return strings.HasPrefix(v, "disrupted ") && strings.Contains(v, fmt.Sprintf("command-%d", cmd.ID))
 	}, "held by the reboot")
 }
+
+// TestARebootSettlesOnTheShippedWalk (#2891, the settle watch): with the
+// shipped ferrite-pdu-snmp walking every 30 s and the simulated PDU's 5 s
+// reboot, the command's settle watch reads the outlet table every second
+// while it is unsettled, so the walk sees the outlet off and then on and the
+// reboot settles well inside one 30 s slot.
+func TestARebootSettlesOnTheShippedWalk(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres + nats-server + the simulator")
+	}
+	var pduProfile string
+	s := newHTTPStack(t, "edge-shipped", nil, func(store *fleetShape) []string {
+		pduProfile = driverProfile(t, store, "ferrite-pdu-snmp")
+		return []string{pduProfile}
+	})
+	owner := s.ownerToken()
+	s.community("pdu-community", "public")
+	s.secret("pdu-login", "basic-auth", map[string]string{"username": "ferrite", "password": "ferrite"})
+	s.component("power-1")
+	s.attachHTTP("power-1", "ferrite-pdu-snmp", "edge-shipped", map[string]string{
+		"host": s.ips[pduProfile], "port": fmt.Sprint(s.facePort(pduProfile, "snmp")), "community": "pdu-community"})
+	s.attachHTTP("power-1", "ferrite-pdu-api", "edge-shipped", map[string]string{
+		"host": s.ips[pduProfile], "port": fmt.Sprint(s.httpPort(pduProfile)), "login": "pdu-login"})
+	s.runOutpostReporting("edge-shipped", time.Second)
+	s.waitForAt("power-1", "outlet-state", "2", is("on"), "outlet 2 on, from the first walk")
+
+	var cmd waitedCommand
+	if code := s.api(owner, http.MethodPost, "/components/power-1/commands:issue",
+		map[string]any{"command_type": "set-outlet", "params": map[string]any{"outlet": 2, "state": "reboot"}}, &cmd); code >= 300 {
+		t.Fatalf("issue set-outlet reboot = %d", code)
+	}
+	issued := time.Now()
+	for deadline := time.Now().Add(patience(28 * time.Second)); cmd.Status != "settled"; {
+		if time.Now().After(deadline) || cmd.Status == "failed" || cmd.Status == "timed-out" {
+			t.Fatalf("set-outlet reboot on the shipped 30 s walk = %+v after %v, want settled inside one slot", cmd, time.Since(issued))
+		}
+		time.Sleep(100 * time.Millisecond)
+		s.api(owner, http.MethodGet, fmt.Sprintf("/components/power-1/commands/%d", cmd.ID), nil, &cmd)
+	}
+}

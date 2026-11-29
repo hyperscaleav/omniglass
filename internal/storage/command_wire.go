@@ -88,6 +88,19 @@ type CommandDelivery struct {
 	QuietSeconds  int
 	HoldSeconds   int
 	HoldEndpoints []string
+	// Watch is the command's settle watch (#2891): each task that reads its
+	// target on the component's endpoints on this outpost, which the outpost
+	// reads every EveryMs until Until (issue plus the settle window) beside
+	// its own cadence, so a change as short as a reboot's off is seen. Empty
+	// for a command with no target or no window.
+	Watch []CommandWatch
+}
+
+// CommandWatch is one task a settle watch reads.
+type CommandWatch struct {
+	TaskID  string
+	EveryMs int64
+	Until   time.Time
 }
 
 // commandCandidates is the one resolution of which outpost actuates a command
@@ -284,6 +297,11 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			}
 			d.Line = frame
 		}
+		watch, err := p.settleWatch(ctx, r.id, r.targetID, r.outpostName)
+		if err != nil {
+			return nil, err
+		}
+		d.Watch = watch
 		out = append(out, d)
 		delivered = append(delivered, dispatch{r.id, r.endpointID})
 	}
@@ -853,4 +871,57 @@ func (p *PG) holdSet(ctx context.Context, target, outpostName string, power bool
 		return nil, fmt.Errorf("storage: hold-set endpoints for %s: %w", target, err)
 	}
 	return ResolveHoldSet(in), nil
+}
+
+// DefaultWatchEvery is how often a settle watch reads, unless the poll
+// declares a slower min_interval (#2891).
+const DefaultWatchEvery = time.Second
+
+// settleWatch is a command's settle watch (#2891): every task of the
+// component's endpoints on the delivering outpost whose poll emits the
+// command's target, read every second or at the poll's min_interval when
+// slower, until issue plus the settle window. A command with no target or no
+// window has none.
+func (p *PG) settleWatch(ctx context.Context, commandID int64, componentID, outpostID string) ([]CommandWatch, error) {
+	var issued time.Time
+	var window int
+	var target string
+	if err := p.pool.QueryRow(ctx, `select c.ts, ct.settle_window_seconds,
+			coalesce((select pt.name from property_type pt where pt.id = ct.target_property_type_id),
+				(select mt.name from metric_type mt where mt.id = ct.target_metric_type_id), '')
+		from command c join command_type ct on ct.id = c.command_type_id where c.id = $1`, commandID).Scan(&issued, &window, &target); err != nil {
+		return nil, fmt.Errorf("storage: settle watch of command %d: %w", commandID, err)
+	}
+	if target == "" || window <= 0 {
+		return nil, nil
+	}
+	rows, err := p.pool.Query(ctx, `select t.id::text, coalesce(t.spec->>'function', ''), coalesce(dr.spec, '{}'::jsonb)
+		from task t join endpoint e on e.id = t.endpoint_id join driver dr on dr.id = e.driver_id
+		where e.component = $1::uuid and e.outpost_id = $2::uuid and t.enabled
+		  and jsonb_path_exists(t.spec, '$.emits[*] ? (@.name == $k)', jsonb_build_object('k', $3::text))
+		order by t.id`, componentID, outpostID, target)
+	if err != nil {
+		return nil, fmt.Errorf("storage: settle watch tasks of command %d: %w", commandID, err)
+	}
+	defer rows.Close()
+	until := issued.Add(time.Duration(window) * time.Second)
+	var out []CommandWatch
+	for rows.Next() {
+		var id, function string
+		var spec []byte
+		if err := rows.Scan(&id, &function, &spec); err != nil {
+			return nil, err
+		}
+		every := DefaultWatchEvery
+		var sp driver.Spec
+		if json.Unmarshal(spec, &sp) == nil {
+			for _, pl := range sp.Polls {
+				if pl.Name == function && pl.MinIntervalOr() > every {
+					every = pl.MinIntervalOr()
+				}
+			}
+		}
+		out = append(out, CommandWatch{TaskID: id, EveryMs: every.Milliseconds(), Until: until})
+	}
+	return out, rows.Err()
 }
