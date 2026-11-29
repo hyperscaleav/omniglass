@@ -1075,6 +1075,34 @@ export function retime(t, lapses) {
   return out;
 }
 
+/** @typedef {{ t: number, x: number, y: number, glide?: number, press?: true }} PointerMark */
+/** @typedef {{ at: number, dur: number, x: number, y: number }} Glide */
+
+/**
+ * The pointer the camera pass draws (#2879), from the recorder's log: each glide
+ * (the arrow easing to a point over `glide` seconds) and each press (the
+ * ripple), on the clip's clock. A pointer drawn into the page reaches the clip
+ * only at the capture's frame rate, a few frames a second under a busy lab;
+ * drawn here it moves at the render's. A glide the next one starts before it
+ * ends is cut short there, so the arrow never trails the page.
+ * @param {PointerMark[]} log in the recorder's seconds
+ * @param {Lapse[]} lapses
+ * @returns {{ glides: Glide[], presses: { at: number, x: number, y: number }[] }}
+ */
+export function pointerTrack(log, lapses) {
+  const at = (/** @type {number} */ t) => Math.round(retime(t, lapses) * 1000) / 1000;
+  const sorted = [...log].sort((a, b) => a.t - b.t);
+  const moves = sorted.filter((m) => !m.press);
+  const glides = moves.map((m, i) => {
+    const start = at(m.t);
+    const end = at(m.t + (m.glide ?? 0));
+    const next = moves[i + 1] ? at(moves[i + 1].t) : Infinity;
+    return { at: start, dur: Math.round((Math.min(end, next) - start) * 1000) / 1000, x: m.x, y: m.y };
+  });
+  const presses = sorted.filter((m) => m.press).map((m) => ({ at: at(m.t), x: m.x, y: m.y }));
+  return { glides, presses };
+}
+
 /**
  * How long to keep recording once the last step is done, so the camera has the
  * time to ease back to the whole frame: a clip that ends on a focus would

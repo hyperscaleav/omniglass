@@ -28,6 +28,8 @@ import { dirname, join } from 'node:path';
 import { CAPTURE_CSS, RENDER_SCALE, frameSizeProblem, LOOP_MAX_SECONDS, PACE, beatEnds, beatStill, budgetProblems, buildManifest, cameraTail, FRAME_FALLBACK_SECONDS, concatList, conditionMet, destProblem, clickFrame, expandAddress, followFrame, frameFor, landWaitMs, frameRect, lapseSpeed, loopMaxBytes, memberRefs, missingText, overrunReport, parseShots, pick, pointerX, referencedResources, replayProblems, retime, shotFiles, stepAuthoredSeconds, substituteRefs, thinFrames } from './marketinglib.mjs';
 import { describeTarget, locate } from './walkthroughlib.mjs';
 
+// How long the drawn pointer takes to hop to a field's middle as it is clicked.
+const CLICK_HOP = 0.12;
 const ACT_TIMEOUT = 15_000;
 // How long the browser may refuse screenshots (a navigation on camera) before
 // the frame loop opens its session again, then calls it a failure; and how long
@@ -284,47 +286,6 @@ async function signIn(browser, base) {
   return state;
 }
 
-// A cursor the recording draws (a video has none): an arrow that eases toward
-// the real pointer, with a ring where it presses.
-const CURSOR = () => {
-  const el = document.createElement('div');
-  el.id = '__og_cursor';
-  el.style.cssText = 'position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;pointer-events:none;transform:translate(-100px,-100px);filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))';
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('width', '22');
-  svg.setAttribute('height', '22');
-  svg.setAttribute('viewBox', '0 0 22 22');
-  const arrow = document.createElementNS(ns, 'path');
-  arrow.setAttribute('d', 'M3 2l14 8.2-6.2 1.6-2.4 6z');
-  arrow.setAttribute('fill', '#fff');
-  arrow.setAttribute('stroke', '#0b1020');
-  arrow.setAttribute('stroke-width', '1.4');
-  arrow.setAttribute('stroke-linejoin', 'round');
-  svg.append(arrow);
-  el.append(svg);
-  const ring = document.createElement('div');
-  // The click's ripple: a teal ring and a soft fill that spread from the
-  // pointer, large enough to read in a clip played at a third of its size.
-  ring.style.cssText = 'position:fixed;left:0;top:0;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;border:3px solid #21cab9;background:rgba(33,202,185,.18);z-index:2147483646;pointer-events:none;opacity:0';
-  let tx = -100, ty = -100, x = -100, y = -100;
-  const tick = () => {
-    x += (tx - x) * 0.22;
-    y += (ty - y) * 0.22;
-    el.style.transform = `translate(${x}px,${y}px)`;
-    requestAnimationFrame(tick);
-  };
-  addEventListener('mousemove', (e) => { tx = e.clientX; ty = e.clientY; }, true);
-  addEventListener('mousedown', (e) => {
-    ring.style.left = `${e.clientX}px`;
-    ring.style.top = `${e.clientY}px`;
-    ring.animate([{ opacity: 1, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(1.9)' }], { duration: 650, easing: 'cubic-bezier(.2,.7,.3,1)' });
-  }, true);
-  const mount = () => { document.documentElement.append(ring, el); requestAnimationFrame(tick); };
-  if (document.documentElement) mount();
-  else addEventListener('DOMContentLoaded', mount);
-};
-
 // The capture-only stylesheet, added to every document before the console paints.
 const STYLE = (/** @type {string} */ css) => {
   const add = () => {
@@ -358,11 +319,10 @@ async function record(browser, base, storageState, shot, out, api) {
     storageState,
   });
   await ctx.addInitScript(STYLE, CAPTURE_CSS);
-  if (loop) await ctx.addInitScript(CURSOR);
   const page = await ctx.newPage();
   const cursor = { x: width / 2, y: height / 2 };
   /** @type {Camera} */
-  const cam = { events: [], lapses: [], now: () => 0, vp: { width, height }, beats: [], open: null };
+  const cam = { events: [], lapses: [], pointer: [], now: () => 0, vp: { width, height }, beats: [], open: null };
   let current = 'start';
   try {
     await page.goto(`${base}/web${await api.resolve(shot.start)}`, { waitUntil: 'load', timeout: ACT_TIMEOUT * 2 });
@@ -382,7 +342,12 @@ async function record(browser, base, storageState, shot, out, api) {
     const frames = loop ? await startFrames(ctx, page, t0) : null;
     if (frames) cam.fresh = (since) => frames.fresh(since, FRESH_FRAME_MS);
     if (loop) cam.frame = frameFor(null, cam.vp);
-    if (loop) await page.mouse.move(cursor.x, cursor.y);
+    if (loop) {
+      await page.mouse.move(cursor.x, cursor.y);
+      // The pointer is not drawn into the page: the camera pass draws it from
+      // this log, at the clip's frame rate rather than the capture's (#2879).
+      cam.pointer.push({ t: 0, x: cursor.x, y: cursor.y, glide: 0 });
+    }
     /** @type {{ n: number, kind: string, target: string, from: number, to: number, authored: number }[]} */
     const timed = [];
     for (const step of shot.steps) {
@@ -416,7 +381,7 @@ async function record(browser, base, storageState, shot, out, api) {
       // The lapses, in real time, mark the stretches played faster: the
       // compositor shows its corner clock over them so a sped-up wait never
       // passes for real time.
-      writeFileSync(join(out, `${shot.id}.camera.json`), JSON.stringify({ viewport: { width, height }, events, lapses: cam.lapses }, null, 2));
+      writeFileSync(join(out, `${shot.id}.camera.json`), JSON.stringify({ viewport: { width, height }, events, lapses: cam.lapses, pointer: cam.pointer }, null, 2));
       // Each beat: when it opened, was checked and ended, the part of the capture
       // its frame shows, and the text on screen inside that frame once its step
       // had played. The storyboard takes one still per beat from the finished clip.
@@ -552,7 +517,7 @@ function writeFrames(frames, out, id) {
 
 /** @typedef {{ step: number, from: number, at: number, to: number, frame: import('./marketinglib.mjs').Box, seen: string[], expect?: string[], missing?: string[] }} Beat */
 /** @typedef {{ step: number, from: number, frame: import('./marketinglib.mjs').Box, onScreen: import('./marketinglib.mjs').Box, expect?: string[], at?: number, seen?: string[] }} OpenBeat */
-/** @typedef {{ events: import('./marketinglib.mjs').FocusEvent[], lapses: import('./marketinglib.mjs').Lapse[], now: () => number, vp: { width: number, height: number }, beats: Beat[], open: OpenBeat | null, fresh?: (since: number) => Promise<boolean>, frame?: { scale: number, x: number, y: number } }} Camera */
+/** @typedef {{ events: import('./marketinglib.mjs').FocusEvent[], pointer: import('./marketinglib.mjs').PointerMark[], lapses: import('./marketinglib.mjs').Lapse[], now: () => number, vp: { width: number, height: number }, beats: Beat[], open: OpenBeat | null, fresh?: (since: number) => Promise<boolean>, frame?: { scale: number, x: number, y: number } }} Camera */
 
 const round3 = (/** @type {number} */ n) => Math.round(n * 1000) / 1000;
 
@@ -761,11 +726,18 @@ async function play(page, base, step, cursor, loop, cam, api) {
       }
       const x = pointerX(step.kind, box);
       const y = box.y + box.height / 2;
+      if (loop) cam.pointer.push({ t: cam.now(), x, y, glide: PACE.glide / 1000 });
       await page.mouse.move(x, y, { steps: 6 });
       Object.assign(cursor, { x, y });
       if (loop) await page.waitForTimeout(PACE.glide + landWaitMs(moved));
-      if (step.kind === 'click') await el.click({ timeout: ACT_TIMEOUT });
-      else if (step.kind === 'type') {
+      if (step.kind === 'click') {
+        if (loop) cam.pointer.push({ t: cam.now(), x, y, press: true });
+        await el.click({ timeout: ACT_TIMEOUT });
+      } else if (step.kind === 'type') {
+        // Playwright clicks a field at its middle: the pointer goes there to press.
+        const mx = box.x + box.width / 2;
+        if (loop) cam.pointer.push({ t: cam.now(), x: mx, y, glide: CLICK_HOP }, { t: cam.now() + CLICK_HOP, x: mx, y, press: true });
+        Object.assign(cursor, { x: mx, y });
         await el.click({ timeout: ACT_TIMEOUT });
         if (step.replace) await el.fill('');
         await el.pressSequentially(/** @type {string} */ (step.text), { delay: PACE.key });
@@ -779,5 +751,5 @@ async function play(page, base, step, cursor, loop, cam, api) {
   if (loop && cam.open?.step === step.n) await checkBeat(page, cam);
 }
 
-// Dispatch last: the definitions above (CURSOR, STYLE, consts) must exist first.
+// Dispatch last: the definitions above (STYLE, consts) must exist first.
 await main();
