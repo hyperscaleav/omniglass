@@ -77,7 +77,7 @@ export function instanceTableKeys(keys: ComponentKeyInstances[] | undefined): Se
   return new Set((keys ?? []).map((k) => k.key));
 }
 
-export type SeriesPoint = { ts: string; value: unknown; instance?: string };
+export type SeriesPoint = { ts: string; value: unknown; instance?: string; provenance?: string };
 export type SparkLine = { samples: ChartSample[]; carriedIn?: number };
 
 // sparkLines splits one key's samples by instance into each row's sparkline.
@@ -90,9 +90,11 @@ export type SparkLine = { samples: ChartSample[]; carriedIn?: number };
 // held rows sit at their state's height.
 export function sparkLines(points: SeriesPoint[], lane: "metric" | "property", instances: { instance: string; value: unknown }[] | null = []): Map<string, SparkLine> {
   const rows = instances ?? [];
-  const level = levelsOf([...points.map((p) => p.value), ...rows.map((i) => i.value)], lane);
+  // The observed series alone: a command's intended row is no reading.
+  const seen = points.filter((p) => (p.provenance ?? "observed") === "observed");
+  const level = levelsOf([...seen.map((p) => p.value), ...rows.map((i) => i.value)], lane);
   const out = new Map<string, SparkLine>();
-  for (const p of points) {
+  for (const p of seen) {
     const v = level(p.value);
     if (v === undefined) continue;
     const key = p.instance ?? "";
@@ -120,4 +122,12 @@ export function levelsOf(values: unknown[], lane: "metric" | "property"): (v: un
   if (numeric) return (v) => (v === null || v === undefined ? undefined : Number(typeof v === "string" ? v : JSON.stringify(v)));
   const rank = new Map(texts.sort().map((t, i) => [t, i]));
   return (v) => (v === null || v === undefined ? undefined : rank.get(typeof v === "string" ? v : JSON.stringify(v)));
+}
+
+// sparkLimit is the row cap a key's sparkline read asks for: the series read
+// caps every instance together (newest kept), so a table of many rows asks for
+// enough to cover each across the window, up to the read's own maximum.
+export function sparkLimit(rows: number, lane: "metric" | "property"): number {
+  const perRow = lane === "metric" ? 130 : 50;
+  return Math.min(2000, Math.max(500, rows * perRow));
 }

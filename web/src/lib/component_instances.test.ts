@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { expiryWords, instanceTableKeys, instanceValueText, levelsOf, missingWords, sparkLines, staleTables } from "./component_instances";
+import { expiryWords, instanceTableKeys, instanceValueText, levelsOf, missingWords, sparkLimit, sparkLines, staleTables } from "./component_instances";
 
 describe("component instances", () => {
   it("says a table's expiry in the largest whole unit", () => {
@@ -40,9 +40,18 @@ describe("component instances", () => {
     expect(m.get("p1")).toEqual({ samples: [{ ts: "2026-11-29T14:00:00Z", value: 3.5 }] });
     // A metric has no held value: no samples is no line.
     expect(m.has("p2")).toBe(false);
+    // A command's intended row is no reading.
+    const told = sparkLines([{ ts: "2026-11-29T14:00:00Z", value: "off", instance: "1", provenance: "intended" }], "property", []);
+    expect(told.has("1")).toBe(false);
     // Numbers held as text keep their own height.
     expect(levelsOf(["10", "2"], "property")("10")).toBe(10);
     expect(levelsOf([false, true], "property")(true)).toBe(1);
+  });
+
+  it("asks a many-row table's sparkline read for enough rows, up to the read's maximum", () => {
+    expect(sparkLimit(4, "metric")).toBe(520);
+    expect(sparkLimit(2, "property")).toBe(500);
+    expect(sparkLimit(48, "metric")).toBe(2000);
   });
 
   it("names the keys drawn as tables and the stale tables", () => {

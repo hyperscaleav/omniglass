@@ -385,7 +385,8 @@ Some keys hold several values on one component: a power conditioner's **outlet s
 outlet; a switch's ports; a mixer's channels. Each value is an **instance**, named by the row of the
 table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever endpoint reads it. A
 component's **Overview** draws each such key as its own table, under the **Vitals**: one row per
-instance with its value, when a read of its table last saw it, and its recent series as a sparkline
+instance with its value, when a read of its table last saw it (for a value no table reads, such as a
+probe's per endpoint, when it last changed), and its recent series as a sparkline
 (a state's last day as steps, a number's last hour), the live rows first in the order you count them
 (outlet 2 before outlet 10). The key then leaves **What it is** and **Vitals**, so it is read only
 there. The (i) beside the table's name says what an instance is.

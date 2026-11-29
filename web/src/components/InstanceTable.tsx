@@ -96,7 +96,12 @@ export default function InstanceTable(props: {
                       <Show when={props.entry.unit}>{" "}<span class="text-base-content/50">{props.entry.unit}</span></Show>
                     </td>
                     <td class="text-xs" classList={{ "text-base-content/45": isMissing(i()), "text-base-content/70": !isMissing(i()) }}>
-                      <Time iso={i().last_observed_at ?? i().ts} now={props.now} />
+                      {/* A table's row: when a complete read last saw it. Any
+                          other value has no read to have seen it, and a
+                          property is stored when it changes: its time is that. */}
+                      <Show when={i().last_observed_at} fallback={<span>changed <Time iso={i().ts} now={props.now} /></span>}>
+                        {(at) => <Time iso={at()} now={props.now} />}
+                      </Show>
                     </td>
                     <td classList={{ "opacity-45": isMissing(i()) }}>
                       <TimeseriesChart

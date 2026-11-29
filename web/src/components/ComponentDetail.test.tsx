@@ -353,7 +353,7 @@ describe("a key's instances", () => {
       { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true },
       { property_type_name: "outlet-state", label: "Outlet State", value: null, is_set: false, from_contract: false, reconciliation: { is: "off", is_instance: "3", drift: false } },
     ]);
-    qc.setQueryData([...propertySeriesKey("components", CID, "outlet-state", 24)], []);
+    qc.setQueryData([...propertySeriesKey("components", CID, "outlet-state", 24), 500], []);
     return qc;
   };
 

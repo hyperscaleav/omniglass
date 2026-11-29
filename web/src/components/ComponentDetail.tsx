@@ -29,7 +29,7 @@ import { CalcRuleLink } from "./RuleLink";
 import AlarmOnThis from "./AlarmOnThis";
 import InstanceTable from "./InstanceTable";
 import KeyedFor from "./KeyedFor";
-import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, endInstance, instanceTableKeys, sparkLines } from "../lib/component_instances";
+import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, endInstance, instanceTableKeys, sparkLimit, sparkLines } from "../lib/component_instances";
 import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -203,8 +203,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const instanceSeries = useQueries(() => ({
     queries: (instancesQ.data ?? []).map((k) =>
       k.lane === "metric"
-        ? { queryKey: metricSeriesKey("components", id(), k.key, 1), queryFn: () => metricSeries("components", id(), k.key, 1), refetchInterval: SERIES_POLL_MS }
-        : { queryKey: propertySeriesKey("components", id(), k.key, 24), queryFn: () => propertySeries("components", id(), k.key, 24), refetchInterval: SERIES_POLL_MS },
+        ? { queryKey: [...metricSeriesKey("components", id(), k.key, 1), sparkLimit((k.instances ?? []).length, "metric")], queryFn: () => metricSeries("components", id(), k.key, 1, sparkLimit((k.instances ?? []).length, "metric")), refetchInterval: SERIES_POLL_MS }
+        : { queryKey: [...propertySeriesKey("components", id(), k.key, 24), sparkLimit((k.instances ?? []).length, "property")], queryFn: () => propertySeries("components", id(), k.key, 24, sparkLimit((k.instances ?? []).length, "property")), refetchInterval: SERIES_POLL_MS },
     ),
   }));
   const sparkByKey = createMemo(() => {

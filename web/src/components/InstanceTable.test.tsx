@@ -116,6 +116,20 @@ describe("InstanceTable", () => {
     expect(q.onEnd).not.toHaveBeenCalled();
   });
 
+  // A value that is no table's row has no complete read to have seen it:
+  // its time is when it last changed, said so (the review of #2889).
+  it("says a value that is no table's row changed then, never that it was last observed then", () => {
+    const probe: ComponentKeyInstances = {
+      key: "endpoint-reachable", lane: "property", data_type: "string", table: false, tables: [],
+      instances: [{ instance: "snmp", value: "up", ts: at(-3 * 24 * 60), source: "snmp", sources: ["snmp"], endpoint: true, presence: "live" }],
+    };
+    const q = mount({ entry: probe });
+    expect(q.getByTestId("instance-row-snmp").textContent).toContain("changed ");
+    // A table's row keeps when a read last saw it.
+    const rows = mount();
+    expect(rows.getAllByTestId("instance-row-1")[0].textContent).not.toContain("changed");
+  });
+
   it("says when its table's reads are failing", () => {
     const q = mount({ entry: { ...outlets, tables: [{ ...outlets.tables![0], stale_since: at(-5) }] } });
     expect(q.getByTestId("instances-stale").textContent).toMatch(/^The reads of outlets on snmp are failing since .+: these rows are as the read at .+ left them\.$/);
