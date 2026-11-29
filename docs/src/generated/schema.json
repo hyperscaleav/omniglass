@@ -1263,6 +1263,60 @@
      }
     ]
    },
+   "table_instance": {
+    "columns": [
+     {
+      "name": "endpoint_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "table_read.endpoint_id"
+     },
+     {
+      "name": "function_name",
+      "type": "text",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "table_read.function_name"
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "last_observed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
+   "table_read": {
+    "columns": [
+     {
+      "name": "endpoint_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "endpoint.id"
+     },
+     {
+      "name": "function_name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "read_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "task": {
     "columns": [
      {

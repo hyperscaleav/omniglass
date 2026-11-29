@@ -496,6 +496,17 @@ collection: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
   }
+  table_instance: {
+    shape: sql_table
+    endpoint_id: uuid {constraint: primary_key}
+    function_name: text {constraint: primary_key}
+    instance: text {constraint: primary_key}
+  }
+  table_read: {
+    shape: sql_table
+    endpoint_id: uuid {constraint: primary_key}
+    function_name: text {constraint: primary_key}
+  }
   task: {
     shape: sql_table
     id: text {constraint: primary_key}
@@ -655,6 +666,9 @@ collection.outpost.user_id -> identity.users.id
 collection.outpost_log.outpost_id -> collection.outpost.user_id
 collection.platform_server.platform_component_id -> fleet.component.id
 collection.sim_impairment.component_id -> fleet.component.id
+collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
+collection.table_instance.function_name -> collection.table_read.function_name
+collection.table_read.endpoint_id -> fleet.endpoint.id
 collection.task.endpoint_id -> fleet.endpoint.id
 collection.unbound_identity.conduit_id -> fleet.component.id
 collection.unbound_identity.property_type_id -> telemetry.property_type.id
