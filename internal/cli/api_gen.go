@@ -2754,6 +2754,32 @@ func generatedCommands() []*cobra.Command {
 				}()
 				return cmd
 			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var qKey string
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a component's instances, key by key",
+						Long:    "Every key of the component with more than one instance, or read from a table one of its endpoints reads (a port, an outlet, a channel per row), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component instance list core-switch",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/instances", pathSegment(args[0]))
+							q := url.Values{}
+							if cmd.Flags().Changed("key") {
+								q.Set("key", fmt.Sprintf("%v", qKey))
+							}
+							if enc := q.Encode(); enc != "" {
+								path += "?" + enc
+							}
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					cmd.Flags().StringVar(&qKey, "key", "", "One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key with more than one instance or read from a table")
+					return cmd
+				}()
+				return cmd
+			}())
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {

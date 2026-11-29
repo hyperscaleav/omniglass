@@ -6308,6 +6308,33 @@ components:
         - target_id
         - expires_at
       type: object
+    InstanceTableBody:
+      additionalProperties: false
+      properties:
+        endpoint:
+          description: The component's endpoint whose poll reads the table
+          type: string
+        expiry_seconds:
+          description: "How long after it was last observed a missing row of the table ends: the poll's expiry, 7 days when it declares none"
+          format: int64
+          type: integer
+        poll:
+          description: The poll (a function of the endpoint's driver) that reads the table
+          type: string
+        read_at:
+          description: When the table's latest complete read arrived; a row it saw is live
+          format: date-time
+          type: string
+        stale_since:
+          description: "Since when the table's reads have failed (a timeout, a refusal, a cap): its rows are as the read at read_at left them, none made missing by the failure; absent while its reads complete"
+          format: date-time
+          type: string
+      required:
+        - endpoint
+        - poll
+        - expiry_seconds
+        - read_at
+      type: object
     IssueCommandInputBody:
       additionalProperties: false
       properties:
@@ -6331,6 +6358,114 @@ components:
           description: The intended value for the target property (a settleable command)
       required:
         - command_type
+      type: object
+    KeyInstanceBody:
+      additionalProperties: false
+      properties:
+        endpoint:
+          description: True when the instance names an endpoint of the component (a probe key's instance)
+          type: boolean
+        ends_at:
+          description: "When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only"
+          format: date-time
+          type: string
+        expiry_seconds:
+          description: "A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only"
+          format: int64
+          type: integer
+        instance:
+          description: Which value of the key it is (a port, an outlet, a channel), empty for the component's own value
+          type: string
+        last_observed_at:
+          description: When a complete read of its table last saw the row; absent for a value that is no table's row
+          format: date-time
+          type: string
+        missing_since:
+          description: When the first complete read of its table without the row arrived; missing rows only
+          format: date-time
+          type: string
+        presence:
+          description: "live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did"
+          enum:
+            - live
+            - missing
+          type: string
+        source:
+          description: "Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint>"
+          type: string
+        sources:
+          description: Every live observer of the instance, newest first; a missing row's last observer alone
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        table_endpoint:
+          description: The endpoint whose table holds the row; absent for a value that is no table's row
+          type: string
+        table_poll:
+          description: The poll that reads that table; absent for a value that is no table's row
+          type: string
+        ts:
+          description: When that value was taken
+          format: date-time
+          type: string
+        value:
+          description: "Its latest value: the newest live observer's, or a missing row's last"
+      required:
+        - instance
+        - value
+        - ts
+        - source
+        - sources
+        - endpoint
+        - presence
+      type: object
+    KeyInstancesBody:
+      additionalProperties: false
+      properties:
+        data_type:
+          description: The key's value type, from its catalog
+          type: string
+        instances:
+          description: The key's live instances in natural order (outlet 2 before outlet 10), then its missing ones; an ended instance is left out
+          items:
+            $ref: "#/components/schemas/KeyInstanceBody"
+          type:
+            - array
+            - "null"
+        key:
+          description: The property or metric name
+          type: string
+        label:
+          description: The key's human label; omitted when unset
+          type: string
+        lane:
+          description: "Which catalog the key is: a property (a state) or a metric (a number)"
+          enum:
+            - property
+            - metric
+          type: string
+        table:
+          description: True when a table one of the component's endpoints reads emits the key, one instance per row
+          type: boolean
+        tables:
+          description: Those tables, each with its expiry, latest complete read and staleness
+          items:
+            $ref: "#/components/schemas/InstanceTableBody"
+          type:
+            - array
+            - "null"
+        unit:
+          description: A metric's display unit; omitted when it names none
+          type: string
+      required:
+        - key
+        - lane
+        - data_type
+        - table
+        - tables
+        - instances
       type: object
     Keybindings:
       additionalProperties: false
@@ -6971,6 +7106,30 @@ components:
       required:
         - notifications
         - unread
+      type: object
+    ListInstancesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListInstancesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        component:
+          description: The component's name, as the request addressed it
+          type: string
+        keys:
+          description: Each key with its instances, by name
+          items:
+            $ref: "#/components/schemas/KeyInstancesBody"
+          type:
+            - array
+            - "null"
+      required:
+        - component
+        - keys
       type: object
     ListLocationTypeMetricsOutputBody:
       additionalProperties: false
@@ -11789,6 +11948,9 @@ components:
         identity:
           $ref: "#/components/schemas/RunIdentity"
           description: The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names
+        instance:
+          description: Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value
+          type: string
         labels:
           additionalProperties:
             type: string
@@ -19267,6 +19429,44 @@ paths:
           description: Error
       summary: Break or repair a simulated component
       x-omniglass-permission: simulation:update
+  /components/{name}/instances:
+    get:
+      description: "Every key of the component with more than one instance, or read from a table one of its endpoints reads (a port, an outlet, a channel per row), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404."
+      operationId: list-component-instances
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            examples:
+              - core-switch
+            type: string
+        - description: "One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key with more than one instance or read from a table"
+          explode: false
+          in: query
+          name: key
+          schema:
+            description: "One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key with more than one instance or read from a table"
+            examples:
+              - outlet-state
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListInstancesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List a component's instances, key by key
+      x-omniglass-permission: component:read
   /components/{name}/instances/{instance}:end:
     post:
       description: "Ends an instance a table of the component's endpoints reads (a port, an outlet) now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. Every row of the instance, whichever endpoint's table reads it, ends with the reason operator, and the end is audited on the component. A later complete read that sees the row makes it live again, its series the one it had. Ending an instance already ended changes nothing and returns it as it is; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split."

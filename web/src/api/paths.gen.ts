@@ -864,6 +864,16 @@ export interface paths {
       error: og.setComponentImpairmentResponseError["data"];
     };
   };
+  "/components/{name}/instances": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentInstances>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentInstancesResponseSuccess["data"];
+      error: og.listComponentInstancesResponseError["data"];
+    };
+  };
   "/components/{name}/instances/{instance}:end": {
     post: {
       path: { "name": string; "instance": string };

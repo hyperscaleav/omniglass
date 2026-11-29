@@ -91,6 +91,13 @@ func TestRunSampleOf(t *testing.T) {
 	if id.Identity == nil || id.Identity.Key != "ucc-room-id" || id.Identity.Value != "r2" || p.Identity != nil {
 		t.Errorf("identified = %+v, unidentified = %+v", id, p)
 	}
+	// A table row's instance (#2889, ADR-2877 point 3) crosses too, so a
+	// preview of a walk tells outlet 3's state from outlet 4's; the key's
+	// own value carries none.
+	row := collection.RunSampleOf(collection.Sample{Name: "outlet-state", Instance: "3", Text: "on", IsText: true})
+	if row.Instance != "3" || p.Instance != "" {
+		t.Errorf("a row's sample = %+v, the key's own = %+v", row, p)
+	}
 	if got := collection.RunSubject("edge-hq"); got != "og.v1.run.edge-hq" {
 		t.Errorf("RunSubject = %q", got)
 	}

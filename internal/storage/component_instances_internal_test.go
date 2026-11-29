@@ -1,0 +1,82 @@
+package storage
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/driver"
+)
+
+func TestNaturalCompareCountsDigitRunsAsNumbers(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"2", "10", -1},
+		{"10", "2", 1},
+		{"ge-0/0/9", "ge-0/0/10", -1},
+		{"a", "b", -1},
+		{"port1", "port1", 0},
+		{"port", "port1", -1},
+		{"", "1", -1},
+		{"intake", "exhaust", 1},
+	} {
+		if got := naturalCompare(c.a, c.b); got != c.want {
+			t.Errorf("naturalCompare(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestReduceKeyInstances(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 11, 29, 14, 0, 0, 0, time.UTC)
+	at := func(m int) *time.Time { x := t0.Add(time.Duration(m) * time.Minute); return &x }
+	v := func(s string) json.RawMessage { return json.RawMessage(fmt.Sprintf("%q", s)) }
+	tables := []readTable{{InstanceTable: InstanceTable{Endpoint: "snmp", Poll: "outlets", Expiry: 2 * time.Hour}, emits: []string{"outlet-state"}}}
+	ps := []instancePerspective{
+		// Outlet 1, read by two observers: live, the newer value shown, both named.
+		{Instance: "1", Observer: "snmp", Value: v("on"), TS: *at(1), Live: true, RowPresence: PresenceLive, RowEndpoint: "snmp", RowPoll: "outlets", LastObservedAt: at(1)},
+		{Instance: "1", Observer: "http", Value: v("off"), TS: *at(2), Live: true},
+		// Outlet 2, missing on its table.
+		{Instance: "2", Observer: "snmp", Value: v("off"), TS: *at(0), RowPresence: PresenceMissing, RowEndpoint: "snmp", RowPoll: "outlets", LastObservedAt: at(0), MissingSince: at(1)},
+		// Outlet 3, missing on one table and live through another observer: live.
+		{Instance: "3", Observer: "snmp", Value: v("on"), TS: *at(0), RowPresence: PresenceMissing, RowEndpoint: "snmp", RowPoll: "outlets", LastObservedAt: at(0), MissingSince: at(1)},
+		{Instance: "3", Observer: "http", Value: v("on"), TS: *at(1), Live: true},
+		// Outlet 4, ended; outlet 5, a retired observer's frozen reading.
+		{Instance: "4", Observer: "snmp", Value: v("on"), TS: *at(0), RowPresence: PresenceEnded, RowEndpoint: "snmp", RowPoll: "outlets", LastObservedAt: at(0)},
+		{Instance: "5", Observer: "telnet", Value: v("on"), TS: *at(0)},
+		// Outlet 12, missing on a table this read no longer holds: the default expiry.
+		{Instance: "12", Observer: "telnet", Value: v("on"), TS: *at(0), RowPresence: PresenceMissing, RowEndpoint: "telnet", RowPoll: "gone", LastObservedAt: at(0), MissingSince: at(1)},
+	}
+	k := reduceKeyInstances("outlet-state", "property", ps, tables)
+	var got []string
+	for _, in := range k.Instances {
+		got = append(got, in.Instance+":"+in.Presence)
+	}
+	if fmt.Sprint(got) != "[1:live 3:live 2:missing 12:missing]" {
+		t.Fatalf("instances %v, want [1:live 3:live 2:missing 12:missing]", got)
+	}
+	if !k.Table || len(k.Tables) != 1 || k.Tables[0].Poll != "outlets" {
+		t.Fatalf("the key's table: %+v", k)
+	}
+	one := k.Instances[0]
+	if string(one.Value) != `"off"` || one.Source != "http" || fmt.Sprint(one.Sources) != "[http snmp]" || one.TablePoll != "outlets" || !one.LastObservedAt.Equal(*at(1)) {
+		t.Fatalf("outlet 1: want the newest live value, both observers newest first, its row's last observed, got %+v", one)
+	}
+	two := k.Instances[2]
+	if two.Expiry != 2*time.Hour || two.EndsAt == nil || !two.EndsAt.Equal(at(0).Add(2*time.Hour)) || !two.MissingSince.Equal(*at(1)) {
+		t.Fatalf("outlet 2: want its end at last observed plus its table's expiry, got %+v", two)
+	}
+	if twelve := k.Instances[3]; twelve.Expiry != driver.DefaultTableExpiry || !twelve.EndsAt.Equal(at(0).Add(driver.DefaultTableExpiry)) {
+		t.Fatalf("outlet 12: want the default expiry, got %+v", twelve)
+	}
+
+	// A key no table emits and no row of which is a table's is no table key.
+	plain := reduceKeyInstances("icmp-rtt", "metric", []instancePerspective{{Instance: "snmp", Observer: "snmp", Live: true, Endpoint: true}}, tables)
+	if plain.Table || len(plain.Instances) != 1 || !plain.Instances[0].Endpoint {
+		t.Fatalf("a probe key: %+v", plain)
+	}
+}

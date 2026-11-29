@@ -1213,6 +1213,9 @@ func (UnimplementedGateway) EndTableInstances(context.Context, time.Time) (Table
 func (UnimplementedGateway) EndInstance(context.Context, string, string, string, scope.Set, scope.Set) (*EndedInstance, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ComponentInstances(context.Context, string, string, scope.Set) ([]KeyInstances, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) UpsertEventRule(context.Context, EventRuleSpec) error { return nil }
 func (UnimplementedGateway) ResolveSampleKey(context.Context, string) (SampleKeyRef, error) {
 	return SampleKeyRef{}, ErrSampleKeyNotFound

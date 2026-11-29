@@ -280,6 +280,7 @@ func pollRunOf(r collection.RunResult, sealed []string) pollRunBody {
 	}
 	for i := range b.Samples {
 		b.Samples[i].Text = redact.Secrets(b.Samples[i].Text, sealed...)
+		b.Samples[i].Instance = redact.Secrets(b.Samples[i].Instance, sealed...)
 		for k, v := range b.Samples[i].Labels {
 			b.Samples[i].Labels[k] = redact.Secrets(v, sealed...)
 		}

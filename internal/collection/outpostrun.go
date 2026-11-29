@@ -63,12 +63,15 @@ type RunRequest struct {
 // RunSample is one sample as the run wire carries it: a metric's number, a
 // property's text, an event's or a log line's lane and message.
 type RunSample struct {
-	Name   string            `json:"name" doc:"The key the emit landed"`
-	Lane   string            `json:"lane,omitempty" doc:"event or log for an event or a log line; absent for a metric or a property"`
-	Value  *float64          `json:"value,omitempty" doc:"A metric's number"`
-	Text   string            `json:"text,omitempty" doc:"A property's value, or an event's or log line's message"`
-	Labels map[string]string `json:"labels,omitempty" doc:"The sample's labels, its instance among them"`
-	TS     time.Time         `json:"ts" doc:"When the sample was taken"`
+	Name string `json:"name" doc:"The key the emit landed"`
+	// Instance is the row the sample is a value of (#2889): a table's row,
+	// or a static name[instance] emit's instance.
+	Instance string            `json:"instance,omitempty" doc:"Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value"`
+	Lane     string            `json:"lane,omitempty" doc:"event or log for an event or a log line; absent for a metric or a property"`
+	Value    *float64          `json:"value,omitempty" doc:"A metric's number"`
+	Text     string            `json:"text,omitempty" doc:"A property's value, or an event's or log line's message"`
+	Labels   map[string]string `json:"labels,omitempty" doc:"The sample's labels, its instance among them"`
+	TS       time.Time         `json:"ts" doc:"When the sample was taken"`
 	// Identity is the record's identity a driver function read (#1386).
 	Identity *RunIdentity `json:"identity,omitempty" doc:"The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names"`
 }
@@ -81,7 +84,7 @@ type RunIdentity struct {
 
 // RunSampleOf maps a collected sample onto the run wire.
 func RunSampleOf(s Sample) RunSample {
-	out := RunSample{Name: s.Name, Lane: s.Lane, Labels: s.Labels, TS: s.TS}
+	out := RunSample{Name: s.Name, Instance: s.Instance, Lane: s.Lane, Labels: s.Labels, TS: s.TS}
 	if s.Identity != nil {
 		out.Identity = &RunIdentity{Key: s.Identity.Key, Value: s.Identity.Value}
 	}

@@ -4858,6 +4858,19 @@ export type ImpersonateOutputBody = {
   token: string;
 };
 
+export type InstanceTableBody = {
+  /** The component's endpoint whose poll reads the table */
+  endpoint: string;
+  /** How long after it was last observed a missing row of the table ends: the poll's expiry, 7 days when it declares none */
+  expiry_seconds: number;
+  /** The poll (a function of the endpoint's driver) that reads the table */
+  poll: string;
+  /** When the table's latest complete read arrived; a row it saw is live */
+  read_at: string;
+  /** Since when the table's reads have failed (a timeout, a refusal, a cap): its rows are as the read at read_at left them, none made missing by the failure; absent while its reads complete */
+  stale_since?: string;
+};
+
 export type IssueCommandInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -4872,6 +4885,85 @@ export type IssueCommandInputBody = {
   params?: unknown;
   /** The intended value for the target property (a settleable command) */
   value?: unknown;
+};
+
+/**
+ * live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did
+ */
+export type KeyInstanceBodyPresence = typeof KeyInstanceBodyPresence[keyof typeof KeyInstanceBodyPresence];
+
+
+export const KeyInstanceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+} as const;
+
+export type KeyInstanceBody = {
+  /** True when the instance names an endpoint of the component (a probe key's instance) */
+  endpoint: boolean;
+  /** When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only */
+  ends_at?: string;
+  /** A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only */
+  expiry_seconds?: number;
+  /** Which value of the key it is (a port, an outlet, a channel), empty for the component's own value */
+  instance: string;
+  /** When a complete read of its table last saw the row; absent for a value that is no table's row */
+  last_observed_at?: string;
+  /** When the first complete read of its table without the row arrived; missing rows only */
+  missing_since?: string;
+  /** live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did */
+  presence: KeyInstanceBodyPresence;
+  /** Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint> */
+  source: string;
+  /**
+     * Every live observer of the instance, newest first; a missing row's last observer alone
+     * @nullable
+     */
+  sources: string[] | null;
+  /** The endpoint whose table holds the row; absent for a value that is no table's row */
+  table_endpoint?: string;
+  /** The poll that reads that table; absent for a value that is no table's row */
+  table_poll?: string;
+  /** When that value was taken */
+  ts: string;
+  /** Its latest value: the newest live observer's, or a missing row's last */
+  value: unknown;
+};
+
+/**
+ * Which catalog the key is: a property (a state) or a metric (a number)
+ */
+export type KeyInstancesBodyLane = typeof KeyInstancesBodyLane[keyof typeof KeyInstancesBodyLane];
+
+
+export const KeyInstancesBodyLane = {
+  property: 'property',
+  metric: 'metric',
+} as const;
+
+export type KeyInstancesBody = {
+  /** The key's value type, from its catalog */
+  data_type: string;
+  /**
+     * The key's live instances in natural order (outlet 2 before outlet 10), then its missing ones; an ended instance is left out
+     * @nullable
+     */
+  instances: KeyInstanceBody[] | null;
+  /** The property or metric name */
+  key: string;
+  /** The key's human label; omitted when unset */
+  label?: string;
+  /** Which catalog the key is: a property (a state) or a metric (a number) */
+  lane: KeyInstancesBodyLane;
+  /** True when a table one of the component's endpoints reads emits the key, one instance per row */
+  table: boolean;
+  /**
+     * Those tables, each with its expiry, latest complete read and staleness
+     * @nullable
+     */
+  tables: InstanceTableBody[] | null;
+  /** A metric's display unit; omitted when it names none */
+  unit?: string;
 };
 
 export type Keybindings = {
@@ -5231,6 +5323,18 @@ export type ListInboxOutputBody = {
   notifications: NotificationBody[] | null;
   /** How many entries the caller has not read, over the same scope */
   unread: number;
+};
+
+export type ListInstancesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The component's name, as the request addressed it */
+  component: string;
+  /**
+     * Each key with its instances, by name
+     * @nullable
+     */
+  keys: KeyInstancesBody[] | null;
 };
 
 export type LocationTypeMetricBody = {
@@ -7363,6 +7467,8 @@ export type RunSampleLabels = {[key: string]: string};
 export type RunSample = {
   /** The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names */
   identity?: RunIdentity;
+  /** Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value */
+  instance?: string;
   /** The sample's labels, its instance among them */
   labels?: RunSampleLabels;
   /** event or log for an event or a log line; absent for a metric or a property */
@@ -10238,6 +10344,11 @@ export type GetComponentHealthParams = {
   since?: string;
   /** Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
   until?: string;
+};
+
+export type ListComponentInstancesParams = {
+  /** One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key with more than one instance or read from a table */
+  key?: string;
 };
 
 export type ListComponentLogsParams = {
@@ -14863,6 +14974,59 @@ export const setComponentImpairment = async (name: string,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(impairmentFields)
+  }
+);}
+
+
+
+export type listComponentInstancesResponse200 = {
+  data: ListInstancesOutputBody
+  status: 200
+}
+
+export type listComponentInstancesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentInstancesResponseSuccess = (listComponentInstancesResponse200) & {
+  headers: Headers;
+};
+export type listComponentInstancesResponseError = (listComponentInstancesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentInstancesResponse = (listComponentInstancesResponseSuccess | listComponentInstancesResponseError)
+
+export const getListComponentInstancesUrl = (name: string,
+    params?: ListComponentInstancesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/instances?${stringifiedParams}` : `/components/${name}/instances`
+}
+
+/**
+ * Every key of the component with more than one instance, or read from a table one of its endpoints reads (a port, an outlet, a channel per row), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * @summary List a component's instances, key by key
+ */
+export const listComponentInstances = async (name: string,
+    params?: ListComponentInstancesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentInstancesResponse> => {
+
+  return ogFetch<listComponentInstancesResponse>(getListComponentInstancesUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

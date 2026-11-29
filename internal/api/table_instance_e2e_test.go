@@ -43,7 +43,22 @@ type tableFixture struct {
 	otherComp string
 }
 
+// portTableSpec is the fixture driver's spec: one poll reading a port table,
+// a fan-speed per row.
+var portTableSpec = []byte(`{"version": 1, "transport": "http",
+		"inputs": [{"name": "host", "kind": "string", "required": true}],
+		"polls": [{"name": "ports", "schedule": {"every": "30s"}, "request": {"path": "/ports"},
+			"records": "ports", "instance": {"jsonpath": "id"},
+			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
+
 func newTableFixture(t *testing.T) *tableFixture {
+	t.Helper()
+	return newTableFixtureSpec(t, portTableSpec)
+}
+
+// newTableFixtureSpec is newTableFixture over a driver spec of the caller's,
+// which reads its table with a poll named ports.
+func newTableFixtureSpec(t *testing.T, spec []byte) *tableFixture {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -75,11 +90,6 @@ func newTableFixture(t *testing.T) *tableFixture {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-t"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}
-	spec := []byte(`{"version": 1, "transport": "http",
-		"inputs": [{"name": "host", "kind": "string", "required": true}],
-		"polls": [{"name": "ports", "schedule": {"every": "30s"}, "request": {"path": "/ports"},
-			"records": "ports", "instance": {"jsonpath": "id"},
-			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "port-table", Label: "Port table", Version: "1.0.0", Spec: spec}); err != nil {
 		t.Fatalf("create a driver reading a port table: %v", err)
 	}

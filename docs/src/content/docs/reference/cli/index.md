@@ -1903,6 +1903,29 @@ Example:
 omniglass component instance end core-switch ge-0/0/2
 ```
 
+#### `omniglass component instance list`
+
+List a component's instances, key by key
+
+```
+omniglass component instance list <name> [flags]
+```
+
+Every key of the component with more than one instance, or read from a table one of its endpoints reads (a port, an outlet, a channel per row), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--key` | string | (none) | One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key with more than one instance or read from a table |
+
+Example:
+
+```sh
+omniglass component instance list core-switch
+```
+
 ### `omniglass component list`
 
 List components in scope

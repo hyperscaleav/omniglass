@@ -1,0 +1,198 @@
+package api_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// The instance read (#2889, ADR-2877's Consequences): a component's keys
+// with more than one instance, or read from a table, each with its live and
+// missing instances (an ended one is gone), the latest value, who saw it,
+// and for a missing row since when and when it ends unless it returns.
+// Gated and scoped as the component's property reads.
+
+// outletTableSpec reads an outlet table, each row's state a property and its
+// draw a metric, beside a plain identity poll of the component's own value.
+var outletTableSpec = []byte(`{"version": 1, "transport": "http",
+	"inputs": [{"name": "host", "kind": "string", "required": true}],
+	"polls": [
+		{"name": "ports", "schedule": {"every": "30s"}, "request": {"path": "/outlets"},
+			"records": "outlets", "instance": {"jsonpath": "id"}, "expiry": "48h",
+			"emits": [{"name": "outlet-state", "extract": {"jsonpath": "state"}}, {"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]},
+		{"name": "identity", "schedule": {"every": "5m"}, "request": {"path": "/about"},
+			"emits": [{"name": "firmware-version", "extract": {"jsonpath": "fw"}}]}]}`)
+
+// readOutlets lands one complete read of the outlet table: a state and a
+// draw per row named, in order.
+func (f *tableFixture) readOutlets(t *testing.T, states map[string]string, order ...string) {
+	t.Helper()
+	f.seq++
+	ts := time.Now().UTC().Add(time.Duration(f.seq-100) * time.Minute)
+	w := storage.OutpostWriter(f.compID, "http")
+	w.Outpost = f.outpost
+	g := storage.IngestGroup{TaskID: f.task, Writer: w, TableRead: &storage.TableReadWrite{Instances: order}}
+	for i, in := range order {
+		g.Properties = append(g.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: f.compID, Key: "outlet-state",
+			Instance: in, Source: "http", Value: states[in], TS: ts})
+		g.Metrics = append(g.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: f.compID, Key: "fan-speed",
+			Instance: in, Source: "http", Value: float64(1000 + i), TS: ts})
+	}
+	res, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: fmt.Sprintf("outlets-%d", f.seq), Groups: []storage.IngestGroup{g}})
+	if err != nil || !res.Landed || len(res.Refused) != 0 {
+		t.Fatalf("land read %d: %+v %v", f.seq, res, err)
+	}
+}
+
+// failedRead lands a read of the outlet table that did not complete: its
+// task's collection-failed and no table read, which marks the table stale.
+func (f *tableFixture) failedRead(t *testing.T) {
+	t.Helper()
+	f.seq++
+	ts := time.Now().UTC().Add(time.Duration(f.seq-100) * time.Minute)
+	w := storage.OutpostWriter(f.compID, "http")
+	w.Outpost = f.outpost
+	g := storage.IngestGroup{TaskID: f.task, Writer: w, Events: []storage.EventWrite{{OwnerKind: "component", OwnerID: f.compID,
+		Key: "collection-failed", Instance: "http", Origin: "caught", Message: "timed out", Source: "http", TS: ts}}}
+	res, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: fmt.Sprintf("outlets-%d", f.seq), Groups: []storage.IngestGroup{g}})
+	if err != nil || !res.Landed || len(res.Refused) != 0 {
+		t.Fatalf("land failed read %d: %+v %v", f.seq, res, err)
+	}
+}
+
+type keyInstanceWire struct {
+	Instance       string          `json:"instance"`
+	Value          json.RawMessage `json:"value"`
+	TS             time.Time       `json:"ts"`
+	Source         string          `json:"source"`
+	Sources        []string        `json:"sources"`
+	Presence       string          `json:"presence"`
+	Endpoint       bool            `json:"endpoint"`
+	TableEndpoint  string          `json:"table_endpoint"`
+	TablePoll      string          `json:"table_poll"`
+	LastObservedAt *time.Time      `json:"last_observed_at"`
+	MissingSince   *time.Time      `json:"missing_since"`
+	ExpirySeconds  int64           `json:"expiry_seconds"`
+	EndsAt         *time.Time      `json:"ends_at"`
+}
+
+type instanceTableWire struct {
+	Endpoint      string     `json:"endpoint"`
+	Poll          string     `json:"poll"`
+	ExpirySeconds int64      `json:"expiry_seconds"`
+	ReadAt        time.Time  `json:"read_at"`
+	StaleSince    *time.Time `json:"stale_since"`
+}
+
+type keyInstancesWire struct {
+	Key       string              `json:"key"`
+	Lane      string              `json:"lane"`
+	Label     string              `json:"label"`
+	DataType  string              `json:"data_type"`
+	Table     bool                `json:"table"`
+	Tables    []instanceTableWire `json:"tables"`
+	Instances []keyInstanceWire   `json:"instances"`
+}
+
+// instances reads the component's instance read as tok, with query appended.
+func (f *tableFixture) instances(t *testing.T, tok, query string) map[string]keyInstancesWire {
+	t.Helper()
+	var body struct {
+		Component string             `json:"component"`
+		Keys      []keyInstancesWire `json:"keys"`
+	}
+	raw := f.c.do(tok, http.MethodGet, "/components/"+f.comp+"/instances"+query, nil, http.StatusOK)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("decode instances: %v (%s)", err, raw)
+	}
+	if body.Component != f.comp {
+		t.Fatalf("the read names the component %q, want %q", body.Component, f.comp)
+	}
+	out := map[string]keyInstancesWire{}
+	for _, k := range body.Keys {
+		out[k.Key] = k
+	}
+	return out
+}
+
+func instanceNames(k keyInstancesWire) []string {
+	var out []string
+	for _, in := range k.Instances {
+		out = append(out, in.Instance+":"+in.Presence)
+	}
+	return out
+}
+
+func TestTheInstanceReadListsLiveThenMissingRowsAndLeavesEndedOnesOut(t *testing.T) {
+	t.Parallel()
+	f := newTableFixtureSpec(t, outletTableSpec)
+	f.readOutlets(t, map[string]string{"1": "on", "2": "off", "3": "on", "10": "on"}, "1", "2", "3", "10")
+	f.readOutlets(t, map[string]string{"1": "on", "3": "on", "10": "off"}, "1", "3", "10")
+	f.c.do(f.operator, http.MethodPost, f.endPath(f.comp, "3"), nil, http.StatusOK)
+
+	keys := f.instances(t, f.viewer, "")
+	if _, ok := keys["firmware-version"]; ok {
+		t.Fatalf("a key with only the component's own value is no instance table: %+v", keys)
+	}
+	for _, name := range []string{"outlet-state", "fan-speed"} {
+		k, ok := keys[name]
+		if !ok {
+			t.Fatalf("%s: want it listed, got %+v", name, keys)
+		}
+		// Live first in the order a reader counts (1, 10), then the missing
+		// row; outlet 3, ended by the operator, is gone.
+		if got := fmt.Sprint(instanceNames(k)); got != "[1:live 10:live 2:missing]" {
+			t.Fatalf("%s: instances %s, want [1:live 10:live 2:missing]", name, got)
+		}
+		if !k.Table || len(k.Tables) != 1 || k.Tables[0].Endpoint != "http" || k.Tables[0].Poll != "ports" ||
+			k.Tables[0].ExpirySeconds != 48*3600 || k.Tables[0].ReadAt.IsZero() || k.Tables[0].StaleSince != nil {
+			t.Fatalf("%s: want its one fresh table named with its 48h expiry, got %+v", name, k.Tables)
+		}
+	}
+	os := keys["outlet-state"]
+	if os.Lane != "property" || os.DataType != "string" || os.Label != "Outlet State" || keys["fan-speed"].Lane != "metric" {
+		t.Fatalf("the keys' lanes and catalog facts: %+v / %+v", os, keys["fan-speed"])
+	}
+	live := os.Instances[1]
+	if string(live.Value) != `"off"` || live.Source != "http" || fmt.Sprint(live.Sources) != "[http]" ||
+		live.LastObservedAt == nil || live.MissingSince != nil || live.EndsAt != nil || live.TablePoll != "ports" {
+		t.Fatalf("outlet 10, live: want its latest value, its observer and when it was last observed, got %+v", live)
+	}
+	gone := os.Instances[2]
+	if string(gone.Value) != `"off"` || gone.MissingSince == nil || gone.LastObservedAt == nil ||
+		!gone.MissingSince.After(*gone.LastObservedAt) || gone.ExpirySeconds != 48*3600 ||
+		gone.EndsAt == nil || !gone.EndsAt.Equal(gone.LastObservedAt.Add(48*time.Hour)) ||
+		gone.TableEndpoint != "http" || gone.TablePoll != "ports" {
+		t.Fatalf("outlet 2, missing: want its last value, since when, and its end at last observed plus the expiry, got %+v", gone)
+	}
+
+	// A read that fails marks the table stale and changes no row.
+	f.failedRead(t)
+	keys = f.instances(t, f.viewer, "")
+	if k := keys["outlet-state"]; k.Tables[0].StaleSince == nil || fmt.Sprint(instanceNames(k)) != "[1:live 10:live 2:missing]" {
+		t.Fatalf("a failed read: want the table stale and its rows as they were, got %+v", k)
+	}
+}
+
+func TestTheInstanceReadNamesOneKeyAndIsScopedAsTheComponent(t *testing.T) {
+	t.Parallel()
+	f := newTableFixtureSpec(t, outletTableSpec)
+	f.readOutlets(t, map[string]string{"1": "on", "2": "off"}, "1", "2")
+
+	keys := f.instances(t, f.viewer, "?key=outlet-state")
+	if len(keys) != 1 || fmt.Sprint(instanceNames(keys["outlet-state"])) != "[1:live 2:live]" {
+		t.Fatalf("?key=outlet-state: want that key alone, got %+v", keys)
+	}
+	// A key the component holds no observed value of reads as no key.
+	if keys := f.instances(t, f.viewer, "?key=voltage"); len(keys) != 0 {
+		t.Fatalf("?key=voltage: want nothing, got %+v", keys)
+	}
+	// An operator of another component cannot see this one: not disclosed.
+	f.c.do(f.elsewhere, http.MethodGet, "/components/"+f.comp+"/instances", nil, http.StatusNotFound)
+	// A component that does not exist is not found.
+	f.c.do(f.viewer, http.MethodGet, "/components/no-such-thing/instances", nil, http.StatusNotFound)
+}

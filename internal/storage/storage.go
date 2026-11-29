@@ -605,6 +605,10 @@ type Gateway interface {
 	// audited write (#2887): every row of it a table of the component's
 	// endpoints holds ends now.
 	EndInstance(ctx context.Context, actorID, componentRef, instance string, read, action scope.Set) (*EndedInstance, error)
+	// ComponentInstances is a component's instance read (#2889): each key
+	// with more than one live or missing instance, or read from a table,
+	// with those instances (ended ones left out); or key alone.
+	ComponentInstances(ctx context.Context, componentRef, key string, read scope.Set) ([]KeyInstances, error)
 	// The severity level catalog (#917): official levels from the boot seed,
 	// operator levels created, renamed, recolored, re-ranked and deleted.
 	UpsertSeverityLevel(ctx context.Context, l SeverityLevel) error
