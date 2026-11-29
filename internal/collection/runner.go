@@ -39,12 +39,15 @@ const (
 // string_value and a metric to double_value. Labels (the reason) are not
 // persisted yet, but the probe still produces them.
 type Sample struct {
-	Name   string
-	Value  float64
-	Text   string
-	IsText bool
-	TS     time.Time
-	Labels map[string]string
+	Name string
+	// Instance is a driver emit's authored instance (#1252, `name[instance]`),
+	// which the batch carries on the wire; empty for the key's own value.
+	Instance string
+	Value    float64
+	Text     string
+	IsText   bool
+	TS       time.Time
+	Labels   map[string]string
 	// Lane is "event" or "log" for a driver's event or log line (#1145),
 	// where Text is the message; empty for a metric or a property, which
 	// IsText tells apart. Attributes is an event's payload or a log line's
@@ -80,7 +83,7 @@ func WireIdentity(id *driver.Identity) *ogv1.Identity {
 
 // FromEmitted maps one interpreted driver emit to the sample a batch carries.
 func FromEmitted(e driver.Emitted) Sample {
-	s := Sample{Name: e.Name, Value: e.Value, Text: e.Text, IsText: e.IsText, TS: e.TS, Clamped: e.Clamped, Emit: e.Emit,
+	s := Sample{Name: e.Name, Instance: e.Instance, Value: e.Value, Text: e.Text, IsText: e.IsText, TS: e.TS, Clamped: e.Clamped, Emit: e.Emit,
 		Record: e.Record, Identity: e.Identity}
 	if e.Lane == driver.LaneEvent || e.Lane == driver.LaneLog {
 		s.Lane, s.Attributes, s.Severity, s.Facility, s.Source = e.Lane, e.Attributes, e.Severity, e.Facility, e.Source

@@ -45,14 +45,14 @@ func TestAClaimedPostLandsItsEmitsAndItsRawLine(t *testing.T) {
 	if b.GetOwner().GetRef() != "comp-1" || b.GetOwner().GetKind() != "component" || b.GetSource() != "webhook" {
 		t.Fatalf("batch owner/source = %v/%q, want the endpoint's component on the push lane", b.GetOwner(), b.GetSource())
 	}
-	if len(b.GetEvents()) != 1 || b.GetEvents()[0].GetName() != "call-started" || b.GetEvents()[0].GetInstance() != "webhook" {
-		t.Fatalf("events = %v, want call-started under the endpoint", b.GetEvents())
+	if len(b.GetEvents()) != 1 || b.GetEvents()[0].GetName() != "call-started" || b.GetEvents()[0].GetInstance() != "" {
+		t.Fatalf("events = %v, want call-started at the empty instance, the endpoint its source", b.GetEvents())
 	}
 	var attrs map[string]string
 	if err := json.Unmarshal(b.GetEvents()[0].GetPayload(), &attrs); err != nil || attrs["meeting"] != "m-7" {
 		t.Fatalf("call-started payload = %s, want the meeting id", b.GetEvents()[0].GetPayload())
 	}
-	if len(b.GetProperties()) != 1 || b.GetProperties()[0].GetValueJson() != `"active"` || b.GetProperties()[0].GetInstance() != "webhook" {
+	if len(b.GetProperties()) != 1 || b.GetProperties()[0].GetValueJson() != `"active"` || b.GetProperties()[0].GetInstance() != "" {
 		t.Fatalf("properties = %v, want call-state active", b.GetProperties())
 	}
 	// Decision 5: a claimed message also lands its raw log line, naming the
@@ -99,5 +99,49 @@ func TestAFaultRidesTheRawLine(t *testing.T) {
 	b := ingress.Batch("comp-1", "webhook", r)
 	if len(r.Faults) != 1 || len(b.GetLogs()) != 1 || !strings.Contains(string(b.GetLogs()[0].GetAttributes()), "fault") {
 		t.Fatalf("route = %+v, batch logs = %v; want the fault on the raw line", r, b.GetLogs())
+	}
+}
+
+// A listener's emits land at their authored instance (#1252), else at the
+// empty instance with the endpoint in source (ADR-2877 point 2): the
+// endpoint is the batch's source, never a value's instance. The raw line
+// stays under the endpoint.
+func TestAPostsEmitsLandAtTheirInstance(t *testing.T) {
+	fns := []*driver.BakedFunction{{
+		Driver: "fans", Function: "report",
+		Match: &driver.Match{Field: &driver.FieldMatch{Path: "kind", Equals: "fans"}},
+		Emits: []driver.BakedEmit{
+			{Name: "fan-speed", Instance: "intake", Lane: driver.LaneMetric, Extract: driver.Extract{JSONPath: "intake"}},
+			{Name: "temperature", Lane: driver.LaneMetric, Extract: driver.Extract{JSONPath: "temp"}},
+			{Name: "call-state", Lane: driver.LaneProperty, Extract: driver.Extract{JSONPath: "state"}},
+			{Name: "call-started", Instance: "rx-2", Lane: driver.LaneEvent, Message: &driver.Field{Value: "started"}},
+		},
+	}}
+	msg := driver.WebhookMessage([]byte(`{"kind":"fans","intake":1200,"temp":41,"state":"idle"}`), driver.FormatJSON, nil)
+	b := ingress.Batch("comp-1", "webhook", ingress.Route(fns, msg, now))
+	if b.GetSource() != "webhook" {
+		t.Fatalf("source = %q, want the endpoint", b.GetSource())
+	}
+	got := map[string]string{}
+	for _, m := range b.GetMetrics() {
+		got[m.GetName()] = m.GetInstance()
+	}
+	for _, p := range b.GetProperties() {
+		got[p.GetName()] = p.GetInstance()
+	}
+	for _, e := range b.GetEvents() {
+		got[e.GetName()] = e.GetInstance()
+	}
+	want := map[string]string{"fan-speed": "intake", "temperature": "", "call-state": "", "call-started": "rx-2"}
+	if len(got) != len(want) {
+		t.Fatalf("instances = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("instances = %v, want %v", got, want)
+		}
+	}
+	if len(b.GetLogs()) != 1 || b.GetLogs()[0].GetInstance() != "webhook" {
+		t.Fatalf("logs = %v, want the raw line under the endpoint", b.GetLogs())
 	}
 }

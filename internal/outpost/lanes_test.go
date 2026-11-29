@@ -172,3 +172,26 @@ func TestTwoNamelessOccurrencesKeepTheirOwnMemory(t *testing.T) {
 		}
 	}
 }
+
+// A driver emit's authored instance (#1252) rides the wire on every lane
+// that names one: an emit with none rides none, the consumer landing it at
+// the empty instance.
+func TestGroupForCarriesAnEmitsInstance(t *testing.T) {
+	t.Parallel()
+	dps := []collection.Sample{
+		collection.FromEmitted(driver.Emitted{Name: "fan-speed", Instance: "intake", Lane: driver.LaneMetric, Value: 1200}),
+		collection.FromEmitted(driver.Emitted{Name: "temperature", Lane: driver.LaneMetric, Value: 41}),
+		collection.FromEmitted(driver.Emitted{Name: "outlet-state", Instance: "3", Lane: driver.LaneProperty, Text: "on", IsText: true}),
+		collection.FromEmitted(driver.Emitted{Name: "input-changed", Instance: "rx-2", Lane: driver.LaneEvent, Text: "m", IsText: true}),
+	}
+	ev := groupFor("t1", dps)
+	if len(ev.GetMetrics()) != 2 || ev.GetMetrics()[0].GetInstance() != "intake" || ev.GetMetrics()[1].GetInstance() != "" {
+		t.Fatalf("metrics = %v, want fan-speed at intake and temperature at none", ev.GetMetrics())
+	}
+	if len(ev.GetProperties()) != 1 || ev.GetProperties()[0].GetInstance() != "3" {
+		t.Fatalf("properties = %v, want outlet-state at 3", ev.GetProperties())
+	}
+	if len(ev.GetEvents()) != 1 || ev.GetEvents()[0].GetInstance() != "rx-2" {
+		t.Fatalf("events = %v, want input-changed at rx-2", ev.GetEvents())
+	}
+}
