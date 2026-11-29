@@ -109,6 +109,12 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 	}
 	mustExec(t, conn, `insert into metric_block (series_id, span_start, span, n, offset_ms, value) values
 		($1, $3, 'day', 2, '{0,120000}', '{10,12}'), ($2, $3, 'day', 1, '{60000}', '{100}')`, moved, already, at(0))
+	// The http survivor's day is compacted into a block and the pushed
+	// series folding onto it still holds that day as raw rows only: its
+	// sample joins the survivor's block, since a read skips the raw rows of a
+	// day a block covers.
+	mustExec(t, conn, `insert into metric_block (series_id, span_start, span, n, offset_ms, value) values
+		($1, $2, 'day', 2, '{14400000,14460000}', '{200,201}')`, fromHTTP, at(0))
 	// The rule fired on snmp's temperature: its alarm, firing and streak on
 	// the old key, and an alarm it raised and cleared on http.
 	mustExec(t, conn, `insert into alarm (severity, message, component_id, dedup_key, raised_by_rule_id)
@@ -158,6 +164,10 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 		t.Errorf("metric series after the rewrite:\n got %v\nwant %v", sortedCopy(got), want)
 	}
 	_ = pushed
+	if got := snapshotRows(t, conn, `select b.n || ':' || array_to_string(b.offset_ms, ',') || ':' || array_to_string(b.value, ',')
+		from metric_block b where b.series_id = `+itoa(fromHTTP), true); len(got) != 1 || got[0] != "3:14400000,14400000,14460000:200,300,201" {
+		t.Errorf("the survivor's block after a raw-only series folded onto it: %v, want the folded sample in it", got)
+	}
 	var count int
 	var mn, mx, sum float64
 	if err := conn.QueryRow(ctx, `select count, min, max, sum from metric_trend where series_id = $1 and hour = $2`, already, at(4)).

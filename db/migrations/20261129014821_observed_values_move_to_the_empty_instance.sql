@@ -130,7 +130,30 @@ CREATE TEMPORARY TABLE og_rekey_fold ON COMMIT DROP AS
 
 -- A folded series' samples, declared rows, trend hours, late-hour marks and
 -- blocks move to its survivor; a trend hour or a block both hold merges, so
--- no tier loses a sample.
+-- no tier loses a sample. A read skips the raw rows of a span a block covers,
+-- so a raw row one side holds in a span only the other side has compacted
+-- (a stray) joins that block, or it would be hidden once the two are one.
+CREATE TEMPORARY TABLE og_rekey_stray ON COMMIT DROP AS
+  SELECT DISTINCT ON (x.survivor, x.id) x.survivor, x.span_start, x.span, x.ts, x.id, x.value FROM (
+    SELECT f.survivor, b.span_start, b.span, m.ts, m.id, m.value
+    FROM og_rekey_fold f
+    JOIN public.metric m ON m.series_id = f.id
+    JOIN public.metric_block b ON b.series_id = f.survivor AND b.source_rule IS NULL AND b.source_rule_id IS NULL
+      AND m.ts >= b.span_start AND m.ts < b.span_start + (CASE b.span WHEN 'hour' THEN interval '1 hour' WHEN 'day' THEN interval '1 day' ELSE interval '7 days' END)
+    WHERE f.id <> f.survivor
+      AND NOT EXISTS (SELECT 1 FROM public.metric_block o WHERE o.series_id = f.id
+        AND m.ts >= o.span_start AND m.ts < o.span_start + (CASE o.span WHEN 'hour' THEN interval '1 hour' WHEN 'day' THEN interval '1 day' ELSE interval '7 days' END))
+    UNION ALL
+    SELECT f.survivor, b.span_start, b.span, m.ts, m.id, m.value
+    FROM og_rekey_fold f
+    JOIN public.metric m ON m.series_id = f.survivor
+    JOIN public.metric_block b ON b.series_id = f.id AND b.source_rule IS NULL AND b.source_rule_id IS NULL
+      AND m.ts >= b.span_start AND m.ts < b.span_start + (CASE b.span WHEN 'hour' THEN interval '1 hour' WHEN 'day' THEN interval '1 day' ELSE interval '7 days' END)
+    WHERE f.id <> f.survivor
+      AND NOT EXISTS (SELECT 1 FROM public.metric_block o WHERE o.series_id = f.survivor
+        AND m.ts >= o.span_start AND m.ts < o.span_start + (CASE o.span WHEN 'hour' THEN interval '1 hour' WHEN 'day' THEN interval '1 day' ELSE interval '7 days' END))) x
+  ORDER BY x.survivor, x.id, x.span_start;
+
 UPDATE public.metric m SET series_id = f.survivor FROM og_rekey_fold f WHERE m.series_id = f.id AND f.id <> f.survivor;
 UPDATE public.metric_declared d SET series_id = f.survivor FROM og_rekey_fold f WHERE d.series_id = f.id AND f.id <> f.survivor;
 
@@ -155,6 +178,19 @@ ON CONFLICT ON CONSTRAINT metric_block_key DO UPDATE SET
   value = (SELECT array_agg(u.v ORDER BY u.o, u.k, u.i) FROM (
       SELECT a.o, a.v, 0 AS k, a.i FROM unnest(bl.offset_ms, bl.value) WITH ORDINALITY AS a(o, v, i)
       UNION ALL SELECT b.o, b.v, 1, b.i FROM unnest(excluded.offset_ms, excluded.value) WITH ORDINALITY AS b(o, v, i)) u);
+
+UPDATE public.metric_block bl SET
+  n = bl.n + (SELECT count(*) FROM og_rekey_stray x WHERE x.survivor = bl.series_id AND x.span_start = bl.span_start AND x.span = bl.span),
+  offset_ms = (SELECT array_agg(u.o ORDER BY u.o, u.k, u.i) FROM (
+      SELECT a.o, 0 AS k, a.i FROM unnest(bl.offset_ms) WITH ORDINALITY AS a(o, i)
+      UNION ALL SELECT (extract(epoch FROM x.ts - x.span_start) * 1000)::integer, 1, x.id FROM og_rekey_stray x
+        WHERE x.survivor = bl.series_id AND x.span_start = bl.span_start AND x.span = bl.span) u),
+  value = (SELECT array_agg(u.v ORDER BY u.o, u.k, u.i) FROM (
+      SELECT a.o, a.v, 0 AS k, a.i FROM unnest(bl.offset_ms, bl.value) WITH ORDINALITY AS a(o, v, i)
+      UNION ALL SELECT (extract(epoch FROM x.ts - x.span_start) * 1000)::integer, x.value, 1, x.id FROM og_rekey_stray x
+        WHERE x.survivor = bl.series_id AND x.span_start = bl.span_start AND x.span = bl.span) u)
+WHERE bl.source_rule IS NULL AND bl.source_rule_id IS NULL
+  AND EXISTS (SELECT 1 FROM og_rekey_stray x WHERE x.survivor = bl.series_id AND x.span_start = bl.span_start AND x.span = bl.span);
 
 DELETE FROM public.metric_series s USING og_rekey_fold f WHERE s.id = f.id AND f.id <> f.survivor;
 
