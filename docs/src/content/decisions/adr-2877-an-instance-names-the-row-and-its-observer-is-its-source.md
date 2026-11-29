@@ -18,7 +18,7 @@ walk with point 7's per-read row cap (#2853), and point 4's lifecycle with point
 and retention (#2887), and point 5's held alarm and its clear on the instance's end (#2888), and
 point 9's declared instance param with its settlement on the named instance from any endpoint
 (#2890), with a command on a missing instance settling on live readings alone (decided
-2026-11-29 under #2890).
+2026-11-29 under #2890), and point 10's backfill and retirement of the outlet types (#2891).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -202,7 +202,18 @@ point 9's declared instance param with its settlement on the named instance from
      would block the switch that may be the remedy (point 5's outlet that vanished while off), and a
      held command could wait on a row that returns only once it runs.
   10. **The PDU's outlets** (ruled). The four `outlet-N-state` types are backfilled to `outlet-state`
-      instances and retired.
+      instances and retired. **Amended (#2891, as built):** the PDU driver walks its outlet table's
+      state column with no declared name column, so an outlet is named by its OID index, its
+      number. #2885 had already moved the outlet series to the empty instance, so the migration
+      (`20261129154749`) moves each row of a shipped `outlet-N-state` at the empty instance, of any
+      provenance, to `outlet-state` at `N`, its source kept, writing `outlet-state` itself where the
+      old types exist (the boot seed runs after the migrations). A rule reading an old type no
+      operator type shadows reads `outlet-state` with its criteria wrapped as
+      `instance == "N" && (...)`, a short form lowered first and one that does not lower left for
+      the judge to hold; its open alarms close with point 2's reason, its firings and streaks go.
+      Each old type is then deleted where nothing references it, else kept. The outlet commands stay
+      fire-and-forget: point 9 gives them their instance, but settling needs an intended value and a
+      command type has no way to name the one it sets, a question this record does not decide.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`
       fans out as ADR-1282 has it; one with an `instance` and no identity is a table on its own
       component. A poll carrying both is refused in this epic.

@@ -197,10 +197,11 @@ its reply is recorded too; one no endpoint can carry on every live instance of i
 when any agrees. A command
 still queued when its window closes is a timeout that says where it stopped, never a failure.
 
-:::design[The outlet commands settle on their outlet, tracked in #2891]
-The seeded `outlet-off` and `outlet-on` already name their outlet as their instance, but stay
-fire-and-forget until the outlets collect as `outlet-state` instances, when they settle on the
-outlet they name.
+:::design[The outlet commands settle on their outlet, tracked in #2877]
+The seeded `outlet-off` and `outlet-on` name their outlet as their instance, and the PDU now reads
+each outlet as `outlet-state` at its number (#2891), but both stay fire-and-forget: settling on
+`outlet-state` needs an intended value, and a command type has no way yet to name the one it sets
+(`off` for `outlet-off`), so an issue sending none opens nothing to settle on.
 :::
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads

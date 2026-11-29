@@ -221,7 +221,10 @@ polls:
 ```
 
 That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. With no
-`instance`, a row is named by its OID index (`10101`). A walk stops at the end of each column, at its
+`instance`, a row is named by its OID index (`10101`). The shipped `ferrite-pdu-snmp` reads a PDU's
+outlets this way with no `instance`: its `outlets` poll walks the state column
+(`1.3.6.1.4.1.55560.2.1.2`), so each outlet lands as `outlet-state` at its outlet number, which is
+physical, where the outlet's name is operator text and would rename the row. A walk stops at the end of each column, at its
 row cap (`max_rows`, 10,000 by default and 100,000 at most) or at the poll's timeout, and says which
 rows exist only when it read every column to its end: past the cap it lands the rows it read and a
 fault names the cap, and a timeout is a fault naming the column. A `get` beside the `walk` reads its

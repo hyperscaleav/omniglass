@@ -123,7 +123,11 @@ empty falls back to its index with a fault, and two rows sharing a name in one r
 (`walk:`, [the driver spec](/developer/driver-spec/)): each row is an instance of every emit reading a
 column, named by a declared name column of the same row (`ifName` on IF-MIB), else by its OID index
 (the suffix after the column), through the same naming rules. A walk reads at most 10,000 rows by
-default (100,000 at most); one past its cap lands the rows read before it and faults naming the cap.
+default (100,000 at most); one past its cap lands the rows read before it and faults naming the cap. The shipped PDU driver reads its outlets this way, each outlet `outlet-state` at its outlet number
+(its OID index), which replaced the four per-outlet types `outlet-1-state` .. `outlet-4-state`: a
+one-time migration carried their history onto those instances and rewrote the rules naming them
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)
+point 10, #2891).
 **A table instance is live, missing, or ended:**
 
 - **Live** while the latest complete read of its table saw it: owner-level reads, reconciliation and

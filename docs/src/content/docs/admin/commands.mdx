@@ -79,7 +79,8 @@ visible to every reader; the write gates decide who may change it.
   the param that carries it as its **instance param** (`instance_param`, through the API): a param
   its params schema declares and requires, typed a string or an integer. A name the schema does
   not declare, does not require, or types otherwise is refused (422, naming the param), and so is
-  a schema edit that drops it. The shipped `outlet-off` and `outlet-on` name `outlet`.
+  a schema edit that drops it. The shipped `outlet-off` and `outlet-on` name `outlet`, the
+  instance the PDU reads each outlet's `outlet-state` at (#2891).
 - An **official** command type is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   The shared vocabulary is the same from install to
   install, the same deliberate exception to the operator-owned rule the
