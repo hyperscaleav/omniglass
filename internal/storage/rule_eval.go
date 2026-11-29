@@ -431,7 +431,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 			}
 			var rest []observerValue
 			for _, s := range obs {
-				if s.source != source {
+				if s.observer != observerOf(source) {
 					rest = append(rest, observerValue{s.source, s.value})
 				}
 			}
@@ -537,7 +537,20 @@ func unlessInForce(action rules.Action, inForce bool) rules.Action {
 // observer's (source) of one instance.
 type seriesSample struct {
 	component, instance, source string
-	value                       any
+	// observer is the source as two rows of one observer compare it
+	// (observerKeySQL): a fanned row's endpoint, whatever its conduit was
+	// called when it was written.
+	observer string
+	value    any
+}
+
+// observerOf is observerKeySQL for a sample being judged: a fanned
+// sample's source is <conduit>/<endpoint>, compared by its endpoint.
+func observerOf(source string) string {
+	if i := strings.LastIndexByte(source, '/'); i >= 0 {
+		return source[i+1:]
+	}
+	return source
 }
 
 // instanceSamples groups the newest samples of each (component, instance)
@@ -597,8 +610,8 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	if lane == rules.LaneMetric {
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
-		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value) order by o.source), '[]'::jsonb) as value from (
-			select distinct on (%[6]s) s.source, n.value
+		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer) order by o.observer), '[]'::jsonb) as value from (
+			select distinct on (%[6]s) s.source, n.value, %[6]s as observer
 			from metric_series s cross join lateral (%[4]s) n
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
@@ -616,18 +629,22 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 				  and x.source > src.source
 				order by x.source limit 1) nx)
-		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value) order by o.source), '[]'::jsonb) as value from (
-			select n.source, n.value from src cross join lateral (select x.source, x.value #>> '{}' as value, x.source_conduit_id from property x
-				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
-				  and x.source = src.source
-				order by x.ts desc, x.id desc limit 1) n
-			where %[5]s = any(%[6]s) or %[4]s
+		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer) order by o.observer), '[]'::jsonb) as value from (
+			(select distinct on (b.observer) b.source, b.value, b.observer from (
+				select n.source, n.value, n.ts, n.id, %[7]s as observer
+				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.source_conduit_id, x.ts, x.id from property x
+					where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
+					  and x.source = src.source
+					order by x.ts desc, x.id desc limit 1) n
+				where %[5]s = any(%[6]s) or %[4]s) b
+			order by b.observer, b.ts desc, b.id desc)
 			union all
-			select t.source, t.value from (select x.source, x.value #>> '{}' as value, x.provenance from property x
+			select t.source, t.value, t.source from (select x.source, x.value #>> '{}' as value, x.provenance from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
-		observerLiveSQL("n.source", "n.source_conduit_id", "'component'", component, transports, key, native), key, native)
+		observerLiveSQL("n.source", "n.source_conduit_id", "'component'", component, transports, key, native), key, native,
+		observerKeySQL("n.source", "n.source_conduit_id"))
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a
@@ -643,14 +660,15 @@ func textArrayLiteral(names []string) string {
 
 // decodeObservers reads seriesNewestSQL's array into one instance's samples.
 func decodeObservers(component, instance string, raw []byte) ([]seriesSample, error) {
-	var pairs [][2]any
-	if err := json.Unmarshal(raw, &pairs); err != nil {
+	var triples [][3]any
+	if err := json.Unmarshal(raw, &triples); err != nil {
 		return nil, fmt.Errorf("storage: decode an instance's observers: %w", err)
 	}
-	out := make([]seriesSample, 0, len(pairs))
-	for _, pr := range pairs {
-		src, _ := pr[0].(string)
-		out = append(out, seriesSample{component: component, instance: instance, source: src, value: pr[1]})
+	out := make([]seriesSample, 0, len(triples))
+	for _, tr := range triples {
+		src, _ := tr[0].(string)
+		obs, _ := tr[2].(string)
+		out = append(out, seriesSample{component: component, instance: instance, source: src, observer: obs, value: tr[1]})
 	}
 	return out, nil
 }
@@ -695,18 +713,30 @@ func (p *PG) laneDays(ctx context.Context, tx pgx.Tx, lane rules.Lane) (string, 
 // is set ("" for every component).
 func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID, days string) ([]seriesSample, error) {
 	table, typeTable, value := laneTables(lane)
-	q := fmt.Sprintf(`select distinct on (s.component_id, s.instance, s.source) s.component_id::text, s.instance, s.source, %s
-		from %s s join %s t on t.id = s.%s_id
-		where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)`, value, table, typeTable, typeTable) +
-		` order by s.component_id, s.instance, s.source, s.ts desc, s.id desc`
+	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
+	observer := observerKeySQL("s.source", "s.source_conduit_id")
+	// Only a live observer's newest counts, as seriesNewestSQL counts it
+	// (a probe key's observer is its instance's endpoint).
+	live := func(owner string) string {
+		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
+			observerLiveSQL("s.source", "s.source_conduit_id", "'component'", owner, transports, "$1", native) + ")"
+	}
+	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value from (
+			select distinct on (s.component_id, s.instance, %[5]s) s.component_id::text as component_id, s.instance, s.source,
+				%[5]s as observer, %[1]s as value, s.provenance, s.source_conduit_id
+			from %[2]s s join %[3]s t on t.id = s.%[4]s_id
+			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
+			order by s.component_id, s.instance, %[5]s, s.ts desc, s.id desc) x
+		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
+		observerLiveSQL("x.source", "x.source_conduit_id", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
-		q = `select distinct on (s.owner_id, s.instance, s.source) s.owner_id::text, s.instance, s.source, n.value
+		q = `select distinct on (s.owner_id, s.instance, ` + observer + `) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid)
-			order by s.owner_id, s.instance, s.source, n.ts desc, n.id desc`
+			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid) and ` + live("s.owner_id") + `
+			order by s.owner_id, s.instance, ` + observer + `, n.ts desc, n.id desc`
 	}
 	args := []any{key, nullIfEmpty(componentID)}
 	rows, err := tx.Query(ctx, q, args...)
@@ -717,7 +747,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 	var out []seriesSample
 	for rows.Next() {
 		var s seriesSample
-		if err := rows.Scan(&s.component, &s.instance, &s.source, &s.value); err != nil {
+		if err := rows.Scan(&s.component, &s.instance, &s.source, &s.observer, &s.value); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

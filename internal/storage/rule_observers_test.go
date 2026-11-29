@@ -147,3 +147,52 @@ func TestARuleJudgesEachObserverOfAnInstance(t *testing.T) {
 		}
 	}
 }
+
+// A rule created over a key primes on each instance's live observers only
+// (#2885): a retired observer's frozen reading (an endpoint the component no
+// longer has) raises nothing, as the sweep and the reconcile pass leave it
+// out.
+func TestARulesPrimeLeavesOutARetiredObserver(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lamp-2"}, all, all, all, all)
+	if err != nil {
+		t.Fatalf("create component: %v", err)
+	}
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
+		t.Fatalf("create outpost: %v", err)
+	}
+	conn := connectDSN(t, dsn)
+	mustExec(t, conn, `insert into endpoint (name, transport, component, outpost_id, params) values
+		('tcp', 'tcp', $1::uuid, (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.1:23"}'::jsonb)`, comp.ID)
+	base := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
+	for i, o := range []struct{ ep, v string }{{"ssh", "hdmi9"}, {"tcp", "hdmi1"}} {
+		if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprintf("p-%d", i), Writer: storage.OutpostWriter(comp.ID, o.ep),
+			Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp.ID, Key: "video-input",
+				Source: o.ep, Value: o.v, TS: base.Add(time.Duration(i) * time.Second)}}}); err != nil {
+			t.Fatalf("observe from %s: %v", o.ep, err)
+		}
+	}
+	r, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "on-hdmi9",
+		SampleKey: "video-input", Fire: criteria("eq", "hdmi9"), Severity: "high"}, all)
+	if err != nil {
+		t.Fatalf("create rule: %v", err)
+	}
+	var n int
+	if err := conn.QueryRow(ctx, `select count(*) from alarm where raised_by_rule_id = $1::uuid and cleared_at is null`, r.ID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("a rule primed over a retired observer's reading: %d open (%v), want none", n, err)
+	}
+}
