@@ -430,3 +430,28 @@ func TestAFailedReadAfterACompleteOneInOneBatchKeepsTheRead(t *testing.T) {
 		t.Fatal("the failed read after it: want the table stale")
 	}
 }
+
+// The cap holds across the groups of one batch: rows an earlier group
+// admitted count before the next group's rows are judged, though neither
+// has landed yet.
+func TestTheInstanceCapHoldsAcrossTheGroupsOfOneBatch(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	w := storage.OutpostWriter(r.comp, "http")
+	w.Outpost = r.outpost
+	group := func(prefix string, n int) storage.IngestGroup {
+		g := storage.IngestGroup{TaskID: r.task, Writer: w, TableRead: &storage.TableReadWrite{}}
+		for i := 0; i < n; i++ {
+			in := fmt.Sprintf("%s%04d", prefix, i)
+			g.TableRead.Instances = append(g.TableRead.Instances, in)
+			g.Metrics = append(g.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: r.comp, Key: "fan-speed", Instance: in, Source: "http", Value: 1, TS: r.base})
+		}
+		return g
+	}
+	if res, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "two-big-reads", Groups: []storage.IngestGroup{group("a", 3000), group("b", 3000)}}); err != nil || !res.Landed {
+		t.Fatalf("land: %+v %v", res, err)
+	}
+	if n := r.count(t, `select count(*) from metric_series where owner_id = $1::uuid`); n != storage.MaxInstancesPerKey {
+		t.Fatalf("two reads of 3,000 new rows in one batch: want the cap's %d series, got %d", storage.MaxInstancesPerKey, n)
+	}
+}

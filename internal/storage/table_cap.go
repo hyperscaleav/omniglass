@@ -31,7 +31,9 @@ const maxInstancesFaultsNamed = 5
 // poll emits: per key, the instances the component already holds of it (a
 // row not ended of any table on the component's endpoints whose poll emits
 // the key) count first, and the read's new rows are admitted in read order
-// until the cap. It also names the read's component, endpoint and table, and
+// until the cap. Rows admitted to the component by an earlier group of the
+// same batch ($4 keys beside $5 instances, not landed yet) count as held. It
+// also names the read's component, endpoint and table, and
 // the digest of the rows the table's latest read refused (refusedDigest,
 // empty for a table not read yet or one that refused none).
 const instanceCapSQL = `with t as (
@@ -49,8 +51,10 @@ const instanceCapSQL = `with t as (
 		where jsonb_path_exists(d2.spec, '$.polls[*] ? (@.name == $f).emits[*] ? (@.name == $k)',
 			jsonb_build_object('f', tr.function_name, 'k', keys.key))),
 	held as (
-		select distinct tb.key, ti.instance from tables tb
-		join table_instance ti on ti.endpoint_id = tb.endpoint_id and ti.function_name = tb.function_name and ti.ended_at is null),
+		select tb.key, ti.instance from tables tb
+		join table_instance ti on ti.endpoint_id = tb.endpoint_id and ti.function_name = tb.function_name and ti.ended_at is null
+		union
+		select a.key, a.instance from unnest($4::text[], $5::text[]) as a(key, instance) join keys on keys.key = a.key),
 	counts as (select key, count(*) as n from held group by key),
 	incoming as (select instance, min(ord) as ord from unnest($2::text[]) with ordinality u(instance, ord) group by instance),
 	fresh as (
@@ -63,7 +67,8 @@ const instanceCapSQL = `with t as (
 	select t.component::text, t.endpoint, t.fn,
 		coalesce((select tr.refused_digest from table_read tr where tr.endpoint_id = t.endpoint_id and tr.function_name = t.fn), ''),
 		coalesce((select array_agg(r.instance order by r.ord) from refused r), '{}'),
-		coalesce((select min(r.key) from refused r), '')
+		coalesce((select min(r.key) from refused r), ''),
+		coalesce((select array_agg(k.key) from keys k), '{}')
 	from t`
 
 // tableCap is what the cap made of one group's complete read.
@@ -73,7 +78,8 @@ type tableCap struct {
 	component string
 	endpoint  string
 	table     string
-	key       string // a key the refused rows are past the cap on
+	key       string   // a key the refused rows are past the cap on
+	keys      []string // every key the read's poll emits
 }
 
 // capTableReads holds each group's complete table read to the per-key
@@ -86,13 +92,29 @@ type tableCap struct {
 func capTableReads(ctx context.Context, q querier, groups []landGroup) ([]landGroup, error) {
 	out := groups
 	copied := false
+	// admitted is what earlier groups of the batch admitted, per component,
+	// as parallel key and instance lists.
+	type pairs struct{ keys, instances []string }
+	admitted := map[string]*pairs{}
 	for i, g := range groups {
 		if g.TableRead == nil || g.TaskID == "" || len(g.TableRead.Instances) == 0 {
 			continue
 		}
 		var c tableCap
-		if err := q.QueryRow(ctx, instanceCapSQL, g.TaskID, g.TableRead.Instances, MaxInstancesPerKey).Scan(
-			&c.component, &c.endpoint, &c.table, &c.before, &c.refused, &c.key); err != nil {
+		var comp string
+		if err := q.QueryRow(ctx, `select e.component::text from task k join endpoint e on e.id = k.endpoint_id where k.id = $1`, g.TaskID).Scan(&comp); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			return nil, fmt.Errorf("storage: land batch: hold the read of task %s to the instance cap: %w", g.TaskID, err)
+		}
+		earlier := admitted[comp]
+		if earlier == nil {
+			earlier = &pairs{keys: []string{}, instances: []string{}}
+			admitted[comp] = earlier
+		}
+		if err := q.QueryRow(ctx, instanceCapSQL, g.TaskID, g.TableRead.Instances, MaxInstancesPerKey, earlier.keys, earlier.instances).Scan(
+			&c.component, &c.endpoint, &c.table, &c.before, &c.refused, &c.key, &c.keys); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue // a task gone since its group was resolved records no read either
 			}
@@ -103,6 +125,11 @@ func capTableReads(ctx context.Context, q querier, groups []landGroup) ([]landGr
 			copied = true
 		}
 		out[i] = g.capped(c)
+		for _, k := range c.keys {
+			for _, in := range out[i].TableRead.Instances {
+				earlier.keys, earlier.instances = append(earlier.keys, k), append(earlier.instances, in)
+			}
+		}
 	}
 	return out, nil
 }
