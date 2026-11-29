@@ -76,7 +76,9 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 	}
 	prop("video-input", "snmp", "snmp", "hdmi1", at(1))
 	prop("video-input", "snmp", "snmp", "hdmi2", at(2))
-	prop("video-input", "http", "webex-cloud", "hdmi3", at(3)) // a push naming the endpoint: the endpoint is its observer
+	prop("video-input", "http", "", "hdmi6", at(0))            // no observer named: the endpoint is it
+	prop("video-input", "http", "room-cloud", "hdmi5", at(2))  // a push sender naming the endpoint: the sender stays its observer
+	prop("video-input", "http", "webex-cloud", "hdmi3", at(3)) // another sender: a series of its own
 	prop("video-input", "port-3", "snmp", "hdmi4", at(3))      // a value of the key: stays
 	prop("endpoint-reachable", "snmp", "snmp", "up", at(1))    // a probe key: stays
 	// series plants one metric_series row and n samples an hour apart.
@@ -95,7 +97,9 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 	moved := series("temperature", "snmp", "snmp", 3, 10)     // folds onto the series already at the key
 	already := series("temperature", "", "snmp", 2, 100)      // a series already at the empty instance from snmp
 	fromHTTP := series("temperature", "http", "http", 2, 200) // survives the fold below (the lower id)
-	pushed := series("temperature", "http", "webex-cloud", 1, 300)
+	unnamed := series("temperature", "http", "", 1, 300)      // no observer named: takes the endpoint, folding onto fromHTTP
+	pushed := series("temperature", "http", "webex-cloud", 1, 400)
+	roomCloud := series("temperature", "http", "room-cloud", 1, 500)
 	probe := series("tcp-connect-time", "snmp", "snmp", 2, 1)
 	portFan := series("fan-speed", "intake", "snmp", 1, 1200)
 	// Both folding series hold the same trend hour and the same day block.
@@ -137,9 +141,11 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 		from property p join property_type t on t.id = p.property_type_id
 		where p.component_id = '`+comp.ID+`' and p.provenance = 'observed'`, true), []string{
 		"endpoint-reachable[snmp]@snmp=up",
-		"video-input[]@http=hdmi3",
+		"video-input[]@http=hdmi6",
+		"video-input[]@room-cloud=hdmi5",
 		"video-input[]@snmp=hdmi1",
 		"video-input[]@snmp=hdmi2",
+		"video-input[]@webex-cloud=hdmi3",
 		"video-input[port-3]@snmp=hdmi4",
 	}; !slices.Equal(sortedCopy(got), want) {
 		t.Errorf("property rows after the rewrite:\n got %v\nwant %v", sortedCopy(got), want)
@@ -159,11 +165,19 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 		"fan-speed[intake]@snmp #" + itoa(portFan) + " n=1",
 		"tcp-connect-time[snmp]@snmp #" + itoa(probe) + " n=2",
 		"temperature[]@http #" + itoa(fromHTTP) + " n=3",
+		"temperature[]@room-cloud #" + itoa(roomCloud) + " n=1",
 		"temperature[]@snmp #" + itoa(already) + " n=5",
+		"temperature[]@webex-cloud #" + itoa(pushed) + " n=1",
 	}; !slices.Equal(sortedCopy(got), want) {
 		t.Errorf("metric series after the rewrite:\n got %v\nwant %v", sortedCopy(got), want)
 	}
-	_ = pushed
+	_ = unnamed
+	// A sender's own name names no transport, so its series stays live (the
+	// component has no endpoint here, so the endpoint-named sources are
+	// retired): the instance's newest live reading is webex-cloud's.
+	if got, err := gw.LatestProperty(ctx, "pdu-1", "video-input", ""); err != nil || got == nil || got.Source != "webex-cloud" || got.Value != "hdmi3" {
+		t.Errorf("the empty instance's newest live reading after the rewrite: %+v (%v), want webex-cloud's hdmi3", got, err)
+	}
 	if got := snapshotRows(t, conn, `select b.n || ':' || array_to_string(b.offset_ms, ',') || ':' || array_to_string(b.value, ',')
 		from metric_block b where b.series_id = `+itoa(fromHTTP), true); len(got) != 1 || got[0] != "3:14400000,14400000,14460000:200,300,201" {
 		t.Errorf("the survivor's block after a raw-only series folded onto it: %v, want the folded sample in it", got)

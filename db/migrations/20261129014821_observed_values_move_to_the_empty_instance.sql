@@ -12,9 +12,11 @@
 -- transport, of any key but an outpost-probe key (probekeys.OutpostOnly as of
 -- this migration), which keeps its endpoint as its instance (ADR-2877 point
 -- 1: a probe's value is about the endpoint, not observed by it). Its
--- instance becomes empty and its source the endpoint, the instance it had (a
--- source naming anything else, a push sender's name, is replaced: under
--- ADR-0456 the instance said which endpoint observed the value). Rows are
+-- instance becomes empty. A row whose source is empty or names a transport
+-- (an endpoint) takes the endpoint, the instance it had, as its source; one
+-- whose source is a push sender's own name (webex-cloud) keeps it, the
+-- architect's ruling of 2026-11-29: the sender is its observer, and two
+-- senders stay two series. Rows are
 -- rewritten, never dropped: on the property lane each row in place; on the
 -- metric lane each metric_series dimension row in place, its samples
 -- untouched. Where two metric series land on one key (a series already at
@@ -100,14 +102,16 @@ WHERE r.id IN (SELECT id FROM og_rekey_rule)
     OR coalesce(r.clear_criteria->>'expr', '') ~ '(\minstance\s*[!=]=\s*"(icmp|tcp|tls|udp|telnet|ssh|http|https|websocket|wss|snmp|webhook)")|("(icmp|tcp|tls|udp|telnet|ssh|http|https|websocket|wss|snmp|webhook)"\s*[!=]=\s*instance\M)');
 
 -- 2. The property lane: every row of a moving series, in place.
-UPDATE public.property p SET source = p.instance, instance = ''
+UPDATE public.property p SET instance = '',
+  source = CASE WHEN p.source = '' OR p.source IN (SELECT name FROM og_rekey_transport) THEN p.instance ELSE p.source END
 WHERE p.component_id IS NOT NULL AND p.provenance = 'observed'
   AND p.instance IN (SELECT name FROM og_rekey_transport)
   AND p.property_type_id NOT IN (SELECT t.id FROM public.property_type t WHERE t.name IN (SELECT name FROM og_rekey_probe_key));
 
 -- 3. The metric lane: each moving series, and the series it lands on.
 CREATE TEMPORARY TABLE og_rekey_series ON COMMIT DROP AS
-  SELECT s.id, s.instance AS target_source
+  SELECT s.id,
+    CASE WHEN s.source = '' OR s.source IN (SELECT name FROM og_rekey_transport) THEN s.instance ELSE s.source END AS target_source
   FROM public.metric_series s
   WHERE s.owner_kind = 'component' AND s.provenance = 'observed'
     AND s.instance IN (SELECT name FROM og_rekey_transport)

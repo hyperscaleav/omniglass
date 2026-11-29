@@ -12,7 +12,8 @@ series of one instance, and a batch's metric series key now carries the source, 
 one statement.
 
 **The backfill.** Migration `20261129014821` rewrote every observed non-probe series a component held
-at an instance naming an endpoint to the empty instance with that endpoint in `source`, in place:
+at an instance naming an endpoint to the empty instance with that endpoint in `source` (a pushed row
+naming its sender in `source` keeps the sender), in place:
 property rows as they were, `metric_series` rows re-keyed, and series the rewrite landed on one key
 folded onto one with their samples, declared rows, trend hours and blocks. Derived state was rebuilt
 rather than carried (the architect's ruling: no production installs exist): a rule alarm open on a moved

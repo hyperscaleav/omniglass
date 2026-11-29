@@ -40,8 +40,10 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
      **Amended (#2885, as built, the architect's ruling of 2026-11-29 on #2877):** no production
      installs exist, so the migration (`20261129014821`) carries history and rebuilds derived state
      rather than merging it. Each observed non-probe series a component holds at an instance naming a
-     transport is rewritten in place to the empty instance with that endpoint in `source` (a push
-     sender's name there is replaced, since the instance was what named the observer); metric series
+     transport is rewritten in place to the empty instance with that endpoint in `source` where its
+     source was empty or named an endpoint; a pushed row whose source is the sender's own name
+     (`webex-cloud`) keeps it, the sender being its observer (the architect's ruling of 2026-11-29),
+     so it stays live and two senders stay two series; metric series
      the rewrite lands on one key fold onto the lowest, their samples, declared rows, trend hours and
      blocks kept. A rule alarm open on a moved series closes with the reason "re-keyed by ADR-2877",
      audited as the platform, its firings and streaks go, and the rule raises afresh on the new key at
