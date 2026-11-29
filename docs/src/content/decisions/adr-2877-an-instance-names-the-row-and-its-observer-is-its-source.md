@@ -17,7 +17,8 @@ JSON table read with the live state of its rows and point 11's refusal (#2886), 
 walk with point 7's per-read row cap (#2853), and point 4's lifecycle with point 7's per-owner cap
 and retention (#2887), and point 5's held alarm and its clear on the instance's end (#2888), and
 point 9's declared instance param with its settlement on the named instance from any endpoint
-(#2890); point 9's behavior for a missing instance is not yet decided.
+(#2890), with a command on a missing instance settling on live readings alone (decided
+2026-11-29 under #2890).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -186,9 +187,16 @@ point 9's declared instance param with its settlement on the named instance from
      sent beside it, so the command, its caused event and its intended value sit at that instance and
      settlement reads that instance's observed series from any source (the existing named-instance
      path). The seeded `outlet-off` and `outlet-on` declare `outlet`; they stay fire-and-forget until
-     #2891 gives them `outlet-state` to settle on. What an issue for a missing instance does, and
-     whether a named instance's settlement reads only a live row (point 6), are not settled by this
-     point and are left open (#2877).
+     #2891 gives them `outlet-state` to settle on. **A command on a missing instance** (the
+     architect's ruling of 2026-11-29 under #2890, of the three offered: refuse it, hold it, or issue
+     it and judge it on live evidence alone): it is issued and delivered, never refused or held, and
+     a named instance counts toward settlement only while it is live (point 6), its newest live
+     reading from any observer read through the liveness test the owner-level reads apply, so a
+     missing or ended row's last reading settles nothing. Past its window, and at once for a zero
+     window, it times out, its reason naming the instance and since when it is missing (the alarm
+     hold's spelling, "instance 3 missing since 2026-11-29 14:02 UTC"), or when it ended. Refusing
+     would block the switch that may be the remedy (point 5's outlet that vanished while off), and a
+     held command could wait on a row that returns only once it runs.
   10. **The PDU's outlets** (ruled). The four `outlet-N-state` types are backfilled to `outlet-state`
       instances and retired.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`

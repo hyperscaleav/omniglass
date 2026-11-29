@@ -185,20 +185,22 @@ each command whose window has passed, so one nothing settles reaches `timed-out`
 [instance](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner): a
 named instance is judged on that instance's observed series from whichever endpoint observes it, so
 a command switched over one endpoint settles on the instance another reads (the PDU switches an
-outlet over http and reads it over snmp); one with no instance on what the endpoint carrying it
+outlet over http and reads it over snmp). Only a live instance counts
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)
+point 6): a command on a table row a complete read no longer sees is still issued and delivered,
+but the row's last reading is not evidence, so it settles only when the row returns and agrees.
+Past its window (at once for a zero window) it times out, its reason naming the instance and since
+when it is missing ("instance 3 missing since 2026-11-29 14:02 UTC"), or when it ended. One with no
+instance on what the endpoint carrying it
 observes of the component's own value (the empty instance, that endpoint its `source`, #2885), where
 its reply is recorded too; one no endpoint can carry on every live instance of its target, settled
 when any agrees. A command
 still queued when its window closes is a timeout that says where it stopped, never a failure.
 
-:::design[A command on a missing instance, tracked in #2877]
-Only live instances count toward settlement
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)
-point 6): a named instance is judged today on its latest observation whether or not its table row
-is live, and what an issue for an instance a complete read no longer sees does (refused, held, or
-issued and judged on live evidence alone) is still to be decided. The seeded outlet commands are
-fire-and-forget until the outlets collect as `outlet-state` instances (#2891), when they settle on
-the outlet they name.
+:::design[The outlet commands settle on their outlet, tracked in #2891]
+The seeded `outlet-off` and `outlet-on` already name their outlet as their instance, but stay
+fire-and-forget until the outlets collect as `outlet-state` instances, when they settle on the
+outlet they name.
 :::
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads

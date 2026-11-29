@@ -23,5 +23,11 @@ real bus, and a reading of another relay leaves it issued. The shipped `outlet-o
 declare `outlet`, so their switches are recorded at the outlet's instance, ready for the outlets to
 collect as `outlet-state` instances (#2891).
 
-**Still ahead.** What an issue for a missing instance does is not yet decided (#2877); the PDU's
-outlets as instances (#2891) and the console's instance table (#2889).
+**A missing instance's last reading is not evidence.** By the architect's ruling of 2026-11-29, a
+command on a table row a complete read no longer sees is still issued and delivered, but only a
+live instance counts toward settlement: the named instance is judged on its newest live reading,
+so a fan that went missing reading 1400 rpm does not settle a command to set it to 1400. Past its
+window, at once for a zero window, the command times out saying which instance is missing and
+since when, or when it ended.
+
+**Still ahead.** The PDU's outlets as instances (#2891) and the console's instance table (#2889).
