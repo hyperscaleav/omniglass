@@ -233,8 +233,14 @@ through** since issue, and its own delay: `set-outlet`'s `reboot` intends `on` t
 delay past the PDU's 5 s cycle. Such a command settles only when its value matches, the instance was
 confirmed after the delay and the through value was seen; it never settles on a reading from before
 it, and past its window it times out naming what was missing (`no "off" observed since issue, so the
-cycle it passes through was not seen`). A walk slower than the PDU's cycle can miss the off, and then
-the reboot times out with that reason rather than settle on the old `on`.
+cycle it passes through was not seen`). A walk slower than the PDU's cycle misses the off, and then the
+reboot times out with that reason rather than settle on the old `on`: the shipped `ferrite-pdu-snmp`
+walks every 30 s and the simulated PDU's cycle is 5 s, so as shipped most reboots time out this way,
+though the outlet did cycle. A delay needs an `instance_param` (a complete read confirms one row),
+only a read of a table that emits the target confirms it (not another table's row of the same
+name), the through value counts when its row was written after the command's intended row (the
+database's order, not the observer's clock), and a driver edit or delete that would leave a custom
+type's delayed target read by no table is refused naming the type.
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads
 one clock, the database's

@@ -95,7 +95,9 @@ visible to every reader; the write gates decide who may change it.
   cuts it (off or reboot). A one-time
   migration rewrote every command issued of either to `set-outlet` with the state it switched to,
   keeping its history and auditing the rewrite, and deleted the two types, except where an
-  operator's own driver still binds one, which keeps it and its commands; a script issuing them
+  operator's own driver still binds one, which keeps it and its commands and becomes the
+  operator's own (no longer official, so it can be edited or deleted once that driver moves to
+  `set-outlet`); a script issuing them
   issues `set-outlet` instead.
 - A settleable command type can **wait for a confirmed reading** (#2891, through the API):
   `settle_after_seconds`, below the settle window, counts an observation only once a complete
@@ -105,7 +107,9 @@ visible to every reader; the write gates decide who may change it.
   maps one of the param's values to the value it intends, one it must be seen passing through since
   issue, and its own delay; the shipped `set-outlet` maps `reboot` to `on` through `off` after 10 s,
   so a reboot never settles on the outlet's reading from before it, and one whose off the walk
-  missed times out saying so.
+  missed times out saying so (as shipped the walk is every 30 s against the simulated PDU's 5 s cycle,
+  so most do). A delay also needs an instance param, and a driver edit or delete that would leave a
+  custom type's delayed target unread as a table is refused (422 or 409) naming the type.
 - A disruptive command type can hold only for some of its issues (#2891, through the API): its
   **hold condition** (`disruptive_when`, `{"param": <name>, "in": [<values>]}`) names a param the
   params schema declares and requires and the values of it that hold, each one that param allows.

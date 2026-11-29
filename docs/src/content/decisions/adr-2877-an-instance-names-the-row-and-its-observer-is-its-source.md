@@ -233,7 +233,13 @@ point 9's declared instance param with its settlement on the named instance from
       its own delay: `set-outlet`'s `reboot` intends `on` through `off` after 10 s (the simulated
       PDU's cycle is 5 s) and holds like `off`. A command with a through value never settles on an
       old matching reading; past its window it times out naming what was missing. The delay and the
-      through value an issue takes are stamped on its command.
+      through value an issue takes are stamped on its command. A delay needs an `instance_param`,
+      only a read of a table emitting the target confirms it, a through row counts when written
+      after the command's intended row (the database's order, not the outpost's clock), a driver
+      edit or delete that would leave a custom type's delayed target unread as a table is refused,
+      and an outlet type kept for an operator's driver becomes theirs (local, not official). As
+      shipped the PDU's 30 s walk usually misses the simulated 5 s reboot's off, so most reboots
+      time out saying so; the cadence is the architect's to set.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`
       fans out as ADR-1282 has it; one with an `instance` and no identity is a table on its own
       component. A poll carrying both is refused in this epic.
