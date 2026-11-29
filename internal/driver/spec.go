@@ -316,11 +316,14 @@ type TimeField struct {
 }
 
 // The lanes an emit lands on: three catalogs, and the untyped log line.
+// LaneTable is no emit's: it is a complete table read's account of the rows
+// it saw (#2886), which the interpreter yields beside the rows' samples.
 const (
 	LaneMetric   = "metric"
 	LaneProperty = "property"
 	LaneEvent    = "event"
 	LaneLog      = "log"
+	LaneTable    = "table"
 )
 
 // label names an emit in a refusal: its key, or "log" for a log line.
@@ -371,9 +374,13 @@ type Poll struct {
 	Schedule Schedule `json:"schedule"`
 	Request  Request  `json:"request"`
 	// Records and Identity read a response about many owners (#1386): see
-	// Listener.
+	// Listener. Records with no identity read a table on the poll's own
+	// component (#2886, ADR-2877 point 3): each record is a row, and each
+	// row an instance of every emit's type, named by Instance (a jsonpath
+	// into the record) when declared, else by its index in the read.
 	Records  string        `json:"records,omitempty"`
 	Identity *IdentitySpec `json:"identity,omitempty"`
+	Instance *Extract      `json:"instance,omitempty"`
 	Emits    []Emit        `json:"emits"`
 }
 
@@ -737,6 +744,9 @@ func (s *Spec) Validate(cat Catalog) error {
 		if err := validateEmits("poll", p.Name, p.Emits, cat); err != nil {
 			return err
 		}
+		if err := validateTable(p); err != nil {
+			return err
+		}
 		if err := validateIdentity("poll", p.Name, p.Identity, p.Records, p.Emits, cat); err != nil {
 			return err
 		}
@@ -979,6 +989,36 @@ func pollAnswer(tr string, r Request) string {
 	return tr
 }
 
+// validateTable holds a poll's table read to its shape (#2886, ADR-2877
+// points 3 and 11): an instance key names a row of records, so it needs
+// records and reads its record's JSON by one jsonpath; a poll declaring an
+// identity as well is refused naming both, since an identified record fans
+// out to its owner's own value and an instance names a row on the poll's own
+// component; and a table poll's emit names no static instance, since the row
+// is its instance. Pure.
+func validateTable(p Poll) error {
+	if p.Identity != nil && p.Instance != nil {
+		return fmt.Errorf("driver: poll %q declares both identity and instance: an identity fans each record out to its owner's own value, and an instance names each record as a row of a table on the poll's own component; declare one (ADR-2877 point 11)", p.Name)
+	}
+	if p.Instance != nil {
+		if p.Records == "" {
+			return fmt.Errorf("driver: poll %q declares an instance and no records: an instance names each record of a table, so declare records, the array of rows", p.Name)
+		}
+		if p.Instance.JSONPath == "" || p.Instance.count() != 1 {
+			return fmt.Errorf("driver: poll %q instance reads a row's name by one jsonpath into its record (instance: { jsonpath: <field> })", p.Name)
+		}
+	}
+	if p.Records == "" || p.Identity != nil {
+		return nil
+	}
+	for _, em := range p.Emits {
+		if _, instance, err := SplitEmitName(em.Name); err == nil && instance != "" {
+			return fmt.Errorf("driver: poll %q emit %q names an instance, and a table poll lands each emit at its row's instance; drop the suffix", p.Name, em.Name)
+		}
+	}
+	return nil
+}
+
 // validateIdentity holds a function's identity and records to their shape
 // (#1386, ADR-1282): the identity names a key and reads it through exactly
 // one extract, records is a dotted path with no empty step, and a function
@@ -988,9 +1028,11 @@ func pollAnswer(tr string, r Request) string {
 // keyed by property type; without one, structure only. The transport binding
 // of the identity's extract is the caller's, as an emit's is.
 func validateIdentity(family, fn string, id *IdentitySpec, records string, emits []Emit, cat Catalog) error {
-	if records != "" && id == nil {
+	if records != "" && id == nil && family != "poll" {
 		// Without an identity every record's samples would land on one
-		// conduit series, each record overwriting the last.
+		// conduit series, each record overwriting the last. A poll's
+		// records with no identity are a table instead (validateTable): a
+		// complete read of every row, which a pushed message is not.
 		for _, em := range emits {
 			if em.Log == nil {
 				return fmt.Errorf("driver: %s %q declares records and emits %q with no identity, so every record would land on the one conduit series; declare an identity, or emit only log lines", family, fn, em.Name)

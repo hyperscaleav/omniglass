@@ -509,7 +509,7 @@ func derivedDriverTasks(endpointID string, d *Driver, sp *driver.Spec, cat catal
 		if err := add("poll", driver.BakedFunction{
 			Driver: d.Name, Version: d.Version, Function: p.Name,
 			Schedule: &sched, Request: &req, Emits: emits,
-			Records: p.Records, Identity: p.Identity,
+			Records: p.Records, Identity: p.Identity, Instance: p.Instance,
 		}); err != nil {
 			return nil, err
 		}

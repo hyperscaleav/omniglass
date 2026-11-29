@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/hyperscaleav/omniglass/internal/logline"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 )
 
 // The compiled runtime unit and its interpreter (#814). Attach bakes each spec
@@ -60,6 +62,8 @@ type BakedFunction struct {
 	// task keeps its content hash.
 	Records  string        `json:"records,omitempty"`
 	Identity *IdentitySpec `json:"identity,omitempty"`
+	// Instance is a table poll's row name (#2886), omitted when unset.
+	Instance *Extract `json:"instance,omitempty"`
 	// Unmatched rides listen tasks: the spec's unmatched-line policy (#817).
 	Unmatched string `json:"unmatched,omitempty"`
 	// Log rides a push transport's listen tasks: whether a claimed message
@@ -154,6 +158,10 @@ type Emitted struct {
 	// read, nil on a log line and on a function declaring none.
 	Record   int
 	Identity *Identity
+	// Rows is a table read's (LaneTable, #2886): the instance of every row
+	// a complete read of the table saw, in its order. An empty table is a
+	// read of no rows; a failed or capped read yields no table read at all.
+	Rows []string
 }
 
 // ClampWindow is how far ahead of its arrival a payload's time may claim to
@@ -213,6 +221,24 @@ func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error)
 	// thousand records with a renamed id field are one fault, not a flood
 	// of collection-failed events or one unbounded raw-line attribute.
 	var faults []error
+	if fn.IsTable() {
+		names, unnamed, dups := fn.rowNames(records)
+		for i := range out {
+			if out[i].Lane != LaneLog {
+				out[i].Instance = names[out[i].Record]
+			}
+		}
+		if unnamed.count > 0 {
+			faults = append(faults, fmt.Errorf("%s instance %q named no row on %d of %d records (%s): %w; those rows land at their index", prefix, fn.Instance.JSONPath, unnamed.count, len(records), unnamed.which(), unnamed.first))
+		}
+		if dups != "" {
+			faults = append(faults, fmt.Errorf("%s instance %q names more than one row: %s", prefix, fn.Instance.JSONPath, dups))
+		}
+		if capped == nil {
+			// Only a complete read says which rows exist (ADR-2877 point 4).
+			out = append(out, Emitted{Lane: LaneTable, TS: ts, Rows: names})
+		}
+	}
 	if missed.count > 0 {
 		faults = append(faults, fmt.Errorf("%s identity %q missed on %d of %d records (%s): %w; those records land nothing", prefix, fn.Identity.Key, missed.count, len(records), missed.which(), missed.first))
 	}
@@ -231,6 +257,86 @@ func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error)
 // record multiplies every emit, so past it the rest are not read and one
 // fault says how many.
 const MaxRecords = 2048
+
+// IsTable reports whether the function reads a table (#2886, ADR-2877
+// point 3): records with no identity and a sample emit, each record a row on
+// the function's own component. Records with only log emits name no row.
+func (fn *BakedFunction) IsTable() bool {
+	if fn.Records == "" || fn.Identity != nil {
+		return false
+	}
+	return slices.ContainsFunc(fn.Emits, func(em BakedEmit) bool { return em.Lane != LaneLog })
+}
+
+// rowNames names every row of a table read (ADR-2877 points 3 and 8): the
+// declared instance key's value, held to an identity value's bounds and
+// naming no transport (an endpoint is an observer, never a row), else the
+// row's index in the read; a declared key that names no row (missing,
+// empty, out of bounds) falls back to the index and is tallied in unnamed.
+// Two rows sharing a name land as `<name>#<index>`, deterministic while the
+// collision lasts, and dups names each such name and where its rows landed;
+// a renamed row meeting a row already so named is renamed again, so the
+// read's names are distinct. Pure.
+func (fn *BakedFunction) rowNames(records [][]byte) (names []string, unnamed faultTally, dups string) {
+	names = make([]string, len(records))
+	for i, rec := range records {
+		names[i] = strconv.Itoa(i)
+		if fn.Instance == nil {
+			continue
+		}
+		v, err := rowName(*fn.Instance, recordPayload(rec))
+		if err != nil {
+			unnamed.add(i, err)
+			continue
+		}
+		names[i] = v
+	}
+	var said []string
+	for pass := 0; pass <= len(names); pass++ {
+		at := map[string][]int{}
+		for i, n := range names {
+			at[n] = append(at[n], i)
+		}
+		var shared []string
+		for n, rows := range at {
+			if len(rows) > 1 {
+				shared = append(shared, n)
+			}
+		}
+		if len(shared) == 0 {
+			break
+		}
+		slices.Sort(shared)
+		for _, n := range shared {
+			landed := make([]string, 0, len(at[n]))
+			for _, i := range at[n] {
+				names[i] = n + "#" + strconv.Itoa(i)
+				landed = append(landed, names[i])
+			}
+			if len(said) < faultRecordsShown {
+				said = append(said, fmt.Sprintf("%q on %d rows, landed as %s", n, len(at[n]), strings.Join(landed, ", ")))
+			}
+		}
+	}
+	return names, unnamed, strings.Join(said, "; ")
+}
+
+// rowName reads one row's declared name: located as an identity value is
+// (a JSON number as its literal), trimmed, bounded, and naming no transport.
+func rowName(ex Extract, p Payload) (string, error) {
+	raw, err := jsonLiteral(p.JSON, ex.JSONPath)
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(raw)
+	if err := boundedText(v); err != nil {
+		return "", fmt.Errorf("the name %w", err)
+	}
+	if _, ok := transport.ByName(v); ok {
+		return "", fmt.Errorf("the name %q is a transport's: an endpoint is a value's observer, never a row", v)
+	}
+	return v, nil
+}
 
 // faultRecordsShown is how many record numbers a collapsed fault lists.
 const faultRecordsShown = 10

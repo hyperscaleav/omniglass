@@ -87,3 +87,18 @@ func TestASuffixedEmitBakesItsInstance(t *testing.T) {
 		t.Fatalf("an unsuffixed emit's bake changed: %s", task.spec)
 	}
 }
+
+// A table poll (#2886) bakes its instance key beside its records, so the
+// outpost names each row as the spec declares.
+func TestATablePollBakesItsInstanceKey(t *testing.T) {
+	t.Parallel()
+	spec := strings.Replace(pinnedSpec, `"emits":`, `"records":"ports","instance":{"jsonpath":"id"},"emits":`, 1)
+	task := derivePinned(t, spec)[0]
+	fn, err := driver.ParseBaked(task.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fn.Records != "ports" || fn.Identity != nil || fn.Instance == nil || fn.Instance.JSONPath != "id" || !fn.IsTable() {
+		t.Fatalf("baked %s, want its records and instance key carried", task.spec)
+	}
+}
