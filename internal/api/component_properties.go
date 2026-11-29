@@ -49,12 +49,13 @@ type reconciliationBody struct {
 	IsInstance string          `json:"is_instance" doc:"The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null)"`
 	IsSource   string          `json:"is_source" doc:"Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named"`
 	Drift      bool            `json:"drift" doc:"True when any live observed instance differs from want; false when nothing is declared, since there is nothing to drift from"`
+	Observers  []observerBody  `json:"observers,omitempty" required:"false" doc:"Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer"`
 }
 
 func toEffectivePropertyBody(e *storage.EffectiveProperty) effectivePropertyBody {
 	var rec *reconciliationBody
 	if r := e.Reconciliation; r != nil {
-		rec = &reconciliationBody{Want: r.Want, Told: r.Told, Is: r.Is, IsInstance: r.IsInstance, IsSource: r.IsSource, Drift: r.Drift}
+		rec = &reconciliationBody{Want: r.Want, Told: r.Told, Is: r.Is, IsInstance: r.IsInstance, IsSource: r.IsSource, Drift: r.Drift, Observers: toObserverBodies(r.Observers)}
 	}
 	return effectivePropertyBody{
 		Reconciliation:   rec,

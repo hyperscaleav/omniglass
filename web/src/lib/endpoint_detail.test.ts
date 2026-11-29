@@ -106,6 +106,33 @@ describe("pollRows", () => {
   it("is empty without a spec", () => {
     expect(pollRows(undefined, "ssh", metrics, [], null)).toEqual([]);
   });
+  // Two endpoints of one component read one plain key: both land at the empty
+  // instance (ADR-2877), the read shows the newest observer's, and the
+  // observers list carries each one's latest. The older endpoint's poll still
+  // reads its own value, from its own observer's line.
+  it("reads its own observer's value when another endpoint's is the one shown", () => {
+    const shared = [
+      metric({
+        metric_type_name: "cpu-load", unit: "percent", instance: "", source: "tcp", instance_count: 1, is_sampled: true, value: 30, sample_value: 30,
+        observers: [{ instance: "", source: "tcp", value: 30, ts: "2026-11-23T10:00:00Z", endpoint: true }, { instance: "", source: "ssh", value: 12.5, ts: "2026-11-23T09:59:30Z", endpoint: true }],
+      }),
+    ];
+    const props = [
+      {
+        property_type_name: "uptime",
+        reconciliation: {
+          is: "4d", is_instance: "", is_source: "tcp", drift: false, want: null, told: null,
+          observers: [{ instance: "", source: "tcp", value: "4d", ts: "2026-11-23T10:00:00Z", endpoint: true }, { instance: "", source: "ssh", value: "3d", ts: "2026-11-23T09:59:00Z", endpoint: true }],
+        },
+      },
+    ] as never;
+    const [status] = pollRows(spec, "ssh", shared, props, null);
+    expect(status.result).toBe("read 2 of 2 values");
+    expect(status.reads).toEqual([{ name: "cpu-load", value: 12.5, unit: "percent" }, { name: "uptime", value: "3d" }]);
+    expect(status.lastRun).toBe("2026-11-23T09:59:30Z");
+    const [tcp] = pollRows(spec, "tcp", shared, props, null);
+    expect(tcp.reads).toEqual([{ name: "cpu-load", value: 30, unit: "percent" }, { name: "uptime", value: "4d" }]);
+  });
   it("reads a suffixed emit at its instance (#1252)", () => {
     const fans = {
       version: 1, transport: "tcp",

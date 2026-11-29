@@ -56,6 +56,25 @@ type EffectiveMetric struct {
 	// <conduit>/<endpoint>; "" for a calculated sample and when nothing is
 	// sampled. Two observers of one instance read as its newest (#2885).
 	Source string
+	// Observers lists every live observer's latest of every live instance
+	// (ADR-2877: two observers of one instance are two perspectives), newest
+	// first, only when some instance has more than one: the shown sample is
+	// their reduction, and the list is what each one saw, so a surface can
+	// show its own endpoint's reading when it is not the newest.
+	Observers []ObserverSample
+}
+
+// ObserverSample is one live observer's latest reading of one instance of a
+// key on an owner, a line of EffectiveMetric.Observers and of
+// PropertyReconciliation.Observers.
+type ObserverSample struct {
+	Instance string          `json:"instance"`
+	Source   string          `json:"source"`
+	Value    json.RawMessage `json:"value"`
+	TS       time.Time       `json:"ts"`
+	// Endpoint is true when the source names an endpoint the owner has
+	// itself (not a push sender, not a conduit's fanned value).
+	Endpoint bool `json:"endpoint"`
 }
 
 // MetricInstanceSample is one live instance's latest sample of a metric on an
@@ -143,17 +162,23 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 			e                EffectiveMetric
 			def, sample, val []byte
 			instances        []byte
+			observers        []byte
 			label            *string // NULL when unset
 			unit             *string // NULL when the type names none
 		)
 		if err := rows.Scan(&e.MetricTypeName, &e.MetricTypeID, &label, &e.DataType, &unit, &e.Required,
 			&def, &sample, &val, &e.IsSampled, &e.FromContract, &e.SourceRule, &e.SourceRuleID,
-			&e.Instance, &e.InstanceCount, &e.MissingCount, &instances, &e.Source); err != nil {
+			&e.Instance, &e.InstanceCount, &e.MissingCount, &instances, &e.Source, &observers); err != nil {
 			return nil, fmt.Errorf("storage: scan effective metric: %w", err)
 		}
 		if instances != nil {
 			if err := json.Unmarshal(instances, &e.Instances); err != nil {
 				return nil, fmt.Errorf("storage: decode effective metric instances: %w", err)
+			}
+		}
+		if observers != nil {
+			if err := json.Unmarshal(observers, &e.Observers); err != nil {
+				return nil, fmt.Errorf("storage: decode effective metric observers: %w", err)
 			}
 		}
 		if label != nil {
@@ -231,10 +256,18 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			         order by (presence = '`+PresenceLive+`') desc, (presence = '`+PresenceMissing+`') desc, ts desc, id desc) end as instances
 			from (select * from live union all select * from held) x group by metric_type_id
 		),
+		observers as (
+			select c.metric_type_id,
+			       case when count(*) > count(distinct c.instance) then jsonb_agg(jsonb_build_object('instance', c.instance, 'source', c.observer, 'value', c.value, 'ts', c.ts,
+			           'endpoint', c.source_conduit_id is null and exists (select 1 from endpoint e where %[3]s = 'component' and e.component = inst.arc and e.name = c.source))
+			         order by c.ts desc, c.id desc) end as observers
+			from classified c cross join inst where c.is_live group by c.metric_type_id
+		),
 		sampled as (
 			select sp.metric_type_id, n.value, n.source_rule, n.source_rule_id, n.instance, n.observer,
-			       sp.instance_count, sp.missing_count, sp.instances
+			       sp.instance_count, sp.missing_count, sp.instances, ob.observers
 			from spread sp
+			left join observers ob on ob.metric_type_id = sp.metric_type_id
 			left join (select distinct on (l.metric_type_id)
 			       l.metric_type_id, l.value, l.source_rule, l.source_rule_id, l.instance, l.observer
 			from live l
@@ -254,7 +287,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 		       (s.value is not null) as is_sampled,
 		       false as from_contract,
 		       coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, '')
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers
 		from sampled s
 		join metric_type mt on mt.id = s.metric_type_id
 		order by 1`,
@@ -273,7 +306,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 		       (s.value is not null) as is_sampled,
 		       true as from_contract,
 		       coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, '')
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers
 		from inst
 		join %[3]s c on c.%[4]s = inst.classifier
 		join metric_type mt on mt.id = c.metric_type_id
@@ -284,7 +317,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 		select mt.name, mt.id, mt.label, mt.data_type, mt.unit, false,
 		       null::jsonb,
 		       s.value, s.value, (s.value is not null), false, coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, '')
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers
 		from inst
 		cross join sampled s
 		join metric_type mt on mt.id = s.metric_type_id

@@ -11,6 +11,13 @@ function emitsOf(spec: DriverSpec | undefined): DriverEmit[] {
   return [...(spec.polls ?? []).flatMap((p) => p.emits), ...(spec.listeners ?? []).flatMap((l) => l.emits)];
 }
 
+// The catalog keys a driver's emits land under, an emit authored
+// `name[instance]` (#1252) as its bare key. A nameless emit (a log line) lands
+// under no key, so it is skipped.
+function emitKeysOf(spec: DriverSpec | undefined): string[] {
+  return emitsOf(spec).flatMap((e) => (e.name ? [emitKey(e.name).key] : []));
+}
+
 // What a driver collects, sorted into the lanes the catalogs say each key lives in
 // (a key neither catalog names lands in `unknown`, so it still shows), plus the
 // command types it offers. Each name appears once, an emit authored
@@ -18,7 +25,7 @@ function emitsOf(spec: DriverSpec | undefined): DriverEmit[] {
 export type Collected = { metrics: string[]; properties: string[]; events: string[]; unknown: string[]; commands: string[] };
 
 export function driverCollects(spec: DriverSpec | undefined, metricNames: Set<string>, propertyNames: Set<string>, eventNames: Set<string> = new Set()): Collected {
-  const keys = [...new Set(emitsOf(spec).map((e) => emitKey(e.name).key))].sort();
+  const keys = [...new Set(emitKeysOf(spec))].sort();
   return {
     metrics: keys.filter((k) => metricNames.has(k)),
     properties: keys.filter((k) => propertyNames.has(k)),
@@ -30,7 +37,7 @@ export function driverCollects(spec: DriverSpec | undefined, metricNames: Set<st
 
 // The drivers that emit a key (a poll or a listener), in the catalog's order.
 export function driversCollecting(drivers: Driver[], key: string): Driver[] {
-  return drivers.filter((d) => emitsOf(d.spec).some((e) => emitKey(e.name).key === key));
+  return drivers.filter((d) => emitKeysOf(d.spec).includes(key));
 }
 
 // The drivers that bind a command type.

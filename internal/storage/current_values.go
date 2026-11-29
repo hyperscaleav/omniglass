@@ -46,6 +46,10 @@ type PropertyReconciliation struct {
 	IsInstance string
 	IsSource   string
 	Drift      bool
+	// Observers lists every live observer's latest of every live instance,
+	// newest first, only when some instance has more than one (ADR-2877): Is
+	// is their worst case, and the list is what each one saw.
+	Observers []ObserverSample
 }
 
 // reconcileProperties folds the reconciliation into the declared resolution
@@ -121,7 +125,53 @@ func (p *PG) reconcileKey(ctx context.Context, q querier, ownerKind, col, arc, k
 		rec.Told = intended[0].Value
 	}
 	rec.Drift = drift
+	if rec.Observers, err = p.observerSamples(ctx, q, ownerKind, arc, observed); err != nil {
+		return nil, err
+	}
 	return rec, nil
+}
+
+// observerSamples is the per-observer list of a key's live observed values
+// (newest first, as read), nil unless some instance has more than one
+// observer: a key with one observer per instance reads as its instances.
+// Endpoint marks a source naming one of the owner's own endpoints, read only
+// when the list is.
+func (p *PG) observerSamples(ctx context.Context, q querier, ownerKind, arc string, observed []CurrentValue) ([]ObserverSample, error) {
+	if !severalObservers(observed) {
+		return nil, nil
+	}
+	own := map[string]bool{}
+	if ownerKind == "component" {
+		rows, err := q.Query(ctx, `select name from endpoint where component = $1`, arc)
+		if err != nil {
+			return nil, fmt.Errorf("storage: owner endpoints %s: %w", arc, err)
+		}
+		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return nil, fmt.Errorf("storage: owner endpoints %s: %w", arc, err)
+		}
+		for _, n := range names {
+			own[n] = true
+		}
+	}
+	out := make([]ObserverSample, len(observed))
+	for i, v := range observed {
+		out[i] = ObserverSample{Instance: v.Instance, Source: v.Source, Value: v.Value, TS: v.TS, Endpoint: own[v.Source]}
+	}
+	return out, nil
+}
+
+// severalObservers is whether some instance among values has more than one
+// observer. Pure.
+func severalObservers(values []CurrentValue) bool {
+	seen := make(map[string]bool, len(values))
+	for _, v := range values {
+		if seen[v.Instance] {
+			return true
+		}
+		seen[v.Instance] = true
+	}
+	return false
 }
 
 // seriesKeysSQL lists the catalog rows of every property key an owner arc ($1

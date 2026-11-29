@@ -6042,6 +6042,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "observers": {
+            "description": "Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer",
+            "items": {
+              "$ref": "#/components/schemas/ObserverBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "required": {
             "description": "Whether the contract requires the metric; always false off-contract",
             "type": "boolean"
@@ -11605,6 +11615,39 @@
         ],
         "type": "object"
       },
+      "ObserverBody": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value",
+            "type": "boolean"
+          },
+          "instance": {
+            "description": "The instance observed: which value of the key it is, empty for the owner's own value",
+            "type": "string"
+          },
+          "source": {
+            "description": "The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value",
+            "type": "string"
+          },
+          "ts": {
+            "description": "When that reading was taken",
+            "format": "date-time",
+            "type": "string"
+          },
+          "value": {
+            "description": "That observer's latest reading of the instance"
+          }
+        },
+        "required": [
+          "instance",
+          "source",
+          "value",
+          "ts",
+          "endpoint"
+        ],
+        "type": "object"
+      },
       "OptOutOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -14472,6 +14515,16 @@
           "is_source": {
             "description": "Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named",
             "type": "string"
+          },
+          "observers": {
+            "description": "Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer",
+            "items": {
+              "$ref": "#/components/schemas/ObserverBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "told": {
             "description": "The newest intended value a command set, on any instance; null until commanded"

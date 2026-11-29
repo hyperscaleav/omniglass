@@ -96,6 +96,10 @@ observer its `is` came from (`is_instance`, `is_source`),
 [command settlement](/architecture/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)
 reduces any-instance-agrees, and a current-value read shows the newest live value and says which
 instance and observer it came from, with `instance_count` and each instance's latest beside it.
+Where some instance has more than one live observer (two endpoints reading the component's own
+volume), the metric read and the reconciliation also carry `observers`: each live observer's latest
+of each live instance, newest first, so an endpoint's page shows what that endpoint read even when
+another's reading is the one shown.
 An [event rule](/architecture/alarms-actions/) judges each observer's series of an instance and
 reduces them worst-case, so one observer's healthy reading never clears what another reports.
 

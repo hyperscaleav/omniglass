@@ -1864,6 +1864,19 @@ export type MetricInstanceBody = {
   value: unknown;
 };
 
+export type ObserverBody = {
+  /** True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value */
+  endpoint: boolean;
+  /** The instance observed: which value of the key it is, empty for the owner's own value */
+  instance: string;
+  /** The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value */
+  source: string;
+  /** When that reading was taken */
+  ts: string;
+  /** That observer's latest reading of the instance */
+  value: unknown;
+};
+
 export type EffectiveMetricBody = {
   /** The numeric value type, from the metric catalog */
   data_type: string;
@@ -1890,6 +1903,11 @@ export type EffectiveMetricBody = {
   metric_type_name: string;
   /** How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample */
   missing_count: number;
+  /**
+     * Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer
+     * @nullable
+     */
+  observers?: ObserverBody[] | null;
   /** Whether the contract requires the metric; always false off-contract */
   required: boolean;
   /** The series' latest sample; omitted when none has arrived */
@@ -1923,6 +1941,11 @@ export type ReconciliationBody = {
   is_instance: string;
   /** Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named */
   is_source: string;
+  /**
+     * Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer
+     * @nullable
+     */
+  observers?: ObserverBody[] | null;
   /** The newest intended value a command set, on any instance; null until commanded */
   told: unknown;
   /** The declared value, resolved live from the cascade (the owner's set value, else the contract default); null when nothing declares the property */
