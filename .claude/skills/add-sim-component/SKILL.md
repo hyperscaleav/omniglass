@@ -165,8 +165,10 @@ Write each test before the code it needs; watch it fail for the right reason.
 
 - A room peer is named by **product**, not family: `{room-component:newtron-panel-7}` (`sim/engine.go`
   `roomPeers` keys both). It expands to the peer's **hostname**. `roomPeers`' map is the extension point
-  for other peer facts: add a prefixed key per fact (e.g. `mac:<product>` for the peer's address, read
-  as `{room-component:mac:<product>}`); this is the pattern, not something that exists yet.
+  for other peer facts: a prefixed key per fact, as `mac:<product>` is the peer's id-derived MAC, read
+  as `{room-component:mac:<product>}` (the PoE switch's LLDP and forwarding rows use it). Room peers
+  resolve only where the lab places components in rooms: the dev lab has no world, so its peers are
+  fleet-wide.
 - A **family of one is named for its product**, or the lab's manifests and pushers cannot resolve it.
 - A **binary frame** is listed as a hex command on its own band (`Commands: []wire.Command{{Match: "hex
   AA 01"...}}`), not under the text band; `conformListed` fails an unlisted typed line.

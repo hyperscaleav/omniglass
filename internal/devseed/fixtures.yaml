@@ -582,7 +582,10 @@ components:
     product: ferrite-pdu-4c
     location: boardroom-b
   # Each half's rack PoE switch: the bar, camera and panels plug into it, and
-  # it answers SNMP with the neighbors it finds in its own room.
+  # it answers SNMP with the neighbors its room peers name. The dev lab places
+  # no component in a room (it has no world), so its room peers are the
+  # fleet's, and both switches name the same neighbors; the corporate scale
+  # lab, which has one, names each room's own.
   - key: switch-b
     product: gantry-poe-8
     location: boardroom-b

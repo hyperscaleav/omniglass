@@ -8,7 +8,7 @@ import "strings"
 //	{site}                  -> site code (e.g. BOI)
 //	{building}              -> building (e.g. 17C)
 //	{room}                  -> room (e.g. 300)
-//	{room-component:mac:<profile>} -> the MAC that component reports of itself (empty likewise)
+//	{room-component:mac:<profile>} -> the MAC derived from that component's id (empty likewise)
 //	{room-component:<profile>} -> hostname of the component with that product or profile
 //	                           in the same room (empty when the room has none)
 //

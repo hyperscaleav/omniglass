@@ -24,14 +24,17 @@ camera on 2, the codec on 3, the touch panel on 4, the scheduling panel on 5, th
 the control processor on 7, the last port the uplink and every port between them empty. A port's
 peer is the component of that product in the switch's own room, named by an identity token in the
 port's defaults; a room without it leaves the port empty, and an empty port is down at no speed and
-no power. A new room-peer form, `{room-component:mac:<product>}`, is the MAC the peer reports of
-itself, so the switch can say what it learned on each port.
+no power. A new room-peer form, `{room-component:mac:<product>}`, is the MAC derived from the
+peer's id, the one it reports of itself where its family reports a MAC, so the switch can say what it
+learned on each port. A model's state overlay (each model carries its own ports) now expands its
+identity tokens per room like the family's state; before, a token in an overlay stayed its text.
 
 What a real switch knows of its neighbors is served and not collected, for #2875's dependency
 discovery to read: LLDP-MIB's `lldpRemTable` (each peer's chassis MAC, port and system name) and
 Q-BRIDGE-MIB's `dot1qTpFdbTable` (each peer's MAC and the port it was learned on). The divisible
 conference standard gains a `network-switch` slot, filled by the PoE 8 in the corporate lab's
-Auditorium and in both dev-fleet boardrooms.
+Auditorium and in both dev-fleet boardrooms (whose room peers are the fleet's, the dev lab placing
+nothing in a room).
 
 The driver contract names a walk's served rows as the poll does, by the declared name column read
 from the agent apart from the collector, so it holds every port of every model to its four signals

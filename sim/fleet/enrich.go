@@ -58,8 +58,9 @@ func generateSerial(hostID string) string {
 	return fmt.Sprintf("SN-%010X", h.Sum64()&0xFFFFFFFFFF)
 }
 
-// MAC is the address a component with the id reports of itself
-// (status.network.ipv4.mac), so a peer that learns it names the same one.
+// MAC is the address derived from a component's id, the one it reports of
+// itself where its family declares status.network.ipv4.mac, so a peer that
+// learns it names the same one.
 func MAC(hostID string) string { return generateMAC(hostID) }
 
 // generateMAC produces a stable locally-administered unicast MAC from the
