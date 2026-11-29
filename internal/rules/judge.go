@@ -21,7 +21,8 @@ type Component struct {
 type MetricInput struct {
 	Value     float64   `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
 	Key       string    `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
-	Instance  string    `expr:"instance" doc:"The sample's instance (an endpoint), empty when it has none"`
+	Instance  string    `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
+	Source    string    `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
 	Component Component `expr:"component" doc:"The component the sample is about"`
 	Window    []Point   `expr:"window" doc:"The series' samples over the rule's sample_window, oldest first, each a record of value and at (unix seconds), in at most 360 even buckets, each the mean of its newest 4 samples; empty for a rule with no sample_window. Read it with slope, growth and span"`
 	Age       float64   `expr:"age" doc:"How long the series has run, in seconds: since the process last started for a process's own key (process-uptime), else since the series' oldest sample still kept; gate a trend on it so a fill from empty or a refill after a restart is not growth"`
@@ -58,7 +59,8 @@ func WindowBucket(window time.Duration) time.Duration {
 type TextInput struct {
 	Value     string    `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
 	Key       string    `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
-	Instance  string    `expr:"instance" doc:"The sample's instance (an endpoint), empty when it has none"`
+	Instance  string    `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
+	Source    string    `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
 	Component Component `expr:"component" doc:"The component the sample is about"`
 }
 
@@ -66,7 +68,8 @@ type TextInput struct {
 type BoolInput struct {
 	Value     bool      `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
 	Key       string    `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
-	Instance  string    `expr:"instance" doc:"The sample's instance (an endpoint), empty when it has none"`
+	Instance  string    `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
+	Source    string    `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
 	Component Component `expr:"component" doc:"The component the sample is about"`
 }
 
@@ -105,6 +108,7 @@ type Sample struct {
 	Value     any
 	Key       string
 	Instance  string
+	Source    string
 	Component Component
 	Window    []Point
 	Age       float64
@@ -278,7 +282,7 @@ func (j *Judge) input(s Sample) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return MetricInput{Value: f, Key: s.Key, Instance: s.Instance, Component: s.Component, Window: s.Window, Age: s.Age}, nil
+		return MetricInput{Value: f, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component, Window: s.Window, Age: s.Age}, nil
 	case j.dataType == "bool":
 		var b bool
 		switch v := s.Value.(type) {
@@ -295,13 +299,13 @@ func (j *Judge) input(s Sample) (any, error) {
 		default:
 			return nil, fmt.Errorf("sample value %v is not a bool", s.Value)
 		}
-		return BoolInput{Value: b, Key: s.Key, Instance: s.Instance, Component: s.Component}, nil
+		return BoolInput{Value: b, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component}, nil
 	}
 	text, ok := s.Value.(string)
 	if !ok {
 		return nil, fmt.Errorf("a property compares text, not %T", s.Value)
 	}
-	return TextInput{Value: text, Key: s.Key, Instance: s.Instance, Component: s.Component}, nil
+	return TextInput{Value: text, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component}, nil
 }
 
 func number(v any) (float64, error) {

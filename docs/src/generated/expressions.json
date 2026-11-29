@@ -326,7 +326,12 @@
       {
        "name": "instance",
        "type": "string",
-       "doc": "The sample's instance (an endpoint), empty when it has none"
+       "doc": "Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"
+      },
+      {
+       "name": "source",
+       "type": "string",
+       "doc": "The sample's observer: the endpoint whose task collected it, a push sender's name, or \u003cconduit\u003e/\u003cendpoint\u003e for a fanned value"
       },
       {
        "name": "component.name",
@@ -377,7 +382,12 @@
       {
        "name": "instance",
        "type": "string",
-       "doc": "The sample's instance (an endpoint), empty when it has none"
+       "doc": "Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"
+      },
+      {
+       "name": "source",
+       "type": "string",
+       "doc": "The sample's observer: the endpoint whose task collected it, a push sender's name, or \u003cconduit\u003e/\u003cendpoint\u003e for a fanned value"
       },
       {
        "name": "component.name",
@@ -408,7 +418,12 @@
       {
        "name": "instance",
        "type": "string",
-       "doc": "The sample's instance (an endpoint), empty when it has none"
+       "doc": "Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"
+      },
+      {
+       "name": "source",
+       "type": "string",
+       "doc": "The sample's observer: the endpoint whose task collected it, a push sender's name, or \u003cconduit\u003e/\u003cendpoint\u003e for a fanned value"
       },
       {
        "name": "component.name",

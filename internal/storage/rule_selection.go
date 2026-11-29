@@ -165,8 +165,8 @@ func (p *PG) primeComponent(ctx context.Context, tx pgx.Tx, r EventRule, o *rule
 	if err != nil {
 		return err
 	}
-	for _, s := range series {
-		if err := p.primeSeries(ctx, tx, r, o, s, now); err != nil {
+	for _, inst := range instanceSamples(series) {
+		if err := p.primeSeries(ctx, tx, r, o, inst, now); err != nil {
 			return err
 		}
 	}
