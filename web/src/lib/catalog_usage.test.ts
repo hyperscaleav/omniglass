@@ -26,6 +26,17 @@ const listener = driver("kestrel-ws", {
   listeners: [{ name: "push", match: { prefix: "x" }, emits: [{ name: "uptime", extract: {} }] }],
 });
 
+// A listener whose emit is a log line: a log emit carries no name (only its
+// message and severity), so it lands under no catalog key.
+const logger = driver("kestrel-api", {
+  version: 1,
+  transport: "ws",
+  listeners: [
+    { name: "log", match: { prefix: "l" }, emits: [{ log: { severity: { value: "info" } }, message: { extract: { jsonpath: "text" } } }] },
+    { name: "volume-change", match: { prefix: "v" }, emits: [{ name: "volume", extract: {} }] },
+  ],
+});
+
 describe("driverCollects", () => {
   const metrics = new Set(["uptime"]);
   const properties = new Set(["model-number", "power-state"]);
@@ -48,6 +59,10 @@ describe("driverCollects", () => {
     expect(driverCollects(listener.spec, metrics, properties).metrics).toEqual(["uptime"]);
   });
 
+  it("skips a nameless emit (a listener's log line) rather than throwing", () => {
+    expect(driverCollects(logger.spec, new Set(["volume"]), properties)).toEqual({ metrics: ["volume"], properties: [], events: [], unknown: [], commands: [] });
+  });
+
   it("is empty for a stub with no spec", () => {
     expect(driverCollects(undefined, metrics, properties)).toEqual({ metrics: [], properties: [], events: [], unknown: [], commands: [] });
   });
@@ -58,6 +73,10 @@ describe("driver reverse lookups", () => {
     expect(driversCollecting([snmp, listener], "uptime").map((d) => d.name)).toEqual(["boreal-beam-snmp", "kestrel-ws"]);
     expect(driversCollecting([snmp, listener], "model-number").map((d) => d.name)).toEqual(["boreal-beam-snmp"]);
     expect(driversCollecting([snmp, listener], "nothing")).toEqual([]);
+  });
+
+  it("finds a driver whose listener also has a nameless log emit", () => {
+    expect(driversCollecting([snmp, logger], "volume").map((d) => d.name)).toEqual(["kestrel-api"]);
   });
 
   it("finds the drivers that offer a command type", () => {

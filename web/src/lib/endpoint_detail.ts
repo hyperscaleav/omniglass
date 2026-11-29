@@ -107,6 +107,8 @@ export function pollRows(spec: DriverSpec | undefined, endpoint: string, metrics
     const reads: PollRow["reads"] = [];
     let newest: string | undefined;
     for (const e of p.emits) {
+      // A nameless emit (a log line) lands under no key: nothing to read back.
+      if (!e.name) continue;
       // An emit lands as a metric sample or, for a declared property, as the
       // property's observed value (reconciliation.is, by the instance that saw it).
       // An emit authored `name[instance]` (#1252) lands at that instance of its
