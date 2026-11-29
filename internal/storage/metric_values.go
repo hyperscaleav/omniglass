@@ -35,9 +35,9 @@ type EffectiveMetric struct {
 	SourceRule   string
 	SourceRuleID string
 	// Instance names the instance the shown sample came from (ADR-0456 rule
-	// 6, #1020): for an observed sample the endpoint that collected it, ""
-	// for the owner-level series (a calculated sample, or a push naming no
-	// endpoint) and when nothing is sampled. InstanceCount is how many live
+	// 6, #1020, ADR-2877): the value of the key it is (a driver's authored
+	// instance, #1252; a probe key's endpoint), "" for the owner's own value
+	// (a plain observed or calculated sample) and when nothing is sampled. InstanceCount is how many live
 	// instances of the key hold a sample (0 unsampled), and Instances lists
 	// each one's latest, newest first, only when there is more than one: a
 	// single-instance key reads as it always did.
