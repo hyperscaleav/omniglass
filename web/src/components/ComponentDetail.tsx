@@ -28,7 +28,7 @@ import { ChevronRight } from "./icons";
 import { CalcRuleLink } from "./RuleLink";
 import AlarmOnThis from "./AlarmOnThis";
 import InstanceTable from "./InstanceTable";
-import { instanceGroups } from "../lib/instance_groups";
+import { instanceGroups, otherLists } from "../lib/instance_groups";
 import KeyedFor from "./KeyedFor";
 import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys, sparkLimit, sparkLines, tableKeys } from "../lib/component_instances";
 import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
@@ -605,6 +605,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   now={pageNow()}
                   canRemove={canUpdate()}
                   onRemove={removeRow}
+                  alsoIn={(instance) => otherLists(groups(), g(), instance)}
                 />
               )}
             </KeyedFor>

@@ -4,6 +4,7 @@
 // row ("outlet", "port"), else "instance". A static key groups by the poll
 // that emits it. Pure: the page owns the read, this shapes it.
 import type { ComponentInstance, ComponentKeyInstances } from "./component_instances";
+import { entityLabel } from "./entities";
 
 export type InstanceRow = {
   instance: string;
@@ -31,31 +32,48 @@ export function rowNoun(k: Pick<ComponentKeyInstances, "polls">): string {
   return (k.polls ?? []).find((p) => p.row)?.row ?? "";
 }
 
-const readOf = (k: ComponentKeyInstances) => {
-  const polls = (k.polls ?? []).map((p) => `${p.endpoint}/${p.poll}`).sort();
-  return polls.length > 0 ? polls.join(",") : `key:${k.key}`;
+// readsOf is a key's table reads, each `endpoint/poll`; a key no poll emits
+// reads as itself.
+const readsOf = (k: ComponentKeyInstances) => {
+  const polls = (k.polls ?? []).map((p) => `${p.endpoint}/${p.poll}`);
+  return polls.length > 0 ? polls : [`key:${k.key}`];
 };
 
 // instanceGroups groups a component's keys by the table read that emits
 // them, in the order the read lists them (a poll's keys as it emits them).
-// Each group's rows are the union of its keys' instances: live while any key
+// Keys whose reads overlap are one table (two endpoints reading the same
+// rows): the groups are the connected sets of keys sharing any poll. Each
+// group's rows are the union of its keys' instances: live while any key
 // holds the row live, missing once none does; live rows first, each part in
 // the order a reader counts (port 2 before port 10).
 export function instanceGroups(keys: ComponentKeyInstances[] | undefined): InstanceGroup[] {
+  const list = keys ?? [];
+  // Union-find over the keys, joined by every read they share.
+  const parent = list.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const byRead = new Map<string, number>();
+  list.forEach((k, i) => {
+    for (const r of readsOf(k)) {
+      const j = byRead.get(r);
+      if (j === undefined) byRead.set(r, i);
+      else parent[find(i)] = find(j);
+    }
+  });
   const groups: InstanceGroup[] = [];
-  const byId = new Map<string, InstanceGroup>();
-  for (const k of keys ?? []) {
-    const id = readOf(k);
-    let g = byId.get(id);
+  const byRoot = new Map<number, InstanceGroup>();
+  list.forEach((k, i) => {
+    const root = find(i);
+    let g = byRoot.get(root);
     if (!g) {
-      g = { id, noun: rowNoun(k), keys: [], rows: [] };
-      byId.set(id, g);
+      g = { id: "", noun: "", keys: [], rows: [] };
+      byRoot.set(root, g);
       groups.push(g);
     }
     g.keys.push(k);
     if (!g.noun) g.noun = rowNoun(k);
-  }
+  });
   for (const g of groups) {
+    g.id = [...new Set(g.keys.flatMap(readsOf))].sort().join(",");
     const rows = new Map<string, InstanceRow>();
     for (const k of g.keys) {
       for (const i of k.instances ?? []) {
@@ -110,13 +128,35 @@ export function countWords(live: number, missing: number, noun: string): string 
 
 // removeWords is the remove action's words: the button's label and its
 // confirm. Removing takes the row out of the list (the API's soft DELETE);
-// its history stays, and a read that reports it brings it back.
-export function removeWords(noun: string, instance: string, reporter: string) {
+// its history stays, and a read that reports it brings it back. The delete
+// ends the instance on the whole component (ADR-2877 point 4), so the
+// confirm names any other list of the component that holds a row of that
+// name (others, by their titles): it leaves those too.
+export function removeWords(noun: string, instance: string, reporter: string, others: string[] = []) {
   const w = nounWords(noun);
+  const also =
+    others.length === 0
+      ? ""
+      : others.length === 1
+        ? ` ${others[0]} on ${reporter} also names ${instance}: it leaves that list too.`
+        : ` ${others.slice(0, -1).join(", ")} and ${others.at(-1)} on ${reporter} also name ${instance}: it leaves those lists too.`;
   return {
     label: `Remove ${w.one} ${instance}`,
     title: `Remove ${w.one} ${instance} from the list?`,
-    body: `Its history stays, and it returns if ${reporter} reports it again. Any alarm held on it clears.`,
+    body: `Its history stays, and it returns if ${reporter} reports it again. Any alarm held on it clears.${also}`,
     confirm: "Remove",
   };
+}
+
+// groupTitle is a table's title: its one key's label, or its rows' plural
+// noun ("Ports") when it has several columns.
+export function groupTitle(g: Pick<InstanceGroup, "keys" | "noun">): string {
+  if (g.keys.length === 1) return entityLabel({ name: g.keys[0].key, label: g.keys[0].label });
+  return nounWords(g.noun).titleMany;
+}
+
+// otherLists is, for one row of a table, the titles of the component's other
+// tables that hold a row of the same name.
+export function otherLists(groups: InstanceGroup[], self: InstanceGroup, instance: string): string[] {
+  return groups.filter((g) => g.id !== self.id && g.rows.some((r) => r.instance === instance)).map(groupTitle);
 }

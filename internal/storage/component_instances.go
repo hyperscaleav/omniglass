@@ -298,15 +298,19 @@ func (p *PG) componentEmits(ctx context.Context, arc string) (map[string][]KeyPo
 	return polls, static, rows.Err()
 }
 
-// pollsEmitting is, for one endpoint's driver spec, each key its polls emit
-// and the polls that emit it, each poll once per key with its row noun and
-// the key's first place among its emits. Pure.
+// pollsEmitting is, for one endpoint's driver spec, each key its table reads
+// emit and each key a poll declares static instances of, with the polls that
+// do, each poll once per key with its row noun and the key's first place
+// among its emits. A scalar poll that also emits a table's key is no table
+// read of it, so it is left out (it would split the key from its table's
+// other keys). Pure.
 func pollsEmitting(endpoint string, spec driver.Spec) map[string][]KeyPoll {
 	out := map[string][]KeyPoll{}
 	for _, pl := range spec.Polls {
+		table := pl.ReadsTable()
 		for i, e := range pl.Emits {
-			bare, _, err := driver.SplitEmitName(e.Name)
-			if err != nil || slices.ContainsFunc(out[bare], func(k KeyPoll) bool { return k.Poll == pl.Name }) {
+			bare, instance, err := driver.SplitEmitName(e.Name)
+			if err != nil || (!table && instance == "") || slices.ContainsFunc(out[bare], func(k KeyPoll) bool { return k.Poll == pl.Name }) {
 				continue
 			}
 			out[bare] = append(out[bare], KeyPoll{Endpoint: endpoint, Poll: pl.Name, Row: pl.Row, emit: i})

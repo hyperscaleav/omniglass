@@ -106,3 +106,25 @@ func TestDrawnAsTable(t *testing.T) {
 		}
 	}
 }
+
+// A key's polls are the table reads that emit it and the polls declaring its
+// static instances, never a scalar poll that also emits it (the review of
+// #2910): a scalar poll is no table, so it must not split the key's table.
+func TestPollsEmittingListsTableReadsAndStaticPollsAlone(t *testing.T) {
+	spec := driver.Spec{Polls: []driver.Poll{
+		{Name: "ports", Row: "port", Request: driver.Request{Walk: &driver.Walk{Columns: []string{"1.3.6.1.2.1.2.2.1.8"}}},
+			Emits: []driver.Emit{{Name: "link-speed"}, {Name: "link-state"}}},
+		{Name: "summary", Emits: []driver.Emit{{Name: "link-state"}, {Name: "uptime"}}},
+		{Name: "fans", Row: "fan", Emits: []driver.Emit{{Name: "fan-speed[intake]"}, {Name: "fan-speed[exhaust]"}}},
+	}}
+	got := pollsEmitting("snmp", spec)
+	if fmt.Sprint(got["link-state"]) != "[{snmp ports port 1}]" || fmt.Sprint(got["link-speed"]) != "[{snmp ports port 0}]" {
+		t.Fatalf("the table's keys: %v", got)
+	}
+	if _, ok := got["uptime"]; ok {
+		t.Fatalf("a scalar poll's key listed: %v", got["uptime"])
+	}
+	if fmt.Sprint(got["fan-speed"]) != "[{snmp fans fan 0}]" {
+		t.Fatalf("a static key: %v, want the fans poll once", got["fan-speed"])
+	}
+}

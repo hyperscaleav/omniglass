@@ -211,7 +211,7 @@ ends"). A row that returns before it ends lifts the hold (a **resume** line), th
 judged by its next sample as any is.
 
 **When the instance ends, its alarm clears with the reason.** Its table's expiry passing, an
-operator's `:end`, or its driver no longer reading the table ends the instance, and the sweep that
+operator's remove (`DELETE /components/{name}/instances/{instance}`), or its driver no longer reading the table ends the instance, and the sweep that
 ends rows each minute also ends the rule's firing there and clears the alarm, its clear's audit row
 carrying the reason (`expired`, `operator`, `table_gone`) and the timeline the sentence ("instance 7
 expired"). An operator's end releases its instance at once, the clear audited as the operator.

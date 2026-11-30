@@ -71,4 +71,22 @@ describe("instance groups", () => {
     expect(w.label).toBe("Remove outlet 3");
     expect(removeWords("", "intake", "the component").title).toBe("Remove instance intake from the list?");
   });
+
+  // Two endpoints of one component read the same ports (the review of
+  // #2910): a key two polls emit shares a table with the keys either emits,
+  // so overlapping reads are one table, not one per exact set of polls.
+  it("draws keys whose reads overlap as one table", () => {
+    const api = { endpoint: "api", poll: "ports" };
+    const groups = instanceGroups([
+      key("link-state", "property", [api, ...ports], [row("ge1", "up")]),
+      key("link-speed", "metric", ports, [row("ge1", 1000)]),
+      key("port-mode", "property", [api], [row("ge1", "access")]),
+    ]);
+    expect(groups.map((g) => g.keys.map((k) => k.key))).toEqual([["link-state", "link-speed", "port-mode"]]);
+    expect(groups[0].noun).toBe("port");
+  });
+
+  it("words the remove so it says the other lists that name the row lose it too", () => {
+    expect(removeWords("output", "3", "the matrix", ["Inputs"]).body).toBe("Its history stays, and it returns if the matrix reports it again. Any alarm held on it clears. Inputs on the matrix also names 3: it leaves that list too.");
+  });
 });

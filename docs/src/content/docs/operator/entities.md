@@ -417,7 +417,8 @@ ends ([alarms](/operator/alarms/)).
 decommissioned): **Remove** on its row, with `component:update`, asks first (*Remove outlet 3 from the
 list? Its history stays, and it returns if the PDU reports it again.*), then takes it out of the table
 now rather than at its expiry and clears any alarm held on it. It removes the whole row, every column
-of it. Its lifecycle reads **ended** (the reason `operator`), its history stays, and a later read that
+of it, and a row of the same name in another of the component's tables leaves that one too (the
+confirm names which). Its lifecycle reads **ended** (the reason `operator`), its history stays, and a later read that
 reports it brings it back live. The remove is audited on the component. Someone who may only read the
 component sees the rows and no **Remove**. From the CLI the same read and remove are
 `omniglass component instance list <component>` (`--key` for one key) and `omniglass component
