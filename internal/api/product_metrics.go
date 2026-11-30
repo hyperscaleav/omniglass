@@ -107,14 +107,14 @@ func registerProductMetricRoutes(api huma.API, a *authenticator, gw storage.Gate
 		return &productMetricOutput{Body: toProductMetricBody(pm)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-product-metric",
 		Method:        http.MethodDelete,
 		Path:          "/products/{id}/metrics/{metric}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a metric from a product",
 		Description:   "Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.",
-	}, "product", "delete"), func(ctx context.Context, in *productMetricPathInput) (*struct{}, error) {
+	}), "product", "delete"), func(ctx context.Context, in *productMetricPathInput) (*struct{}, error) {
 		if err := gw.DeleteProductMetric(ctx, actorID(ctx), in.ID, in.Metric); err != nil {
 			return nil, mapProductMetricErr(err)
 		}

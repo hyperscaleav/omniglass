@@ -310,14 +310,14 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &secretOutput{Body: toSecretBody(s)}, nil
 	})
 
-	huma.Register(api, a.platformGated(a.gated(huma.Operation{
+	huma.Register(api, a.platformGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-secret",
 		Method:        http.MethodDelete,
 		Path:          "/secrets/{secret}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a secret",
 		Description:   "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.",
-	}, "secret", "delete"), "delete"), func(ctx context.Context, in *secretIDInput) (*struct{}, error) {
+	}), "secret", "delete"), "delete"), func(ctx context.Context, in *secretIDInput) (*struct{}, error) {
 		if err := gw.DeleteSecret(ctx, actorID(ctx), in.Secret,
 			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "delete"),
 			a.canSecretAdmin(ctx, "delete"), a.canPlatform(ctx, "delete")); err != nil {

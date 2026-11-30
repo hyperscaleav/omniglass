@@ -197,9 +197,9 @@ func TestClearingAStemOnAShippedTypeForksAndTheWalkResumesAPI(t *testing.T) {
 		t.Fatalf("drafted name = %q after the clear, want the walk to resume at mic-1", got.Name)
 	}
 
-	// Restore is still the way back out of a fork, cleared facts included.
+	// Restoring the defaults is still the way back out of a fork, cleared facts included.
 	var restored componentTypeWire
-	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/component-types/ceiling-mic:restore", nil, http.StatusOK), &restored); err != nil {
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/component-types/ceiling-mic:restoreDefaults", nil, http.StatusOK), &restored); err != nil {
 		t.Fatalf("decode restore: %v", err)
 	}
 	if restored.Forked {

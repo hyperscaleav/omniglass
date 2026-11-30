@@ -260,14 +260,14 @@ func registerCommandTypeRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		return &commandTypeOutput{Body: toCommandTypeBody(ct)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-command-type",
 		Method:        http.MethodDelete,
 		Path:          "/command-types/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a command type",
 		Description:   "Removes a custom command type by name. Official types are read-only. Gated by command_type:delete.",
-	}, "command_type", "delete"), func(ctx context.Context, in *commandTypeNameInput) (*struct{}, error) {
+	}), "command_type", "delete"), func(ctx context.Context, in *commandTypeNameInput) (*struct{}, error) {
 		if err := gw.DeleteCommandType(ctx, actorID(ctx), in.Name); err != nil {
 			return nil, mapCommandTypeErr(err)
 		}

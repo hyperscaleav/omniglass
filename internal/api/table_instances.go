@@ -125,14 +125,14 @@ func registerTableInstanceRoutes(api huma.API, a *authenticator, gw storage.Gate
 		out.Body.Keys = toKeyInstancesBodies(keys)
 		return out, nil
 	})
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalSoft, huma.Operation{
 		OperationID:   "delete-component-instance",
 		Method:        http.MethodDelete,
 		Path:          "/components/{name}/instances/{instance}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete an instance",
 		Description:   "Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
-	}, "component", "update"), func(ctx context.Context, in *deleteInstanceInput) (*struct{}, error) {
+	}), "component", "update"), func(ctx context.Context, in *deleteInstanceInput) (*struct{}, error) {
 		var table *storage.InstanceTableRef
 		switch {
 		case in.Endpoint != "" && in.Poll != "":

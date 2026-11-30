@@ -125,14 +125,14 @@ func registerSettingsRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		return resolveOutput(ctx, svc)
 	})
 
-	huma.Register(api, a.platformGated(a.gated(huma.Operation{
+	huma.Register(api, a.platformGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-settings-namespace",
 		Method:        http.MethodDelete,
 		Path:          "/settings/{namespace}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Restore a settings namespace to defaults",
 		Description:   "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.",
-	}, "settings", "update"), "update"), func(ctx context.Context, in *settingsNamespaceInput) (*struct{}, error) {
+	}), "settings", "update"), "update"), func(ctx context.Context, in *settingsNamespaceInput) (*struct{}, error) {
 		if err := a.requirePlatform(ctx, "update"); err != nil {
 			return nil, err
 		}

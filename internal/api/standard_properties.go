@@ -107,14 +107,14 @@ func registerStandardPropertyRoutes(api huma.API, a *authenticator, gw storage.G
 		return &standardPropertyOutput{Body: toStandardPropertyBody(sp)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-standard-property",
 		Method:        http.MethodDelete,
 		Path:          "/standards/{id}/properties/{property}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a property from a standard",
 		Description:   "Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.",
-	}, "standard", "delete"), func(ctx context.Context, in *standardPropertyPathInput) (*struct{}, error) {
+	}), "standard", "delete"), func(ctx context.Context, in *standardPropertyPathInput) (*struct{}, error) {
 		if err := gw.DeleteStandardProperty(ctx, actorID(ctx), in.ID, in.Property); err != nil {
 			return nil, mapStandardPropertyErr(err)
 		}

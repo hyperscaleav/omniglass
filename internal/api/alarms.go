@@ -368,14 +368,14 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &alarmOutput{Body: toAlarmBody(alarm)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalSoft, huma.Operation{
 		OperationID:   "clear-component-alarm",
 		Method:        http.MethodDelete,
 		Path:          "/components/{name}/alarms/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Clear an alarm",
 		Description:   "Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
-	}, "component", "update"), func(ctx context.Context, in *clearAlarmInput) (*struct{}, error) {
+	}), "component", "update"), func(ctx context.Context, in *clearAlarmInput) (*struct{}, error) {
 		compID, err := requireComponentInScope(ctx, a, gw, in.Name, "update")
 		if err != nil {
 			return nil, err

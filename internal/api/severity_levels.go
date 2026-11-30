@@ -130,14 +130,14 @@ func registerSeverityLevelRoutes(api huma.API, a *authenticator, gw storage.Gate
 		return &severityLevelOutput{Body: toSeverityLevelBody(l)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-severity-level",
 		Method:        http.MethodDelete,
 		Path:          "/severity-levels/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a severity level",
 		Description:   "Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant.",
-	}, "severity_level", "delete"), func(ctx context.Context, in *severityLevelNameInput) (*struct{}, error) {
+	}), "severity_level", "delete"), func(ctx context.Context, in *severityLevelNameInput) (*struct{}, error) {
 		if err := gw.DeleteSeverityLevel(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "severity_level", "delete")); err != nil {
 			return nil, mapSeverityLevelErr(err)
 		}

@@ -164,14 +164,14 @@ func registerAssistantRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		return &assistantConversationSummaryOutput{Body: *c}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-assistant-conversation",
 		Method:        http.MethodDelete,
 		Path:          "/assistant/conversations/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete one of your omnibot conversations",
 		Description:   "Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use.",
-	}, "assistant", "use"), func(ctx context.Context, in *assistantConversationRefInput) (*struct{}, error) {
+	}), "assistant", "use"), func(ctx context.Context, in *assistantConversationRefInput) (*struct{}, error) {
 		if err := gw.DeleteAssistantConversation(ctx, actorID(ctx), callerID(ctx), in.Name); err != nil {
 			return nil, mapAssistantErr(err)
 		}

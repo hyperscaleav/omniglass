@@ -209,14 +209,14 @@ func registerMetricTypeRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		return &metricTypeOutput{Body: toMetricTypeBody(mt)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-metric-type",
 		Method:        http.MethodDelete,
 		Path:          "/metric-types/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a metric type",
 		Description:   "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete.",
-	}, "metric_type", "delete"), func(ctx context.Context, in *metricTypeNameInput) (*struct{}, error) {
+	}), "metric_type", "delete"), func(ctx context.Context, in *metricTypeNameInput) (*struct{}, error) {
 		if err := gw.DeleteMetricType(ctx, actorID(ctx), in.Name); err != nil {
 			return nil, mapMetricTypeErr(err)
 		}

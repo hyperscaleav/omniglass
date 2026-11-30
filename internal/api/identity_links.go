@@ -204,7 +204,7 @@ func registerIdentityLinkRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		return &identityLinkOutput{Body: toIdentityLinkBody(*l)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-user-identity-link",
 		Method:        http.MethodDelete,
 		Path:          "/users/{id}/identity-links/{link}",
@@ -212,7 +212,7 @@ func registerIdentityLinkRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Summary:       "Unlink a person from an identity at the provider",
 		Description:   "Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited.",
 		Errors:        []int{http.StatusForbidden, http.StatusNotFound},
-	}, "user", "link-identity"), func(ctx context.Context, in *identityLinkPathInput) (*struct{}, error) {
+	}), "user", "link-identity"), func(ctx context.Context, in *identityLinkPathInput) (*struct{}, error) {
 		target, err := a.linkGuard(ctx, in.ID)
 		if err != nil {
 			return nil, err

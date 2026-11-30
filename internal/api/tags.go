@@ -203,14 +203,14 @@ func registerTagRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &tagOutput{Body: toTagBody(t)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-tag",
 		Method:        http.MethodDelete,
 		Path:          "/tags/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a tag key",
 		Description:   "Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope).",
-	}, "tag", "delete"), func(ctx context.Context, in *tagNameInput) (*struct{}, error) {
+	}), "tag", "delete"), func(ctx context.Context, in *tagNameInput) (*struct{}, error) {
 		if err := gw.DeleteTag(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "tag", "delete")); err != nil {
 			return nil, mapTagErr(err)
 		}
