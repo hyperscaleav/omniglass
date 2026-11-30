@@ -65,7 +65,7 @@ func NewEngineOver(cat *spec.Catalog) *Engine {
 	e.arb.Derive("scripted-problem", e.scriptedOffline)
 	// What an outlet feeds is dark while it is off (#2915), wanted afresh on
 	// every settle from the outlets as they read then.
-	e.arb.DeriveWants(powerSource, e.powerWants)
+	e.arb.DeriveWants(PowerSource, e.powerWants)
 	return e
 }
 

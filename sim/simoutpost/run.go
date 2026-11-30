@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -197,6 +198,7 @@ func Run(ctx context.Context, cfg Config) error {
 	arb := engine.Arbiter()
 	arb.SetNet(impairs)
 	problems := newProblemExecutor(cfg.World, engine.Calendar(), arb, engine.Now, log)
+	warnedPower := false
 	settle := func() {
 		devs := engine.Components()
 		if problems != nil {
@@ -205,6 +207,12 @@ func Run(ctx context.Context, cfg Config) error {
 		_, errs := arb.Settle(devs)
 		for _, err := range errs {
 			log.Warn("an impairment did not apply", "error", err)
+		}
+		// An outlet that is off darkens what it feeds through the network
+		// (#2915), so without NET_ADMIN the fed components keep answering.
+		if !impairs.netAdmin && !warnedPower && slices.Contains(arb.Sources(), sim.PowerSource) {
+			warnedPower = true
+			log.Warn("an outlet is off but what it feeds keeps answering: the simulator lacks NET_ADMIN or --impairments")
 		}
 		impairedCount.Store(int64(len(impairs.status().Impaired)))
 	}
@@ -252,7 +260,9 @@ func Run(ctx context.Context, cfg Config) error {
 		case <-pollT.C:
 			pull()
 		case <-problemT.C:
-			if problems != nil {
+			// The calendar's windows and the outlets' cuts (#2915) both move on
+			// the clock, not on the next pull.
+			if problems != nil || engine.Powered() {
 				settle()
 			}
 		case <-flushT.C:

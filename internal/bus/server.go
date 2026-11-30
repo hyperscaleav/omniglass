@@ -593,6 +593,9 @@ func (s *Server) subscribeSim() error {
 			if h, ok := hooks[d.ComponentID]; ok {
 				sd.Webhook = &collection.SimWebhook{Path: h.Path, Scheme: h.Scheme, Secret: h.Secret, Identities: h.Identities}
 			}
+			for _, f := range d.PoweredBy {
+				sd.PoweredBy = append(sd.PoweredBy, collection.SimPowerFeed{Source: f.Source, Outlet: f.Outlet})
+			}
 			reply.Components = append(reply.Components, sd)
 			ids = append(ids, d.ComponentID)
 		}

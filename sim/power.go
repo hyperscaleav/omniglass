@@ -17,7 +17,7 @@ import (
 // component keep it up while any of them is on.
 //
 // Dark is the network's unplugged, wanted of the impairment arbiter under the
-// source "power" (powerSource) and applied by the impairer like an operator's
+// source "power" (PowerSource) and applied by the impairer like an operator's
 // unplug, so it needs what every unplug needs (NET_ADMIN, --impairments).
 
 // Feed is one outlet that powers a component: the component id of the power
@@ -27,8 +27,8 @@ type Feed struct {
 	Outlet string `json:"outlet"`
 }
 
-// powerSource is the arbiter source the outlets' darkness is wanted under.
-const powerSource = "power"
+// PowerSource is the arbiter source the outlets' darkness is wanted under.
+const PowerSource = "power"
 
 // powerDark says whether a component fed by these outlets is dark at now, and
 // since when: dark while none is on, and for boot after power returns. The
