@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   COMMANDS_IDLE_POLL_MS,
+  askedText,
   COMMANDS_IN_FLIGHT_POLL_MS,
   boundCommandTypes,
   commandSteps,
@@ -189,5 +190,26 @@ describe("readCommandValue", () => {
   });
   it("takes nothing for a fire-and-forget command", () => {
     expect(readCommandValue("ignored", undefined)).toEqual({});
+  });
+});
+
+// The architect's ruling of 2026-11-30 on #2915: a command whose type carries
+// its value in a param reads as what was asked, the value param's given value
+// and the instance by its row noun, so a reboot is not read as "to on".
+describe("askedText", () => {
+  const outlet = { value_param: "state", instance_param: "outlet" };
+  it("reads a reboot as asked: the value given, then the instance by its row noun", () => {
+    expect(askedText({ params: { outlet: 1, state: "reboot" } }, outlet, "outlet")).toBe("reboot, outlet 1");
+  });
+  it("names the instance by the instance param when no row noun is known", () => {
+    expect(askedText({ params: { outlet: 3, state: "off" } }, outlet, "")).toBe("off, outlet 3");
+  });
+  it("reads a value param alone when the type has no instance param", () => {
+    expect(askedText({ params: { level: "high" } }, { value_param: "level" })).toBe("high");
+  });
+  it("is empty for a type with no value param, or a command whose params lack it", () => {
+    expect(askedText({ params: { outlet: 1 } }, {}, "outlet")).toBe("");
+    expect(askedText({ params: { outlet: 1 } }, outlet, "outlet")).toBe("");
+    expect(askedText({ params: { outlet: 1, state: "on" } }, undefined)).toBe("");
   });
 });

@@ -9,6 +9,7 @@ import IssueCommandForm from "./IssueCommandForm";
 import { ChevronDown, ChevronRight, Plus, Zap } from "./icons";
 import {
   PHASE_WORDS,
+  askedText,
   commandSteps,
   commandsPollMs,
   componentCommands,
@@ -24,6 +25,9 @@ import {
 } from "../lib/commands";
 import { createBoundCommands } from "../lib/bound_commands";
 import { commandGap } from "../lib/command_form";
+import { COMMAND_TYPES_KEY, listCommandTypes } from "../lib/command_types";
+import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { rowNoun } from "../lib/instance_groups";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, fmtClock, fmtTime, rel } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
@@ -86,6 +90,24 @@ export default function CommandsPanel(props: {
   });
   const byId = createMemo(() => new Map((q.data ?? []).map((c) => [c.id, c])));
   const flying = createMemo(() => (q.data ?? []).filter(inFlight).length);
+  // What each command asked (askedText, #2915): its type, read from the catalog,
+  // says whether it carries its value in a param, and the component's tables
+  // name the row noun of the instance it names. The tables are read only when
+  // some command's type has an instance param.
+  const types = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
+  const typeOf = createMemo(() => new Map((types.data ?? []).map((t) => [t.name, t])));
+  const instanced = createMemo(() => (q.data ?? []).some((c) => !!typeOf().get(c.command_type)?.instance_param));
+  const tables = useQuery(() => ({
+    queryKey: componentInstancesKey(props.componentId ?? props.component),
+    queryFn: () => componentInstances(props.componentId ?? props.component),
+    enabled: instanced(),
+    retry: false,
+  }));
+  const asked = (c: Command) => {
+    const ct = typeOf().get(c.command_type);
+    const k = (tables.data ?? []).find((x) => x.key === c.target);
+    return askedText(c, ct, k ? rowNoun(k) : "");
+  };
 
   return (
     <section data-testid="commands-panel" class="flex flex-col gap-1.5">
@@ -132,9 +154,9 @@ export default function CommandsPanel(props: {
                 <Show when={byId().get(id)}>
                   {(c) => (
                     <li id={`command-row-${prefix}-${id}`} data-testid={`command-${id}`} class="flex flex-col gap-1.5 px-3 py-2">
-                      <CommandRow c={c()} now={now()} open={isOpen(id)} controls={`command-detail-${prefix}-${id}`} onToggle={() => toggle(id)} />
+                      <CommandRow c={c()} asked={asked(c())} now={now()} open={isOpen(id)} controls={`command-detail-${prefix}-${id}`} onToggle={() => toggle(id)} />
                       <Show when={isOpen(id)}>
-                        <CommandDetail c={c()} id={`command-detail-${prefix}-${id}`} />
+                        <CommandDetail c={c()} asked={asked(c())} id={`command-detail-${prefix}-${id}`} />
                       </Show>
                     </li>
                   )}
@@ -199,15 +221,24 @@ function NoReach(props: { gap?: ReturnType<typeof commandGap>; onAdd?: () => voi
 // CommandRow is a command's one line: when, what to which value, its phase
 // (an InfoTip saying what the phase means for it), and, in flight, its window;
 // once terminal, why.
-function CommandRow(props: { c: Command; now: number; open: boolean; controls: string; onToggle: () => void }): JSX.Element {
+// A command whose type carries its value in a param reads as what was asked
+// (asked: "reboot, outlet 1"); any other as "to" the value it intends.
+function CommandRow(props: { c: Command; asked: string; now: number; open: boolean; controls: string; onToggle: () => void }): JSX.Element {
   const want = () => intendedText(props.c);
   return (
     <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
       <Tooltip as="span" tabIndex={0} class="w-14 shrink-0 text-[11px] tabular-nums text-base-content/45" content={fmtTime(props.c.issued_at)}>{rel(props.c.issued_at, props.now)}</Tooltip>
       <span class="font-data">{props.c.command_type}</span>
-      <Show when={want()}>
-        <span class="text-[11.5px] text-base-content/45">to</span>
-        <span class="font-data">{want()}</span>
+      <Show
+        when={props.asked}
+        fallback={
+          <Show when={want()}>
+            <span class="text-[11.5px] text-base-content/45">to</span>
+            <span class="font-data">{want()}</span>
+          </Show>
+        }
+      >
+        <span class="font-data" data-testid="command-asked-line">{props.asked}</span>
       </Show>
       <InfoTip text={phaseHint(props.c)} label={`${props.c.command_type}: ${PHASE_WORDS[props.c.phase]}`} class={`badge badge-sm ${phaseBadge(props.c.phase)}`}>
         <span data-testid="command-phase">{PHASE_WORDS[props.c.phase]}</span>
@@ -236,7 +267,7 @@ const clockTime = (iso: string) => fmtClock(iso, { seconds: true });
 
 // CommandDetail is a command's whole arc, opened in place under its row: the
 // issue's time, then each later transition as an offset from it.
-function CommandDetail(props: { c: Command; id: string }): JSX.Element {
+function CommandDetail(props: { c: Command; asked: string; id: string }): JSX.Element {
   const steps = () => commandSteps(props.c);
   const observed = () => observedText(props.c);
   return (
@@ -267,6 +298,13 @@ function CommandDetail(props: { c: Command; id: string }): JSX.Element {
         <p class="text-[12px] text-base-content/75" data-testid="command-reason">{props.c.reason}</p>
       </Show>
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-4">
+        <Show when={props.asked}>
+          <KVStacked
+            label="Asked"
+            hint="What the operator asked, as the command's params name it; its settlement reads the value that asks for (a reboot settles on the outlet seen off, then on)."
+            value={<span class="font-data" data-testid="command-asked">{props.asked}</span>}
+          />
+        </Show>
         <KVStacked label="Settles from" hint="How its driver binding says it settles: the component's reply, or the next observation of what it sets." value={props.c.settle_mode === "none" ? "nothing (it sets no value)" : props.c.settle_mode} />
         <KVStacked label="Window" hint="How long it waits for its evidence before it times out." value={`${props.c.settle_window_seconds}s`} mono />
         <Show when={props.c.endpoint}>

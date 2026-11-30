@@ -16,7 +16,10 @@ outcome is recorded with its evidence.
 ## Reading a component's commands
 
 A component's **Activity** tab carries its **Commands** above its events: what the component was told
-and where each command stands, newest first. A command in flight wears its phase, **queued** (waiting
+and where each command stands, newest first. Each row says what was asked: a command that sets one
+value reads "to" it (`set-volume to 0.4`), and one whose type carries its value in a param reads
+that param as given, with the row it names by its table's noun (`set-outlet reboot, outlet 1`), so a
+power cycle reads as one and not as the "on" it settles on; its opened row repeats it as **Asked**. A command in flight wears its phase, **queued** (waiting
 for its outpost to take it), **delivered** (its outpost has it, and the next observation settles it),
 **awaiting reply** or **awaiting observation**, with its settle window counting down beside it; a
 terminal one reads **settled**, **failed** or **timed out**, with why. Hover the phase for what it
