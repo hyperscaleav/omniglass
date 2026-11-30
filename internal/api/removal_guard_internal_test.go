@@ -104,10 +104,10 @@ func removalViolations(ops []removalOp) []string {
 			add(op, "a DELETE must declare its removal soft or hard (rule 4)")
 		}
 		// Rule 1: :purge is the one permanent removal.
-		if op.kind == removalPurge && (op.method != "POST" || verb != "purge") {
+		if op.kind == removalPurge && (op.method != "POST" || lverb != "purge") {
 			add(op, "only the custom method POST .../{x}:purge may declare purge (rule 1)")
 		}
-		if verb == "purge" && op.kind != removalPurge {
+		if lverb == "purge" && op.kind != removalPurge {
 			add(op, ":purge must declare its removal purge (rule 1)")
 		}
 		if permanentSynonyms[lverb] || (lverb != "purge" && strings.HasPrefix(lverb, "purge")) {
@@ -121,7 +121,7 @@ func removalViolations(ops []removalOp) []string {
 			}
 		}
 		// Rule 2: :purge and :undelete need a soft DELETE to stand beside.
-		if verb == "purge" || verb == "undelete" {
+		if lverb == "purge" || lverb == "undelete" {
 			if k, ok := deletes[resourcePath(op.path)]; !ok || k != removalSoft {
 				add(op, ":"+verb+" is allowed only on a resource whose DELETE is declared soft (rule 2)")
 			}
@@ -263,6 +263,14 @@ func TestRemovalRulesRefuseEachBreak(t *testing.T) {
 		{"rule 2: :purge with no DELETE at all", []removalOp{
 			{method: "POST", path: "/widgets/{id}:purge", kind: removalPurge},
 		}, ":purge is allowed only on a resource whose DELETE is declared soft (rule 2)"},
+		{"rule 1: an undeclared :Purge, any case", []removalOp{
+			{method: "DELETE", path: "/widgets/{id}", kind: removalSoft},
+			{method: "POST", path: "/widgets/{id}:Purge"},
+		}, ":purge must declare its removal purge (rule 1)"},
+		{"rule 2: :unDelete beside a hard DELETE, any case", []removalOp{
+			{method: "DELETE", path: "/widgets/{id}", kind: removalHard},
+			{method: "POST", path: "/widgets/{id}:unDelete"},
+		}, ":unDelete is allowed only on a resource whose DELETE is declared soft (rule 2)"},
 		{"rule 2: :undelete beside a hard DELETE", []removalOp{
 			{method: "DELETE", path: "/widgets/{id}", kind: removalHard},
 			{method: "POST", path: "/widgets/{id}:undelete"},
