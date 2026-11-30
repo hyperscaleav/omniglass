@@ -12,6 +12,7 @@ package borealedge
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -120,6 +121,8 @@ func Spec() spec.Spec {
 		Identity: spec.Identity{
 			Manufacturer: "Boreal", Model: "Edge", ComponentType: "display",
 			Summary: "Boreal Edge 4K commercial display",
+			// BootDelay (#2915): a commercial display takes about 20 s from power to its network faces.
+			BootDelay: 20 * time.Second,
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{

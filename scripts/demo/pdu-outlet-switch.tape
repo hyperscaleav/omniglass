@@ -5,8 +5,9 @@
 # command whose state off is disruptive, its outlet parameter the power marker.
 # Switching an outlet off closes the gate of every endpoint of the component that outlet feeds, so the
 # outpost holds its polls instead of reading the cut as failures, while the PDU itself and what its other
-# outlets feed stay open. The outlet reads off over SNMP (outlet-state at instance 2, #2891), and switching it back on with the device's
-# first up verdict reopens the gate (#1653).
+# outlets feed stay open. The simulated outlet really powers the amplifier (#2915), so the amplifier goes dark with
+# the cut. The outlet reads off over SNMP (outlet-state at instance 2, #2891), and switching it back on, the
+# amplifier's first up verdict after its boot reopens the gate (#1653).
 
 Type "# set-outlet holds what the outlet feeds when its state is off, and its outlet parameter is the power marker"
 Enter
@@ -56,12 +57,6 @@ Wait
 Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 2, "state": "off"}' | jq -c '{command_type, params, instance, status}'`
 Enter
 Wait
-Type "# The simulator powers nothing, so unplug the amplifier to stand in for the cut"
-Enter
-Wait
-Type `omniglass component impairment set "$a" --unplugged | jq -c '{unplugged}'`
-Enter
-Wait
 Hide
 Type `demo_until 60 'omniglass component reachability list "$a" | jq -e "[.endpoints[] | .gate_reasons // [] | .[] | .kind] | index(\"disrupted\")"'`
 Enter
@@ -106,13 +101,10 @@ Type `omniglass component reachability list "$a" | jq -c '.endpoints[] | {endpoi
 Enter
 Wait
 
-Type "# Switch outlet 2 back on; the amplifier's first up verdict reopens its gate"
+Type "# Switch outlet 2 back on; the amplifier boots and its first up verdict reopens its gate"
 Enter
 Wait
 Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 2, "state": "on"}' | jq -c '{command_type, params, instance, status}'`
-Enter
-Wait
-Type `omniglass component impairment set "$a" | jq -c '{unplugged}'`
 Enter
 Wait
 Hide

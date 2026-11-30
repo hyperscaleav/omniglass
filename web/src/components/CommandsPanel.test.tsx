@@ -104,6 +104,7 @@ const catalog: CommandTypeRow[] = [
     target_property_type: "outlet-state",
     value_param: "state",
     instance_param: "outlet",
+    value_map: { reboot: { intended: "on", through: "off", settle_after_seconds: 10 } },
     official: true,
     params_schema: { type: "object", required: ["outlet", "state"], properties: { outlet: { type: "integer", minimum: 1 }, state: { type: "string", enum: ["on", "off"] } } },
   },
@@ -134,6 +135,7 @@ function mount(opts: { instances?: ComponentKeyInstances[]; me?: Me; rows?: Comm
   qc.setQueryData([...PROPERTIES_KEY], propertyTypes);
   qc.setQueryData([...METRICS_KEY], metricTypes);
   if (opts.instances) qc.setQueryData([...componentInstancesKey(comp, "outlet-state")], opts.instances);
+  if (opts.instances) qc.setQueryData([...componentInstancesKey(comp)], opts.instances);
   window.history.pushState({}, "", `/web/components/${comp}?tab=activity`);
   return render(() => (
     <QueryClientProvider client={qc}>
@@ -151,6 +153,61 @@ afterEach(() => {
 });
 
 describe("CommandsPanel", () => {
+  // The architect's ruling of 2026-11-30 on #2915: a reboot is read as what was
+  // asked, "set-outlet reboot, outlet 1" by the table's row noun, never by its
+  // intended value ("to on"), its settle reason unchanged; a plain command
+  // still reads "to" its intended value.
+  // The same ruling: a reboot waiting on its observation says, on its phase
+  // pill's tooltip, the cycle it waits to see; a plain command keeps "reads".
+  it("words a value_map command's wait in its own terms on its phase tooltip", async () => {
+    mount({
+      rows: [
+        command({
+          id: 9, command_type: "set-outlet", target_kind: "property", target: "outlet-state", instance: "1",
+          params: { outlet: 1, state: "reboot" }, intended: "on" as unknown as Command["intended"],
+          phase: "awaiting-observation", settle_mode: "observation", delivered_at: at(2),
+        }),
+        command({ id: 8, phase: "awaiting-observation", settle_mode: "observation", delivered_at: at(2) }),
+      ],
+    });
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    within(screen.getByTestId("command-9")).getByRole("button", { name: /set-outlet: awaiting observation/ }).focus();
+    expect(await screen.findByText("Waiting to see outlet 1 off, then on after 10 s before its settle window closes.")).toBeTruthy();
+    within(screen.getByTestId("command-8")).getByRole("button", { name: /set-volume: awaiting observation/ }).focus();
+    expect(await screen.findByText(/Waiting for an observation of volume that reads 42/)).toBeTruthy();
+  });
+
+  it("reads a command whose type carries its value in a param as what was asked", () => {
+    const sockets: ComponentKeyInstances = {
+      key: "outlet-state", lane: "property", data_type: "string", table: true, static: false,
+      tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 604800, read_at: at(5) }],
+      polls: [{ endpoint: "snmp", poll: "outlets", row: "socket" }],
+      instances: [],
+    } as unknown as ComponentKeyInstances;
+    mount({
+      instances: [sockets],
+      rows: [
+        command({
+          id: 7, command_type: "set-outlet", target_kind: "property", target: "outlet-state", instance: "1",
+          params: { outlet: 1, state: "reboot" }, intended: "on" as unknown as Command["intended"],
+          status: "settled", phase: "settled", settle_mode: "observation", settled_by: "observation",
+          reason: "observed on, the intended value", settled_at: at(1),
+        }),
+        command({ id: 6, status: "settled", phase: "settled", settled_by: "reply", reason: "the reply carried 42, the intended value", settled_at: at(10) }),
+      ],
+    });
+    const reboot = screen.getByTestId("command-7");
+    expect(reboot.textContent).toContain("set-outletreboot, socket 1");
+    // Structural, not textContent: Solid joins sibling spans with no space, so
+    // "to on" never appears in text even when both are drawn.
+    expect(within(reboot).queryByText("to", { exact: true })).toBeNull();
+    expect(within(reboot).queryByText("on", { exact: true })).toBeNull();
+    expect(reboot.textContent).toContain("observed on, the intended value");
+    fireEvent.click(within(reboot).getByRole("button", { name: "Details of set-outlet command 7" }));
+    expect(within(reboot).getByTestId("command-asked").textContent).toContain("reboot, socket 1");
+    expect(screen.getByTestId("command-6").textContent).toContain("set-volumeto42");
+  });
+
   it("lists the history newest first, each command where it stands", () => {
     mount();
     const list = screen.getByRole("list", { name: "Commands issued to videobar-1" });

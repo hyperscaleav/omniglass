@@ -459,6 +459,42 @@ A simulated component cannot yet refuse one protocol while the others answer, or
 collector reads plausible but wrong data.
 :::
 
+### An outlet powers what it feeds
+
+A simulated PDU's outlet powers the components plugged into it (#2915). Which outlet feeds which
+component is the platform's own fact, a `power` [dependency](/architecture/commands/#the-hold-set-follows-dependency-edges) on the fed
+component naming the PDU and the outlet: the server's component list hands each simulated component
+the outlets its power dependencies name, so the simulator never holds a second copy of the wiring
+([ADR-2915](/architecture/decisions/#adr-2915-the-simulators-outlet-wiring-is-the-platforms-power-dependency)). In
+the lab a standard's `feeds` declare it once and the seed records the dependencies
+([the manifest format](/developer/lab/#the-manifest-format)); an operator who adds or removes a power
+dependency in the console rewires the simulation on the next pull.
+
+- **Dark from the cut.** While every outlet feeding a component is off, the component is unplugged,
+  dated from the cut. A PDU's `reboot` is a cut: the outlet is off for the PDU's declared reboot delay
+  (5 s on the Ferrite PDU) and comes back on by itself.
+- **Back after its boot.** Once an outlet feeding it is on again, the component stays dark for its
+  product's **boot delay** and then answers. The delay is data of the product, declared on the family
+  (or a model of it) as `spec.Identity.BootDelay`, never code; a family that declares none answers the
+  moment power returns. The families' table below says each one's.
+- **Any outlet keeps it up.** A component fed by several outlets is dark only while all of them are
+  off, and power returns at the start of the supply that reaches now, so an outlet switched on while
+  another still held the component up costs no boot.
+- **The PDU stays up.** Switching or rebooting an outlet never darkens the PDU itself, so a command on
+  it is read back on its own walk and settles.
+
+A power source declares its outlets as a face of its family (`spec.Spec.Outlets`): the Ferrite PDU
+reads each outlet's state and stamps when it last switched on and off. The engine reads that face on
+every settle of the [impairment arbiter](#scripted-problems) and wants each dark component unplugged
+under the source `power`, derived rather than held (`Arbiter.DeriveWants`). Dark is the network's
+unplugged, applied by the impairer like an operator's, so it needs `--impairments` and `NET_ADMIN`;
+without them the simulator logs once that what an outlet feeds keeps answering. While the outlet is
+off, the platform's power command holds what it feeds (a power command holds every endpoint of a
+component on that outlet, [commands](/architecture/commands/#the-hold-set-follows-dependency-edges)), and each endpoint reopens on its own
+first up reading, after the boot. The hold keeps the polls off, not the probe: past the command's quiet a
+component still booting reads down, so one dark for longer than the quiet and the reachability rule's
+sustain raises a short alarm before it answers.
+
 ## Exercising a simulated component
 
 `GET /components/{name}/simulation` lists every protocol surface a simulated component serves, with
@@ -718,7 +754,9 @@ Components that read the calendar:
 - **Rack power** (#2777): the Ferrite PDU's outlet load is a pure function of the calendar, not a
   walk. Its outlets map to the room's gear by a fixed table in the family (outlet 1 the video chain
   of display, bar and codec, outlet 2 the DSP and the control processor, outlet 3 the amplifier,
-  outlet 4 nothing plugged in), so no new function and no look at another component: the gear is awake
+  outlet 4 nothing plugged in; the corporate conference room's `feeds` wire the same gear to the same
+  outlets, [an outlet powers what it feeds](#an-outlet-powers-what-it-feeds)), so no new function and no
+  look at another component: the gear is awake
   by the displays' rule above (the phase's `in_use`, shared with the control processor) and each outlet reads a level for it (the video outlet and the
   amplifier rise again while a meeting has somebody in the room). A switched-off outlet draws
   nothing, the total is the outlets', and the energy counter accrues the total's draw each tick, so a
@@ -808,7 +846,8 @@ registers the problem's wants as the window opens and releases them as it closes
 re-implement a problem, and a component with no calendar is untouched. The executor writes to nothing itself.
 
 **The impairment arbiter** (`sim.Arbiter`, one per simulator engine) decides what a component suffers when several
-sources want something at once: the operator's impairment route, each scripted problem and, next, scenes. A
+sources want something at once: the operator's impairment route, each scripted problem, the outlets that
+power what they feed ([an outlet powers what it feeds](#an-outlet-powers-what-it-feeds)) and, next, scenes. A
 source registers its wants under its own name (unplugged, delay, jitter, loss, a rate limit, and pins of state
 paths) and releases only its own, so clearing a problem never clears an operator's impairment and the reverse
 holds too. The arbiter resolves the same way every time:

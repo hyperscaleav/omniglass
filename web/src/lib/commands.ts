@@ -87,6 +87,58 @@ export function intendedText(c: Pick<Command, "intended">): string {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
+// askedText is what an operator asked of a command whose type carries its
+// value in a param (a value_param, with or without a value_map): that param's
+// value as given, then the instance param's by the row noun of the table it
+// names ("reboot, outlet 1"), so a reboot reads as the power cycle it was and
+// not as its intended value, "on" (the architect's ruling of 2026-11-30 on
+// #2915). noun is the target's row noun, the instance param's name standing in
+// when none is known. Empty for a type with no value param, or a command whose
+// params lack it: such a command reads "to" its intended value.
+export function askedText(
+  c: Pick<Command, "params">,
+  ct: { value_param?: string; instance_param?: string } | undefined,
+  noun?: string,
+): string {
+  if (!ct?.value_param) return "";
+  const p = (c.params ?? {}) as Record<string, unknown>;
+  const given = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+  const value = p[ct.value_param];
+  if (value === undefined || value === null) return "";
+  const at = ct.instance_param ? p[ct.instance_param] : undefined;
+  if (at === undefined || at === null) return given(value);
+  return `${given(value)}, ${noun || ct.instance_param} ${given(at)}`;
+}
+
+// askedWait is what a command whose value param maps to a cycle waits to see,
+// in its own terms (the architect's ruling of 2026-11-30 on #2915): the
+// instance seen through the cycle's value, then at the value it intends after
+// its delay ("outlet 1 off, then on after 10 s"), the delay the value's own,
+// else the type's. It reads the type as it is now: the gate the server stamped
+// on the command at issue is not on the command's read, so an edit to the type
+// while a command is in flight rewords its wait. Empty for any other command
+// (no value_map entry for the value given), whose tooltip keeps its own words.
+export function askedWait(
+  c: Pick<Command, "params">,
+  ct: { value_param?: string; instance_param?: string; value_map?: unknown; settle_after_seconds?: number } | undefined,
+  noun?: string,
+): string {
+  if (!ct?.value_param) return "";
+  const p = (c.params ?? {}) as Record<string, unknown>;
+  const given = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+  const value = p[ct.value_param];
+  if (value === undefined || value === null) return "";
+  const entry = ((ct.value_map ?? {}) as Record<string, { intended?: unknown; through?: unknown; settle_after_seconds?: number }>)[given(value)];
+  if (!entry) return "";
+  const at = ct.instance_param ? p[ct.instance_param] : undefined;
+  const who = at === undefined || at === null ? "" : `${noun || ct.instance_param} ${given(at)} `;
+  const delay = entry.settle_after_seconds ?? ct.settle_after_seconds;
+  const after = delay ? ` after ${delay} s` : "";
+  const intended = given(entry.intended);
+  if (entry.through === undefined || entry.through === null) return `${who}${intended}${after}`;
+  return `${who}${given(entry.through)}, then ${intended}${after}`;
+}
+
 export function observedText(c: Pick<Command, "observed">): string {
   const v = c.observed?.value as unknown;
   if (v === undefined || v === null) return "";
@@ -95,7 +147,9 @@ export function observedText(c: Pick<Command, "observed">): string {
 
 // What the phase means for this command, in words: the teaching line its
 // pill's tooltip carries.
-export function phaseHint(c: Command): string {
+// wait is what a value-param command waits to see (askedWait), which the
+// awaiting-observation line says in place of the value it intends.
+export function phaseHint(c: Command, wait?: string): string {
   const outpost = c.outpost ? `outpost ${c.outpost}` : "its outpost";
   const target = c.target ?? "its target";
   const want = intendedText(c);
@@ -107,6 +161,7 @@ export function phaseHint(c: Command): string {
     case "awaiting-reply":
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} sent it to the component; the component's reply settles it.`;
     case "awaiting-observation":
+      if (wait) return `Waiting to see ${wait} before its settle window closes.`;
       return want
         ? `Waiting for an observation of ${target} that reads ${want} before its settle window closes.`
         : `Waiting for an observation of ${target} before its settle window closes.`;

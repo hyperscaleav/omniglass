@@ -78,7 +78,17 @@ standards:
     # https API and the websocket control socket the touch panel drives,
     # each its own endpoint on the bar. The people counter's raw-TCP control
     # band is the one that answers the head-count (#2757), beside its http API.
-    control: [video-bar, people-counter]
+    # The PDU's switching API joins its SNMP agent (#2915), so a console can
+    # reboot an outlet and watch what it feeds go dark and come back.
+    control: [video-bar, people-counter, power]
+    # The rack's PDU powers the rack (#2915), outlet by outlet as its load
+    # already reads it: the video chain, the processors, the amplifier. Each
+    # line is a power dependency the seed records on the fed components, and
+    # the simulator darkens them while their outlet is off.
+    feeds:
+      - { from: power, outlet: 1, slots: [main-display, video-bar, codec] }
+      - { from: power, outlet: 2, slots: [dsp, control-system] }
+      - { from: power, outlet: 3, slots: [amplifier] }
   - name: ds55
     system_type: sign
     room_name: Signage

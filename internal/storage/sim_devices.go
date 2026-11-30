@@ -27,6 +27,16 @@ type SimDevice struct {
 	// address after it was made: they are served by this simulation, not
 	// simulations of their own (#2461), so the simulator is never handed them.
 	Aliases []SimAlias
+	// PoweredBy are the outlets the component's power dependencies name
+	// (#1648), by the upstream's component id and the outlet, ordered by both:
+	// what the simulator darkens it with while they are off (#2915).
+	PoweredBy []SimPowerFeed
+}
+
+// SimPowerFeed is one outlet that powers a simulated component: the component
+// id of the power source and the outlet as its power dependency names it.
+type SimPowerFeed struct {
+	Source, Outlet string
 }
 
 // SimAlias is a component served by another component's simulation.
@@ -100,7 +110,43 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: outpost sim devices %q: %w", name, err)
 	}
-	return foldAliases(out), nil
+	out = foldAliases(out)
+	if err := p.simPowerFeeds(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// simPowerFeeds fills each device's PoweredBy from its power dependencies
+// (#2915), in one read.
+func (p *PG) simPowerFeeds(ctx context.Context, devs []SimDevice) error {
+	if len(devs) == 0 {
+		return nil
+	}
+	at := make(map[string]int, len(devs))
+	ids := make([]string, len(devs))
+	for i, d := range devs {
+		at[d.ComponentID], ids[i] = i, d.ComponentID
+	}
+	rows, err := p.pool.Query(ctx, `
+		select component_id::text, upstream_id::text, outlet from component_dependency
+		where kind = 'power' and component_id = any($1::uuid[])
+		order by component_id, upstream_id, outlet`, ids)
+	if err != nil {
+		return fmt.Errorf("storage: sim power feeds: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var comp string
+		var f SimPowerFeed
+		if err := rows.Scan(&comp, &f.Source, &f.Outlet); err != nil {
+			return fmt.Errorf("storage: scan sim power feed: %w", err)
+		}
+		if i, ok := at[comp]; ok {
+			devs[i].PoweredBy = append(devs[i].PoweredBy, f)
+		}
+	}
+	return rows.Err()
 }
 
 // foldAliases keeps one device per address: the earliest component (ids are

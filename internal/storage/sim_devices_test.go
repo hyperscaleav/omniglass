@@ -1,7 +1,10 @@
 package storage_test
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -209,5 +212,86 @@ func TestComponentPlaces(t *testing.T) {
 	}
 	if p := rooted[b]; len(p.Path) != 0 {
 		t.Fatalf("rooted read of second amp-1 = %+v, want no place outside the scope", p)
+	}
+}
+
+// TestOutpostSimDevicesCarryTheirPowerFeeds (#2915): the simulator is handed,
+// for each component it serves, the outlets its power dependencies name (the
+// upstream's component id and the outlet), so what the platform holds about
+// power is what the simulator wires. A host or path edge is no power feed.
+func TestOutpostSimDevicesCarryTheirPowerFeeds(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "sim-p"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, c := range []string{"pdu", "display", "codec", "panel"} {
+		created, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all)
+		if err != nil {
+			t.Fatalf("create component %s: %v", c, err)
+		}
+		ids[c] = created.ID
+	}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	prod := storagetest.MintProduct(t, ctx, gw, "")
+	for i, c := range []string{"pdu", "display", "codec", "panel"} {
+		if _, err := conn.Exec(ctx, `update component set product_id = (select id from product where name = $1) where name = $2`, prod.Name, c); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, `insert into endpoint (name, transport, component, outpost_id, params)
+			values ($1, 'tcp', $2, (select user_id from outpost where name = 'sim-p'), jsonb_build_object('target', $3::text))`,
+			c+"-tcp", ids[c], fmt.Sprintf("127.20.1.%d:80", i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	depend := func(comp, up, kind, outlet string) {
+		t.Helper()
+		if _, err := gw.CreateComponentDependency(ctx, "", ids[comp], storage.ComponentDependencySpec{Upstream: ids[up], Kind: kind, Outlet: outlet}, all, all); err != nil {
+			t.Fatalf("depend %s on %s by %s: %v", comp, up, kind, err)
+		}
+	}
+	depend("display", "pdu", "power", "1")
+	depend("codec", "pdu", "power", "1")
+	depend("codec", "display", "power", "3")
+	depend("panel", "codec", "host", "")
+
+	got, err := gw.OutpostSimDevices(ctx, "sim-p", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feeds := map[string][]storage.SimPowerFeed{}
+	for _, d := range got {
+		feeds[d.Name] = d.PoweredBy
+	}
+	want := map[string][]storage.SimPowerFeed{
+		"display": {{Source: ids["pdu"], Outlet: "1"}},
+		"codec":   {{Source: ids["display"], Outlet: "3"}, {Source: ids["pdu"], Outlet: "1"}},
+	}
+	byFeed := func(a, b storage.SimPowerFeed) int {
+		return cmp.Or(cmp.Compare(a.Source, b.Source), cmp.Compare(a.Outlet, b.Outlet))
+	}
+	slices.SortFunc(want["codec"], byFeed)
+	for _, name := range []string{"pdu", "display", "codec", "panel"} {
+		if !slices.Equal(feeds[name], want[name]) {
+			t.Errorf("%s is powered by %+v, want %+v", name, feeds[name], want[name])
+		}
 	}
 }

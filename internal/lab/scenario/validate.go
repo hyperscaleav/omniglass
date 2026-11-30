@@ -214,6 +214,7 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 		}
 		control[c.Name] = true
 	}
+	powered := compileFeeds(s, cat, add)
 	for _, f := range plan.Slots {
 		if f.Missing > 0 {
 			ref := s.Products[f.Slot]
@@ -221,9 +222,58 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 			continue
 		}
 		cs.components = append(cs.components, Count{Name: f.Product, Count: f.Count})
-		cs.slots = append(cs.slots, SlotFill{Slot: f.Slot, Product: f.Product, Count: f.Count, Control: control[f.Slot], Platform: PlatformDeviceType(cat, f.Product)})
+		cs.slots = append(cs.slots, SlotFill{Slot: f.Slot, Product: f.Product, Count: f.Count, Control: control[f.Slot],
+			Platform: PlatformDeviceType(cat, f.Product), PoweredBy: powered[f.Slot]})
 	}
 	return cs, probs
+}
+
+// compileFeeds checks a standard's feeds (#2915) and returns the outlets
+// powering each slot: a feed's source is a slot the standard fills with a
+// power source, its outlet numbered from 1, and each slot it powers one the
+// standard fills, not the source's own, powered by that outlet once.
+func compileFeeds(s Standard, cat Catalog, add func(line int, format string, args ...any)) map[string][]PowerFeed {
+	name := s.Name.Name
+	out := map[string][]PowerFeed{}
+	seen := map[PowerFeed]map[string]bool{}
+	for _, f := range s.Feeds {
+		src := s.Products[f.From.Name].Name
+		switch {
+		case f.From.Name == "":
+			add(f.Line, "standard %q has a feed with no from: name the slot its power source fills", name)
+			continue
+		case src == "":
+			add(f.From.Line, "standard %q feeds from slot %q, which it fills with no product", name, f.From.Name)
+			continue
+		case cat.PowerSource != nil && !cat.PowerSource(src):
+			add(f.From.Line, "standard %q feeds from slot %q, but %s powers nothing: its simulated component has no outlets", name, f.From.Name, src)
+			continue
+		case f.Outlet < 1:
+			add(f.Line, "standard %q feeds from outlet %d of %q: outlets number from 1", name, f.Outlet, f.From.Name)
+			continue
+		case len(f.Slots) == 0:
+			add(f.Line, "standard %q feeds nothing from outlet %d of %q: name the slots it powers", name, f.Outlet, f.From.Name)
+			continue
+		}
+		feed := PowerFeed{Slot: f.From.Name, Outlet: fmt.Sprint(f.Outlet)}
+		if seen[feed] == nil {
+			seen[feed] = map[string]bool{}
+		}
+		for _, slot := range f.Slots {
+			switch {
+			case s.Products[slot.Name].Name == "":
+				add(slot.Line, "standard %q powers slot %q, which it fills with no product", name, slot.Name)
+			case slot.Name == f.From.Name:
+				add(slot.Line, "standard %q powers slot %q from its own outlet", name, slot.Name)
+			case seen[feed][slot.Name]:
+				add(slot.Line, "standard %q powers slot %q from outlet %d of %q twice", name, slot.Name, f.Outlet, f.From.Name)
+			default:
+				seen[feed][slot.Name] = true
+				out[slot.Name] = append(out[slot.Name], feed)
+			}
+		}
+	}
+	return out
 }
 
 // checkSiteBounds checks the archetypes against the site bounds: exactly one

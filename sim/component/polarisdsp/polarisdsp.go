@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -167,6 +168,8 @@ func Spec() spec.Spec {
 		Name: Name,
 		Identity: spec.Identity{
 			Manufacturer: "Polaris", Model: r.Model, ComponentType: "audio-dsp", Summary: r.Summary(),
+			// BootDelay (#2915): a DSP loads its design before it answers, about 15 s.
+			BootDelay: 15 * time.Second,
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{Product: r.Product, Model: r.Model, Summary: r.Summary(), State: map[string]any{

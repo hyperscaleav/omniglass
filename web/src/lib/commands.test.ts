@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   COMMANDS_IDLE_POLL_MS,
+  askedText,
+  askedWait,
   COMMANDS_IN_FLIGHT_POLL_MS,
   boundCommandTypes,
   commandSteps,
@@ -189,5 +191,56 @@ describe("readCommandValue", () => {
   });
   it("takes nothing for a fire-and-forget command", () => {
     expect(readCommandValue("ignored", undefined)).toEqual({});
+  });
+});
+
+// The architect's ruling of 2026-11-30 on #2915: a command whose type carries
+// its value in a param reads as what was asked, the value param's given value
+// and the instance by its row noun, so a reboot is not read as "to on".
+describe("askedText", () => {
+  const outlet = { value_param: "state", instance_param: "outlet" };
+  it("reads a reboot as asked: the value given, then the instance by its row noun", () => {
+    expect(askedText({ params: { outlet: 1, state: "reboot" } }, outlet, "outlet")).toBe("reboot, outlet 1");
+  });
+  it("names the instance by the instance param when no row noun is known", () => {
+    expect(askedText({ params: { outlet: 3, state: "off" } }, outlet, "")).toBe("off, outlet 3");
+  });
+  it("reads a value param alone when the type has no instance param", () => {
+    expect(askedText({ params: { level: "high" } }, { value_param: "level" })).toBe("high");
+  });
+  it("is empty for a type with no value param, or a command whose params lack it", () => {
+    expect(askedText({ params: { outlet: 1 } }, {}, "outlet")).toBe("");
+    expect(askedText({ params: { outlet: 1 } }, outlet, "outlet")).toBe("");
+    expect(askedText({ params: { outlet: 1, state: "on" } }, undefined)).toBe("");
+  });
+});
+
+// The architect's ruling of 2026-11-30 on #2915: the phase tooltip of a
+// command whose value param maps to a cycle says that cycle in its own terms,
+// not the value it intends; a plain command keeps its words.
+describe("askedWait", () => {
+  const setOutlet = {
+    value_param: "state",
+    instance_param: "outlet",
+    value_map: { reboot: { intended: "on", through: "off", settle_after_seconds: 10 } },
+  };
+  it("words a mapped value's cycle: the instance seen through, then the intended after its delay", () => {
+    expect(askedWait({ params: { outlet: 1, state: "reboot" } }, setOutlet, "outlet")).toBe("outlet 1 off, then on after 10 s");
+  });
+  it("is empty for a value the map does not name, so its tooltip keeps its own words", () => {
+    expect(askedWait({ params: { outlet: 2, state: "off" } }, setOutlet, "outlet")).toBe("");
+  });
+  it("is empty for a type with no value param, or a value param with no map", () => {
+    expect(askedWait({ params: { level: 1 } }, {}, "")).toBe("");
+    expect(askedWait({ params: { level: 0.4 } }, { value_param: "level" }, "")).toBe("");
+  });
+  it("takes the type's own delay when the mapped value names none, as the server does", () => {
+    const own = { ...setOutlet, settle_after_seconds: 20, value_map: { reboot: { intended: "on", through: "off" } } };
+    expect(askedWait({ params: { outlet: 1, state: "reboot" } }, own, "outlet")).toBe("outlet 1 off, then on after 20 s");
+  });
+  it("feeds the awaiting-observation tooltip, a plain command keeping its words", () => {
+    const c = command({ phase: "awaiting-observation" });
+    expect(phaseHint(c, "outlet 1 off, then on after 10 s")).toBe("Waiting to see outlet 1 off, then on after 10 s before its settle window closes.");
+    expect(phaseHint(c)).toMatch(/reads 42/);
   });
 });

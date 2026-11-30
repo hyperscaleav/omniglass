@@ -1,10 +1,12 @@
 package simoutpost
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/sim"
 )
 
 func TestParseCapEff(t *testing.T) {
@@ -81,5 +83,27 @@ func TestPlanServesKnownProductsOnLoopback(t *testing.T) {
 		if !strings.Contains(reasons[name], want) {
 			t.Errorf("%s skipped for %q, want %q", name, reasons[name], want)
 		}
+	}
+}
+
+// TestPlanWiresEachComponentToTheOutletsThatPowerIt (#2915): the outlets the
+// server's list names for a component (its power dependencies) reach its
+// snapshot, so the engine darkens it with them.
+func TestPlanWiresEachComponentToTheOutletsThatPowerIt(t *testing.T) {
+	profileFor := func(p string) (string, bool) { return p, true }
+	snaps, _ := plan([]collection.SimComponent{
+		{ComponentID: "pdu", Name: "pdu", Product: "ferrite-pdu-4c", Address: "127.30.0.1"},
+		{ComponentID: "display", Name: "display", Product: "boreal-edge-65", Address: "127.30.0.2",
+			PoweredBy: []collection.SimPowerFeed{{Source: "pdu", Outlet: "1"}, {Source: "pdu", Outlet: "2"}}},
+	}, profileFor, nil)
+	if len(snaps) != 2 {
+		t.Fatalf("snapshots = %+v, want both", snaps)
+	}
+	if len(snaps[0].PoweredBy) != 0 {
+		t.Errorf("the PDU is powered by %+v, want nothing", snaps[0].PoweredBy)
+	}
+	want := []sim.Feed{{Source: "pdu", Outlet: "1"}, {Source: "pdu", Outlet: "2"}}
+	if !slices.Equal(snaps[1].PoweredBy, want) {
+		t.Errorf("the display is powered by %+v, want %+v", snaps[1].PoweredBy, want)
 	}
 }

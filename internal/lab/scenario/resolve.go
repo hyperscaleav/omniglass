@@ -120,6 +120,16 @@ type SlotFill struct {
 	// Platform is the kind a meeting platform lists the component as
 	// (PlatformDeviceType), "" when it lists none (#2790).
 	Platform string
+	// PoweredBy are the outlets that power each component of the slot
+	// (Standard.Feeds, #2915), in the order the standard declares them.
+	PoweredBy []PowerFeed
+}
+
+// PowerFeed is one outlet powering a slot's components: the slot whose first
+// component is the power source, and the outlet as it numbers them.
+type PowerFeed struct {
+	Slot   string
+	Outlet string
 }
 
 // SystemPlan is one planned system: its name, its generated label, its

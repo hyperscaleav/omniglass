@@ -88,6 +88,17 @@ type SimComponent struct {
 	// Handed out only by a lab-marked database, only for a component in the
 	// simulated block, and only on this list; never an outpost's worklist.
 	Webhook *SimWebhook `json:"webhook,omitempty"`
+	// PoweredBy are the outlets the component's power dependencies name
+	// (#2915): the simulator darkens it while every one is off and for its
+	// boot delay after one comes back on.
+	PoweredBy []SimPowerFeed `json:"powered_by,omitempty"`
+}
+
+// SimPowerFeed is one outlet that powers a simulated component: the component
+// id of the power source and the outlet as the source numbers it.
+type SimPowerFeed struct {
+	Source string `json:"source"`
+	Outlet string `json:"outlet"`
 }
 
 // SimWebhook is a simulated device's webhook subscription: the path on the

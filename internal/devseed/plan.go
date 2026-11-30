@@ -130,6 +130,16 @@ type planRows struct {
 	Senders    []senderRow
 	// Services are the polled services (#2765): components with no slot and no webhook.
 	Services []serviceRow
+	// Dependencies are the power dependencies the plan's feeds declare
+	// (#2915), each end an index into Components.
+	Dependencies []dependencyRow
+}
+
+// dependencyRow is one power dependency of a plan: the component at Comp is
+// fed by Outlet of the one at Upstream, both indexes into planRows.Components.
+type dependencyRow struct {
+	Comp, Upstream int
+	Outlet         string
 }
 
 // pusherComponents is how many components are a sender or a service rather
@@ -165,6 +175,7 @@ func rowsOf(p *scenario.Plan) planRows {
 			}
 		}
 		for _, s := range site.Systems {
+			first := map[string]int{} // the index of each slot's first component
 			add(locationRow{Key: s.Room, Name: s.Room, Type: "room", Parent: s.Floor})
 			r.Systems = append(r.Systems, systemRow{
 				Key: s.Name, Name: s.Name, Label: s.Label, Standard: s.Standard, SystemType: s.SystemType, Room: s.Room,
@@ -179,6 +190,22 @@ func rowsOf(p *scenario.Plan) planRows {
 						Key: fmt.Sprintf("%s/%s/%d", s.Name, fill.Slot, n), Name: scenario.ComponentName(s.Name, fill.Slot, n), Product: fill.Product,
 						Site: site.Name, Room: s.Room, System: s.Name, Slot: fill.Slot, Control: fill.Control, Platform: fill.Platform,
 					})
+					if n == 1 {
+						first[fill.Slot] = len(r.Components) - 1
+					}
+				}
+			}
+			// A feed powers every component of its slots from the first
+			// component of its source's slot (scenario.Feed).
+			for _, fill := range s.Slots {
+				for _, feed := range fill.PoweredBy {
+					up, ok := first[feed.Slot]
+					if !ok {
+						continue
+					}
+					for n := 0; n < fill.Count; n++ {
+						r.Dependencies = append(r.Dependencies, dependencyRow{Comp: first[fill.Slot] + n, Upstream: up, Outlet: feed.Outlet})
+					}
 				}
 			}
 		}
@@ -334,6 +361,13 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		}
 	}
 	run.done("slots")
+	for _, d := range rows.Dependencies {
+		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: "power", Outlet: d.Outlet}
+		if _, err := gw.CreateComponentDependency(ctx, actorID, compIDs[d.Comp], spec, all, all); err != nil {
+			return nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
+		}
+	}
+	run.done("dependencies")
 	if err := seedRoomRules(ctx, gw, actorID); err != nil {
 		return nil, nil, err
 	}

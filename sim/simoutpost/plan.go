@@ -58,6 +58,9 @@ func plan(components []collection.SimComponent, profileFor func(string) (string,
 			ComponentID: d.ComponentID, Hostname: d.Name, LoopbackIP: ip.String(),
 			ProfileName: profileName, Product: d.Product, Version: 1,
 		}
+		for _, f := range d.PoweredBy {
+			snap.PoweredBy = append(snap.PoweredBy, sim.Feed{Source: f.Source, Outlet: f.Outlet})
+		}
 		if at, ok := w.PlaceComponent(d.Name); ok {
 			snap.SiteCode, snap.Building, snap.Room = at.Site, at.Building, at.Room
 		}

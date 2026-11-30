@@ -14,7 +14,8 @@ import (
 
 // The impairment arbiter (#2799) decides what a simulated component suffers when
 // several sources want something of it at once: the operator's impairment route,
-// the scripted problems of the lab calendar (#2769) and, next, scenes (#2314).
+// the scripted problems of the lab calendar (#2769), the outlets that power
+// what they feed (#2915, derived on every settle) and, next, scenes (#2314).
 // Each source registers its wants under its own name and releases only its own;
 // the arbiter resolves them the same way every time and is the only writer to
 // the two seams that make a component suffer: the behavior-override set
@@ -87,12 +88,19 @@ type Arbiter struct {
 	devs     map[string]*devState
 	hostID   map[string]string // hostname -> component id, as of the last settle
 	derived  []derivation
+	wanted   []wantDerivation
 	sink     NetSink
 }
 
 type derivation struct {
 	name string
 	fn   func(world.Listing, time.Time) (int64, bool)
+}
+
+// wantDerivation is a source whose wants are derived afresh on every settle.
+type wantDerivation struct {
+	name string
+	fn   func(now time.Time) map[string]Want
 }
 
 // NewArbiter is an arbiter that stamps unplugged-since with the clock; nil is
@@ -132,6 +140,24 @@ func (a *Arbiter) Derive(name string, fn func(l world.Listing, now time.Time) (s
 		}
 	}
 	a.derived = append(a.derived, derivation{name, fn})
+}
+
+// DeriveWants registers a source whose wants are derived rather than held: on
+// every Settle, fn is asked what it wants now (by component id) and the
+// answer replaces the source's wants, as Set would, before the arbiter
+// resolves. The outlets powering what they feed are derived this way (#2915).
+// fn reads the engine, so it is asked outside the arbiter's lock. Registering
+// a name again replaces it.
+func (a *Arbiter) DeriveWants(name string, fn func(now time.Time) map[string]Want) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.wanted {
+		if a.wanted[i].name == name {
+			a.wanted[i].fn = fn
+			return
+		}
+	}
+	a.wanted = append(a.wanted, wantDerivation{name, fn})
 }
 
 // Set replaces everything source wants, by component id: components left out, and a
@@ -285,6 +311,12 @@ func (a *Arbiter) winnersLocked(id string) map[string]pinHeld {
 func (a *Arbiter) Settle(components []*Component) (map[string]impair.Impairment, []error) {
 	a.settleMu.Lock()
 	defer a.settleMu.Unlock()
+	a.mu.Lock()
+	wanted, now := append([]wantDerivation(nil), a.wanted...), a.clock()
+	a.mu.Unlock()
+	for _, w := range wanted {
+		a.Set(w.name, w.fn(now))
+	}
 	errs := a.settlePins(components)
 	a.mu.Lock()
 	net, sink := a.resolvedLocked(), a.sink

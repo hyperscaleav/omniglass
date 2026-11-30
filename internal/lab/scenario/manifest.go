@@ -127,7 +127,34 @@ type Standard struct {
 	// what it is ("Huddle", "Auditorium"): numbered within its site, a lone one
 	// unnumbered. Empty leaves its rooms to the site's naming theme (#2757).
 	RoomName string `yaml:"room_name"`
-	Line     int    `yaml:"-"`
+	// Feeds are what the room's power source powers (#2915): each outlet of
+	// the slot it names and the slots plugged into it. It is the one
+	// declaration of the room's wiring: the seed records each as the fed
+	// components' power dependency, and the simulator is handed those, so
+	// the platform and the simulator read one fact.
+	Feeds []Feed `yaml:"feeds"`
+	Line  int    `yaml:"-"`
+}
+
+// Feed is one outlet of a standard's power source and what is plugged into
+// it: From names the slot the power source fills (its first component when
+// the slot holds several), Outlet the outlet as the source numbers it from 1,
+// and Slots the slots whose every component the outlet powers.
+type Feed struct {
+	From   Ref   `yaml:"from"`
+	Outlet int   `yaml:"outlet"`
+	Slots  []Ref `yaml:"slots"`
+	Line   int   `yaml:"-"`
+}
+
+// UnmarshalYAML decodes a feed and keeps its line.
+func (f *Feed) UnmarshalYAML(n *yaml.Node) error {
+	type plain Feed
+	if err := decodeKnown(n, (*plain)(f), "from", "outlet", "slots"); err != nil {
+		return err
+	}
+	f.Line = n.Line
+	return nil
 }
 
 // Archetype is one kind of site, each site a campus with its own outpost (one
@@ -203,7 +230,7 @@ func (rs *Ratios) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML decodes a standard and keeps its line.
 func (s *Standard) UnmarshalYAML(n *yaml.Node) error {
 	type plain Standard
-	if err := decodeKnown(n, (*plain)(s), "name", "system_type", "products", "control", "room_name"); err != nil {
+	if err := decodeKnown(n, (*plain)(s), "name", "system_type", "products", "control", "room_name", "feeds"); err != nil {
 		return err
 	}
 	s.Line = n.Line

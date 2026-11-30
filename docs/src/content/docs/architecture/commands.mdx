@@ -90,7 +90,9 @@ before it sends. The server computes the set with one pure function over the
   dependent is held by the `upstream` gate reason, not by the disruption.
 
 After quiet, each endpoint reopens on its own first up reading that began after quiet. The walk keeps
-a visited set, so a cycle cannot loop it.
+a visited set, so a cycle cannot loop it. In the lab a simulated outlet really darkens what it feeds
+until its boot is done ([simulation](/architecture/simulation/#an-outlet-powers-what-it-feeds)), so a
+fed component's hold outlasts the outlet's cycle by its boot.
 
 :::design[Holding an endpoint on another outpost, tracked in #1655]
 Only endpoints served by the delivering outpost are sent today. A hold set that reaches an endpoint

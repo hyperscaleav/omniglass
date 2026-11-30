@@ -48,6 +48,13 @@ type Engine struct {
 	arb *Arbiter
 	// rooms is the memo of room readings every component reads through (#2797).
 	rooms roomMemo
+	// power is the outlets feeding each component, by component id, as the
+	// last Sync was handed them (#2915).
+	power atomic.Pointer[map[string][]Feed]
+	// supply is each fed component's power as the last settle read it,
+	// guarded by supplyMu (#2915).
+	supplyMu sync.Mutex
+	supply   map[string]supply
 }
 
 // NewEngineOver creates a simulator engine over a catalog of Go families
@@ -60,6 +67,9 @@ func NewEngineOver(cat *spec.Catalog) *Engine {
 	}
 	e.arb = NewArbiter(e.Now) // stamps an unplugged-since on the simulated world's clock
 	e.arb.Derive("scripted-problem", e.scriptedOffline)
+	// What an outlet feeds is dark while it is off (#2915), wanted afresh on
+	// every settle from the outlets as they read then.
+	e.arb.DeriveWants(PowerSource, e.powerWants)
 	return e
 }
 
@@ -194,6 +204,12 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 	// reads use.
 	dev.now = e.Now
 	dev.Product = snap.Product
+	dev.bootDelay = def.Identity().BootDelay
+	if snap.Product != "" {
+		if r, ok := e.cat.ForProduct(snap.Product); ok {
+			dev.bootDelay = r.Identity.BootDelay
+		}
+	}
 	dev.room = calendar.Room{Site: snap.SiteCode, Building: snap.Building, Room: snap.Room}
 	// Install the profile's defaults snapshot so templates and
 	// mutations on this component can read `{{ .Defaults.<path> }}` to
@@ -209,6 +225,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 		if err := dev.addHandlers(g.Handlers(), model); err != nil {
 			return nil, fmt.Errorf("registering handlers on %q: %w", snap.Hostname, err)
 		}
+		dev.outlets = g.Handlers().Outlets
 	}
 
 	// A family's shared protocol surfaces (sim/surface) are built for this
@@ -354,6 +371,7 @@ func (e *Engine) startComponent(dev *Component) error {
 func (e *Engine) Sync(snapshots []ComponentSnapshot) error {
 	e.syncMu.Lock()
 	defer e.syncMu.Unlock()
+	e.setWiring(snapshots)
 
 	e.mu.Lock()
 	current := make(map[string]*Component, len(e.components))

@@ -16,11 +16,16 @@ outcome is recorded with its evidence.
 ## Reading a component's commands
 
 A component's **Activity** tab carries its **Commands** above its events: what the component was told
-and where each command stands, newest first. A command in flight wears its phase, **queued** (waiting
+and where each command stands, newest first. Each row says what was asked: a command that sets one
+value reads "to" it (`set-volume to 0.4`), and one whose type carries its value in a param reads
+that param as given, with the row it names by its table's noun (`set-outlet reboot, outlet 1`), so a
+power cycle reads as one and not as the "on" it settles on; its opened row repeats it as **Asked**. A command in flight wears its phase, **queued** (waiting
 for its outpost to take it), **delivered** (its outpost has it, and the next observation settles it),
 **awaiting reply** or **awaiting observation**, with its settle window counting down beside it; a
 terminal one reads **settled**, **failed** or **timed out**, with why. Hover the phase for what it
-means for that command. A fire-and-forget command such as a reboot has nothing to observe, so its
+means for that command: one awaiting its observation says the value it waits to read, and one whose
+value runs a cycle says the cycle (an outlet's reboot waits "to see outlet 1 off, then on after 10 s").
+A fire-and-forget command such as the `reboot` command has nothing to observe, so its
 outpost's report decides it: **settled** once the outpost carried it out, **failed** when it could not,
 and **timed out** when no report arrives within ten minutes of its issue. The list refreshes every second while anything is in flight.
 
@@ -49,7 +54,7 @@ form is generated from the command's own schema, so it never asks you to know a 
 - a command that takes **params** (an outlet number on a PDU) shows each as its own field, with its
   range.
 
-A fire-and-forget command such as a reboot takes no value. Then **Issue**. A **toast** follows the
+A fire-and-forget command such as the `reboot` command takes no value. Then **Issue**. A **toast** follows the
 new command live, from queued to its outcome, and its **Open** brings you to its row here, opened.
 
 ### When none can reach the component

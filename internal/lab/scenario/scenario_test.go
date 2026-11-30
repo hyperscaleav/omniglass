@@ -1054,7 +1054,8 @@ standards:
 // main-display fill is marked for its control face (the boardroom display
 // takes commands), every divisible-conference system's video-bar fill for
 // its control socket (the bar talks over two protocols), every people-counter
-// fill for its raw-TCP head-count band (#2757), and no other fill
+// fill for its raw-TCP head-count band (#2757), every conference PDU for its
+// switching face (#2915, so a console reboots an outlet), and no other fill
 // of any system is.
 func TestCorporateControlsOnlyTheBoardroomDisplaysAndConferenceBars(t *testing.T) {
 	m, cat := corporate(t)
@@ -1068,8 +1069,9 @@ func TestCorporateControlsOnlyTheBoardroomDisplaysAndConferenceBars(t *testing.T
 			display := s.Standard == "mr86" && f.Slot == "main-display"
 			bar := s.Standard == "divisible-conference" && f.Slot == "video-bar"
 			counter := s.Standard == "divisible-conference" && f.Slot == "people-counter"
-			if f.Control != (display || bar || counter) {
-				t.Fatalf("system %s (%s) slot %s: control = %v, want %v", s.Name, s.Standard, f.Slot, f.Control, display || bar || counter)
+			pdu := s.Standard == "divisible-conference" && f.Slot == "power"
+			if f.Control != (display || bar || counter || pdu) {
+				t.Fatalf("system %s (%s) slot %s: control = %v, want %v", s.Name, s.Standard, f.Slot, f.Control, display || bar || counter || pdu)
 			}
 			if display {
 				boardrooms++

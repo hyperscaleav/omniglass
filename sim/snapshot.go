@@ -20,6 +20,10 @@ type ComponentSnapshot struct {
 	SiteCode string `json:"site_code,omitempty"`
 	Room     string `json:"room,omitempty"`
 	Building string `json:"building,omitempty"`
+	// PoweredBy are the outlets that feed the component (#2915): it is dark
+	// while every one is off and for its boot delay after one comes back on.
+	// Empty for a component nothing powers in the simulation.
+	PoweredBy []Feed `json:"powered_by,omitempty"`
 }
 
 // mergeInto deep-merges src over dst in place: nested maps merge key by key,
