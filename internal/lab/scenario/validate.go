@@ -246,7 +246,7 @@ func compileFeeds(s Standard, cat Catalog, add func(line int, format string, arg
 			add(f.From.Line, "standard %q feeds from slot %q, which it fills with no product", name, f.From.Name)
 			continue
 		case cat.PowerSource != nil && !cat.PowerSource(src):
-			add(f.From.Line, "standard %q feeds from slot %q, but %s powers nothing: the simulator's device has no outlets", name, f.From.Name, src)
+			add(f.From.Line, "standard %q feeds from slot %q, but %s powers nothing: its simulated component has no outlets", name, f.From.Name, src)
 			continue
 		case f.Outlet < 1:
 			add(f.Line, "standard %q feeds from outlet %d of %q: outlets number from 1", name, f.Outlet, f.From.Name)

@@ -127,6 +127,11 @@ Write each test before the code it needs; watch it fail for the right reason.
   counter such as a port-error tally) has its own unit test only, and needs neither.
 - **Uptime** is `Spec.Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}}`; a reboot writes
   the anchor (`d.Now().Unix()`). No goroutine, no timer.
+- **Power** (#2915): a product a PDU can feed declares how long it stays dark once power returns,
+  `spec.Identity.BootDelay` (a `spec.Model`'s own overrides it); none answers at once. A family that
+  powers others declares `Spec.Outlets`, its outlets by id with when each last switched on and off,
+  stamped by the switch itself (`sim/component/ferritepdu`). Which outlet feeds what is the platform's
+  power dependency, never the family's.
 
 ## 5. Ship it
 

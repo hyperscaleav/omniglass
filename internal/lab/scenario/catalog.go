@@ -40,7 +40,7 @@ type Catalog struct {
 	// Firmware returns the firmware version the simulator's device of that
 	// product reports, "" when it reports none (#2790).
 	Firmware func(product string) string
-	// PowerSource says whether the simulator's device of that product powers
+	// PowerSource says whether the simulated component of that product powers
 	// others from outlets (#2915), so a standard may name it a feed's source.
 	// Nil checks nothing.
 	PowerSource func(product string) bool

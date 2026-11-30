@@ -1389,7 +1389,20 @@ identity, named for the system. A standard's `control` names the slots whose dev
 commands: each is wired with its product's control face beside the driver that reads it (the Boreal
 displays' web admin beside their SNMP agent, behind the simulated login), so a demo can fix a fault
 from the console. Name few: each is one more endpoint polling every such device across every site.
-A slot under `control` must be one the standard fills. The `calendar` block is optional: each of its
+A slot under `control` must be one the standard fills. A standard's `feeds` (#2915) say what its
+power source powers, one line an outlet: `{ from: power, outlet: 1, slots: [main-display, codec] }`
+names the slot the PDU fills (its first component when the slot holds several), the outlet as the PDU
+numbers it from 1, and the slots whose every component that outlet powers. It is the room's one
+wiring declaration: the seed records each line as a `power`
+[dependency](/architecture/commands/#the-hold-set-follows-dependency-edges) of the fed components, and each site's simulator is handed
+those dependencies, so the outlet a console command switches is the outlet the simulator darkens. A
+feed's source must be a product whose simulated component has outlets, and each slot it powers one the
+standard fills, not the source's own, once per outlet. The corporate conference room's PDU powers
+its rack as its outlets' load reads it: outlet 1 the display, the bar and the codec, outlet 2 the
+DSP and the control processor, outlet 3 the amplifier. Rebooting outlet 1 from the PDU's
+**Send command** (`set-outlet`, state `reboot`) darkens the display, the bar and the codec for the
+PDU's 5 s cycle and each one's boot delay after, and the command holds their alarms while they are
+dark. The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
 refusal names the field, as `calendar.meetings.mr65.booking_rate`. What the knobs produce is the
