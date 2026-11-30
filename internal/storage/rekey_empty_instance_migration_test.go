@@ -67,7 +67,11 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 		t.Fatalf("roll back below the rewrite: %v", err)
 	}
 	conn := connectDSN(t, dsn)
-	at := func(h int) time.Time { return time.Date(2026, 11, 28, h, 0, 0, 0, time.UTC) }
+	// Hours of today (UTC): the metric table is partitioned by time and a
+	// fresh database holds partitions around now, so a pinned date stops
+	// having one once the calendar passes it.
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	at := func(h int) time.Time { return today.Add(time.Duration(h) * time.Hour) }
 	prop := func(key, instance, source, value string, ts time.Time) {
 		t.Helper()
 		mustExec(t, conn, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
