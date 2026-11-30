@@ -214,3 +214,61 @@ func TestARebootDarkensTheFedForTheCyclePlusTheBoot(t *testing.T) {
 		t.Error("sensor-a still dark past the cycle and its boot")
 	}
 }
+
+// #2915 review: a component fed by two outlets never loses power while one of
+// them holds it, even once the outlet that held it all along is cycled after
+// the other came back on. The outlets keep only their last switch stamps, so
+// the stamps alone would date the supply from the other outlet's return and
+// darken the component for a boot it never had; the settle before remembers.
+func TestCyclingTheOutletThatHeldItAllAlongCostsNoBoot(t *testing.T) {
+	r := newPowerRig(t)
+	r.at(t, 0)
+	r.switchOutlet(t, 2, "off")
+	r.at(t, 0)
+	r.switchOutlet(t, 2, "on") // outlet 2 back on while outlet 1 held sensor-b up
+	r.at(t, 0)
+	r.switchOutlet(t, 1, "reboot")
+	r.at(t, 0)
+	if r.unplugged("sensor-b") {
+		t.Fatal("sensor-b went dark with outlet 2 on")
+	}
+	r.at(t, 6*time.Second)
+	if !r.pdu.TickBehavior("outlet_reboot") {
+		t.Fatal("the PDU has no outlet_reboot behavior")
+	}
+	r.at(t, 6*time.Second)
+	if r.unplugged("sensor-b") {
+		t.Error("sensor-b went dark once outlet 1 came back, though outlet 2 held it up throughout")
+	}
+}
+
+// #2915 review: the supply the settle before read is kept only across a span
+// with no gap; outlets that all went off and came back between two reads
+// start a new run of supply and its boot.
+func TestNextSupplyKeepsARunOnlyWithoutAGap(t *testing.T) {
+	at := func(s int) time.Time { return time.Unix(1_800_000_000+int64(s), 0) }
+	allAlong := &supply{On: true, At: at(8)}
+	cases := []struct {
+		name    string
+		prev    *supply
+		outlets []spec.Outlet
+		now     time.Time
+		back    time.Time
+	}{
+		{"one on through the span keeps it", allAlong,
+			[]spec.Outlet{{ID: "1", On: true, OnAt: at(10), OffAt: at(5)}, {ID: "2", On: true, OnAt: at(0)}}, at(12), time.Time{}},
+		{"back on before the other went off keeps it", &supply{On: true, Back: at(-5), At: at(8)},
+			[]spec.Outlet{{ID: "1", On: true, OnAt: at(10), OffAt: at(9)}, {ID: "2", OnAt: at(1), OffAt: at(12)}}, at(13), at(-5)},
+		{"all off between the reads starts a new run", allAlong,
+			[]spec.Outlet{{ID: "1", On: true, OnAt: at(11), OffAt: at(9)}}, at(13), at(11)},
+		{"no read before reads the stamps", nil,
+			[]spec.Outlet{{ID: "1", On: true, OnAt: at(10), OffAt: at(5)}, {ID: "2", On: true, OnAt: at(0)}}, at(12), at(0)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := nextSupply(c.prev, c.outlets, c.now); !got.On || !got.Back.Equal(c.back) {
+				t.Errorf("nextSupply = %+v, want on since %v", got, c.back)
+			}
+		})
+	}
+}

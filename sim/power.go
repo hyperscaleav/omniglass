@@ -30,75 +30,127 @@ type Feed struct {
 // PowerSource is the arbiter source the outlets' darkness is wanted under.
 const PowerSource = "power"
 
-// powerDark says whether a component fed by these outlets is dark at now, and
-// since when: dark while none is on, and for boot after power returns. The
-// outlets are the ones found feeding it; none found is no say, so the
-// component is up. Power returns at the start of the run of supply that
-// reaches now: the earliest switch-on among the outlets on, carried back
-// through any outlet whose last on spell overlaps it, so an outlet switched on
-// while another still held the component up costs no boot. The darkness dates
-// from the last cut at or before that return (the return itself when no cut
-// is known). Pure.
-func powerDark(outlets []spec.Outlet, boot time.Duration, now time.Time) (since time.Time, dark bool) {
-	if len(outlets) == 0 {
-		return time.Time{}, false
-	}
-	var back time.Time // when the current run of supply began; zero is all along
-	anyOn := false
+// supply is a fed component's power as last read: whether an outlet feeding
+// it is on, when the run of supply that reaches then began (Back, zero for all
+// along) and the cut before it (Cut, zero for none known), at At.
+type supply struct {
+	On        bool
+	Back, Cut time.Time
+	At        time.Time
+}
+
+// supplyFrom reads a component's supply from the outlets feeding it alone, by
+// their last switch stamps: the earliest switch-on among the outlets on,
+// carried back through any outlet whose last spell on overlaps it, so an outlet
+// switched on while another still held the component up costs no boot. The
+// cut is the last switch-off at or before that return. Pure.
+func supplyFrom(outlets []spec.Outlet, at time.Time) supply {
+	out := supply{At: at}
 	for _, o := range outlets {
 		if !o.On {
 			continue
 		}
 		if o.OnAt.IsZero() {
-			return time.Time{}, false // on all along
+			return supply{On: true, At: at} // on all along
 		}
-		if !anyOn || o.OnAt.Before(back) {
-			back = o.OnAt
+		if !out.On || o.OnAt.Before(out.Back) {
+			out.Back = o.OnAt
 		}
-		anyOn = true
+		out.On = true
 	}
-	if !anyOn {
+	if !out.On {
 		for _, o := range outlets {
-			if o.OffAt.After(since) {
-				since = o.OffAt
+			if o.OffAt.After(out.Cut) {
+				out.Cut = o.OffAt
 			}
 		}
-		return since, true
+		return out
 	}
 	// Carry the return back through an off outlet whose last spell on covered
 	// it: [OnAt, OffAt], with no OnAt on since the component started.
 	for moved := true; moved; {
 		moved = false
 		for _, o := range outlets {
-			if o.On || o.OffAt.Before(back) {
+			if o.On || o.OffAt.Before(out.Back) {
 				continue
 			}
 			if o.OnAt.IsZero() {
-				return time.Time{}, false // that outlet held it from the start to past the return
+				return supply{On: true, At: at} // that outlet held it from the start to past the return
 			}
-			if o.OnAt.Before(back) && !o.OnAt.After(o.OffAt) {
-				back, moved = o.OnAt, true
+			if o.OnAt.Before(out.Back) && !o.OnAt.After(o.OffAt) {
+				out.Back, moved = o.OnAt, true
 			}
 		}
 	}
-	if !now.Before(back.Add(boot)) {
+	for _, o := range outlets {
+		if !o.OffAt.IsZero() && !o.OffAt.After(out.Back) && o.OffAt.After(out.Cut) {
+			out.Cut = o.OffAt
+		}
+	}
+	return out
+}
+
+// nextSupply is the supply at at, given the one read before (nil for none).
+// The outlets keep only their last switch stamps, so an outlet that held the
+// component up all along and is then cycled while another holds it forgets
+// that it ever did; the reading before remembers. Supplied then and now with
+// no gap between (an outlet on through the whole span, or one that came back
+// on before the last of those on at the earlier read went off), the run of
+// supply is the one read before. Pure.
+func nextSupply(prev *supply, outlets []spec.Outlet, at time.Time) supply {
+	cur := supplyFrom(outlets, at)
+	if prev == nil || !prev.On || !cur.On {
+		return cur
+	}
+	var back, coverEnd time.Time
+	for _, o := range outlets {
+		if o.On && !o.OnAt.After(prev.At) {
+			return supply{On: true, Back: prev.Back, Cut: prev.Cut, At: at} // on through the span
+		}
+		if o.On && (back.IsZero() || o.OnAt.Before(back)) {
+			back = o.OnAt
+		}
+		if o.OffAt.After(prev.At) && o.OffAt.After(coverEnd) {
+			coverEnd = o.OffAt
+		}
+	}
+	if !coverEnd.IsZero() && !coverEnd.Before(back) {
+		return supply{On: true, Back: prev.Back, Cut: prev.Cut, At: at}
+	}
+	return cur
+}
+
+// dark says whether a component with this supply is dark at now, and since
+// when: dark while unsupplied, dated from the cut, and for boot after the run
+// of supply began, dated from the cut before it (the return itself when no
+// cut is known). Pure.
+func (s supply) dark(boot time.Duration, now time.Time) (since time.Time, dark bool) {
+	if !s.On {
+		return s.Cut, true
+	}
+	if s.Back.IsZero() || !now.Before(s.Back.Add(boot)) {
 		return time.Time{}, false
 	}
-	since = back
-	var cut time.Time
-	for _, o := range outlets {
-		if !o.OffAt.IsZero() && !o.OffAt.After(back) && o.OffAt.After(cut) {
-			cut = o.OffAt
-		}
+	if !s.Cut.IsZero() {
+		return s.Cut, true
 	}
-	if !cut.IsZero() {
-		since = cut
+	return s.Back, true
+}
+
+// powerDark says whether a component fed by these outlets is dark at now, and
+// since when, read from the outlets alone (supplyFrom): dark while none is on,
+// and for boot after power returns. The outlets are the ones found feeding it;
+// none found is no say, so the component is up. Pure.
+func powerDark(outlets []spec.Outlet, boot time.Duration, now time.Time) (since time.Time, dark bool) {
+	if len(outlets) == 0 {
+		return time.Time{}, false
 	}
-	return since, true
+	return supplyFrom(outlets, now).dark(boot, now)
 }
 
 // powerWants is what the outlets want of the components they feed now: each
-// fed component dark by powerDark, unplugged since its cut. A feed whose source
+// fed component dark by its supply (nextSupply over the one read at the settle
+// before), unplugged since its cut. A feed whose source
 // this simulator does not serve, or whose outlet the source does not have,
 // counts for nothing.
 func (e *Engine) powerWants(now time.Time) map[string]Want {
@@ -123,6 +175,12 @@ func (e *Engine) powerWants(now time.Time) map[string]Want {
 		read[id] = os
 		return os
 	}
+	// Each fed component's supply as the settle before read it, so a run of
+	// supply the outlets' stamps no longer show is kept (nextSupply).
+	e.supplyMu.Lock()
+	prev := e.supply
+	e.supplyMu.Unlock()
+	next := make(map[string]supply, len(wiring))
 	out := map[string]Want{}
 	for id, feeds := range wiring {
 		d := byID[id]
@@ -138,10 +196,23 @@ func (e *Engine) powerWants(now time.Time) map[string]Want {
 				}
 			}
 		}
-		if since, dark := powerDark(found, d.bootDelay, now); dark {
+		if len(found) == 0 {
+			delete(next, id)
+			continue
+		}
+		var before *supply
+		if s, ok := prev[id]; ok {
+			before = &s
+		}
+		sup := nextSupply(before, found, now)
+		next[id] = sup
+		if since, dark := sup.dark(d.bootDelay, now); dark {
 			out[id] = Want{Impairment: impair.Impairment{Unplugged: true}, Since: since}
 		}
 	}
+	e.supplyMu.Lock()
+	e.supply = next
+	e.supplyMu.Unlock()
 	return out
 }
 

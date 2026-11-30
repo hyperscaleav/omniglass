@@ -51,6 +51,10 @@ type Engine struct {
 	// power is the outlets feeding each component, by component id, as the
 	// last Sync was handed them (#2915).
 	power atomic.Pointer[map[string][]Feed]
+	// supply is each fed component's power as the last settle read it,
+	// guarded by supplyMu (#2915).
+	supplyMu sync.Mutex
+	supply   map[string]supply
 }
 
 // NewEngineOver creates a simulator engine over a catalog of Go families
