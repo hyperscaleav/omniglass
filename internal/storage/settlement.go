@@ -242,7 +242,7 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			// read no longer sees: its stale reading did not count, so the
 			// reason says so (the architect's ruling of 2026-11-29, #2890).
 			if instance, source := observerSeries(pc.instance); o.status == "timed-out" && instance != "" && source == "" {
-				state, at, err := instanceAbsence(ctx, q, ownerKind, arc, instance)
+				state, at, err := instanceAbsence(ctx, q, ownerKind, arc, instance, ct.TargetPropertyType+ct.TargetMetricType)
 				if err != nil {
 					return err
 				}
@@ -380,21 +380,22 @@ const (
 	instanceAbsentEnded   = "ended"
 )
 
-// instanceAbsence is whether a component's instance is a table row no
-// complete read sees now: missing since when (instanceHeldSinceSQL, the one
+// instanceAbsence is whether a component's instance is a row no complete
+// read of a table emitting key (the command's target) sees now: missing since when (instanceHeldSinceSQL, the one
 // test the alarm hold applies), else ended at when, every row of it on the
 // component's endpoints having ended. Empty for an instance with a live row,
 // or one no table reads (a static or a pushed instance). Only a component
 // has endpoints, so any other owner's instance is never absent.
-func instanceAbsence(ctx context.Context, q querier, ownerKind, arc, instance string) (string, time.Time, error) {
+func instanceAbsence(ctx context.Context, q querier, ownerKind, arc, instance, key string) (string, time.Time, error) {
 	if ownerKind != "component" {
 		return "", time.Time{}, nil
 	}
 	var missing, ended *time.Time
-	if err := q.QueryRow(ctx, `select `+instanceHeldSinceSQL("$1::uuid", "$2")+`,
+	if err := q.QueryRow(ctx, `select `+instanceHeldSinceForKeySQL("$1::uuid", "$2", "$3")+`,
 		(select max(ti.ended_at) from endpoint e join table_instance ti on ti.endpoint_id = e.id
-			where e.component = $1::uuid and ti.instance = $2 having bool_and(ti.ended_at is not null))`,
-		arc, instance).Scan(&missing, &ended); err != nil {
+			where e.component = $1::uuid and ti.instance = $2 and `+tableEmitsKeySQL("e", "ti", "$3")+`
+			having bool_and(ti.ended_at is not null))`,
+		arc, instance, key).Scan(&missing, &ended); err != nil {
 		return "", time.Time{}, fmt.Errorf("storage: is instance %s missing: %w", instance, err)
 	}
 	switch {

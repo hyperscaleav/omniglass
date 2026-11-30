@@ -203,7 +203,8 @@ alarms kept their keys.
 ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
 A table's rows are instances, so a rule on `port-link-state` holds one alarm per port, keyed by the
 port. An open alarm whose instance goes missing from a complete read of its table (and is live on no
-other table of the component) stays open: a missing row has no live sample, so nothing judges it
+other table of the component that emits the rule's key; a row of another table that shares the name,
+an input 3 beside an output 3, neither holds nor releases it) stays open: a missing row has no live sample, so nothing judges it
 clear, and nothing releases it for having none, since an outlet that vanished while off is often the
 fault. The alarm read carries `instance_missing_since`, and the timeline a **hold** line from the
 platform ("instance 7 missing since 2026-11-29 14:02 UTC; the alarm is held until it returns or
@@ -214,7 +215,10 @@ judged by its next sample as any is.
 operator's remove (`DELETE /components/{name}/instances/{instance}`), or its driver no longer reading the table ends the instance, and the sweep that
 ends rows each minute also ends the rule's firing there and clears the alarm, its clear's audit row
 carrying the reason (`expired`, `operator`, `table_gone`) and the timeline the sentence ("instance 7
-expired"). An operator's end releases its instance at once, the clear audited as the operator.
+expired"). An operator's end releases its instance at once, the clear audited as the operator. A
+remove naming one table read (`?endpoint=&poll=`, what the console sends) ends that table's row alone
+and releases only the alarms on the keys that table emits; one naming none ends the row in every
+table of the component.
 **Deleting an endpoint** clears, in the same transaction, the alarms on the series it alone observed,
 with the reason `endpoint_gone` ("endpoint snmp deleted"): before, no path ended a firing whose
 observer went away, so a deleted endpoint's alarm stayed open. A series another observer still speaks

@@ -204,10 +204,14 @@ type endedHeld struct {
 // that cannot be released is logged and passed, the next sweep retrying it.
 // It returns how many series it released.
 func (p *PG) releaseEndedInstances(ctx context.Context, actorID, component, instance string) (int64, error) {
-	// Only the rows of a table whose poll emits the rule's key count: a row
-	// of another table that shares the instance's name (an output 3 beside
-	// an input 3) neither releases the rule when it ends nor holds it while
-	// it lives (the architect's ruling of 2026-11-30 on #2910).
+	// Only an unended row of a table whose poll emits the rule's key keeps
+	// the rule: a row of another table that shares the instance's name (an
+	// output 3 beside an input 3) does not hold it (the architect's ruling
+	// of 2026-11-30 on #2910). The ended row is any table's: the spec that
+	// ended it may no longer emit the key under that table's name (a renamed
+	// or dropped poll ends its rows as table_gone), and judgeSeriesTx re-checks
+	// each candidate under its series lock with the key-aware hold, so an
+	// ended row of another table never frees a series its own table holds.
 	emitsKey := func(e, ti string) string { return tableEmitsKeySQL(e, ti, "r.sample_key") }
 	rows, err := p.pool.Query(ctx, `select distinct on (h.rule_id, h.component_id, h.instance)
 			h.rule_id::text, h.component_id::text, h.instance, ti.end_reason
@@ -216,7 +220,6 @@ func (p *PG) releaseEndedInstances(ctx context.Context, actorID, component, inst
 		join endpoint e on e.component = h.component_id
 		join table_instance ti on ti.endpoint_id = e.id and ti.instance = h.instance and ti.ended_at is not null
 		where h.instance <> '' and ($1::uuid is null or (h.component_id = $1::uuid and h.instance = $2))
-		  and `+emitsKey("e", "ti")+`
 		  and not exists (select 1 from endpoint oe join table_instance o on o.endpoint_id = oe.id
 			where oe.component = h.component_id and o.instance = h.instance and o.ended_at is null and `+emitsKey("oe", "o")+`)
 		order by h.rule_id, h.component_id, h.instance, ti.ended_at desc`, nullIfEmpty(component), instance)

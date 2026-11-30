@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -156,5 +157,26 @@ func TestDeletingAnEndpointClearsTheAlarmOnAPlainValueItObserved(t *testing.T) {
 	}
 	if reason, _ := r.clearAudit(t, a.ID); reason != "endpoint_gone" {
 		t.Fatalf("the clear: want reason endpoint_gone, got %q", reason)
+	}
+}
+
+// A driver update that renames the table's poll ends its rows as table_gone
+// (the review of #2910's rulings of 2026-11-30): the alarm held on a row
+// releases though no poll of the current spec emits the key under the old
+// table's name.
+func TestAnAlarmClearsWhenItsTablesPollIsRenamed(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.hot(t)
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	renamed := []byte(strings.Replace(string(tableSpec("fans")), `"name": "fans"`, `"name": "fans2"`, 1))
+	if _, err := r.gw.UpdateDriver(r.ctx, "", r.drv.ID, storage.DriverPatch{Spec: renamed}); err != nil {
+		t.Fatalf("rename the table's poll: %v", err)
+	}
+	if n := r.ends(t, time.Now()); n.TableGone != 2 || n.Released != 1 {
+		t.Fatalf("the fans poll renamed: want both rows ended and f2's rule released, got %+v", n)
+	}
+	if a := r.alarm(t, "f2"); a.Active() {
+		t.Fatalf("f2's table renamed away: want its alarm cleared, got %+v", a)
 	}
 }
