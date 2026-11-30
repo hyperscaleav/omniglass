@@ -43,7 +43,9 @@ is `DELETE`:
 - **Permanent removal is `:purge`**, only on a resource whose `DELETE` is soft (`POST
   /users/{id}:purge`). A resource with nothing to keep has a hard `DELETE` and no `:purge`.
 - **An undo that is not a restore of a deleted row has its own name**: discarding a fork of a
-  shipped row is `:restoreDefaults` (`/component-types/{id}:restoreDefaults`, `/settings:restoreDefaults`).
+  shipped row is `:restoreDefaults` (`/component-types/{id}:restoreDefaults`,
+  `/location-types/{id}:restoreDefaults`, `/settings:restoreDefaults`). A bare `:restore` is refused:
+  it could mean either.
 
 **Every removal declares its kind at registration**, wrapping the operation literal:
 `a.gated(removes(removalHard, huma.Operation{...}), "tag", "delete")` (`internal/api/removal.go`).
@@ -55,7 +57,8 @@ API reference, CLI help and MCP tools print. `TestEveryRemovalFollowsTheVocabula
 
 1. an operation declaring purge is anything but `POST .../{x}:purge`, or anything else removes
    permanently (`DELETE ?force`, `:hardDelete`, `:destroy`, `:erase`);
-2. a `:purge` or `:undelete` stands beside a `DELETE` that is not declared soft;
+2. a `:purge` or `:undelete` stands beside a `DELETE` that is not declared soft, or a bare
+   `:restore` is anything but a `deprecatedFor` alias;
 3. a soft or hard removal is a custom verb rather than the standard `DELETE`, declared or not (an
    undeclared `:end`, `:archive`, `:remove`, `:retire` or `:trash` fails too, unless it is a
    `deprecatedFor` alias);

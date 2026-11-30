@@ -11,6 +11,7 @@ tools all say whether a `DELETE` keeps the row. Of the 53 `DELETE` routes, six a
 clear, an instance end, the three property clears, which append a tombstone, and the new user delete)
 and 47 hard. A guard fails any `DELETE` that declares neither and any second spelling of a permanent
 removal. `DELETE /users/{id}` archives a user and `POST /users/{id}:undelete` brings one back, beside
-`:purge`; component types' fork undo is `:restoreDefaults`. The released `:archive`, `:restore` and
-component-type `:restore` keep working as deprecated aliases. The console moved to the new routes;
+`:purge`; the component-type and location-type fork undo is `:restoreDefaults`, and a bare
+`:restore` is refused. The released `:archive`, `:restore` and both types' `:restore` keep working as
+deprecated aliases. The console moved to the new routes;
 its buttons still read Archive and Restore.
