@@ -18031,7 +18031,7 @@ export const getUpdateLocationTypeUrl = (id: string,) => {
 }
 
 /**
- * Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by location_type:update.
+ * Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.
  * @summary Update a location type
  */
 export const updateLocationType = async (id: string,
@@ -18395,12 +18395,57 @@ export const getRestoreLocationTypeUrl = (id: string,) => {
 }
 
 /**
- * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.
+ * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Restore a location type's shipped values
  */
 export const restoreLocationType = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreLocationTypeResponse> => {
 
   return ogFetch<restoreLocationTypeResponse>(getRestoreLocationTypeUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type restoreLocationTypeDefaultsResponse200 = {
+  data: LocationTypeBody
+  status: 200
+}
+
+export type restoreLocationTypeDefaultsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type restoreLocationTypeDefaultsResponseSuccess = (restoreLocationTypeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type restoreLocationTypeDefaultsResponseError = (restoreLocationTypeDefaultsResponseDefault) & {
+  headers: Headers;
+};
+
+export type restoreLocationTypeDefaultsResponse = (restoreLocationTypeDefaultsResponseSuccess | restoreLocationTypeDefaultsResponseError)
+
+export const getRestoreLocationTypeDefaultsUrl = (id: string,) => {
+
+
+
+
+  return `/location-types/${id}:restoreDefaults`
+}
+
+/**
+ * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+ * @summary Restore a location type's shipped values
+ */
+export const restoreLocationTypeDefaults = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreLocationTypeDefaultsResponse> => {
+
+  return ogFetch<restoreLocationTypeDefaultsResponse>(getRestoreLocationTypeDefaultsUrl(id),
   {
     ...options,
     method: 'POST'

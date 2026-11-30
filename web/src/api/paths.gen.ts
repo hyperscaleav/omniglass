@@ -1586,6 +1586,16 @@ export interface paths {
       error: og.restoreLocationTypeResponseError["data"];
     };
   };
+  "/location-types/{id}:restoreDefaults": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.restoreLocationTypeDefaultsResponseSuccess["data"];
+      error: og.restoreLocationTypeDefaultsResponseError["data"];
+    };
+  };
   "/locations": {
     get: {
       path: never;

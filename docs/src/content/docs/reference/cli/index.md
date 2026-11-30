@@ -4217,12 +4217,28 @@ Restore a location type's shipped values
 omniglass location-type restore <id>
 ```
 
-Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.
+Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{id}:restoreDefaults, which does the same; this alias stays for released clients.
 
 Example:
 
 ```sh
 omniglass location-type restore room
+```
+
+### `omniglass location-type restoreDefaults`
+
+Restore a location type's shipped values
+
+```
+omniglass location-type restoreDefaults <id>
+```
+
+Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+
+Example:
+
+```sh
+omniglass location-type restoreDefaults room
 ```
 
 ### `omniglass location-type update`
@@ -4233,7 +4249,7 @@ Update a location type
 omniglass location-type update <id> [flags]
 ```
 
-Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by location_type:update.
+Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
