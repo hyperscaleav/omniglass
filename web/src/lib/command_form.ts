@@ -27,8 +27,9 @@ type Base = {
 
 export type ControlSpec = Base &
   (
-    // `numeric`: the options are numbers, sent as numbers.
-    | { kind: "select"; options: string[]; numeric?: boolean }
+    // `numeric`: the options are numbers, sent as numbers. `labels`: how an
+    // option reads when not as itself ("3 (missing)").
+    | { kind: "select"; options: string[]; numeric?: boolean; labels?: Record<string, string> }
     | { kind: "number"; integer: boolean; min?: number; max?: number; unit?: string }
     // The two values a switch sends: true/false, or the strings "true"/"false"
     // a string-typed property enumerates.
@@ -81,9 +82,14 @@ export function controlFromSchema(
 // (from the type it targets, unless the type carries its own) then its params
 // (from its params_schema). A target
 // type the caller could not read leaves the value as free text, the old form.
+// InstanceRows are the rows the table read of a command's target holds on the
+// component (the instance read), live then missing, and the noun one row is.
+export type InstanceRows = { noun: string; rows: readonly { instance: string; presence: string }[] };
+
 export function commandControls(
   ct: CommandTypeRow,
   types: { properties?: readonly PropertyRow[]; metrics?: readonly MetricRow[] },
+  rows?: InstanceRows,
 ): ControlSpec[] {
   const out: ControlSpec[] = [];
   // A type that carries its own intended value (a value_param, or one fixed
@@ -106,7 +112,25 @@ export function commandControls(
   if (ps && isObject(ps.properties)) {
     const required = Array.isArray(ps.required) ? ps.required.map(String) : [];
     for (const [name, sub] of Object.entries(ps.properties)) {
-      out.push(controlFromSchema(`params.${name}`, sub, { label: name, required: required.includes(name) }));
+      const c = controlFromSchema(`params.${name}`, sub, { label: name, required: required.includes(name) });
+      // The instance param names a row of the target's table (the architect's
+      // ruling of 2026-11-30 on #2910): with the rows known, it is one of
+      // them, the field named by the row noun; before any read, the schema's.
+      if (name === ct.instance_param && rows && rows.rows.length > 0) {
+        const s = isObject(sub) ? sub : {};
+        const labels: Record<string, string> = {};
+        for (const r of rows.rows) if (r.presence === "missing") labels[r.instance] = `${r.instance} (missing)`;
+        const noun = rows.noun || "instance";
+        out.push({
+          field: c.field, description: c.description, required: c.required, kind: "select",
+          label: noun.charAt(0).toUpperCase() + noun.slice(1),
+          options: rows.rows.map((r) => r.instance),
+          numeric: s.type === "integer" || s.type === "number" || undefined,
+          labels: Object.keys(labels).length > 0 ? labels : undefined,
+        });
+        continue;
+      }
+      out.push(c);
     }
   }
   return out;

@@ -8,6 +8,8 @@ import { COMMAND_TYPES_KEY, listCommandTypes } from "../lib/command_types";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
 import { METRICS_KEY, listMetricTypes } from "../lib/metric_types";
 import { commandControls, initialDraft, rangeWords, readDraft, type ControlSpec, type Draft } from "../lib/command_form";
+import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { rowNoun } from "../lib/instance_groups";
 import {
   PHASE_WORDS,
   commandKey,
@@ -48,9 +50,23 @@ export default function IssueCommandForm(props: { component: string; name: strin
 
   const chosen = createMemo(() => (catalog.data ?? []).find((t) => t.name === typeName()));
   const target = () => chosen()?.target_metric_type ?? chosen()?.target_property_type;
+  // A type that acts on one instance (instance_param) picks it from the rows
+  // its target's table holds on this component (the architect's ruling of
+  // 2026-11-30 on #2910): the instance read, live then missing.
+  const instancesOf = () => props.componentId ?? props.component;
+  const rowsQ = useQuery(() => ({
+    queryKey: componentInstancesKey(instancesOf(), target()),
+    queryFn: () => componentInstances(instancesOf(), target()),
+    enabled: !!chosen()?.instance_param && !!target(),
+    retry: false,
+  }));
+  const rows = createMemo(() => {
+    const k = (rowsQ.data ?? []).find((x) => x.key === target() && x.table);
+    return k ? { noun: rowNoun(k), rows: (k.instances ?? []).map((i) => ({ instance: i.instance, presence: i.presence })) } : undefined;
+  });
   const controls = createMemo(() => {
     const ct = chosen();
-    return ct ? commandControls(ct, { properties: properties.data, metrics: metrics.data }) : [];
+    return ct ? commandControls(ct, { properties: properties.data, metrics: metrics.data }, rows()) : [];
   }, [], { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const read = createMemo(() => readDraft(controls(), draft()));
   const ready = () => !!chosen() && !read().error;
@@ -141,7 +157,7 @@ function ControlInput(props: { c: ControlSpec; value: string; onChange: (v: stri
     return (
       <select class="select select-bordered w-full font-data" aria-required={c.required} aria-invalid={props.invalid} value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)} onBlur={props.onBlur} disabled={props.disabled}>
         <option value="" disabled>Choose...</option>
-        <For each={c.options}>{(o) => <option value={o} selected={o === props.value}>{o}</option>}</For>
+        <For each={c.options}>{(o) => <option value={o} selected={o === props.value}>{c.labels?.[o] ?? o}</option>}</For>
       </select>
     );
   }

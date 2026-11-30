@@ -18,6 +18,9 @@ export type CommandTypeRow = {
   // Where its intended value comes from when not the issue's body (#2891).
   value_param?: string;
   intended_value?: unknown;
+  // The param that names which instance of the target the command acts on
+  // (ADR-2877 point 9, #2890): its form offers the target table's rows.
+  instance_param?: string;
   official: boolean;
 };
 

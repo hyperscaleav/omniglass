@@ -66,6 +66,22 @@ describe("commandControls", () => {
     expect(c).toMatchObject({ field: "params.outlet", kind: "number", integer: true, min: 1, max: 4, required: true });
   });
 
+  // An instance param is the target table's rows, not a free number (the
+  // architect's ruling of 2026-11-30 on #2910): its control offers the rows
+  // the table holds, live then missing (marked), labelled by the row noun,
+  // and sends the number the schema types it as.
+  it("offers an instance param as the rows its target's table holds", () => {
+    const outletParam: CommandTypeRow = { ...setOutlet, instance_param: "outlet" };
+    const rows = { noun: "outlet", rows: [{ instance: "1", presence: "live" }, { instance: "2", presence: "live" }, { instance: "3", presence: "missing" }] };
+    const [c] = commandControls(outletParam, types, rows);
+    expect(c).toMatchObject({ field: "params.outlet", kind: "select", options: ["1", "2", "3"], numeric: true, label: "Outlet", labels: { "3": "3 (missing)" } });
+    expect(readControl(c, "3")).toEqual({ value: 3 });
+    expect(readControl(c, "9").error).toBeTruthy();
+    // No rows known yet (no complete read of the table): the schema's number.
+    expect(commandControls(outletParam, types, { noun: "outlet", rows: [] })[0]).toMatchObject({ kind: "number" });
+    expect(commandControls(outletParam, types)[0]).toMatchObject({ kind: "number" });
+  });
+
   it("falls back to free text only when the target type declares no values", () => {
     const t: CommandTypeRow = { name: "set-note", settle_window_seconds: 0, target_property_type: "free-note", official: false };
     expect(commandControls(t, types)[0].kind).toBe("text");
