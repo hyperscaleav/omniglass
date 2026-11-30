@@ -348,4 +348,11 @@ the Consequences' instance read and console instance table (#2889).
     /components/{name}/alarms/{id}`, which keeps its row) for consistency with the API's AIP standard
     methods; it replaces `POST .../{instance}:end`, which shipped in no release and goes with no alias.
     The lifecycle keeps its words: the row's presence becomes `ended`, its reason `operator`, audited as
-    `end_instance`.
+    `end_instance`. **Amended (#2889, the architect's rulings of 2026-11-30 on #2910):**
+    operator removal is **per table read**: the delete takes `endpoint` and `poll` (both or neither) and
+    with them ends only that table read's row, releasing only the alarms held on the keys that table
+    emits; without them it ends the row in every table of the component, as point 4 built it, for the
+    API and CLI. The console always sends its table's reads. An alarm's hold and release read only the
+    rows of the tables whose polls emit its rule's key, so a row of another table that shares the
+    instance's name neither holds nor releases it. A missing row's sentence is "Missing since 14:02.
+    Leaves the list <when> unless it returns.", the expiry said once, in the table's footer.

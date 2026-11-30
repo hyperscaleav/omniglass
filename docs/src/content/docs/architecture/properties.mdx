@@ -146,7 +146,12 @@ A row that returns, missing or ended, is live again on the series it had, its hi
 A static instance is never missing. **An operator ends an instance early** with a soft delete,
 `DELETE /components/{name}/instances/{instance}` (the alarm clear's precedent: the row is kept, its
 lifecycle ended with the reason `operator`), gated by `component:update` and audited on the component
-(`end_instance`, its presence before and after); deleting one already ended changes nothing.
+(`end_instance`, its presence before and after); deleting one already ended changes nothing. With
+`endpoint` and `poll` (both or neither) it ends only that table read's row, and only the alarms held
+on the keys that table emits release; without them, the row in every table of the component (the
+architect's ruling of 2026-11-30 on #2910). A table read the component lacks is a 404, one of the pair
+alone a 422. An alarm is held, and released, by the rows of the tables whose polls emit its rule's
+key alone, so an output 3 neither holds nor releases the alarm on an input 3.
 
 **A component holds at most 4,096 instances of a key**, live and missing together, counted across
 every table of its endpoints that emits the key. Past it a complete read's new rows are refused before
@@ -186,7 +191,7 @@ they reduce over. The console draws **one table per table read** on the componen
 keys one poll emits (a static key: the poll declaring it; keys whose reads overlap, one table) are its columns, a row per instance, the
 first column and the counts named by the row noun, else **Instance**; a row of a several-column table
 opens in place to each key's sparkline. Missing rows are dimmed with when they end, an operator's
-**Remove** on a missing row (the soft `DELETE`, the lifecycle's `ended`) behind a confirm, and
+**Remove** on a missing row (the soft `DELETE` scoped to that table's reads, the lifecycle's `ended`) behind a confirm, and
 the rule editor names one instance (`instance == "N" && (...)`), its field labelled by the noun, from the same read
 ([working with an entity](/operator/entities/#a-keys-instances)). A run sample carries its
 `instance`, so a poll preview tells a table's rows apart.

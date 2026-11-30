@@ -404,8 +404,9 @@ would be a single port's or outlet's, standing in for all of them. The (i) besid
 shown and the rest a click away, as are the platform's own per-route figures.
 
 **A row goes missing, then ends.** A complete read of the table that no longer sees a row makes it
-**missing**: the row dims, keeps its last value, and says so, for example *Missing since 02:02 PM. Ends
-Dec 6, 02:01 PM (7 days after last observed) unless it returns.* A read that failed (a timeout, a
+**missing**: the row dims, keeps its last value, and says so, for example *Missing since 02:02 PM.
+Leaves the list Dec 6, 02:01 PM unless it returns.* (the table's footer says its expiry, 7 days by
+default). A read that failed (a timeout, a
 refusal, a cap) makes nothing missing, since not reaching the PDU is not outlet 3 being gone: the
 table says its reads are failing and its rows stay as the last complete read left them. A missing row
 **ends** at its table's expiry (the poll's `expiry`, 7 days when it declares none), and an ended row
@@ -415,15 +416,18 @@ ends ([alarms](/operator/alarms/)).
 
 **Remove a missing row yourself** when you know it is gone for good (an outlet removed, a port
 decommissioned): **Remove** on its row, with `component:update`, asks first (*Remove outlet 3 from the
-list? Its history stays, and it returns if the PDU reports it again.*), then takes it out of the table
-now rather than at its expiry and clears any alarm held on it. It removes the whole row, every column
-of it, and a row of the same name in another of the component's tables leaves that one too (the
-confirm names which). Its lifecycle reads **ended** (the reason `operator`), its history stays, and a later read that
-reports it brings it back live. The remove is audited on the component. Someone who may only read the
-component sees the rows and no **Remove**. From the CLI the same read and remove are
+list? Its history stays, and it returns if the PDU reports it again.*), then takes it out of that table
+now rather than at its expiry and clears any alarm held on its keys. It removes the whole row, every
+column of it, from that table alone: a row of the same name in another of the component's tables (an
+input 3 beside an output 3) stays, with its alarms. Its lifecycle reads **ended** (the reason
+`operator`), its history stays, and a later read that reports it brings it back live. The remove is
+audited on the component. Someone who may only read the component sees the rows and no **Remove**. From
+the CLI the same read and remove are
 `omniglass component instance list <component>` (`--key` for one key) and `omniglass component
-instance delete <component> <instance>`; over the API, `GET /components/{name}/instances` (`?key=` for one key) and
-`DELETE /components/{name}/instances/{instance}`.
+instance delete <component> <instance> --endpoint <endpoint> --poll <poll>`; over the API, `GET
+/components/{name}/instances` (`?key=` for one key) and `DELETE
+/components/{name}/instances/{instance}?endpoint=&poll=`. Without `endpoint` and `poll` the row leaves
+every table of the component that holds it.
 
 ## Slots on a system
 
