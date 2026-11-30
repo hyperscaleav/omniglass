@@ -40,6 +40,10 @@ type Catalog struct {
 	// Firmware returns the firmware version the simulator's device of that
 	// product reports, "" when it reports none (#2790).
 	Firmware func(product string) string
+	// PowerSource says whether the simulator's device of that product powers
+	// others from outlets (#2915), so a standard may name it a feed's source.
+	// Nil checks nothing.
+	PowerSource func(product string) bool
 }
 
 var (
@@ -109,6 +113,14 @@ func shippedOver(cat *spec.Catalog) Catalog {
 				return v
 			}
 			return firmwareOf(r.Definition.InitialState())
+		},
+		PowerSource: func(product string) bool {
+			r, ok := cat.ForProduct(product)
+			if !ok {
+				return false
+			}
+			s, ok := r.Definition.(spec.Served)
+			return ok && s.Handlers().Outlets != nil
 		},
 		Within:     func(have, accepted string) bool { return within(parents, have, accepted) },
 		SystemType: func(name string) bool { return systemTypes[name] },
