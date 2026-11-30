@@ -21,6 +21,11 @@ export type CommandTypeRow = {
   // The param that names which instance of the target the command acts on
   // (ADR-2877 point 9, #2890): its form offers the target table's rows.
   instance_param?: string;
+  // A value param value to the cycle it settles through (set-outlet's
+  // reboot: on, through off), and the type's own settle delay (#2891); the
+  // commands list words such a command's wait from them (#2915).
+  value_map?: Record<string, { intended: unknown; through?: unknown; settle_after_seconds?: number }>;
+  settle_after_seconds?: number;
   official: boolean;
 };
 

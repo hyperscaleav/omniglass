@@ -110,15 +110,15 @@ export function askedText(
   return `${given(value)}, ${noun || ct.instance_param} ${given(at)}`;
 }
 
-// askedWait is what a command whose type carries its value in a param waits to
-// see, in its own terms (the architect's ruling of 2026-11-30 on #2915): a value
-// the type's value_map gives a cycle reads as the instance seen through it, then
-// at the value it intends after its delay ("outlet 1 off, then on after 10 s");
-// any other value as the instance reading it ("outlet 2 off"). Empty for a type
-// with no value param, whose tooltip keeps its own words.
+// askedWait is what a command whose value param maps to a cycle waits to see,
+// in its own terms (the architect's ruling of 2026-11-30 on #2915): the
+// instance seen through the cycle's value, then at the value it intends after
+// its delay ("outlet 1 off, then on after 10 s"), the delay the value's own,
+// else the type's, as the server gates it. Empty for any other command (no
+// value_map entry for the value given), whose tooltip keeps its own words.
 export function askedWait(
   c: Pick<Command, "params">,
-  ct: { value_param?: string; instance_param?: string; value_map?: unknown } | undefined,
+  ct: { value_param?: string; instance_param?: string; value_map?: unknown; settle_after_seconds?: number } | undefined,
   noun?: string,
 ): string {
   if (!ct?.value_param) return "";
@@ -126,12 +126,13 @@ export function askedWait(
   const given = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
   const value = p[ct.value_param];
   if (value === undefined || value === null) return "";
+  const entry = ((ct.value_map ?? {}) as Record<string, { intended?: unknown; through?: unknown; settle_after_seconds?: number }>)[given(value)];
+  if (!entry) return "";
   const at = ct.instance_param ? p[ct.instance_param] : undefined;
   const who = at === undefined || at === null ? "" : `${noun || ct.instance_param} ${given(at)} `;
-  const entry = ((ct.value_map ?? {}) as Record<string, { intended?: unknown; through?: unknown; settle_after_seconds?: number }>)[given(value)];
-  if (!entry) return `${who}${given(value)}`;
+  const delay = entry.settle_after_seconds ?? ct.settle_after_seconds;
+  const after = delay ? ` after ${delay} s` : "";
   const intended = given(entry.intended);
-  const after = entry.settle_after_seconds ? ` after ${entry.settle_after_seconds} s` : "";
   if (entry.through === undefined || entry.through === null) return `${who}${intended}${after}`;
   return `${who}${given(entry.through)}, then ${intended}${after}`;
 }

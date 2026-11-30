@@ -227,11 +227,16 @@ describe("askedWait", () => {
   it("words a mapped value's cycle: the instance seen through, then the intended after its delay", () => {
     expect(askedWait({ params: { outlet: 1, state: "reboot" } }, setOutlet, "outlet")).toBe("outlet 1 off, then on after 10 s");
   });
-  it("words a value the map does not name as the instance reading it", () => {
-    expect(askedWait({ params: { outlet: 2, state: "off" } }, setOutlet, "outlet")).toBe("outlet 2 off");
+  it("is empty for a value the map does not name, so its tooltip keeps its own words", () => {
+    expect(askedWait({ params: { outlet: 2, state: "off" } }, setOutlet, "outlet")).toBe("");
   });
-  it("is empty for a type with no value param", () => {
+  it("is empty for a type with no value param, or a value param with no map", () => {
     expect(askedWait({ params: { level: 1 } }, {}, "")).toBe("");
+    expect(askedWait({ params: { level: 0.4 } }, { value_param: "level" }, "")).toBe("");
+  });
+  it("takes the type's own delay when the mapped value names none, as the server does", () => {
+    const own = { ...setOutlet, settle_after_seconds: 20, value_map: { reboot: { intended: "on", through: "off" } } };
+    expect(askedWait({ params: { outlet: 1, state: "reboot" } }, own, "outlet")).toBe("outlet 1 off, then on after 20 s");
   });
   it("feeds the awaiting-observation tooltip, a plain command keeping its words", () => {
     const c = command({ phase: "awaiting-observation" });

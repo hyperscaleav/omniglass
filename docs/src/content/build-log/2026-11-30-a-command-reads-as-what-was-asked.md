@@ -9,4 +9,6 @@ The architect's ruling of 2026-11-30 on #2915. A command whose type carries its 
 the operator gave it, then the instance param by the row noun of the table it names: `set-outlet
 reboot, outlet 1`, where it read `set-outlet to on`, its intended value, which hid the power cycle.
 The opened row repeats it as **Asked**. The settle reason is unchanged ("observed on, the intended
-value"), and a command that sets one value still reads "to" it.
+value"), and a command that sets one value still reads "to" it. Its phase tooltip, awaiting its observation,
+says the cycle it waits to see in the same terms ("Waiting to see outlet 1 off, then on after 10 s"),
+the delay the mapped value's own, else the type's; a command with no such cycle keeps "reads <value>".

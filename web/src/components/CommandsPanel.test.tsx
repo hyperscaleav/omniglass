@@ -104,6 +104,7 @@ const catalog: CommandTypeRow[] = [
     target_property_type: "outlet-state",
     value_param: "state",
     instance_param: "outlet",
+    value_map: { reboot: { intended: "on", through: "off", settle_after_seconds: 10 } },
     official: true,
     params_schema: { type: "object", required: ["outlet", "state"], properties: { outlet: { type: "integer", minimum: 1 }, state: { type: "string", enum: ["on", "off"] } } },
   },
@@ -156,6 +157,26 @@ describe("CommandsPanel", () => {
   // asked, "set-outlet reboot, outlet 1" by the table's row noun, never by its
   // intended value ("to on"), its settle reason unchanged; a plain command
   // still reads "to" its intended value.
+  // The same ruling: a reboot waiting on its observation says, on its phase
+  // pill's tooltip, the cycle it waits to see; a plain command keeps "reads".
+  it("words a value_map command's wait in its own terms on its phase tooltip", async () => {
+    mount({
+      rows: [
+        command({
+          id: 9, command_type: "set-outlet", target_kind: "property", target: "outlet-state", instance: "1",
+          params: { outlet: 1, state: "reboot" }, intended: "on" as unknown as Command["intended"],
+          phase: "awaiting-observation", settle_mode: "observation", delivered_at: at(2),
+        }),
+        command({ id: 8, phase: "awaiting-observation", settle_mode: "observation", delivered_at: at(2) }),
+      ],
+    });
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    within(screen.getByTestId("command-9")).getByRole("button", { name: /set-outlet: awaiting observation/ }).focus();
+    expect(await screen.findByText("Waiting to see outlet 1 off, then on after 10 s before its settle window closes.")).toBeTruthy();
+    within(screen.getByTestId("command-8")).getByRole("button", { name: /set-volume: awaiting observation/ }).focus();
+    expect(await screen.findByText(/Waiting for an observation of volume that reads 42/)).toBeTruthy();
+  });
+
   it("reads a command whose type carries its value in a param as what was asked", () => {
     const sockets: ComponentKeyInstances = {
       key: "outlet-state", lane: "property", data_type: "string", table: true, static: false,
