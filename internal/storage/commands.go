@@ -145,6 +145,13 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	if err != nil {
 		return nil, err
 	}
+	// An instance param names a row of its target's table (the architect's
+	// ruling of 2026-11-30 on #2910), not a number in a fixed range.
+	if ct.InstanceParam != "" {
+		if err := checkInstanceRow(ctx, tx, ownerKind, arc, ct.TargetPropertyType+ct.TargetMetricType, ct.InstanceParam, instance); err != nil {
+			return nil, err
+		}
+	}
 
 	// A command writes its caused event and, when settleable, an intended
 	// value on its target: both held to their keys' writer classes before

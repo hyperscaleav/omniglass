@@ -2,11 +2,13 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // ErrCommandInstanceNamedTwice refuses an issue that names an instance beside
@@ -89,4 +91,55 @@ func instanceFromParams(params json.RawMessage, param string) (string, error) {
 func isIntegerDigits(s string) bool {
 	_, err := strconv.ParseInt(s, 10, 64)
 	return err == nil
+}
+
+// ErrCommandInstanceUnknown is a command whose instance names no row the
+// table read of its target holds (the architect's ruling of 2026-11-30 on
+// #2910): the table's rows, not a fixed range in the params schema, say
+// which instances a component has.
+var ErrCommandInstanceUnknown = errors.New("storage: the command's instance names no row of its target's table")
+
+// maxListedRows is how many of a table's rows a refusal names before it
+// counts the rest.
+const maxListedRows = 20
+
+// checkInstanceRow holds a command's instance to the rows the table reads of
+// its target key on the component hold, live or missing (a missing row is
+// the remedy case: switch it back on). An ended row is refused as an unknown
+// one; a later read that sees it revives it. A component no complete read of
+// such a table has landed on yet has no known rows, so nothing is refused;
+// nor is a target no table read emits (a static instance, a pushed one).
+func checkInstanceRow(ctx context.Context, q querier, ownerKind, arc, key, param, instance string) error {
+	if ownerKind != "component" || key == "" || instance == "" {
+		return nil
+	}
+	var (
+		rows  []string
+		reads bool
+	)
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(distinct ti.instance) filter (where ti.ended_at is null), '{}'), count(tr.endpoint_id) > 0
+		from table_read tr join endpoint e on e.id = tr.endpoint_id
+		left join table_instance ti on ti.endpoint_id = tr.endpoint_id and ti.function_name = tr.function_name
+		where e.component = $1::uuid and `+tableEmitsKeySQL("e", "tr", "$2")+``, arc, key).Scan(&rows, &reads); err != nil {
+		return fmt.Errorf("storage: the rows of %s's table: %w", key, err)
+	}
+	if !reads || slices.Contains(rows, instance) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s %q names no row of the %s table, which holds %s", ErrCommandInstanceUnknown, param, instance, key, listedRows(rows))
+}
+
+// listedRows is a table's rows as a refusal names them: in the order a
+// reader counts (2 before 10), the first maxListedRows, then how many more.
+// Pure.
+func listedRows(rows []string) string {
+	if len(rows) == 0 {
+		return "no rows"
+	}
+	sorted := slices.Clone(rows)
+	slices.SortFunc(sorted, naturalCompare)
+	if len(sorted) <= maxListedRows {
+		return strings.Join(sorted, ", ")
+	}
+	return strings.Join(sorted[:maxListedRows], ", ") + fmt.Sprintf(" and %d more", len(sorted)-maxListedRows)
 }

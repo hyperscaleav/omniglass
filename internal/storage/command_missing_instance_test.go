@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -98,13 +99,21 @@ func TestACommandOnAMissingInstanceTimesOutNamingIt(t *testing.T) {
 	r.read(t, map[string]float64{"f1": 1200, "f2": 1400, "f3": 900}, "f1", "f2", "f3")
 	r.read(t, map[string]float64{"f1": 1210}, "f1")
 	since := r.row(t, "f2").missingSince
+	missing := r.setFan(t, actor, "f2", 1400)
+	// f3 ends after its command is issued: an ended row refuses a new issue
+	// (the architect's ruling of 2026-11-30 on #2910), so the command already
+	// in flight is the one that says it ended.
+	ended := r.setFan(t, actor, "f3", 900)
 	all := scope.Set{All: true}
 	if _, err := r.gw.EndInstance(r.ctx, actor, r.comp, "f3", nil, all, all); err != nil {
 		t.Fatalf("end f3: %v", err)
 	}
-
-	missing := r.setFan(t, actor, "f2", 1400)
-	ended := r.setFan(t, actor, "f3", 900)
+	v, _ := json.Marshal(900.0)
+	p, _ := json.Marshal(map[string]string{"fan": "f3"})
+	if _, err := r.gw.IssueCommand(r.ctx, actor, "component", r.comp, "set-fan", "", v, p); !errors.Is(err, storage.ErrCommandInstanceUnknown) ||
+		!strings.Contains(err.Error(), "f1, f2") || strings.Contains(err.Error(), "f3,") {
+		t.Fatalf("set-fan on the ended f3: %v, want ErrCommandInstanceUnknown naming f1, f2", err)
+	}
 	if status, _ := r.commandOutcome(t, missing); status != "issued" {
 		t.Fatalf("within its window: status %q, want issued", status)
 	}

@@ -129,3 +129,22 @@ func TestPollsEmittingListsTableReadsAndStaticPollsAlone(t *testing.T) {
 		t.Fatalf("a static key: %v, want the fans poll once", got["fan-speed"])
 	}
 }
+
+// A refusal names a table's rows as a reader counts them, the first twenty
+// and then how many more (the architect's ruling of 2026-11-30 on #2910).
+func TestListedRowsCountsPastTwenty(t *testing.T) {
+	t.Parallel()
+	if got := listedRows([]string{"10", "2", "1"}); got != "1, 2, 10" {
+		t.Fatalf("three rows: %q", got)
+	}
+	var many []string
+	for i := 48; i >= 1; i-- {
+		many = append(many, fmt.Sprint(i))
+	}
+	if got := listedRows(many); got != "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 28 more" {
+		t.Fatalf("48 rows: %q", got)
+	}
+	if got := listedRows(nil); got != "no rows" {
+		t.Fatalf("no rows: %q", got)
+	}
+}

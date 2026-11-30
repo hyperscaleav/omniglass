@@ -386,6 +386,7 @@ func mapCommandErr(err error) error {
 	// The params refusal keeps the storage detail: the 422 names the violated
 	// constraint, not just the fact of violation.
 	case errors.Is(err, storage.ErrCommandParamsInvalid), errors.Is(err, storage.ErrCommandInstanceNamedTwice),
+		errors.Is(err, storage.ErrCommandInstanceUnknown),
 		errors.Is(err, storage.ErrCommandValueNamedTwice):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, storage.ErrCommandNotFound):

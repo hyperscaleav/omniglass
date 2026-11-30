@@ -165,6 +165,11 @@ func TestARebootSettlesOnlyAfterItsOffThenOn(t *testing.T) {
 	t.Parallel()
 	r := newGateRig(t)
 	r.exec(t, `update command_type set settle_window_seconds = 60 where name = 'set-outlet'`)
+	// The walk has seen the PDU's four outlets: an issue names a row it holds
+	// (the architect's ruling of 2026-11-30 on #2910).
+	for _, o := range []string{"1", "2", "3", "4"} {
+		r.confirm(t, o, time.Now().Add(-2*time.Hour))
+	}
 
 	// Outlet 2 reads on before the reboot, and the walk never sees it off.
 	missed, issued := r.issue(t, "set-outlet", `{"outlet": 2, "state": "reboot"}`, 30*time.Second)

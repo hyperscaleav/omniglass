@@ -68,8 +68,10 @@ command_types:
         outlet:
           type: integer
           minimum: 1
-          maximum: 4
-          description: The outlet to switch, numbered from 1 as the PDU numbers it.
+          description: >-
+            The outlet to switch, numbered from 1 as the PDU numbers it. No fixed
+            upper bound: the issue is checked against the rows the PDU's outlet
+            table read holds (#2910), so a PDU of any size takes its own outlets.
         state:
           type: string
           enum: ["on", "off", reboot]

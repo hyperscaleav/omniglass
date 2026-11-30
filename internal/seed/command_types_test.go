@@ -21,7 +21,9 @@ import (
 // the outlet as its power param and its instance and the state as its value
 // param, settling on outlet-state within a window; outlet-off and outlet-on
 // are no longer shipped; no other shipped type names an outlet; and it
-// refuses params naming no outlet in 1 to 4 or no state at the issue door.
+// refuses params naming no whole outlet from 1 or no state at the issue door,
+// with no fixed upper bound (the architect's ruling of 2026-11-30 on #2910:
+// the table's rows say which outlets a PDU has, not the schema).
 func TestSeedCommandTypesShipSetOutlet(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -89,7 +91,7 @@ func TestSeedCommandTypesShipSetOutlet(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "pdu-1"}, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
-	for _, params := range []string{``, `{}`, `{"outlet":2}`, `{"state":"off"}`, `{"outlet":0,"state":"off"}`, `{"outlet":5,"state":"off"}`,
+	for _, params := range []string{``, `{}`, `{"outlet":2}`, `{"state":"off"}`, `{"outlet":0,"state":"off"}`,
 		`{"outlet":2.5,"state":"off"}`, `{"outlet":"two","state":"off"}`, `{"outlet":2,"state":"cycle"}`} {
 		_, err := gw.IssueCommand(ctx, actor, "component", "pdu-1", "set-outlet", "", nil, json.RawMessage(params))
 		if !errors.Is(err, storage.ErrCommandParamsInvalid) {
@@ -100,5 +102,9 @@ func TestSeedCommandTypesShipSetOutlet(t *testing.T) {
 		if _, err := gw.IssueCommand(ctx, actor, "component", "pdu-1", "set-outlet", "", nil, json.RawMessage(`{"outlet":2,"state":"`+state+`"}`)); err != nil {
 			t.Errorf("set-outlet %s on outlet 2: %v", state, err)
 		}
+	}
+	// An outlet past 4 (a larger PDU's): the schema no longer refuses it.
+	if _, err := gw.IssueCommand(ctx, actor, "component", "pdu-1", "set-outlet", "", nil, json.RawMessage(`{"outlet":5,"state":"off"}`)); err != nil {
+		t.Errorf("set-outlet off on outlet 5: %v", err)
 	}
 }
