@@ -355,4 +355,7 @@ the Consequences' instance read and console instance table (#2889).
     API and CLI. The console always sends its table's reads. An alarm's hold and release read only the
     rows of the tables whose polls emit its rule's key, so a row of another table that shares the
     instance's name neither holds nor releases it. A missing row's sentence is "Missing since 14:02.
-    Leaves the list <when> unless it returns.", the expiry said once, in the table's footer.
+    Leaves the list <when> unless it returns.", the expiry said once, in the table's footer. A command's instance
+    param is checked at issue against the rows its target's table read holds, live or missing (an
+    unknown or ended row is a 422 naming the rows; before the first complete read nothing is
+    refused), so no params schema bounds an instance by a fixed range: `set-outlet`'s 1 to 4 is gone.

@@ -80,7 +80,11 @@ visible to every reader; the write gates decide who may change it.
   its params schema declares and requires, typed a string or an integer. A name the schema does
   not declare, does not require, or types otherwise is refused (422, naming the param), and so is
   a schema edit that drops it. The shipped `set-outlet` names `outlet`, the instance the PDU reads
-  each outlet's `outlet-state` at (#2891).
+  each outlet's `outlet-state` at (#2891). Do not bound an instance param with a fixed range: an
+  issue is checked against the rows the target's table read holds on the component, live or
+  missing, and an outlet the PDU does not have (or one removed) is refused with the outlets it has
+  (#2910). Until the table's first complete read lands the rows are unknown and any value the schema
+  allows is accepted. The issue form offers the rows themselves, named by the table's row noun.
 - A settleable command type can say where its **intended value** comes from (#2891, through the
   API): a **value param** (`value_param`) names the param that carries it, one its params schema
   declares and requires (not the instance param) and enumerates with values the target accepts

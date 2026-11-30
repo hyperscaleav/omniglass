@@ -38,8 +38,8 @@ carries what the abstract signal does not:
   that is not.
 - **`power_outlet_param`**: marks a power command, naming the param that carries the outlet. The
   seeded `set-outlet` is disruptive and power-marked, holding only when it cuts the outlet
-  (`disruptive_when`, below: off or reboot); it requires `outlet` as an integer from 1 to 4 and a
-  state of on, off or reboot. **BREAKING (#2891):** it replaced `outlet-off` and `outlet-on`, which are no longer shipped; a
+  (`disruptive_when`, below: off or reboot); it requires `outlet` as a whole number from 1 (no fixed
+  upper bound: the outlet table's rows say which a PDU has, below) and a state of on, off or reboot. **BREAKING (#2891):** it replaced `outlet-off` and `outlet-on`, which are no longer shipped; a
   one-time migration rewrote every command an install issued of either to `set-outlet` with the
   state it switched to, its history kept and the rewrite audited, then deleted the two types,
   except where an operator's own driver still binds one, which keeps it and its commands.
@@ -49,7 +49,15 @@ carries what the abstract signal does not:
   ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
   It must be a param the `params_schema` declares and requires, typed a string or an integer; the
   create, the patch (on the merged row, so a schema patch that drops the param is refused too) and
-  the seed refuse anything else (422). The seeded `set-outlet` names `outlet`.
+  the seed refuse anything else (422). The seeded `set-outlet` names `outlet`. **At issue the
+  instance is checked against the table's rows, not a fixed range** (the architect's ruling of
+  2026-11-30 on #2910): when a table read of the component emits the command's target, the instance
+  must name a row that table holds, live or missing (a missing outlet is the one to switch back on);
+  an unknown row, or one ended, is refused (422, naming the target and the rows the table holds, the
+  first 20 then how many more), and a later read that sees an ended row revives it. Before any
+  complete read of the table has landed the rows are unknown, so nothing is refused; a target no
+  table read emits (a static instance, a pushed one) is not checked. The console's issue form offers
+  the instance as those rows, live then missing (marked), named by the table's row noun.
 - **`disruptive_when`**: makes a disruptive type hold only for some issues (#2891),
   `{"param": <name>, "in": [<values>]}`: a delivery holds when the issue's param is one of the
   values, compared as JSON values. The param must be one the `params_schema` declares and requires,
