@@ -135,6 +135,8 @@ func Spec() spec.Spec {
 		Name: Name,
 		Identity: spec.Identity{
 			Manufacturer: "Polaris", Model: base().Model, ComponentType: "amplifier", Summary: base().Summary(),
+			// BootDelay (#2915): an amplifier's network card answers about 5 s after power.
+			BootDelay: 5 * time.Second,
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{Product: r.Product, Model: r.Model, Summary: r.Summary(), State: map[string]any{

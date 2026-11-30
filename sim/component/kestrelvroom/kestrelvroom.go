@@ -193,6 +193,8 @@ func Spec() spec.Spec {
 		Identity: spec.Identity{
 			Manufacturer: "Kestrel", Model: "VRoom", ComponentType: "video-codec",
 			Summary: "Kestrel VRoom video conferencing bar",
+			// BootDelay (#2915): a video bar boots its OS before it answers, about 30 s.
+			BootDelay: 30 * time.Second,
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{Product: r.Product, Model: r.Model, Summary: fmt.Sprintf("Kestrel %s video conferencing bar", r.Model)}

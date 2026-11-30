@@ -27,6 +27,7 @@ package tessellatecensus
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -102,6 +103,8 @@ func Spec() spec.Spec {
 		Identity: spec.Identity{
 			Manufacturer: "Tessellate", Model: "Census C1", ComponentType: "people-counter",
 			Summary: "Tessellate Census C1 ceiling people counter",
+			// BootDelay (#2915): a ceiling sensor answers about 10 s after power.
+			BootDelay: 10 * time.Second,
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{Product: r.Product, Model: r.Model}

@@ -17,6 +17,7 @@ package newtroncore
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -110,6 +111,8 @@ func Spec() spec.Spec {
 		Identity: spec.Identity{
 			Manufacturer: "Newtron", Model: "Core", ComponentType: "control-processor",
 			Summary: "Newtron Core control processor",
+			// BootDelay (#2915): a control processor loads its program before it answers, about 25 s.
+			BootDelay: 25 * time.Second,
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{

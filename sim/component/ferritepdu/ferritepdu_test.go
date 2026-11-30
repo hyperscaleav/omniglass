@@ -238,3 +238,51 @@ func TestARebootCutsAnOutletAndRestoresItAfterTheDelay(t *testing.T) {
 		t.Errorf("an outlet switched off after its reboot = %v, want it to stay off", got)
 	}
 }
+
+// The PDU is a power source (#2915): its power face reads each outlet by its
+// id with when it last switched on and off. A switch stamps the change it
+// makes, a request for the state an outlet already holds stamps nothing, and a
+// reboot stamps its cut and, on the tick that ends it, its return.
+func TestThePowerFaceReadsWhenEachOutletSwitched(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	face := Spec().Outlets
+	if face == nil {
+		t.Fatal("the PDU declares no power face")
+	}
+	byID := func() map[string]spec.Outlet {
+		out := map[string]spec.Outlet{}
+		for _, o := range face(f) {
+			out[o.ID] = o
+		}
+		return out
+	}
+	start := byID()
+	if len(start) != 4 || !start["1"].On || start["4"].On || !start["1"].OnAt.IsZero() || !start["1"].OffAt.IsZero() {
+		t.Fatalf("as the PDU starts the face reads %+v, want outlets 1 to 3 on and 4 off, none switched", start)
+	}
+	call(t, f, `{"outlet": 3, "state": "off"}`)
+	if o := byID()["3"]; o.On || o.OffAt.Unix() != f.Clock.Unix() || !o.OnAt.IsZero() {
+		t.Errorf("outlet 3 after off = %+v, want off since %v", o, f.Clock)
+	}
+	call(t, f, `{"outlet": 1, "state": "on"}`)
+	if o := byID()["1"]; !o.On || !o.OnAt.IsZero() {
+		t.Errorf("outlet 1 asked on while on = %+v, want no switch stamped", o)
+	}
+	call(t, f, `{"outlet": 2, "state": "reboot"}`)
+	if o := byID()["2"]; o.On || o.OffAt.Unix() != f.Clock.Unix() {
+		t.Errorf("outlet 2 rebooting = %+v, want off since %v", o, f.Clock)
+	}
+	var tick spec.Tick
+	for _, k := range Spec().Ticks {
+		if k.Name == "outlet_reboot" {
+			tick = k
+		}
+	}
+	back := f.Clock.Add(6 * time.Second)
+	for _, ch := range tick.Run(f, spec.TickContext{Now: back}) {
+		_ = f.Write(ch.Path, ch.Value)
+	}
+	if o := byID()["2"]; !o.On || o.OnAt.Unix() != back.Unix() {
+		t.Errorf("outlet 2 after its reboot = %+v, want on since %v", o, back)
+	}
+}

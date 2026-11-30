@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -119,6 +120,8 @@ func Spec() spec.Spec {
 		Identity: spec.Identity{
 			Manufacturer: "Kestrel", Model: "Relay", ComponentType: "video-codec",
 			Summary: "Kestrel Relay C1 conferencing codec",
+			// BootDelay (#2915): a conferencing codec boots its OS before it answers, about 40 s.
+			BootDelay: 40 * time.Second,
 		},
 		Models: spec.Table(Rows, func(r Row) spec.Model {
 			return spec.Model{Product: r.Product, Model: r.Model, Summary: fmt.Sprintf("Kestrel %s conferencing codec", r.Model)}

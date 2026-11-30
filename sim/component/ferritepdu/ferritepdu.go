@@ -10,8 +10,11 @@
 // and the currents in milliamps. It also answers a read-only JSON document, the
 // same state in the shape a networked PDU publishes it (an agent block, a global
 // measure, an array of outputs), and its HTTP face switches an outlet by its id.
-// Switching an outlet off models only the outlet: no simulated component is wired to
-// it, so what it feeds keeps answering.
+// It is a power source (#2915): each outlet keeps when it last switched on and
+// off, and its power face (Outlets) hands those to the engine, which darkens
+// what an outlet feeds while it is off and for the fed product's boot delay
+// after it comes back on. Which component an outlet feeds is the platform's
+// power dependency, not the family's.
 //
 // In a room whose scenario declares a lab calendar the load follows the room's
 // day (behave.OutletCurrent): outlet 1 the video chain, 2 the processors, 3 the
@@ -115,7 +118,7 @@ func stateFor(r Row) map[string]any {
 		if o.On {
 			state = "on"
 		}
-		list[i] = map[string]any{"id": o.ID, "name": o.Name, "state": state, "current_ma": o.CurrentMA, "reboot_until": 0}
+		list[i] = map[string]any{"id": o.ID, "name": o.Name, "state": state, "current_ma": o.CurrentMA, "reboot_until": 0, "on_at": 0, "off_at": 0}
 	}
 	return map[string]any{
 		"status": map[string]any{
@@ -171,7 +174,26 @@ func Spec() spec.Spec {
 			rebootTick(),
 		},
 		Surface: surfaceOf,
+		Outlets: outletFace,
 	}
+}
+
+// outletFace is the PDU as a power source: each outlet by its id, whether it
+// is on, and when it last switched on and off (unix seconds in state, zero
+// for a switch that has not happened since the PDU started).
+func outletFace(d spec.Component) []spec.Outlet {
+	at := func(i int, field string) time.Time {
+		if s := spec.Int64(d, outletPath(i, field)); s > 0 {
+			return time.Unix(s, 0)
+		}
+		return time.Time{}
+	}
+	list := outletsOf(d)
+	out := make([]spec.Outlet, len(list))
+	for i, o := range list {
+		out[i] = spec.Outlet{ID: text(o["id"]), On: o["state"] == "on", OnAt: at(i, "on_at"), OffAt: at(i, "off_at")}
+	}
+	return out
 }
 
 // outletsOf is the outlets as state holds them.
@@ -265,15 +287,20 @@ func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 		return httpapi.MutationFailed(httpapi.FailedMutation{Path: path, Error: fmt.Sprintf("setting %q: segment 2 (\"\"): \"\" is not an integer index", path)})
 	}
 	// A reboot cuts the outlet now and marks when it comes back on
-	// (rebootTick); an on or off ends any reboot under way.
+	// (rebootTick); an on or off ends any reboot under way. A switch that
+	// changes the outlet stamps when (on_at, off_at), which the power face
+	// reads; asking for the state it already holds stamps nothing.
+	now := d.Now()
 	until, next := int64(0), state
 	if state == "reboot" {
-		until, next = d.Now().Add(time.Duration(spec.Int64(d, pathRebootDelay))*time.Second).Unix(), "off"
+		until, next = now.Add(time.Duration(spec.Int64(d, pathRebootDelay))*time.Second).Unix(), "off"
 	}
-	if err := d.Write(path, next); err != nil {
-		return spec.Failure(500, err.Error())
+	field := func(f string) string { return fmt.Sprintf("%s.%s.%s", pathOutlets, index, f) }
+	changes := []surface.Change{{Path: path, Value: next}, {Path: field("reboot_until"), Value: until}}
+	if fmt.Sprint(d.Read(path)) != next {
+		changes = append(changes, surface.Change{Path: field(next + "_at"), Value: now.Unix()})
 	}
-	if err := d.Write(fmt.Sprintf("%s.%s.reboot_until", pathOutlets, index), until); err != nil {
+	if err := d.WriteMany(changes...); err != nil {
 		return spec.Failure(500, err.Error())
 	}
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Spaced(ack{true, r.Body["outlet"], state})}
@@ -311,7 +338,7 @@ func loadTick() spec.Tick {
 func rebootTick() spec.Tick {
 	var writes []string
 	for i := range outletParams {
-		writes = append(writes, outletPath(i, "state"), outletPath(i, "reboot_until"))
+		writes = append(writes, outletPath(i, "state"), outletPath(i, "reboot_until"), outletPath(i, "on_at"))
 	}
 	return spec.Tick{
 		Name: "outlet_reboot", Interval: bind.Seconds(1), Writes: writes,
@@ -321,7 +348,8 @@ func rebootTick() spec.Tick {
 				until := spec.Int64(d, outletPath(i, "reboot_until"))
 				if until > 0 && c.Now.Unix() >= until {
 					out = append(out, surface.Change{Path: outletPath(i, "state"), Value: "on"},
-						surface.Change{Path: outletPath(i, "reboot_until"), Value: int64(0)})
+						surface.Change{Path: outletPath(i, "reboot_until"), Value: int64(0)},
+						surface.Change{Path: outletPath(i, "on_at"), Value: c.Now.Unix()})
 				}
 			}
 			return out

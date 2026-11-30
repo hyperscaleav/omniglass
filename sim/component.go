@@ -280,6 +280,10 @@ type Component struct {
 	// arbSrc reaches the engine's impairment arbiter (#2799), nil on a component
 	// standing alone.
 	arbSrc func() *Arbiter
+	// outlets is the family's power face (#2915), nil for a component that
+	// powers nothing; bootDelay is its product's boot delay.
+	outlets   spec.OutletsFunc
+	bootDelay time.Duration
 	// memo is the engine's memo of room readings (#2797), nil on a component
 	// standing alone, which keeps its own.
 	memo        *roomMemo

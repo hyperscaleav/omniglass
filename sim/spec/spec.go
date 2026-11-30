@@ -30,6 +30,11 @@ type Identity struct {
 	Model         string
 	ComponentType string
 	Summary       string
+	// BootDelay is how long the product takes to answer again once power
+	// returns to it (#2915): a component fed by an outlet that was cut stays
+	// dark this long after the outlet comes back on. Zero answers the moment
+	// power returns. A Model's own overrides the family's.
+	BootDelay time.Duration
 }
 
 // Model is one row of a family's model table: one product the family serves.
@@ -46,6 +51,9 @@ type Model struct {
 	// Summary describes this product where the console lists it; the family's
 	// own summary stands when empty.
 	Summary string
+	// BootDelay is this product's boot delay (Identity.BootDelay); the
+	// family's stands when zero.
+	BootDelay time.Duration
 	// State is deep-merged over the family's State for this product, the
 	// per-model difference (its model name, serial prefix, size).
 	State map[string]any
@@ -291,7 +299,23 @@ type Handlers struct {
 	Surface  SurfaceFunc
 	Ticks    []Tick
 	Push     *PushFace
+	Outlets  OutletsFunc
 }
+
+// Outlet is one switched outlet of a power source as it reads now (#2915):
+// its id as the source numbers it (the outlet a power dependency names),
+// whether it is on, and when it last switched on and off. A zero time is a
+// switch that has not happened since the component started: an outlet on
+// with no OnAt has been on all along.
+type Outlet struct {
+	ID          string
+	On          bool
+	OnAt, OffAt time.Time
+}
+
+// OutletsFunc reads a power source's outlets from its state. The engine reads
+// it to power what each outlet feeds.
+type OutletsFunc func(d Component) []Outlet
 
 // Spec is a Go component family: one API, its models as a table. A family
 // package exports a func Spec() spec.Spec; the registry (sim/component, whose
@@ -327,6 +351,9 @@ type Spec struct {
 	// Webhook says how a simulator subscribes the family's service to a webhook
 	// endpoint, and which driver receives its posts, nil for none (#2836).
 	Webhook *wire.WebhookSubscribe
+	// Outlets is the face of a power source (#2915): the switched outlets it
+	// feeds other components from, nil for a family that powers nothing.
+	Outlets OutletsFunc
 }
 
 // validate refuses a family the engine could not serve faithfully.
@@ -345,6 +372,12 @@ func (s Spec) validate() error {
 			return fmt.Errorf("family %q lists product %q twice", s.Name, m.Product)
 		}
 		seen[m.Product] = true
+		if m.BootDelay < 0 {
+			return fmt.Errorf("family %q product %q has a negative boot delay", s.Name, m.Product)
+		}
+	}
+	if s.Identity.BootDelay < 0 {
+		return fmt.Errorf("family %q has a negative boot delay", s.Name)
 	}
 	if err := wire.ValidateInterfaces(s.Interfaces); err != nil {
 		return fmt.Errorf("family %q: %w", s.Name, err)

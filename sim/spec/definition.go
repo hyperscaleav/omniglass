@@ -169,7 +169,7 @@ func (f *Family) nativeOIDs() map[string]string {
 }
 
 func (f *Family) Handlers() Handlers {
-	return Handlers{HTTP: f.s.HTTP, Commands: f.s.Commands, Animate: f.s.Animate, Surface: f.s.Surface, Ticks: f.s.Ticks, Push: f.s.Push}
+	return Handlers{HTTP: f.s.HTTP, Commands: f.s.Commands, Animate: f.s.Animate, Surface: f.s.Surface, Ticks: f.s.Ticks, Push: f.s.Push, Outlets: f.s.Outlets}
 }
 
 // Products lists the products the family simulates, its model rows in order.
@@ -228,6 +228,9 @@ func NewCatalog(families ...Spec) (*Catalog, error) {
 			}
 			if m.Summary != "" {
 				id.Summary = m.Summary
+			}
+			if m.BootDelay != 0 {
+				id.BootDelay = m.BootDelay
 			}
 			r := Resolved{Definition: f, Product: m.Product, Identity: id, Overlay: m.State, Model: m}
 			if m.Product == f.ID() {
