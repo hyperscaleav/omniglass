@@ -48,6 +48,8 @@ var simSecrets = []storage.SecretSpec{
 		OwnerKind: "platform", Fields: map[string]string{"key": "recording-lab-key"}},
 	{Name: simfleet.BorealLoginSecret, Label: "Simulated Boreal display login", SecretType: "basic-auth",
 		OwnerKind: "platform", Fields: map[string]string{"username": "admin", "password": "boreal"}},
+	{Name: simfleet.FerriteLoginSecret, Label: "Simulated Ferrite PDU login", SecretType: "basic-auth",
+		OwnerKind: "platform", Fields: map[string]string{"username": "ferrite", "password": "ferrite"}},
 }
 
 // SimSecretSpecs is a copy of the platform secrets the simulated fleet's

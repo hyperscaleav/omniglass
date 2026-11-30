@@ -40,6 +40,9 @@ const (
 	// BorealLoginSecret is the simulated Boreal display's web admin login
 	// (admin / boreal), the digest its control face demands (#2649).
 	BorealLoginSecret = "sim-boreal-login"
+	// FerriteLoginSecret is the simulated Ferrite PDU's control login
+	// (ferrite / ferrite), the basic auth its switching face demands (#2915).
+	FerriteLoginSecret = "sim-ferrite-login"
 )
 
 // AttachSecret is the platform secret each driver's simulated attach
@@ -71,6 +74,7 @@ var AttachSecret = map[string]string{
 	"meridian-mx-snmp":       CommunitySecret,
 	"meridian-xl-snmp":       CommunitySecret,
 	"boreal-edge-web":        BorealLoginSecret,
+	"ferrite-pdu-api":        FerriteLoginSecret,
 	// The bar's control socket answers behind the login its https API does
 	// (#2754).
 	"kestrel-ws": KestrelLoginSecret,
@@ -90,6 +94,9 @@ var Control = map[string]string{
 	// The Tessellate sensor's http API reads whether the room is vacant; its
 	// raw-TCP control band is the one that answers the head-count (#2757).
 	"tessellate-census-http": "tessellate-census-feed",
+	// The Ferrite PDU's SNMP agent reads its outlets; its http API switches
+	// them (#2915), so a console can reboot what an outlet feeds.
+	"ferrite-pdu-snmp": "ferrite-pdu-api",
 }
 
 // AddressCap is how many addresses the simulated block holds: 256 third
@@ -252,6 +259,11 @@ var Attach = map[string]func(addr string, shift func(int) int) map[string]string
 	// second face (Control): the band that answers COUNT?. 5000 needs no lift.
 	"tessellate-census-feed": func(addr string, shift func(int) int) map[string]string {
 		return map[string]string{"host": addr, "port": strconv.Itoa(shift(5000))}
+	},
+	// The Ferrite PDU's switching API on 80, behind its basic login: its
+	// control face (Control, #2915), never a product's own driver.
+	"ferrite-pdu-api": func(addr string, shift func(int) int) map[string]string {
+		return map[string]string{"host": addr, "port": strconv.Itoa(shift(80)), "login": FerriteLoginSecret}
 	},
 	// The Boreal display's web admin on 80, behind its digest login: its
 	// control face (Control), never a product's own driver.
