@@ -1,0 +1,80 @@
+# Rebooting a PDU outlet darkens what it feeds until each boots, and the command still settles
+#
+# A simulated PDU's outlet powers what it feeds (#2915). The simulator is handed each component's power
+# dependencies, so the boardroom's video bar, on outlet 1, goes dark the moment set-outlet's reboot cuts
+# the outlet, stays dark for the PDU's 5 s cycle and the bar's own 30 s boot, and answers again after. The
+# reboot holds the bar's endpoints while it is dark, past the quiet a down verdict releases nothing, and
+# the bar's first up reading after its boot reopens them. The PDU itself stays powered, so the command
+# settles on its own walk.
+
+Type "# The boardroom's PDU, and what each of its outlets feeds"
+Enter
+Wait
+Type `d='hq.west.level-2.boardroom-a.$comp'; p="$d.power-1"; b="$d.videobar-1"`
+Enter
+Wait
+Type `omniglass component dependency list "$p" | jq -c '.dependents[] | select(.kind == "power") | {component, outlet}'`
+Enter
+Wait
+
+Hide
+Type `demo_until 150 'omniglass component property sample list "$p" outlet-state | jq -e "[.samples[] | select(.instance == \"1\" and .provenance == \"observed\")][0].value == \"on\""'`
+Enter
+Wait@180s
+Type `demo_until 150 'omniglass component reachability list "$b" | jq -e "[.endpoints[] | .gate_reasons // [] | length] | add == 0"'`
+Enter
+Wait@180s
+Type "clear"
+Enter
+Wait
+Show
+
+Type "# The bar on outlet 1 answers, every gate open"
+Enter
+Wait
+Type `omniglass component reachability list "$b" | jq -c '.endpoints[] | {endpoint, gate_reasons: [(.gate_reasons // [])[] | .kind]}'`
+Enter
+Wait
+
+Type "# Reboot outlet 1: the PDU cuts it for its 5 s cycle and brings it back by itself"
+Enter
+Wait
+Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 1, "state": "reboot"}' | jq -c '{command_type, params, status}'`
+Enter
+Wait
+
+Hide
+Type `demo_until 90 'omniglass component reachability list "$b" | jq -e "[.endpoints[] | .gate_reasons // [] | .[] | .kind] | index(\"unreachable\")"'`
+Enter
+Wait@120s
+Show
+
+Type "# Past the quiet the bar is still booting: held by the reboot, and its probe reads it down"
+Enter
+Wait
+Type `omniglass component reachability list "$b" | jq -c '.endpoints[] | {endpoint, gate_reasons: [(.gate_reasons // [])[] | .kind]}'`
+Enter
+Wait
+Type "# The PDU stayed up: its walk saw outlet 1 off and on again, so the reboot settled"
+Enter
+Wait
+Hide
+Type `demo_until 90 'omniglass component command list "$p" --limit 1 | jq -e ".commands[0].status == \"settled\""'`
+Enter
+Wait@120s
+Show
+Type `omniglass component command list "$p" --limit 1 | jq -c '.commands[0] | {command_type, params, status, settled_by}'`
+Enter
+Wait
+
+Type "# The bar answers again after its 30 s boot, and its first up reading reopens its gates"
+Enter
+Wait
+Hide
+Type `demo_until 150 'omniglass component reachability list "$b" | jq -e "[.endpoints[] | .gate_reasons // [] | length] | add == 0"'`
+Enter
+Wait@180s
+Show
+Type `omniglass component reachability list "$b" | jq -c '.endpoints[] | {endpoint, gate_reasons}'`
+Enter
+Wait

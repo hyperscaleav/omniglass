@@ -1399,7 +1399,8 @@ those dependencies, so the outlet a console command switches is the outlet the s
 feed's source must be a product whose simulated component has outlets, and each slot it powers one the
 standard fills, not the source's own, once per outlet. The corporate conference room's PDU powers
 its rack as its outlets' load reads it: outlet 1 the display, the bar and the codec, outlet 2 the
-DSP and the control processor, outlet 3 the amplifier. Rebooting outlet 1 from the PDU's
+DSP and the control processor, outlet 3 the amplifier, and the PDU is under `control`, so its
+switching API (`ferrite-pdu-api`) is wired beside its SNMP agent. Rebooting outlet 1 from the PDU's
 **Send command** (`set-outlet`, state `reboot`) darkens the display, the bar and the codec for the
 PDU's 5 s cycle and each one's boot delay after, and the command holds their alarms while they are
 dark. The `calendar` block is optional: each of its
