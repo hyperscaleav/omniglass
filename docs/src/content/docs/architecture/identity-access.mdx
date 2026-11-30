@@ -463,9 +463,14 @@ a token. The admin counterparts act on another user and carry permissions:
 behind the **takeover guard**: nobody can do either to an owner, or to a user whose permissions exceed
 their own.
 
-A user's lifecycle is reversible until the end: `:disable` and `:enable`; `:archive` and `:restore`,
-which hide the account and block sign-in; and `:purge`, which deletes it, needs prior archival and
-`user:purge:admin`, and keeps the audit trail by the actor's name copied onto each row.
+A user's lifecycle is reversible until the end: `:disable` and `:enable`; the soft `DELETE` and
+`:undelete`, which archive the account (hidden, sign-in blocked) and bring it back, both gated by
+`user:archive`; and `:purge`, which removes it permanently, needs the soft delete first and
+`user:purge:admin`, and keeps the audit trail by the actor's name copied onto each row
+([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)).
+**BREAKING (#2916):** `POST /users/{id}:archive` and `POST /users/{id}:restore` are deprecated
+aliases of `DELETE /users/{id}` and `POST /users/{id}:undelete`; they still work, and a later release
+retires them.
 
 A profile picture is normalized on the server (JPEG, PNG or WebP in, at most 8 MiB and 8000 pixels a
 side, cropped and re-encoded to a 256 pixel square JPEG) and read back as JSON, not raw bytes, so its

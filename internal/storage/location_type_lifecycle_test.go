@@ -22,7 +22,7 @@ func locationTypeNamed(t *testing.T, gw storage.Gateway, name string) *storage.L
 
 // TestShippedLocationTypeForksAndRestores is the acceptance behavior of #703 on
 // the operator's side: a shipped location type is still editable, an edit
-// survives a re-seed, and :restore hands the row back to the platform.
+// survives a re-seed, and :restoreDefaults hands the row back to the platform.
 //
 // The mechanism changed, not the capability. Before, the row itself was
 // operator-owned (official=false), which is precisely why the seed could not

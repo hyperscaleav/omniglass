@@ -113,7 +113,7 @@ func registerComponentDependencyRoutes(api huma.API, a *authenticator, gw storag
 		return &componentDependencyOutput{Body: toComponentDependencyBody(*d)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-component-dependency",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodDelete,
@@ -121,7 +121,7 @@ func registerComponentDependencyRoutes(api huma.API, a *authenticator, gw storag
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Remove a component's dependency on another",
 		Description:   "Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either.",
-	}, "component", "update"), func(ctx context.Context, in *deleteComponentDependencyInput) (*struct{}, error) {
+	}), "component", "update"), func(ctx context.Context, in *deleteComponentDependencyInput) (*struct{}, error) {
 		if err := gw.DeleteComponentDependency(ctx, actorID(ctx), in.Name, in.Kind, in.Upstream,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update")); err != nil {
 			return nil, mapComponentDependencyErr(err)

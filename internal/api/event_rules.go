@@ -346,14 +346,14 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		return rereadEventRule(ctx, a, gw, r.Name)
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-event-rule",
 		Method:        http.MethodDelete,
 		Path:          "/event-rules/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete an event rule",
 		Description:   "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.",
-	}, "rule", "delete"), func(ctx context.Context, in *eventRuleNameInput) (*struct{}, error) {
+	}), "rule", "delete"), func(ctx context.Context, in *eventRuleNameInput) (*struct{}, error) {
 		if err := gw.DeleteEventRule(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "rule", "delete")); err != nil {
 			return nil, mapEventRuleErr(err)
 		}

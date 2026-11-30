@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -172,7 +174,8 @@ func TestLocationTypeCRUDAPI(t *testing.T) {
 
 // TestLocationTypeForkAndClearAPI drives the two halves of this slice as an
 // operator meets them: editing a SHIPPED type on the wire (#703, which forks it
-// under one unchanged id and offers `:restore`), and clearing its name rule
+// under one unchanged id and offers `:restoreDefaults`, with the deprecated
+// `:restore` as its alias), and clearing its name rule
 // (#692, the explicit null under update_mask that turns location auto-naming
 // back off).
 func TestLocationTypeForkAndClearAPI(t *testing.T) {
@@ -243,14 +246,42 @@ func TestLocationTypeForkAndClearAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPatch, "/location-types/campus",
 		map[string]any{"update_mask": []string{"official"}}, http.StatusUnprocessableEntity)
 
-	// :restore discards the whole fork, rule included.
-	restored := decode(c.do(ownerTok, http.MethodPost, "/location-types/campus:restore", nil, http.StatusOK))
+	// A viewer holds location_type:read but not :update, so cannot discard the fork.
+	viewerTok := userWithGrants(t, ctx, dsn, "lt-viewer", []grant{{role: "viewer", scopeKind: "all"}})
+	c.do(viewerTok, http.MethodPost, "/location-types/campus:restoreDefaults", nil, http.StatusForbidden)
+	c.do(viewerTok, http.MethodPost, "/location-types/campus:restore", nil, http.StatusForbidden)
+
+	// :restoreDefaults discards the whole fork, rule included.
+	restored := decode(c.do(ownerTok, http.MethodPost, "/location-types/campus:restoreDefaults", nil, http.StatusOK))
 	if restored.Label != "Campus" || restored.Forked || restored.ID != shipped.ID {
 		t.Fatalf("the restored type = %+v, want the shipped Campus under the same id, unforked", restored)
 	}
 	// Nothing left to discard is a 409 rather than a silent success.
+	c.do(ownerTok, http.MethodPost, "/location-types/campus:restoreDefaults", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPost, "/location-types/no-such-type:restoreDefaults", nil, http.StatusNotFound)
+
+	// The released :restore is a deprecated alias of :restoreDefaults: fork
+	// again, and the alias discards it the same way.
+	c.do(ownerTok, http.MethodPatch, "/location-types/campus", map[string]any{"label": "Alias Site"}, http.StatusOK)
+	aliased := decode(c.do(ownerTok, http.MethodPost, "/location-types/campus:restore", nil, http.StatusOK))
+	if aliased.Label != "Campus" || aliased.Forked {
+		t.Fatalf("restored through the alias = %+v, want the shipped Campus unforked", aliased)
+	}
 	c.do(ownerTok, http.MethodPost, "/location-types/campus:restore", nil, http.StatusConflict)
-	c.do(ownerTok, http.MethodPost, "/location-types/no-such-type:restore", nil, http.StatusNotFound)
+
+	// Both routes audit the same way: one restore row per discarded fork.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(ctx)
+	var restores int
+	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'location_type' and resource_id = $1 and verb = 'restore'`, shipped.ID).Scan(&restores); err != nil {
+		t.Fatalf("count audit: %v", err)
+	}
+	if restores != 2 {
+		t.Fatalf("restore audit rows = %d, want 2 (one from :restoreDefaults, one from the alias)", restores)
+	}
 
 	// The same clear on an operator's OWN type is a plain write of null, and
 	// reads the same from here: two paths, one operator-visible behavior.

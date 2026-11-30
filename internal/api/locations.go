@@ -319,7 +319,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPatch,
 		Path:        "/location-types/{id}",
 		Summary:     "Update a location type",
-		Description: "Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by location_type:update.",
+		Description: "Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.",
 	}, "location_type", "update"), func(ctx context.Context, in *updateLocationTypeInput) (*locationTypeOutput, error) {
 		patch := storage.LocationTypePatch{
 			Label: in.Body.Label, Icon: in.Body.Icon,
@@ -342,28 +342,42 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return &locationTypeOutput{Body: toLocationTypeBody(lt)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "restore-location-type",
-		Method:      http.MethodPost,
-		Path:        "/location-types/{id}:restore",
-		Summary:     "Restore a location type's shipped values",
-		Description: "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.",
-	}, "location_type", "update"), func(ctx context.Context, in *locationTypePathInput) (*locationTypeOutput, error) {
+	// :restoreDefaults discards the operator's fork, as on component types and
+	// /settings; it is not :undelete, nothing was deleted (ADR-2916). The
+	// released :restore stays as its deprecated alias.
+	restoreDefaults := func(ctx context.Context, in *locationTypePathInput) (*locationTypeOutput, error) {
 		lt, err := gw.RestoreLocationType(ctx, actorID(ctx), in.ID)
 		if err != nil {
 			return nil, mapTypeErr(err, "location_type")
 		}
 		return &locationTypeOutput{Body: toLocationTypeBody(lt)}, nil
-	})
+	}
+	const restoreDefaultsDesc = "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row."
 
 	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "restore-location-type-defaults",
+		Method:      http.MethodPost,
+		Path:        "/location-types/{id}:restoreDefaults",
+		Summary:     "Restore a location type's shipped values",
+		Description: restoreDefaultsDesc,
+	}, "location_type", "update"), restoreDefaults)
+
+	huma.Register(api, a.gated(deprecatedFor("POST /location-types/{id}:restoreDefaults", huma.Operation{
+		OperationID: "restore-location-type",
+		Method:      http.MethodPost,
+		Path:        "/location-types/{id}:restore",
+		Summary:     "Restore a location type's shipped values",
+		Description: restoreDefaultsDesc,
+	}), "location_type", "update"), restoreDefaults)
+
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-location-type",
 		Method:        http.MethodDelete,
 		Path:          "/location-types/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a location type",
 		Description:   "Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete.",
-	}, "location_type", "delete"), func(ctx context.Context, in *locationTypePathInput) (*struct{}, error) {
+	}), "location_type", "delete"), func(ctx context.Context, in *locationTypePathInput) (*struct{}, error) {
 		if err := gw.DeleteLocationType(ctx, actorID(ctx), in.ID); err != nil {
 			return nil, mapTypeErr(err, "location_type")
 		}
@@ -511,14 +525,14 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return out, nil
 	})
 
-	huma.Register(api, a.gated(withDeleteRefusal(api, huma.Operation{
+	huma.Register(api, a.gated(withDeleteRefusal(api, removes(removalHard, huma.Operation{
 		OperationID:   "delete-location",
 		Method:        http.MethodDelete,
 		Path:          "/locations/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a location",
 		Description:   "Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split.",
-	}), "location", "delete"), func(ctx context.Context, in *locationPathInput) (*struct{}, error) {
+	})), "location", "delete"), func(ctx context.Context, in *locationPathInput) (*struct{}, error) {
 		if err := gw.DeleteLocation(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "delete")); err != nil {
 			return nil, a.deleteRefusal(ctx, gw, "location", in.Name, err, mapLocationErr(err))

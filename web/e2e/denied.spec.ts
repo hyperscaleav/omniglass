@@ -41,7 +41,7 @@ test.describe("denied pages", () => {
     const ctx = await browser.newContext({ baseURL });
     const page = await ctx.newPage();
     await signIn(page, ADMIN as string, PASSWORD as string);
-    await page.request.post(`/api/v1/users/${userId}:archive`);
+    await page.request.delete(`/api/v1/users/${userId}`);
     await ctx.close();
   });
 

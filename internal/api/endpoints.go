@@ -325,7 +325,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return endpointWithWebhook(ctx, gw, it)
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-endpoint",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodDelete,
@@ -333,7 +333,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete an endpoint",
 		Description:   "Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split.",
-	}, "endpoint", "delete"), func(ctx context.Context, in *endpointPathInput) (*struct{}, error) {
+	}), "endpoint", "delete"), func(ctx context.Context, in *endpointPathInput) (*struct{}, error) {
 		if err := gw.DeleteEndpoint(ctx, actorID(ctx), in.Endpoint,
 			a.scopeFor(ctx, "endpoint", "read"), a.scopeFor(ctx, "endpoint", "delete")); err != nil {
 			return nil, mapEndpointErr(err)

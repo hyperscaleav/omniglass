@@ -271,14 +271,14 @@ func registerCalcRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return &calcRuleOutput{Body: toCalcRuleBody(r)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-calc-rule",
 		Method:        http.MethodDelete,
 		Path:          "/calc-rules/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a calc rule",
 		Description:   "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.",
-	}, "rule", "delete"), func(ctx context.Context, in *calcRuleNameInput) (*struct{}, error) {
+	}), "rule", "delete"), func(ctx context.Context, in *calcRuleNameInput) (*struct{}, error) {
 		if err := gw.DeleteCalcRule(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "rule", "delete")); err != nil {
 			return nil, mapCalcRuleErr(err)
 		}

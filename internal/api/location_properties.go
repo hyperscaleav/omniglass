@@ -110,14 +110,14 @@ func registerLocationPropertyRoutes(api huma.API, a *authenticator, gw storage.G
 		}}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalSoft, huma.Operation{
 		OperationID:   "clear-location-property",
 		Method:        http.MethodDelete,
 		Path:          "/locations/{name}/properties/{property}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Clear a property on a location",
 		Description:   "Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split.",
-	}, "location", "update"), func(ctx context.Context, in *locationPropertyPathInput) (*struct{}, error) {
+	}), "location", "update"), func(ctx context.Context, in *locationPropertyPathInput) (*struct{}, error) {
 		if err := gw.ClearProperty(ctx, actorID(ctx), "location", in.Name, in.Property,
 			locationPropertyInstance,
 			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "update")); err != nil {

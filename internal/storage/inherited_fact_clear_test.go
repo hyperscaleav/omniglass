@@ -159,7 +159,7 @@ func TestClearingARootComponentTypesStemIsRefused(t *testing.T) {
 
 // TestClearingAnInheritedFactOnAShippedTypeForks: the sentinel travels the fork
 // leg too (#655, ADR-0095). A shipped row is never written, so clearing a fact
-// on one stores a shadow that declares nothing, and :restore brings the shipped
+// on one stores a shadow that declares nothing, and :restoreDefaults brings the shipped
 // value back.
 func TestClearingAnInheritedFactOnAShippedTypeForks(t *testing.T) {
 	t.Parallel()

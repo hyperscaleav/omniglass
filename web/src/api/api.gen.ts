@@ -10842,7 +10842,7 @@ export const getDeleteActionRuleUrl = (name: string,) => {
 }
 
 /**
- * Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant.
+ * Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete an action rule
  */
 export const deleteActionRule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteActionRuleResponse> => {
@@ -11202,7 +11202,7 @@ export const getDeleteAssistantConversationUrl = (name: string,) => {
 }
 
 /**
- * Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use.
+ * Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use. Hard delete: the row is removed.
  * @summary Delete one of your omnibot conversations
  */
 export const deleteAssistantConversation = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteAssistantConversationResponse> => {
@@ -11710,7 +11710,7 @@ export const getDeleteAuthMeActionRuleUrl = (name: string,) => {
 }
 
 /**
- * Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe.
+ * Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe. Hard delete: the row is removed.
  * @summary Unsubscribe: delete one of your alarm subscriptions
  */
 export const deleteAuthMeActionRule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteAuthMeActionRuleResponse> => {
@@ -12945,7 +12945,7 @@ export const getDeleteCalcRuleUrl = (name: string,) => {
 }
 
 /**
- * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.
+ * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete a calc rule
  */
 export const deleteCalcRule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteCalcRuleResponse> => {
@@ -13308,7 +13308,7 @@ export const getDeleteCommandTypeUrl = (name: string,) => {
 }
 
 /**
- * Removes a custom command type by name. Official types are read-only. Gated by command_type:delete.
+ * Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. Hard delete: the row is removed.
  * @summary Delete a command type
  */
 export const deleteCommandType = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteCommandTypeResponse> => {
@@ -13529,7 +13529,7 @@ export const getDeleteComponentTypeUrl = (id: string,) => {
 }
 
 /**
- * Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restore` is the only removal a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete.
+ * Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. Hard delete: the row is removed.
  * @summary Delete a component type
  */
 export const deleteComponentType = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentTypeResponse> => {
@@ -13573,7 +13573,7 @@ export const getUpdateComponentTypeUrl = (id: string,) => {
 }
 
 /**
- * Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by component_type:update.
+ * Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update.
  * @summary Update a component type
  */
 export const updateComponentType = async (id: string,
@@ -13618,12 +13618,57 @@ export const getRestoreComponentTypeUrl = (id: string,) => {
 }
 
 /**
- * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.
+ * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Restore a component type's shipped values
  */
 export const restoreComponentType = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreComponentTypeResponse> => {
 
   return ogFetch<restoreComponentTypeResponse>(getRestoreComponentTypeUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type restoreComponentTypeDefaultsResponse200 = {
+  data: ComponentTypeBody
+  status: 200
+}
+
+export type restoreComponentTypeDefaultsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type restoreComponentTypeDefaultsResponseSuccess = (restoreComponentTypeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type restoreComponentTypeDefaultsResponseError = (restoreComponentTypeDefaultsResponseDefault) & {
+  headers: Headers;
+};
+
+export type restoreComponentTypeDefaultsResponse = (restoreComponentTypeDefaultsResponseSuccess | restoreComponentTypeDefaultsResponseError)
+
+export const getRestoreComponentTypeDefaultsUrl = (id: string,) => {
+
+
+
+
+  return `/component-types/${id}:restoreDefaults`
+}
+
+/**
+ * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+ * @summary Restore a component type's shipped values
+ */
+export const restoreComponentTypeDefaults = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreComponentTypeDefaultsResponse> => {
+
+  return ogFetch<restoreComponentTypeDefaultsResponse>(getRestoreComponentTypeDefaultsUrl(id),
   {
     ...options,
     method: 'POST'
@@ -13762,7 +13807,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -13994,7 +14039,7 @@ export const getClearComponentAlarmUrl = (name: string,
 }
 
 /**
- * Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear an alarm
  */
 export const clearComponentAlarm = async (name: string,
@@ -14468,7 +14513,7 @@ export const getDeleteComponentDependencyUrl = (name: string,
 }
 
 /**
- * Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either.
+ * Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
  * @summary Remove a component's dependency on another
  */
 export const deleteComponentDependency = async (name: string,
@@ -14807,7 +14852,7 @@ export const getDeleteIdentityBindingUrl = (name: string,
 }
 
 /**
- * Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either.
+ * Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
  * @summary Unbind an identity a conduit reports
  */
 export const deleteIdentityBinding = async (name: string,
@@ -15053,7 +15098,7 @@ export const getDeleteComponentInstanceUrl = (name: string,
 }
 
 /**
- * Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Delete an instance
  */
 export const deleteComponentInstance = async (name: string,
@@ -15340,7 +15385,7 @@ export const getClearComponentPropertyUrl = (name: string,
 }
 
 /**
- * Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a component
  */
 export const clearComponentProperty = async (name: string,
@@ -16289,7 +16334,7 @@ export const getDeleteDriverUrl = (id: string,) => {
 }
 
 /**
- * Deletes a custom driver, refused if official (422). Gated by driver:delete.
+ * Deletes a custom driver, refused if official (422). Gated by driver:delete. Hard delete: the row is removed.
  * @summary Delete a driver
  */
 export const deleteDriver = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteDriverResponse> => {
@@ -16643,7 +16688,7 @@ export const getDeleteEndpointUrl = (endpoint: string,) => {
 }
 
 /**
- * Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split.
+ * Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete an endpoint
  */
 export const deleteEndpoint = async (endpoint: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteEndpointResponse> => {
@@ -17008,7 +17053,7 @@ export const getDeleteEventRuleUrl = (name: string,) => {
 }
 
 /**
- * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.
+ * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete an event rule
  */
 export const deleteEventRule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteEventRuleResponse> => {
@@ -17362,7 +17407,7 @@ export const getDeleteEventTypeUrl = (name: string,) => {
 }
 
 /**
- * Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete.
+ * Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. Hard delete: the row is removed.
  * @summary Delete an event type
  */
 export const deleteEventType = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteEventTypeResponse> => {
@@ -17627,7 +17672,7 @@ export const getDeleteFileUrl = (file: string,) => {
 }
 
 /**
- * Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete.
+ * Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.
  * @summary Delete a file
  */
 export const deleteFile = async (file: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteFileResponse> => {
@@ -17942,7 +17987,7 @@ export const getDeleteLocationTypeUrl = (id: string,) => {
 }
 
 /**
- * Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete.
+ * Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. Hard delete: the row is removed.
  * @summary Delete a location type
  */
 export const deleteLocationType = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteLocationTypeResponse> => {
@@ -17986,7 +18031,7 @@ export const getUpdateLocationTypeUrl = (id: string,) => {
 }
 
 /**
- * Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by location_type:update.
+ * Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.
  * @summary Update a location type
  */
 export const updateLocationType = async (id: string,
@@ -18076,7 +18121,7 @@ export const getDeleteLocationTypeMetricUrl = (id: string,
 }
 
 /**
- * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.
+ * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
  * @summary Withdraw a metric from a location type
  */
 export const deleteLocationTypeMetric = async (id: string,
@@ -18213,7 +18258,7 @@ export const getDeleteLocationTypePropertyUrl = (id: string,
 }
 
 /**
- * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.
+ * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
  * @summary Withdraw a property from a location type
  */
 export const deleteLocationTypeProperty = async (id: string,
@@ -18350,12 +18395,57 @@ export const getRestoreLocationTypeUrl = (id: string,) => {
 }
 
 /**
- * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.
+ * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Restore a location type's shipped values
  */
 export const restoreLocationType = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreLocationTypeResponse> => {
 
   return ogFetch<restoreLocationTypeResponse>(getRestoreLocationTypeUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type restoreLocationTypeDefaultsResponse200 = {
+  data: LocationTypeBody
+  status: 200
+}
+
+export type restoreLocationTypeDefaultsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type restoreLocationTypeDefaultsResponseSuccess = (restoreLocationTypeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type restoreLocationTypeDefaultsResponseError = (restoreLocationTypeDefaultsResponseDefault) & {
+  headers: Headers;
+};
+
+export type restoreLocationTypeDefaultsResponse = (restoreLocationTypeDefaultsResponseSuccess | restoreLocationTypeDefaultsResponseError)
+
+export const getRestoreLocationTypeDefaultsUrl = (id: string,) => {
+
+
+
+
+  return `/location-types/${id}:restoreDefaults`
+}
+
+/**
+ * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+ * @summary Restore a location type's shipped values
+ */
+export const restoreLocationTypeDefaults = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreLocationTypeDefaultsResponse> => {
+
+  return ogFetch<restoreLocationTypeDefaultsResponse>(getRestoreLocationTypeDefaultsUrl(id),
   {
     ...options,
     method: 'POST'
@@ -18487,7 +18577,7 @@ export const getDeleteLocationUrl = (name: string,) => {
 }
 
 /**
- * Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split.
+ * Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a location
  */
 export const deleteLocation = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteLocationResponse> => {
@@ -18762,7 +18852,7 @@ export const getClearLocationPropertyUrl = (name: string,
 }
 
 /**
- * Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split.
+ * Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a location
  */
 export const clearLocationProperty = async (name: string,
@@ -19479,7 +19569,7 @@ export const getDeleteMetricTypeUrl = (name: string,) => {
 }
 
 /**
- * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete.
+ * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. Hard delete: the row is removed.
  * @summary Delete a metric type
  */
 export const deleteMetricType = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteMetricTypeResponse> => {
@@ -19745,7 +19835,7 @@ export const getDeleteNotificationTargetUrl = (name: string,) => {
 }
 
 /**
- * Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant.
+ * Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete a notification target
  */
 export const deleteNotificationTarget = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteNotificationTargetResponse> => {
@@ -20099,7 +20189,7 @@ export const getDeleteNotificationTypeUrl = (name: string,) => {
 }
 
 /**
- * Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete.
+ * Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. Hard delete: the row is removed.
  * @summary Delete a notification type
  */
 export const deleteNotificationType = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteNotificationTypeResponse> => {
@@ -20504,7 +20594,7 @@ export const getDeleteOutpostUrl = (name: string,) => {
 }
 
 /**
- * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete.
+ * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
  * @summary Delete an outpost
  */
 export const deleteOutpost = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteOutpostResponse> => {
@@ -21239,7 +21329,7 @@ export const getDeleteProductUrl = (id: string,) => {
 }
 
 /**
- * Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete.
+ * Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. Hard delete: the row is removed.
  * @summary Delete a product
  */
 export const deleteProduct = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteProductResponse> => {
@@ -21417,7 +21507,7 @@ export const getDeleteProductMetricUrl = (id: string,
 }
 
 /**
- * Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.
+ * Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
  * @summary Withdraw a metric from a product
  */
 export const deleteProductMetric = async (id: string,
@@ -21554,7 +21644,7 @@ export const getDeleteProductPropertyUrl = (id: string,
 }
 
 /**
- * Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.
+ * Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
  * @summary Withdraw a property from a product
  */
 export const deleteProductProperty = async (id: string,
@@ -21779,7 +21869,7 @@ export const getDeletePropertyTypeUrl = (name: string,) => {
 }
 
 /**
- * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete.
+ * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.
  * @summary Delete a property
  */
 export const deletePropertyType = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deletePropertyTypeResponse> => {
@@ -22184,7 +22274,7 @@ export const getDeleteSecretUrl = (secret: string,) => {
 }
 
 /**
- * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.
+ * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a secret
  */
 export const deleteSecret = async (secret: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSecretResponse> => {
@@ -22449,7 +22539,7 @@ export const getDeleteSettingsNamespaceUrl = (namespace: string,) => {
 }
 
 /**
- * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.
+ * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed.
  * @summary Restore a settings namespace to defaults
  */
 export const deleteSettingsNamespace = async (namespace: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSettingsNamespaceResponse> => {
@@ -22670,7 +22760,7 @@ export const getDeleteSeverityLevelUrl = (name: string,) => {
 }
 
 /**
- * Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant.
+ * Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete a severity level
  */
 export const deleteSeverityLevel = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSeverityLevelResponse> => {
@@ -23023,7 +23113,7 @@ export const getDeleteStandardUrl = (id: string,) => {
 }
 
 /**
- * Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete.
+ * Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. Hard delete: the row is removed.
  * @summary Delete a standard
  */
 export const deleteStandard = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteStandardResponse> => {
@@ -23201,7 +23291,7 @@ export const getDeleteStandardMetricUrl = (id: string,
 }
 
 /**
- * Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.
+ * Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.
  * @summary Withdraw a metric from a standard
  */
 export const deleteStandardMetric = async (id: string,
@@ -23338,7 +23428,7 @@ export const getDeleteStandardPropertyUrl = (id: string,
 }
 
 /**
- * Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.
+ * Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.
  * @summary Withdraw a property from a standard
  */
 export const deleteStandardProperty = async (id: string,
@@ -23475,7 +23565,7 @@ export const getDeleteStandardSlotUrl = (id: string,
 }
 
 /**
- * Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete.
+ * Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. Hard delete: the row is removed.
  * @summary Withdraw a slot from a standard
  */
 export const deleteStandardSlot = async (id: string,
@@ -23744,7 +23834,7 @@ export const getDeleteSystemTypeUrl = (id: string,) => {
 }
 
 /**
- * Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete.
+ * Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. Hard delete: the row is removed.
  * @summary Delete a system type
  */
 export const deleteSystemType = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemTypeResponse> => {
@@ -23933,7 +24023,7 @@ export const getDeleteSystemUrl = (name: string,) => {
 }
 
 /**
- * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split.
+ * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a system
  */
 export const deleteSystem = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemResponse> => {
@@ -24323,7 +24413,7 @@ export const getRemoveSystemMemberUrl = (name: string,
 }
 
 /**
- * Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).
+ * Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it). Hard delete: the row is removed.
  * @summary Take a component out of a system
  */
 export const removeSystemMember = async (name: string,
@@ -24604,7 +24694,7 @@ export const getClearSystemPropertyUrl = (name: string,
 }
 
 /**
- * Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a system
  */
 export const clearSystemProperty = async (name: string,
@@ -24796,7 +24886,7 @@ export const getDeleteSystemSlotUrl = (name: string,
 }
 
 /**
- * Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Withdraw a slot from a system
  */
 export const deleteSystemSlot = async (name: string,
@@ -24890,7 +24980,7 @@ export const getUnassignSystemSlotUrl = (name: string,
 }
 
 /**
- * Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it).
+ * Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it). Hard delete: the row is removed.
  * @summary Unassign a component from a slot
  */
 export const unassignSystemSlot = async (name: string,
@@ -25700,7 +25790,7 @@ export const getDeleteTagUrl = (name: string,) => {
 }
 
 /**
- * Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope).
+ * Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope). Hard delete: the row is removed.
  * @summary Delete a tag key
  */
 export const deleteTag = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteTagResponse> => {
@@ -26325,7 +26415,7 @@ export const getDeleteGroupUrl = (group: string,) => {
 }
 
 /**
- * Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope).
+ * Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope). Hard delete: the row is removed.
  * @summary Delete a user group
  */
 export const deleteGroup = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteGroupResponse> => {
@@ -26548,7 +26638,7 @@ export const getRevokeGroupGrantUrl = (group: string,
 }
 
 /**
- * Removes one grant from a group. Gated by user_grant:delete (all-scope).
+ * Removes one grant from a group. Gated by user_grant:delete (all-scope). Hard delete: the row is removed.
  * @summary Revoke a group grant
  */
 export const revokeGroupGrant = async (group: string,
@@ -26683,7 +26773,7 @@ export const getDeleteGroupIdpMappingUrl = (group: string,
 }
 
 /**
- * Removes one mapping. When it was the group's last mapping from its issuer, that issuer's idp memberships of the group are removed with it; otherwise they are re-judged at each person's next sign-in or re-check. Local memberships are never touched. Gated by user_group:update (all-scope).
+ * Removes one mapping. When it was the group's last mapping from its issuer, that issuer's idp memberships of the group are removed with it; otherwise they are re-judged at each person's next sign-in or re-check. Local memberships are never touched. Gated by user_group:update (all-scope). Hard delete: the row is removed.
  * @summary Remove an identity provider group mapping
  */
 export const deleteGroupIdpMapping = async (group: string,
@@ -26818,7 +26908,7 @@ export const getRemoveGroupMemberUrl = (group: string,
 }
 
 /**
- * Removes a user from a group; it stops inheriting the group's grants. An idp membership comes back at the person's next sign-in or re-check while a mapping still puts them in the group. Gated by user_group:update (all-scope).
+ * Removes a user from a group; it stops inheriting the group's grants. An idp membership comes back at the person's next sign-in or re-check while a mapping still puts them in the group. Gated by user_group:update (all-scope). Hard delete: the row is removed.
  * @summary Remove a member from a group
  */
 export const removeGroupMember = async (group: string,
@@ -26970,6 +27060,50 @@ export const createUser = async (createUserInputBody: NonReadonly<CreateUserInpu
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createUserInputBody)
+  }
+);}
+
+
+
+export type deleteUserResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteUserResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteUserResponseSuccess = (deleteUserResponse204) & {
+  headers: Headers;
+};
+export type deleteUserResponseError = (deleteUserResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteUserResponse = (deleteUserResponseSuccess | deleteUserResponseError)
+
+export const getDeleteUserUrl = (id: string,) => {
+
+
+
+
+  return `/users/${id}`
+}
+
+/**
+ * Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * @summary Delete (archive) a user
+ */
+export const deleteUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteUserResponse> => {
+
+  return ogFetch<deleteUserResponse>(getDeleteUserUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
   }
 );}
 
@@ -27182,7 +27316,7 @@ export const getRevokeGrantUrl = (id: string,
 }
 
 /**
- * Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked.
+ * Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked. Hard delete: the row is removed.
  * @summary Revoke a grant
  */
 export const revokeGrant = async (id: string,
@@ -27347,7 +27481,7 @@ export const getDeleteUserIdentityLinkUrl = (id: string,
 }
 
 /**
- * Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited.
+ * Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited. Hard delete: the row is removed.
  * @summary Unlink a person from an identity at the provider
  */
 export const deleteUserIdentityLink = async (id: string,
@@ -27572,7 +27706,8 @@ export const getArchiveUserUrl = (id: string,) => {
 }
 
 /**
- * Soft-deletes a user: it is hidden from the directory, can no longer authenticate, and its rows stay intact, reversibly (restore) until purged. Gated by user:archive (all-scope). The last active owner cannot be archived.
+ * Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted. Deprecated: use DELETE /users/{id}, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Archive a user
  */
 export const archiveUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<archiveUserResponse> => {
@@ -27764,7 +27899,7 @@ export const getPurgeUserUrl = (id: string,) => {
 }
 
 /**
- * Hard-deletes an archived user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be archived first.
+ * Permanently removes a soft-deleted (archived) user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be soft-deleted (archived) first. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
  * @summary Purge a user
  */
 export const purgeUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<purgeUserResponse> => {
@@ -27897,7 +28032,8 @@ export const getRestoreUserUrl = (id: string,) => {
 }
 
 /**
- * Reverses an archive: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).
+ * Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope). Deprecated: use POST /users/{id}:undelete, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Restore a user
  */
 export const restoreUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreUserResponse> => {
@@ -27953,6 +28089,50 @@ export const setUserAvatar = async (id: string,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setAvatarInputBody)
+  }
+);}
+
+
+
+export type undeleteUserResponse204 = {
+  data: void
+  status: 204
+}
+
+export type undeleteUserResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type undeleteUserResponseSuccess = (undeleteUserResponse204) & {
+  headers: Headers;
+};
+export type undeleteUserResponseError = (undeleteUserResponseDefault) & {
+  headers: Headers;
+};
+
+export type undeleteUserResponse = (undeleteUserResponseSuccess | undeleteUserResponseError)
+
+export const getUndeleteUserUrl = (id: string,) => {
+
+
+
+
+  return `/users/${id}:undelete`
+}
+
+/**
+ * Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).
+ * @summary Undelete a user
+ */
+export const undeleteUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<undeleteUserResponse> => {
+
+  return ogFetch<undeleteUserResponse>(getUndeleteUserUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
   }
 );}
 
@@ -28074,7 +28254,7 @@ export const getDeleteVariableUrl = (variable: string,) => {
 }
 
 /**
- * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.
+ * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a variable
  */
 export const deleteVariable = async (variable: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteVariableResponse> => {
@@ -28251,7 +28431,7 @@ export const getDeleteVendorUrl = (id: string,) => {
 }
 
 /**
- * Deletes a custom vendor, refused if official (422). Gated by vendor:delete.
+ * Deletes a custom vendor, refused if official (422). Gated by vendor:delete. Hard delete: the row is removed.
  * @summary Delete a vendor
  */
 export const deleteVendor = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteVendorResponse> => {

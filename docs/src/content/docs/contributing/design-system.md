@@ -423,7 +423,7 @@ pencil is clicked.
 **A blade's drafts are seeded by the edit SLOT, and never outlive the row they came from.** A body
 declares its seeder once (`edit.bind({ seed })`) instead of wiring an effect on `editing`, because
 seeding has two triggers and only one of them is entering edit. The other is a body that replaces the
-ROW underneath an open editor: `:restore` discards an operator's fork, so the row goes back to the
+ROW underneath an open editor: `:restoreDefaults` discards an operator's fork, so the row goes back to the
 shipped values while the drafts still hold the fork, the fields show values the row no longer has,
 and the next Save writes the discarded fork back over them. That body calls `edit.reseed()` and gets
 the same seeder. Binding is opt-in and a blade that seeds with its own effect is unaffected (#741).

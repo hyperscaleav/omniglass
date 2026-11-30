@@ -236,7 +236,7 @@ func registerComponentTypeRoutes(api huma.API, a *authenticator, gw storage.Gate
 		Method:      http.MethodPatch,
 		Path:        "/component-types/{id}",
 		Summary:     "Update a component type",
-		Description: "Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by component_type:update.",
+		Description: "Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update.",
 	}, "component_type", "update"), func(ctx context.Context, in *updateComponentTypeInput) (*componentTypeOutput, error) {
 		ct, err := gw.UpdateComponentType(ctx, actorID(ctx), in.ID, storage.ComponentTypePatch{
 			Label: in.Body.Label, Stem: in.Body.Stem, Icon: in.Body.Icon, Abbrev: in.Body.Abbrev,
@@ -255,13 +255,10 @@ func registerComponentTypeRoutes(api huma.API, a *authenticator, gw storage.Gate
 		return &componentTypeOutput{Body: toComponentTypeBody(ct, parentName)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "restore-component-type",
-		Method:      http.MethodPost,
-		Path:        "/component-types/{id}:restore",
-		Summary:     "Restore a component type's shipped values",
-		Description: "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.",
-	}, "component_type", "update"), func(ctx context.Context, in *componentTypePathInput) (*componentTypeOutput, error) {
+	// :restoreDefaults discards the operator's fork (the name /settings uses for
+	// the same undo). It is not :undelete: nothing was deleted (ADR-2916). The
+	// released :restore stays as its deprecated alias.
+	restoreDefaults := func(ctx context.Context, in *componentTypePathInput) (*componentTypeOutput, error) {
 		ct, err := gw.RestoreComponentType(ctx, actorID(ctx), in.ID)
 		if err != nil {
 			return nil, mapComponentTypeErr(err)
@@ -273,16 +270,33 @@ func registerComponentTypeRoutes(api huma.API, a *authenticator, gw storage.Gate
 			}
 		}
 		return &componentTypeOutput{Body: toComponentTypeBody(ct, parentName)}, nil
-	})
+	}
+	const restoreDefaultsDesc = "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row."
 
 	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "restore-component-type-defaults",
+		Method:      http.MethodPost,
+		Path:        "/component-types/{id}:restoreDefaults",
+		Summary:     "Restore a component type's shipped values",
+		Description: restoreDefaultsDesc,
+	}, "component_type", "update"), restoreDefaults)
+
+	huma.Register(api, a.gated(deprecatedFor("POST /component-types/{id}:restoreDefaults", huma.Operation{
+		OperationID: "restore-component-type",
+		Method:      http.MethodPost,
+		Path:        "/component-types/{id}:restore",
+		Summary:     "Restore a component type's shipped values",
+		Description: restoreDefaultsDesc,
+	}), "component_type", "update"), restoreDefaults)
+
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-component-type",
 		Method:        http.MethodDelete,
 		Path:          "/component-types/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a component type",
-		Description:   "Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restore` is the only removal a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete.",
-	}, "component_type", "delete"), func(ctx context.Context, in *componentTypePathInput) (*struct{}, error) {
+		Description:   "Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete.",
+	}), "component_type", "delete"), func(ctx context.Context, in *componentTypePathInput) (*struct{}, error) {
 		if err := gw.DeleteComponentType(ctx, actorID(ctx), in.ID); err != nil {
 			return nil, mapComponentTypeErr(err)
 		}

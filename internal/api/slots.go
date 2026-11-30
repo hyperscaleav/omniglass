@@ -296,14 +296,14 @@ func registerStandardSlotRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		return &systemSlotOutput{Body: toSystemSlotBody(r)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-standard-slot",
 		Method:        http.MethodDelete,
 		Path:          "/standards/{id}/slots/{slot}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a slot from a standard",
 		Description:   "Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete.",
-	}, "standard", "delete"), func(ctx context.Context, in *standardSlotPathInput) (*struct{}, error) {
+	}), "standard", "delete"), func(ctx context.Context, in *standardSlotPathInput) (*struct{}, error) {
 		if err := gw.DeleteSystemSlot(ctx, actorID(ctx), "standard", in.ID, in.Slot); err != nil {
 			return nil, mapSlotErr(err)
 		}
@@ -362,14 +362,14 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		return &systemSlotOutput{Body: toSystemSlotBody(r)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-system-slot",
 		Method:        http.MethodDelete,
 		Path:          "/systems/{name}/slots/{slot}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a slot from a system",
 		Description:   "Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split.",
-	}, "system", "update"), func(ctx context.Context, in *systemSlotPathInput) (*struct{}, error) {
+	}), "system", "update"), func(ctx context.Context, in *systemSlotPathInput) (*struct{}, error) {
 		sysID, err := requireSystemInScope(ctx, a, gw, in.Name)
 		if err != nil {
 			return nil, err
@@ -399,14 +399,14 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		return nil, nil
 	})
 
-	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "unassign-system-slot",
 		Method:        http.MethodDelete,
 		Path:          "/systems/{name}/slots/{slot}/assignments/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unassign a component from a slot",
 		Description:   "Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it).",
-	}, "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
+	}), "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
 		}

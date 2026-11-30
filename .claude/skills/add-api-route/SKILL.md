@@ -1,6 +1,6 @@
 ---
 name: add-api-route
-description: "Use when adding or changing a Huma API operation (a route, a custom :verb method, or its request/response shape): the registration and gated(...) permission stamp, the Storage Gateway patterns (scoped-CRUD primitive, all-scope directory, in-transaction audit row), the ADR-0062 name-vs-uuid addressing, the doc-tag pipeline, and the make gen ripple. The middle of the vertical slice, between /storage-schema-change and the UI skills."
+description: "Use when adding or changing a Huma API operation (a route, a custom :verb method, or its request/response shape): choosing the method (the removal vocabulary: DELETE soft or hard, :undelete, :purge, declared on every route), the registration and gated(...) permission stamp, the Storage Gateway patterns (scoped-CRUD primitive, all-scope directory, in-transaction audit row), the ADR-0062 name-vs-uuid addressing, the doc-tag pipeline, and the make gen ripple. The middle of the vertical slice, between /storage-schema-change and the UI skills."
 ---
 
 # Add or change an API route
@@ -28,6 +28,52 @@ code paths named here over architecture prose; api.md carries known drift.
   token and declared scheme are the authentication); do not grow that list casually.
 - The permission must resolve against the seeded role matrix (`internal/seed/roles.yaml`):
   a stamp no role holds gates nothing and teaches a phantom permission in the Roles view.
+
+## Choosing the method
+
+A standard method does its own job and a custom verb never does one for it (ADR-2916, after
+AIP-164 and AIP-165). Create is `POST`, read is `GET`, a partial update is `PATCH`, and removal
+is `DELETE`:
+
+- **Soft delete is `DELETE`**: the row is kept, marked removed (a time, a state, a tombstone).
+  The precedents are `DELETE /components/{name}/alarms/{id}` (cleared, row kept),
+  `DELETE /components/{name}/instances/{instance}` (ended, row kept) and `DELETE /users/{id}`
+  (archived, row kept).
+- **Restore is `:undelete`**, on a resource whose `DELETE` is soft.
+- **Permanent removal is `:purge`**, only on a resource whose `DELETE` is soft (`POST
+  /users/{id}:purge`). A resource with nothing to keep has a hard `DELETE` and no `:purge`.
+- **An undo that is not a restore of a deleted row has its own name**: discarding a fork of a
+  shipped row is `:restoreDefaults` (`/component-types/{id}:restoreDefaults`,
+  `/location-types/{id}:restoreDefaults`, `/settings:restoreDefaults`). A bare `:restore` is refused:
+  it could mean either.
+
+**Every removal declares its kind at registration**, wrapping the operation literal:
+`a.gated(removes(removalHard, huma.Operation{...}), "tag", "delete")` (`internal/api/removal.go`).
+The kind is one of `removalSoft`, `removalHard` and `removalPurge`; read what the handler's
+Gateway path actually does (a `delete from` is hard, an `update ... set <time>` or an appended
+tombstone is soft) before you choose. It lands in OpenAPI as `x-removal` and in the description the
+API reference, CLI help and MCP tools print. `TestEveryRemovalFollowsTheVocabulary`
+(`internal/api/removal_guard_internal_test.go`) fails the build when:
+
+1. an operation declaring purge is anything but `POST .../{x}:purge`, or anything else removes
+   permanently (`DELETE ?force`, `:hardDelete`, `:destroy`, `:erase`);
+2. a `:purge` or `:undelete` stands beside a `DELETE` that is not declared soft, or a bare
+   `:restore` is anything but a `deprecatedFor` alias;
+3. a soft or hard removal is a custom verb rather than the standard `DELETE`, declared or not (an
+   undeclared `:end`, `:archive`, `:remove`, `:retire` or `:trash` fails too, unless it is a
+   `deprecatedFor` alias);
+4. a `DELETE` declares neither soft nor hard.
+
+**List the existing verbs from the generated spec before adding one; never coin a synonym**:
+
+```bash
+jq -r '.paths | keys[]' api/openapi.json | grep -o ':[A-Za-z]*$' | sort | uniq -c
+```
+
+A verb already on that list means the same thing everywhere it appears. A released route you
+replace stays as a working alias: wrap it in `deprecatedFor("<METHOD /path of the replacement>",
+huma.Operation{...})`, which marks it `deprecated`, stamps `x-replaced-by` and says so in its
+description, and the PR carries a `BREAKING CHANGE:` footer.
 
 ## The Storage Gateway (the only DB path)
 

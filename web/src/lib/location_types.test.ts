@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { listLocationTypes, createLocationType, updateLocationType, deleteLocationType } from "./location_types";
+import { listLocationTypes, createLocationType, updateLocationType, deleteLocationType, restoreLocationType } from "./location_types";
 import { uuidFor } from "./testids";
 
 // The data layer is the unit under test; fetch is the seam we fake, so these
@@ -87,5 +87,13 @@ describe("location_types data layer", () => {
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("DELETE");
     expect(req.url).toContain("/api/v1/location-types/wing");
+  });
+
+  it("restores a type's shipped values with :restoreDefaults, not the deprecated :restore", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}));
+    await restoreLocationType("floor");
+    const req = fetchMock.mock.calls[0][0] as Request;
+    expect(req.method).toBe("POST");
+    expect(req.url).toMatch(/\/api\/v1\/location-types\/floor:restoreDefaults$/);
   });
 });
