@@ -73,7 +73,8 @@ func resourcePath(path string) string {
 //     purge, no custom verb is a permanent-removal synonym, and no DELETE takes a
 //     force-style query flag;
 //  2. :purge (and :undelete, its inverse) exists only on a resource whose DELETE
-//     is declared soft;
+//     is declared soft, and a bare :restore (undelete or fork undo?) is refused
+//     unless it is a deprecated alias;
 //  3. a soft or hard removal is only ever the standard DELETE, never a custom
 //     verb, declared (a :remove stamped hard) or not (an :end, an :archive that
 //     is no deprecated alias naming its replacement);
@@ -124,6 +125,12 @@ func removalViolations(ops []removalOp) []string {
 			if k, ok := deletes[resourcePath(op.path)]; !ok || k != removalSoft {
 				add(op, ":"+verb+" is allowed only on a resource whose DELETE is declared soft (rule 2)")
 			}
+		}
+		// Rule 2's other half: bringing something back is :undelete (a deleted
+		// resource) or :restoreDefaults (a discarded fork), never a bare
+		// :restore that could mean either; the released ones are aliases.
+		if lverb == "restore" && op.replacedBy == "" {
+			add(op, ":restore is ambiguous; the verb is :undelete (a soft-deleted resource) or :restoreDefaults (a fork) (rule 2)")
 		}
 		// Rule 3: soft and hard removals are the standard DELETE, declared or not.
 		if removalSynonyms[lverb] && op.replacedBy == "" {
@@ -211,6 +218,8 @@ func TestRemovalRulesRefuseEachBreak(t *testing.T) {
 		{method: "POST", path: "/gadgets/{id}:rename"},
 		{method: "POST", path: "/gadgets/{id}:removeTag"},
 		{method: "POST", path: "/widgets/{id}:archive", deprecated: true, replacedBy: "DELETE /widgets/{id}"},
+		{method: "POST", path: "/widgets/{id}:restore", deprecated: true, replacedBy: "POST /widgets/{id}:undelete"},
+		{method: "POST", path: "/gadgets/{id}:restoreDefaults"},
 	}
 	if got := removalViolations(clean); len(got) != 0 {
 		t.Fatalf("a clean spec broke the rules: %v", got)
@@ -258,6 +267,10 @@ func TestRemovalRulesRefuseEachBreak(t *testing.T) {
 			{method: "DELETE", path: "/widgets/{id}", kind: removalHard},
 			{method: "POST", path: "/widgets/{id}:undelete"},
 		}, ":undelete is allowed only on a resource whose DELETE is declared soft (rule 2)"},
+		{"rule 2: a bare :restore that is no deprecated alias", []removalOp{
+			{method: "DELETE", path: "/widgets/{id}", kind: removalSoft},
+			{method: "POST", path: "/widgets/{id}:restore"},
+		}, ":restore is ambiguous; the verb is :undelete (a soft-deleted resource) or :restoreDefaults (a fork) (rule 2)"},
 		{"rule 3: a hard removal as a custom verb", []removalOp{
 			{method: "POST", path: "/widgets/{id}:remove", kind: removalHard},
 		}, "a hard removal is the standard DELETE, never a custom verb (rule 3)"},
@@ -343,6 +356,7 @@ func TestReplacedRoutesStayAsDeprecatedAliases(t *testing.T) {
 		{"/users/{id}:archive", "DELETE /users/{id}"},
 		{"/users/{id}:restore", "POST /users/{id}:undelete"},
 		{"/component-types/{id}:restore", "POST /component-types/{id}:restoreDefaults"},
+		{"/location-types/{id}:restore", "POST /location-types/{id}:restoreDefaults"},
 	} {
 		op, ok := spec.Paths[tc.path]["post"]
 		if !ok {
@@ -354,7 +368,7 @@ func TestReplacedRoutesStayAsDeprecatedAliases(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ method, path string }{
-		{"delete", "/users/{id}"}, {"post", "/users/{id}:undelete"}, {"post", "/component-types/{id}:restoreDefaults"},
+		{"delete", "/users/{id}"}, {"post", "/users/{id}:undelete"}, {"post", "/component-types/{id}:restoreDefaults"}, {"post", "/location-types/{id}:restoreDefaults"},
 	} {
 		if op, ok := spec.Paths[tc.path][tc.method]; !ok || op.Deprecated {
 			t.Errorf("%s %s missing or deprecated; it is the replacement", tc.method, tc.path)
