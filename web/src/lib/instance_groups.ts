@@ -148,9 +148,9 @@ export function removeWords(noun: string, instance: string, reporter: string, ot
   };
 }
 
-// groupTitle is a table's title: its one key's label, or its rows' plural
+// tableLabel is a table's label (its eyebrow): its one key's label, or its rows' plural
 // noun ("Ports") when it has several columns.
-export function groupTitle(g: Pick<InstanceGroup, "keys" | "noun">): string {
+export function tableLabel(g: Pick<InstanceGroup, "keys" | "noun">): string {
   if (g.keys.length === 1) return entityLabel({ name: g.keys[0].key, label: g.keys[0].label });
   return nounWords(g.noun).titleMany;
 }
@@ -158,5 +158,5 @@ export function groupTitle(g: Pick<InstanceGroup, "keys" | "noun">): string {
 // otherLists is, for one row of a table, the titles of the component's other
 // tables that hold a row of the same name.
 export function otherLists(groups: InstanceGroup[], self: InstanceGroup, instance: string): string[] {
-  return groups.filter((g) => g.id !== self.id && g.rows.some((r) => r.instance === instance)).map(groupTitle);
+  return groups.filter((g) => g.id !== self.id && g.rows.some((r) => r.instance === instance)).map(tableLabel);
 }

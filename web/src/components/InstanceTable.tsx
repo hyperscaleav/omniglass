@@ -11,7 +11,7 @@ import { entityLabel } from "../lib/entities";
 import { instanceName } from "../lib/component_leaf";
 import { createToggles } from "../lib/toggles";
 import { expiryWords, instanceValueText, missingWords, staleTables, whenWords, type ComponentKeyInstances, type SparkLine } from "../lib/component_instances";
-import { countWords, groupTitle, nounWords, removeWords, type InstanceGroup, type InstanceRow } from "../lib/instance_groups";
+import { countWords, tableLabel, nounWords, removeWords, type InstanceGroup, type InstanceRow } from "../lib/instance_groups";
 
 // The teaching line (pedagogy doctrine): what a row of the table is, and why
 // one goes missing and then leaves.
@@ -49,7 +49,7 @@ export default function InstanceTable(props: {
   const single = () => keys().length === 1;
   const words = createMemo(() => nounWords(props.group.noun));
   const labelOf = (k: ComponentKeyInstances) => entityLabel({ name: k.key, label: k.label });
-  const label = () => groupTitle(props.group);
+  const label = () => tableLabel(props.group);
   const rows = () => props.group.rows;
   const live = () => rows().filter((r) => r.presence === "live").length;
   const missing = () => rows().length - live();

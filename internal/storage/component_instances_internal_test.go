@@ -111,6 +111,7 @@ func TestDrawnAsTable(t *testing.T) {
 // static instances, never a scalar poll that also emits it (the review of
 // #2910): a scalar poll is no table, so it must not split the key's table.
 func TestPollsEmittingListsTableReadsAndStaticPollsAlone(t *testing.T) {
+	t.Parallel()
 	spec := driver.Spec{Polls: []driver.Poll{
 		{Name: "ports", Row: "port", Request: driver.Request{Walk: &driver.Walk{Columns: []string{"1.3.6.1.2.1.2.2.1.8"}}},
 			Emits: []driver.Emit{{Name: "link-speed"}, {Name: "link-state"}}},
