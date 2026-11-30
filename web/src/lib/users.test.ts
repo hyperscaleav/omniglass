@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { listUsers, createUser, updateUser, createGrant, revokeGrant, setUserActive, userName, kindLabel, roleFilterKeys, type User, type Role } from "./users";
+import { listUsers, createUser, updateUser, createGrant, revokeGrant, setUserActive, archiveUser, restoreUser, purgeUser, userName, kindLabel, roleFilterKeys, type User, type Role } from "./users";
 import { buildPredicate, type Chip } from "./predicate";
 import { uuidFor } from "./testids";
 
@@ -90,6 +90,24 @@ describe("users data layer", () => {
     await setUserActive("p1", true);
     expect(calls[0]).toContain("/api/v1/users/p1:disable");
     expect(calls[1]).toContain("/api/v1/users/p1:enable");
+  });
+
+  it("archive is the soft DELETE, restore is :undelete, purge is :purge (ADR-2916)", async () => {
+    const calls: { method: string; url: string }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const req = input as Request;
+      calls.push({ method: req.method, url: req.url });
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    await archiveUser("p1");
+    await restoreUser("p1");
+    await purgeUser("p1");
+    expect(calls[0].method).toBe("DELETE");
+    expect(calls[0].url).toMatch(/\/api\/v1\/users\/p1$/);
+    expect(calls[1].method).toBe("POST");
+    expect(calls[1].url).toContain("/api/v1/users/p1:undelete");
+    expect(calls[2].method).toBe("POST");
+    expect(calls[2].url).toContain("/api/v1/users/p1:purge");
   });
 
   it("userName prefers label, then username, then the service name", () => {
