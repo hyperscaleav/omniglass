@@ -222,14 +222,14 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return &variableOutput{Body: toVariableBody(v)}, nil
 	})
 
-	huma.Register(api, a.platformGated(a.gated(huma.Operation{
+	huma.Register(api, a.platformGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-variable",
 		Method:        http.MethodDelete,
 		Path:          "/variables/{variable}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a variable",
 		Description:   "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.",
-	}, "variable", "delete"), "delete"), func(ctx context.Context, in *variableIDInput) (*struct{}, error) {
+	}), "variable", "delete"), "delete"), func(ctx context.Context, in *variableIDInput) (*struct{}, error) {
 		if err := gw.DeleteVariable(ctx, actorID(ctx), in.Variable,
 			a.scopeFor(ctx, "variable", "read"), a.scopeFor(ctx, "variable", "delete"),
 			a.canPlatform(ctx, "delete")); err != nil {

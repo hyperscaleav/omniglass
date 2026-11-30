@@ -58,6 +58,12 @@ users. Because a user is not part of any location or system tree, that grant is 
   toggle above the directory surfaces hidden accounts so you can re-find one to restore or purge. The
   **last active owner** cannot be disabled or archived, the same invariant that protects the last
   owner grant.
+  Over the API, **Archive** is `DELETE /users/{id}`, **Restore** is `POST /users/{id}:undelete`, and
+  **Purge** is `POST /users/{id}:purge` (`omniglass user delete`, `user undelete`, `user purge`).
+  **BREAKING (#2916):** the released `POST /users/{id}:archive` and `POST /users/{id}:restore` are
+  deprecated aliases of the first two; they still work, with the same permission, and a later release
+  retires them
+  ([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)).
 - With `user:reset-password`, the kebab on **another user's** blade holds **Reset password**: it
   opens an inline panel with a password field (the same **Generate** and inline policy check as the New
   user form) and sets a new password for that user without their current one. The reset **immediately
@@ -101,7 +107,8 @@ users. Because a user is not part of any location or system tree, that grant is 
   [single sign-on](/deployment/production/#single-sign-on).
 
 From the CLI the same surface is `omniglass user list` / `get` / `create` / `update` /
-`disable` / `enable` / `archive` / `restore` / `purge`, plus `user session list alice` /
+`disable` / `enable` / `delete` / `undelete` / `purge` (`archive` and `restore` are the deprecated
+aliases of `delete` and `undelete`), plus `user session list alice` /
 `user session revoke alice <session-id>` / `user session revokeAll alice`, and
 `user identity-link list alice` / `create alice --identifier '<iss>|<sub>'` / `delete alice <link-id>` (see the
 [CLI reference](/reference/cli/)).

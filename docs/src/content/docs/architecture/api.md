@@ -38,6 +38,16 @@ Paths are derivable, not special-cased
   are a component's alarms. Each catalog is its own collection (`/metric-types`, `/event-types`).
 - **Standard methods** are `POST` to create, `GET` to read, `PATCH` to update part of a row, `DELETE`
   to remove. There is no upsert.
+- **Removal has one verb per kind**
+  ([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)).
+  `DELETE` is soft where the row is kept (an alarm clear, an instance end, a property clear's
+  tombstone, a user's archive) and hard where it is not; `:undelete` brings a soft-deleted resource
+  back; `:purge` removes one permanently, and exists only beside a soft `DELETE`. A custom verb never
+  does a standard method's job. Every route declares its kind where it is registered, so the spec
+  carries it as `x-removal` (`soft`, `hard` or `purge`) and the
+  [API reference](/reference/api/) says it on each operation; a guard test fails a `DELETE` that
+  declares neither, and any other spelling of a permanent removal. A replaced route stays as a
+  working alias marked `deprecated`, naming its replacement in `x-replaced-by`.
 - **Anything else is a custom method with a colon**, `:verb` rather than `/verb`:
   `/components/{name}/commands:issue`, `/secrets/{secret}:reveal`, `/outposts:claim`. On a member it
   acts on that row; on the collection (`/systems:checkName`, `/components:batchCreate`) it acts on the

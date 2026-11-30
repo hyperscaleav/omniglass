@@ -154,14 +154,14 @@ func registerActionRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		return &actionRuleOutput{Body: toActionRuleBody(r)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-action-rule",
 		Method:        http.MethodDelete,
 		Path:          "/action-rules/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete an action rule",
 		Description:   "Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant.",
-	}, "rule", "delete"), func(ctx context.Context, in *actionRuleRefInput) (*struct{}, error) {
+	}), "rule", "delete"), func(ctx context.Context, in *actionRuleRefInput) (*struct{}, error) {
 		if err := gw.DeleteActionRule(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "rule", "delete")); err != nil {
 			return nil, mapActionRuleErr(err)
 		}

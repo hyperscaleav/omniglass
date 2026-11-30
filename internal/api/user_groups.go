@@ -234,14 +234,14 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		return &groupOutput{Body: toGroupBody(g)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-group",
 		Method:        http.MethodDelete,
 		Path:          "/user-groups/{group}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a user group",
 		Description:   "Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope).",
-	}, "user_group", "delete"), func(ctx context.Context, in *groupPathInput) (*struct{}, error) {
+	}), "user_group", "delete"), func(ctx context.Context, in *groupPathInput) (*struct{}, error) {
 		if err := gw.DeleteGroup(ctx, actorID(ctx), in.Group, a.scopeFor(ctx, "user_group", "delete")); err != nil {
 			return nil, mapBoundErr(ctx, a, err)
 		}
@@ -285,14 +285,14 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		return nil, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "remove-group-member",
 		Method:        http.MethodDelete,
 		Path:          "/user-groups/{group}/members/{user}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Remove a member from a group",
 		Description:   "Removes a user from a group; it stops inheriting the group's grants. An idp membership comes back at the person's next sign-in or re-check while a mapping still puts them in the group. Gated by user_group:update (all-scope).",
-	}, "user_group", "update"), func(ctx context.Context, in *memberPathInput) (*struct{}, error) {
+	}), "user_group", "update"), func(ctx context.Context, in *memberPathInput) (*struct{}, error) {
 		if err := gw.RemoveGroupMember(ctx, actorID(ctx), in.Group, in.User, a.scopeFor(ctx, "user_group", "update")); err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -342,14 +342,14 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		return &grantOutput{Body: toGrantBody(g)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "revoke-group-grant",
 		Method:        http.MethodDelete,
 		Path:          "/user-groups/{group}/grants/{grantId}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Revoke a group grant",
 		Description:   "Removes one grant from a group. Gated by user_grant:delete (all-scope).",
-	}, "user_grant", "delete"), func(ctx context.Context, in *revokeGroupGrantInput) (*struct{}, error) {
+	}), "user_grant", "delete"), func(ctx context.Context, in *revokeGroupGrantInput) (*struct{}, error) {
 		if err := gw.RevokeGroupGrant(ctx, actorID(ctx), in.Group, in.GrantID, a.scopeFor(ctx, "user_grant", "delete")); err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -393,14 +393,14 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		return &groupMappingOutput{Body: toGroupMappingBody(m)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-group-idp-mapping",
 		Method:        http.MethodDelete,
 		Path:          "/user-groups/{group}/idp-mappings/{mappingId}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Remove an identity provider group mapping",
 		Description:   "Removes one mapping. When it was the group's last mapping from its issuer, that issuer's idp memberships of the group are removed with it; otherwise they are re-judged at each person's next sign-in or re-check. Local memberships are never touched. Gated by user_group:update (all-scope).",
-	}, "user_group", "update"), func(ctx context.Context, in *groupMappingPathInput) (*struct{}, error) {
+	}), "user_group", "update"), func(ctx context.Context, in *groupMappingPathInput) (*struct{}, error) {
 		if err := gw.DeleteGroupIdPMapping(ctx, actorID(ctx), in.Group, in.Mapping, a.scopeFor(ctx, "user_group", "update")); err != nil {
 			return nil, mapGroupMappingErr(err)
 		}

@@ -137,14 +137,14 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &driverOutput{Body: toDriverBody(d)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-driver",
 		Method:        http.MethodDelete,
 		Path:          "/drivers/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a driver",
 		Description:   "Deletes a custom driver, refused if official (422). Gated by driver:delete.",
-	}, "driver", "delete"), func(ctx context.Context, in *driverPathInput) (*struct{}, error) {
+	}), "driver", "delete"), func(ctx context.Context, in *driverPathInput) (*struct{}, error) {
 		if err := gw.DeleteDriver(ctx, actorID(ctx), in.ID); err != nil {
 			return nil, mapTypeErr(err, "driver")
 		}

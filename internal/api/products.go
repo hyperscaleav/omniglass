@@ -249,14 +249,14 @@ func registerProductRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &productOutput{Body: toProductBody(m)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-product",
 		Method:        http.MethodDelete,
 		Path:          "/products/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a product",
 		Description:   "Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete.",
-	}, "product", "delete"), func(ctx context.Context, in *productPathInput) (*struct{}, error) {
+	}), "product", "delete"), func(ctx context.Context, in *productPathInput) (*struct{}, error) {
 		if err := gw.DeleteProduct(ctx, actorID(ctx), in.ID); err != nil {
 			return nil, mapProductErr(err)
 		}

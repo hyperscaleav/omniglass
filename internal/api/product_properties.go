@@ -106,14 +106,14 @@ func registerProductPropertyRoutes(api huma.API, a *authenticator, gw storage.Ga
 		return &productPropertyOutput{Body: toProductPropertyBody(pp)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-product-property",
 		Method:        http.MethodDelete,
 		Path:          "/products/{id}/properties/{property}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a property from a product",
 		Description:   "Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.",
-	}, "product", "delete"), func(ctx context.Context, in *productPropertyPathInput) (*struct{}, error) {
+	}), "product", "delete"), func(ctx context.Context, in *productPropertyPathInput) (*struct{}, error) {
 		if err := gw.DeleteProductProperty(ctx, actorID(ctx), in.ID, in.Property); err != nil {
 			return nil, mapProductPropertyErr(err)
 		}

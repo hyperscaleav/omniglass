@@ -55,13 +55,17 @@ func TestUserAddressByUsername(t *testing.T) {
 		t.Fatalf("get by username missing alice: %s", byName)
 	}
 
-	// A :verb custom method resolves the username too: archive alice by name.
-	if code, body := c.send(ownerTok, "POST", "/users/alice:archive", nil); code != http.StatusNoContent {
-		t.Fatalf("archive by username: want 204, got %d (%s)", code, body)
+	// The soft DELETE resolves the username too: delete (archive) alice by name.
+	if code, body := c.send(ownerTok, "DELETE", "/users/alice", nil); code != http.StatusNoContent {
+		t.Fatalf("delete by username: want 204, got %d (%s)", code, body)
 	}
 	// She now reads archived (get still resolves an archived user by username).
 	if code, body := c.send(ownerTok, "GET", "/users/alice", nil); code != 200 || !bytes.Contains(body, []byte(`"archived_at"`)) {
 		t.Fatalf("archived read by username: code %d body %s", code, body)
+	}
+	// A :verb custom method resolves it as well: undelete alice by name.
+	if code, body := c.send(ownerTok, "POST", "/users/alice:undelete", nil); code != http.StatusNoContent {
+		t.Fatalf("undelete by username: want 204, got %d (%s)", code, body)
 	}
 
 	// An unknown username is a 404, the same as an unknown id.

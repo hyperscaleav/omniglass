@@ -181,14 +181,14 @@ func registerVendorRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &vendorOutput{Body: toVendorBody(m)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-vendor",
 		Method:        http.MethodDelete,
 		Path:          "/vendors/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a vendor",
 		Description:   "Deletes a custom vendor, refused if official (422). Gated by vendor:delete.",
-	}, "vendor", "delete"), func(ctx context.Context, in *vendorPathInput) (*struct{}, error) {
+	}), "vendor", "delete"), func(ctx context.Context, in *vendorPathInput) (*struct{}, error) {
 		if err := gw.DeleteVendor(ctx, actorID(ctx), in.ID); err != nil {
 			return nil, mapTypeErr(err, "vendor")
 		}

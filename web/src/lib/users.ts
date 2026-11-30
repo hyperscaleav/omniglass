@@ -123,14 +123,15 @@ export async function userAvatarUrl(id: string): Promise<string | null> {
   return `data:image/jpeg;base64,${data.image_base64}`;
 }
 
-// The soft/hard delete lifecycle: archive hides the account (reversible),
-// restore brings it back, and purge hard-deletes an archived one (irreversible).
+// The removal lifecycle (ADR-2916): archive is the soft DELETE, which hides the
+// account (reversible), restore is :undelete, which brings it back, and purge
+// removes an archived one permanently (irreversible).
 export async function archiveUser(id: string): Promise<void> {
-  const { error } = await api.POST("/users/{id}:archive", { params: { path: { id } } });
+  const { error } = await api.DELETE("/users/{id}", { params: { path: { id } } });
   if (error) throw error;
 }
 export async function restoreUser(id: string): Promise<void> {
-  const { error } = await api.POST("/users/{id}:restore", { params: { path: { id } } });
+  const { error } = await api.POST("/users/{id}:undelete", { params: { path: { id } } });
   if (error) throw error;
 }
 export async function purgeUser(id: string): Promise<void> {

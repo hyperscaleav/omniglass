@@ -310,13 +310,13 @@ describe("Users page", () => {
 
   it("archiving a user closes the blade", async () => {
     // Archive hides the user from the directory, so its blade closes (the account
-    // still exists and is restorable, unlike a purge). The POST 204s and the refetch
+    // still exists and is restorable, unlike a purge). The soft DELETE 204s and the refetch
     // returns the directory without her.
     answerConfirms(true);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
       const url = typeof input === "string" ? input : req.url;
-      if (url.includes(":archive")) return new Response(null, { status: 204 });
+      if (req.method === "DELETE" && /\/users\/[^/:]+$/.test(url)) return new Response(null, { status: 204 });
       return new Response(JSON.stringify({ users: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
     });
     mount();

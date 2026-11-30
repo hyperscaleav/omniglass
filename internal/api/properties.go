@@ -170,14 +170,14 @@ func registerPropertyRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return &propertyOutput{Body: toPropertyBody(p)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-property-type",
 		Method:        http.MethodDelete,
 		Path:          "/property-types/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a property",
 		Description:   "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete.",
-	}, "property_type", "delete"), func(ctx context.Context, in *propertyNameInput) (*struct{}, error) {
+	}), "property_type", "delete"), func(ctx context.Context, in *propertyNameInput) (*struct{}, error) {
 		if err := gw.DeletePropertyType(ctx, actorID(ctx), in.Name); err != nil {
 			return nil, mapPropertyErr(err)
 		}

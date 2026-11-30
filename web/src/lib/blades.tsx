@@ -159,7 +159,7 @@ export type BladeEdit = {
   save: () => Promise<void>;
   // Re-run the bound `seed`, for a body that replaces the ROW underneath an open
   // editor. The slot seeds on the way into edit, which covers every blade whose
-  // row only changes when the operator saves it; `:restore` is the other case,
+  // row only changes when the operator saves it; `:restoreDefaults` is the other case,
   // discarding an operator's fork so the row goes back to the shipped values
   // while the drafts still hold the fork. Left unseeded the fields show values
   // the row no longer has, and the next Save writes the discarded fork back over

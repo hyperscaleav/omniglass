@@ -111,14 +111,14 @@ func registerLocationTypePropertyRoutes(api huma.API, a *authenticator, gw stora
 		return &locationTypePropertyOutput{Body: toLocationTypePropertyBody(lp)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-location-type-property",
 		Method:        http.MethodDelete,
 		Path:          "/location-types/{id}/properties/{property}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a property from a location type",
 		Description:   "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.",
-	}, "location_type", "delete"), func(ctx context.Context, in *locationTypePropertyPathInput) (*struct{}, error) {
+	}), "location_type", "delete"), func(ctx context.Context, in *locationTypePropertyPathInput) (*struct{}, error) {
 		if err := gw.DeleteLocationTypeProperty(ctx, actorID(ctx), in.ID, in.Property); err != nil {
 			return nil, mapLocationTypePropertyErr(err)
 		}

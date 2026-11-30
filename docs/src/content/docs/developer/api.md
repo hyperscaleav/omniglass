@@ -37,6 +37,14 @@ the scope your grants reach, so a token sees exactly what its user does.
 
 - **Resources and `:verb` methods.** Routes are AIP-style: a collection (`/locations`), an item by
   name or id, and a custom method after a colon for an action that is not a plain update.
+- **Removal says what it keeps.** Each `DELETE` in the [reference](/reference/api/) is marked soft
+  (the row is kept, marked removed) or hard, also as `x-removal` in the spec. Where a soft delete is
+  offered back (today, users), `:undelete` restores it and `:purge` removes it permanently; the other
+  soft deletes (an alarm clear, an instance end, a property clear) keep their history and are final.
+  **BREAKING (#2916):** `POST /users/{id}:archive` and `:restore` are deprecated aliases of
+  `DELETE /users/{id}` and `POST /users/{id}:undelete`, and `POST /component-types/{id}:restore` and
+  `POST /location-types/{id}:restore` of their `:restoreDefaults`; each still works, marked
+  `deprecated` and naming its replacement.
 - **Batch creates.** `POST /locations:batchCreate`, `/systems:batchCreate` and `/components:batchCreate`
   each take a list of up to 1000 of the single create's own bodies under `requests`, run in order in one
   transaction, every row or none. `validate_only: true` runs the same transaction and rolls it back,

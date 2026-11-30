@@ -321,7 +321,7 @@ describe("ComponentTypes page", () => {
     answerConfirms(true);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":restore")) {
+      if (req.method === "POST" && req.url.includes(":restoreDefaults")) {
         restored = req.url;
         return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
       }
@@ -351,7 +351,7 @@ describe("ComponentTypes page", () => {
     expect(within(forked).queryByLabelText("Delete")).toBeNull();
     fireEvent.click(within(forked).getByText("Restore default"));
     await waitFor(() => expect(restored).toBeTruthy());
-    expect(restored).toContain(`${uuidFor("ct-projector")}:restore`);
+    expect(restored).toContain(`${uuidFor("ct-projector")}:restoreDefaults`);
   });
 
   // #741: Restore replaces the row UNDERNEATH an open editor, so the drafts have
@@ -370,7 +370,7 @@ describe("ComponentTypes page", () => {
     };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":restore")) {
+      if (req.method === "POST" && req.url.includes(":restoreDefaults")) {
         return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
       }
       return new Response(JSON.stringify({ component_types: [shipped] }), { status: 200, headers: { "Content-Type": "application/json" } });
