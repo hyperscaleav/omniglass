@@ -10,6 +10,7 @@ import { ChevronDown, ChevronRight, Plus, Zap } from "./icons";
 import {
   PHASE_WORDS,
   askedText,
+  askedWait,
   commandSteps,
   commandsPollMs,
   componentCommands,
@@ -103,11 +104,12 @@ export default function CommandsPanel(props: {
     enabled: instanced(),
     retry: false,
   }));
-  const asked = (c: Command) => {
-    const ct = typeOf().get(c.command_type);
+  const nounOf = (c: Command) => {
     const k = (tables.data ?? []).find((x) => x.key === c.target);
-    return askedText(c, ct, k ? rowNoun(k) : "");
+    return k ? rowNoun(k) : "";
   };
+  const asked = (c: Command) => askedText(c, typeOf().get(c.command_type), nounOf(c));
+  const waits = (c: Command) => askedWait(c, typeOf().get(c.command_type), nounOf(c));
 
   return (
     <section data-testid="commands-panel" class="flex flex-col gap-1.5">
@@ -154,7 +156,7 @@ export default function CommandsPanel(props: {
                 <Show when={byId().get(id)}>
                   {(c) => (
                     <li id={`command-row-${prefix}-${id}`} data-testid={`command-${id}`} class="flex flex-col gap-1.5 px-3 py-2">
-                      <CommandRow c={c()} asked={asked(c())} now={now()} open={isOpen(id)} controls={`command-detail-${prefix}-${id}`} onToggle={() => toggle(id)} />
+                      <CommandRow c={c()} asked={asked(c())} wait={waits(c())} now={now()} open={isOpen(id)} controls={`command-detail-${prefix}-${id}`} onToggle={() => toggle(id)} />
                       <Show when={isOpen(id)}>
                         <CommandDetail c={c()} asked={asked(c())} id={`command-detail-${prefix}-${id}`} />
                       </Show>
@@ -223,7 +225,7 @@ function NoReach(props: { gap?: ReturnType<typeof commandGap>; onAdd?: () => voi
 // once terminal, why.
 // A command whose type carries its value in a param reads as what was asked
 // (asked: "reboot, outlet 1"); any other as "to" the value it intends.
-function CommandRow(props: { c: Command; asked: string; now: number; open: boolean; controls: string; onToggle: () => void }): JSX.Element {
+function CommandRow(props: { c: Command; asked: string; wait: string; now: number; open: boolean; controls: string; onToggle: () => void }): JSX.Element {
   const want = () => intendedText(props.c);
   return (
     <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
@@ -240,7 +242,7 @@ function CommandRow(props: { c: Command; asked: string; now: number; open: boole
       >
         <span class="font-data" data-testid="command-asked-line">{props.asked}</span>
       </Show>
-      <InfoTip text={phaseHint(props.c)} label={`${props.c.command_type}: ${PHASE_WORDS[props.c.phase]}`} class={`badge badge-sm ${phaseBadge(props.c.phase)}`}>
+      <InfoTip text={phaseHint(props.c, props.wait)} label={`${props.c.command_type}: ${PHASE_WORDS[props.c.phase]}`} class={`badge badge-sm ${phaseBadge(props.c.phase)}`}>
         <span data-testid="command-phase">{PHASE_WORDS[props.c.phase]}</span>
       </InfoTip>
       {/* Once terminal, why, on the line; an open row's detail says it whole

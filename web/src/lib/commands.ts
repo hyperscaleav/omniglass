@@ -110,6 +110,32 @@ export function askedText(
   return `${given(value)}, ${noun || ct.instance_param} ${given(at)}`;
 }
 
+// askedWait is what a command whose type carries its value in a param waits to
+// see, in its own terms (the architect's ruling of 2026-11-30 on #2915): a value
+// the type's value_map gives a cycle reads as the instance seen through it, then
+// at the value it intends after its delay ("outlet 1 off, then on after 10 s");
+// any other value as the instance reading it ("outlet 2 off"). Empty for a type
+// with no value param, whose tooltip keeps its own words.
+export function askedWait(
+  c: Pick<Command, "params">,
+  ct: { value_param?: string; instance_param?: string; value_map?: unknown } | undefined,
+  noun?: string,
+): string {
+  if (!ct?.value_param) return "";
+  const p = (c.params ?? {}) as Record<string, unknown>;
+  const given = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+  const value = p[ct.value_param];
+  if (value === undefined || value === null) return "";
+  const at = ct.instance_param ? p[ct.instance_param] : undefined;
+  const who = at === undefined || at === null ? "" : `${noun || ct.instance_param} ${given(at)} `;
+  const entry = ((ct.value_map ?? {}) as Record<string, { intended?: unknown; through?: unknown; settle_after_seconds?: number }>)[given(value)];
+  if (!entry) return `${who}${given(value)}`;
+  const intended = given(entry.intended);
+  const after = entry.settle_after_seconds ? ` after ${entry.settle_after_seconds} s` : "";
+  if (entry.through === undefined || entry.through === null) return `${who}${intended}${after}`;
+  return `${who}${given(entry.through)}, then ${intended}${after}`;
+}
+
 export function observedText(c: Pick<Command, "observed">): string {
   const v = c.observed?.value as unknown;
   if (v === undefined || v === null) return "";
@@ -118,7 +144,9 @@ export function observedText(c: Pick<Command, "observed">): string {
 
 // What the phase means for this command, in words: the teaching line its
 // pill's tooltip carries.
-export function phaseHint(c: Command): string {
+// wait is what a value-param command waits to see (askedWait), which the
+// awaiting-observation line says in place of the value it intends.
+export function phaseHint(c: Command, wait?: string): string {
   const outpost = c.outpost ? `outpost ${c.outpost}` : "its outpost";
   const target = c.target ?? "its target";
   const want = intendedText(c);
@@ -130,6 +158,7 @@ export function phaseHint(c: Command): string {
     case "awaiting-reply":
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} sent it to the component; the component's reply settles it.`;
     case "awaiting-observation":
+      if (wait) return `Waiting to see ${wait} before its settle window closes.`;
       return want
         ? `Waiting for an observation of ${target} that reads ${want} before its settle window closes.`
         : `Waiting for an observation of ${target} before its settle window closes.`;

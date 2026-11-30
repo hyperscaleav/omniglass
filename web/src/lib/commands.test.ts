@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   COMMANDS_IDLE_POLL_MS,
   askedText,
+  askedWait,
   COMMANDS_IN_FLIGHT_POLL_MS,
   boundCommandTypes,
   commandSteps,
@@ -211,5 +212,30 @@ describe("askedText", () => {
     expect(askedText({ params: { outlet: 1 } }, {}, "outlet")).toBe("");
     expect(askedText({ params: { outlet: 1 } }, outlet, "outlet")).toBe("");
     expect(askedText({ params: { outlet: 1, state: "on" } }, undefined)).toBe("");
+  });
+});
+
+// The architect's ruling of 2026-11-30 on #2915: the phase tooltip of a
+// command whose value param maps to a cycle says that cycle in its own terms,
+// not the value it intends; a plain command keeps its words.
+describe("askedWait", () => {
+  const setOutlet = {
+    value_param: "state",
+    instance_param: "outlet",
+    value_map: { reboot: { intended: "on", through: "off", settle_after_seconds: 10 } },
+  };
+  it("words a mapped value's cycle: the instance seen through, then the intended after its delay", () => {
+    expect(askedWait({ params: { outlet: 1, state: "reboot" } }, setOutlet, "outlet")).toBe("outlet 1 off, then on after 10 s");
+  });
+  it("words a value the map does not name as the instance reading it", () => {
+    expect(askedWait({ params: { outlet: 2, state: "off" } }, setOutlet, "outlet")).toBe("outlet 2 off");
+  });
+  it("is empty for a type with no value param", () => {
+    expect(askedWait({ params: { level: 1 } }, {}, "")).toBe("");
+  });
+  it("feeds the awaiting-observation tooltip, a plain command keeping its words", () => {
+    const c = command({ phase: "awaiting-observation" });
+    expect(phaseHint(c, "outlet 1 off, then on after 10 s")).toBe("Waiting to see outlet 1 off, then on after 10 s before its settle window closes.");
+    expect(phaseHint(c)).toMatch(/reads 42/);
   });
 });
