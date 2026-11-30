@@ -538,7 +538,7 @@ describe("LocationTypes page", () => {
     };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":restore")) {
+      if (req.method === "POST" && req.url.includes(":restoreDefaults")) {
         return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
       }
       return new Response(JSON.stringify({ location_types: [restored] }), { status: 200, headers: { "Content-Type": "application/json" } });
