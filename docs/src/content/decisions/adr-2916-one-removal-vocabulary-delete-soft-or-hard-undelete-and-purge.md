@@ -17,9 +17,12 @@ refs: [2916, 2910]
   API reference, the CLI help and the MCP tool text print. `TestEveryRemovalFollowsTheVocabulary`
   holds four rules over every operation, each with a red case of its own on a synthetic spec:
   1. an operation declaring purge is the custom method `:purge` on its resource, and nothing else
-     removes permanently (no `DELETE ?force`, no `:hardDelete`, `:destroy` or `:erase`);
+     removes permanently (no `DELETE ?force`, no `:hardDelete`, `:destroy`, `:erase`, `:expunge` or
+     `:purgeAll`, matched in any case);
   2. `:purge`, and its inverse `:undelete`, exist only on a resource whose `DELETE` is declared soft;
-  3. a hard (or soft) removal is only ever the standard `DELETE`, never a custom verb;
+  3. a hard (or soft) removal is only ever the standard `DELETE`, never a custom verb: one declared
+     soft or hard is refused, and so is an undeclared verb that means removal (`:end`, `:archive`,
+     `:remove`, `:retire`, `:trash`), unless it is a deprecated alias naming its replacement;
   4. every `DELETE` declares soft or hard.
 
   On users, `DELETE /users/{id}` soft-deletes (archived, inactive, hidden from lists unless
@@ -37,4 +40,6 @@ refs: [2916, 2910]
   makes the reference say it without a hand-kept table (generate first), and the guard turns the rule
   into a failing test at the route that breaks it rather than a review comment. Location types keep
   their `:restore` for now: it is the same fork undo as component types', outside #2916's approved
-  scope.
+  scope. The guard reads the spec, so it sees a verb's name and a `DELETE`'s query flags, not a
+  request body: a `force` field in a body, or a removal under a word no list holds, is the
+  reviewer's to catch (the `custom-verb-doing-a-standard-methods-job` catalog entry).

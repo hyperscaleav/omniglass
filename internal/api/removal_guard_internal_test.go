@@ -11,20 +11,35 @@ import (
 
 // removalOp is one operation as the removal rules read it from the spec: its
 // method and path, the x-removal kind it declares (empty when none), whether it
-// is deprecated, and the names of its query parameters.
+// is deprecated (and what replaces it), and the names of its query parameters.
 type removalOp struct {
 	method, path, opID string
 	kind               removalKind
 	deprecated         bool
+	replacedBy         string
 	query              []string
 }
 
 // permanentSynonyms are the custom verbs that would remove permanently under
-// another name. :purge is the one permanent removal (ADR-2916); a synonym is
-// refused outright, declared or not, so nobody coins one.
+// another name, matched case-insensitively. :purge is the one permanent removal
+// (ADR-2916); a synonym is refused outright, declared or not, so nobody coins
+// one, and so is any other verb spelled purge-something (a :purgeAll).
 var permanentSynonyms = map[string]bool{
-	"delete": true, "hardDelete": true, "forceDelete": true, "permanentDelete": true,
-	"destroy": true, "erase": true, "wipe": true,
+	"delete": true, "harddelete": true, "forcedelete": true, "permanentdelete": true,
+	"deletepermanently": true, "hard-delete": true, "destroy": true, "erase": true,
+	"wipe": true, "expunge": true, "obliterate": true,
+}
+
+// removalSynonyms are the custom verbs that would do the standard DELETE's job
+// (a soft or hard removal) under another name, matched case-insensitively: the
+// :end of #2910, an :archive, a :remove. They are refused on every operation
+// that is not a deprecated alias naming its replacement (the released
+// POST /users/{id}:archive). A verb that removes a part, not the resource
+// (:removeTag, :removeAvatar), or ends something that is not a resource (a
+// session's :revoke, an identity's :unlink), is a different word and passes.
+var removalSynonyms = map[string]bool{
+	"archive": true, "end": true, "remove": true, "retire": true, "trash": true,
+	"discard": true, "softdelete": true, "soft-delete": true,
 }
 
 // forceParams are the query flags that would turn a DELETE into a permanent
@@ -59,7 +74,9 @@ func resourcePath(path string) string {
 //     force-style query flag;
 //  2. :purge (and :undelete, its inverse) exists only on a resource whose DELETE
 //     is declared soft;
-//  3. a soft or hard removal is only ever the standard DELETE, never a custom verb;
+//  3. a soft or hard removal is only ever the standard DELETE, never a custom
+//     verb, declared (a :remove stamped hard) or not (an :end, an :archive that
+//     is no deprecated alias naming its replacement);
 //  4. every DELETE declares soft or hard.
 func removalViolations(ops []removalOp) []string {
 	deletes := map[string]removalKind{} // resource path -> its DELETE's kind
@@ -74,6 +91,7 @@ func removalViolations(ops []removalOp) []string {
 	}
 	for _, op := range ops {
 		verb := customVerb(op.path)
+		lverb := strings.ToLower(verb)
 		switch op.kind {
 		case "", removalSoft, removalHard, removalPurge:
 		default:
@@ -91,7 +109,7 @@ func removalViolations(ops []removalOp) []string {
 		if verb == "purge" && op.kind != removalPurge {
 			add(op, ":purge must declare its removal purge (rule 1)")
 		}
-		if permanentSynonyms[verb] {
+		if permanentSynonyms[lverb] || (lverb != "purge" && strings.HasPrefix(lverb, "purge")) {
 			add(op, ":"+verb+" is a synonym for a permanent removal; the verb is :purge (rule 1)")
 		}
 		if op.method == "DELETE" {
@@ -107,7 +125,10 @@ func removalViolations(ops []removalOp) []string {
 				add(op, ":"+verb+" is allowed only on a resource whose DELETE is declared soft (rule 2)")
 			}
 		}
-		// Rule 3: soft and hard removals are the standard DELETE.
+		// Rule 3: soft and hard removals are the standard DELETE, declared or not.
+		if removalSynonyms[lverb] && op.replacedBy == "" {
+			add(op, ":"+verb+" is a synonym for a removal; the verb is the standard DELETE (rule 3)")
+		}
 		if (op.kind == removalSoft || op.kind == removalHard) && (op.method != "DELETE" || verb != "") {
 			add(op, "a "+string(op.kind)+" removal is the standard DELETE, never a custom verb (rule 3)")
 		}
@@ -136,6 +157,7 @@ func specRemovalOps(t *testing.T, raw []byte) []removalOp {
 				OperationID string `json:"operationId"`
 				Removal     string `json:"x-removal"`
 				Deprecated  bool   `json:"deprecated"`
+				ReplacedBy  string `json:"x-replaced-by"`
 				Parameters  []struct {
 					Name string `json:"name"`
 					In   string `json:"in"`
@@ -144,7 +166,7 @@ func specRemovalOps(t *testing.T, raw []byte) []removalOp {
 			if err := json.Unmarshal(rawOp, &op); err != nil {
 				t.Fatalf("%s %s: %v", method, path, err)
 			}
-			r := removalOp{method: strings.ToUpper(method), path: path, opID: op.OperationID, kind: removalKind(op.Removal), deprecated: op.Deprecated}
+			r := removalOp{method: strings.ToUpper(method), path: path, opID: op.OperationID, kind: removalKind(op.Removal), deprecated: op.Deprecated, replacedBy: op.ReplacedBy}
 			for _, p := range op.Parameters {
 				if p.In == "query" {
 					r.query = append(r.query, p.Name)
@@ -187,6 +209,8 @@ func TestRemovalRulesRefuseEachBreak(t *testing.T) {
 		{method: "POST", path: "/widgets/{id}:purge", kind: removalPurge},
 		{method: "DELETE", path: "/gadgets/{id}", kind: removalHard},
 		{method: "POST", path: "/gadgets/{id}:rename"},
+		{method: "POST", path: "/gadgets/{id}:removeTag"},
+		{method: "POST", path: "/widgets/{id}:archive", deprecated: true, replacedBy: "DELETE /widgets/{id}"},
 	}
 	if got := removalViolations(clean); len(got) != 0 {
 		t.Fatalf("a clean spec broke the rules: %v", got)
@@ -214,6 +238,12 @@ func TestRemovalRulesRefuseEachBreak(t *testing.T) {
 		{"rule 1: a :destroy synonym", []removalOp{
 			{method: "POST", path: "/widgets/{id}:destroy"},
 		}, ":destroy is a synonym for a permanent removal; the verb is :purge (rule 1)"},
+		{"rule 1: an undeclared :Expunge, any case", []removalOp{
+			{method: "POST", path: "/widgets/{id}:Expunge"},
+		}, ":Expunge is a synonym for a permanent removal; the verb is :purge (rule 1)"},
+		{"rule 1: a collection :purgeAll", []removalOp{
+			{method: "POST", path: "/widgets:purgeAll"},
+		}, ":purgeAll is a synonym for a permanent removal; the verb is :purge (rule 1)"},
 		{"rule 1: DELETE ?force", []removalOp{
 			{method: "DELETE", path: "/widgets/{id}", kind: removalSoft, query: []string{"force"}},
 		}, "a DELETE ?force flag removes permanently under another name; the verb is :purge (rule 1)"},
@@ -234,6 +264,16 @@ func TestRemovalRulesRefuseEachBreak(t *testing.T) {
 		{"rule 3: a soft removal as a custom verb (the :end of #2910)", []removalOp{
 			{method: "POST", path: "/widgets/{id}:end", kind: removalSoft},
 		}, "a soft removal is the standard DELETE, never a custom verb (rule 3)"},
+		{"rule 3: an undeclared :end (the #2910 shape)", []removalOp{
+			{method: "DELETE", path: "/widgets/{id}", kind: removalHard},
+			{method: "POST", path: "/widgets/{id}/instances/{instance}:end"},
+		}, ":end is a synonym for a removal; the verb is the standard DELETE (rule 3)"},
+		{"rule 3: an undeclared :archive that is no deprecated alias", []removalOp{
+			{method: "POST", path: "/widgets/{id}:archive", deprecated: true},
+		}, ":archive is a synonym for a removal; the verb is the standard DELETE (rule 3)"},
+		{"rule 3: an undeclared :Remove, any case", []removalOp{
+			{method: "POST", path: "/widgets/{id}:Remove"},
+		}, ":Remove is a synonym for a removal; the verb is the standard DELETE (rule 3)"},
 		{"rule 4: a DELETE that declares nothing", []removalOp{
 			{method: "DELETE", path: "/widgets/{id}"},
 		}, "a DELETE must declare its removal soft or hard (rule 4)"},

@@ -107,7 +107,8 @@ users. Because a user is not part of any location or system tree, that grant is 
   [single sign-on](/deployment/production/#single-sign-on).
 
 From the CLI the same surface is `omniglass user list` / `get` / `create` / `update` /
-`disable` / `enable` / `archive` / `restore` / `purge`, plus `user session list alice` /
+`disable` / `enable` / `delete` / `undelete` / `purge` (`archive` and `restore` are the deprecated
+aliases of `delete` and `undelete`), plus `user session list alice` /
 `user session revoke alice <session-id>` / `user session revokeAll alice`, and
 `user identity-link list alice` / `create alice --identifier '<iss>|<sub>'` / `delete alice <link-id>` (see the
 [CLI reference](/reference/cli/)).

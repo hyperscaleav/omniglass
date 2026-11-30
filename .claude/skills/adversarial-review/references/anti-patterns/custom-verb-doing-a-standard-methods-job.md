@@ -14,5 +14,6 @@
 - **Fix:** removal is the standard `DELETE`, declared soft or hard with `removes(kind, op)`
   (`internal/api/removal.go`); restore is `:undelete`; permanent removal is `:purge`, only beside a
   soft `DELETE`. `TestEveryRemovalFollowsTheVocabulary` (`internal/api/removal_guard_internal_test.go`)
-  fails the removal rules mechanically; a verb that is a synonym for another job (a rename, a reset)
-  is this reviewer's to catch.
+  fails the declared kinds and the removal synonyms it lists; a synonym outside its lists, a `force`
+  field in a request body, or a verb that duplicates another job (a rename, a reset) is this
+  reviewer's to catch.

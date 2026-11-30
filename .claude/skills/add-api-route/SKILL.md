@@ -56,7 +56,9 @@ API reference, CLI help and MCP tools print. `TestEveryRemovalFollowsTheVocabula
 1. an operation declaring purge is anything but `POST .../{x}:purge`, or anything else removes
    permanently (`DELETE ?force`, `:hardDelete`, `:destroy`, `:erase`);
 2. a `:purge` or `:undelete` stands beside a `DELETE` that is not declared soft;
-3. a soft or hard removal is a custom verb rather than the standard `DELETE`;
+3. a soft or hard removal is a custom verb rather than the standard `DELETE`, declared or not (an
+   undeclared `:end`, `:archive`, `:remove`, `:retire` or `:trash` fails too, unless it is a
+   `deprecatedFor` alias);
 4. a `DELETE` declares neither soft nor hard.
 
 **List the existing verbs from the generated spec before adding one; never coin a synonym**:
