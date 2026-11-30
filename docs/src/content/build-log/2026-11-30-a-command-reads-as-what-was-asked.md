@@ -11,4 +11,4 @@ reboot, outlet 1`, where it read `set-outlet to on`, its intended value, which h
 The opened row repeats it as **Asked**. The settle reason is unchanged ("observed on, the intended
 value"), and a command that sets one value still reads "to" it. Its phase tooltip, awaiting its observation,
 says the cycle it waits to see in the same terms ("Waiting to see outlet 1 off, then on after 10 s"),
-the delay the mapped value's own, else the type's; a command with no such cycle keeps "reads <value>".
+the delay the mapped value's own, else the type's; a value the type does not map keeps "reads <value>".

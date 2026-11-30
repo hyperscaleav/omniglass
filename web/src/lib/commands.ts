@@ -114,8 +114,10 @@ export function askedText(
 // in its own terms (the architect's ruling of 2026-11-30 on #2915): the
 // instance seen through the cycle's value, then at the value it intends after
 // its delay ("outlet 1 off, then on after 10 s"), the delay the value's own,
-// else the type's, as the server gates it. Empty for any other command (no
-// value_map entry for the value given), whose tooltip keeps its own words.
+// else the type's. It reads the type as it is now: the gate the server stamped
+// on the command at issue is not on the command's read, so an edit to the type
+// while a command is in flight rewords its wait. Empty for any other command
+// (no value_map entry for the value given), whose tooltip keeps its own words.
 export function askedWait(
   c: Pick<Command, "params">,
   ct: { value_param?: string; instance_param?: string; value_map?: unknown; settle_after_seconds?: number } | undefined,
