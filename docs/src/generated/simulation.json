@@ -210,7 +210,8 @@
             "status.display.temperature"
           ]
         }
-      ]
+      ],
+      "bootDelay": "20s"
     },
     {
       "package": "ferritepdu",
@@ -269,15 +270,20 @@
           "writes": [
             "status.outlets.0.state",
             "status.outlets.0.reboot_until",
+            "status.outlets.0.on_at",
             "status.outlets.1.state",
             "status.outlets.1.reboot_until",
+            "status.outlets.1.on_at",
             "status.outlets.2.state",
             "status.outlets.2.reboot_until",
+            "status.outlets.2.on_at",
             "status.outlets.3.state",
-            "status.outlets.3.reboot_until"
+            "status.outlets.3.reboot_until",
+            "status.outlets.3.on_at"
           ]
         }
-      ]
+      ],
+      "powerSource": true
     },
     {
       "package": "gantrypoe",
@@ -606,7 +612,8 @@
             "status.content.source"
           ]
         }
-      ]
+      ],
+      "bootDelay": "40s"
     },
     {
       "package": "kestrelvroom",
@@ -702,7 +709,8 @@
             "status.device.memory_used"
           ]
         }
-      ]
+      ],
+      "bootDelay": "30s"
     },
     {
       "package": "lyraarc",
@@ -950,7 +958,8 @@
             "status.room.climate_c"
           ]
         }
-      ]
+      ],
+      "bootDelay": "25s"
     },
     {
       "package": "newtronpanel",
@@ -1127,7 +1136,8 @@
             "status.channels.3.output_db"
           ]
         }
-      ]
+      ],
+      "bootDelay": "5s"
     },
     {
       "package": "polarisdsp",
@@ -1223,7 +1233,8 @@
             "status.channels.3.peak_db"
           ]
         }
-      ]
+      ],
+      "bootDelay": "15s"
     },
     {
       "package": "recordingservice",
@@ -1361,7 +1372,8 @@
             "status.occupancy.vacant"
           ]
         }
-      ]
+      ],
+      "bootDelay": "10s"
     },
     {
       "package": "uccplatform",

@@ -37,6 +37,11 @@ type Family struct {
 	Interfaces   []Face     `json:"interfaces"`
 	Models       []Model    `json:"models"`
 	Behaviors    []Behavior `json:"behaviors,omitempty"`
+	// BootDelay is how long the family's products take to answer once power
+	// returns to them (#2915), "" for one that answers at once.
+	BootDelay string `json:"bootDelay,omitempty"`
+	// PowerSource says the family powers others from outlets (#2915).
+	PowerSource bool `json:"powerSource,omitempty"`
 }
 
 // Face is one interface a family serves: its protocol and port, whether it is
@@ -59,6 +64,9 @@ type Model struct {
 	Summary       string `json:"summary,omitempty"`
 	Driver        string `json:"driver,omitempty"`
 	ComponentType string `json:"componentType,omitempty"`
+	// BootDelay is the model's own boot delay where it differs from its
+	// family's.
+	BootDelay string `json:"bootDelay,omitempty"`
 }
 
 // Behavior is one tick a family runs: its name, how often, and the state paths
@@ -128,7 +136,10 @@ func familyOf(s spec.Spec, dir string, seeded func(product string) (driver, comp
 	f := Family{
 		Package: dir, Name: s.Name, Manufacturer: s.Identity.Manufacturer,
 		DeviceType: s.Identity.ComponentType, Summary: s.Identity.Summary,
-		Interfaces: []Face{}, Models: []Model{},
+		Interfaces: []Face{}, Models: []Model{}, PowerSource: s.Outlets != nil,
+	}
+	if s.Identity.BootDelay > 0 {
+		f.BootDelay = duration(s.Identity.BootDelay)
 	}
 	for _, i := range s.Interfaces {
 		face := Face{Name: i.Name, Protocol: i.Protocol, Port: i.Port, TLS: i.TLS, Persistent: i.Persistent}
@@ -139,7 +150,11 @@ func familyOf(s spec.Spec, dir string, seeded func(product string) (driver, comp
 	}
 	for _, m := range s.Models {
 		driver, ct := seeded(m.Product)
-		f.Models = append(f.Models, Model{Product: m.Product, Model: m.Model, Summary: m.Summary, Driver: driver, ComponentType: ct})
+		row := Model{Product: m.Product, Model: m.Model, Summary: m.Summary, Driver: driver, ComponentType: ct}
+		if m.BootDelay > 0 && m.BootDelay != s.Identity.BootDelay {
+			row.BootDelay = duration(m.BootDelay)
+		}
+		f.Models = append(f.Models, row)
 	}
 	for _, t := range s.Ticks {
 		f.Behaviors = append(f.Behaviors, Behavior{Name: t.Name, Interval: duration(t.Interval), Writes: append([]string(nil), t.Writes...)})

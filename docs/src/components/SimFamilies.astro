@@ -7,7 +7,9 @@
 //
 // Usage: <SimFamilies /> for every family. Each row is one package under
 // sim/component: what it serves, the faces it answers on, and the rows of its
-// model table with the driver that collects each product.
+// model table with the driver that collects each product. A family that powers
+// others from outlets says so, and a family with a boot delay (#2915) says how
+// long its products stay dark once power returns.
 import facts from '../generated/simulation.json';
 
 const faces = (f: (typeof facts.families)[number]) =>
@@ -20,7 +22,7 @@ const faces = (f: (typeof facts.families)[number]) =>
     {facts.families.map((f) => (
       <tr>
         <td><code>{f.package}</code></td>
-        <td>{f.summary}</td>
+        <td>{f.summary}{f.powerSource ? '; powers what its outlets feed' : ''}{f.bootDelay ? `; back ${f.bootDelay} after power returns` : ''}</td>
         <td>{faces(f) || 'none (it reports by pushing)'}</td>
         <td>
           {f.models.map((m, i) => (
