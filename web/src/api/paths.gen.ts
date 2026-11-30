@@ -598,6 +598,16 @@ export interface paths {
       error: og.restoreComponentTypeResponseError["data"];
     };
   };
+  "/component-types/{id}:restoreDefaults": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.restoreComponentTypeDefaultsResponseSuccess["data"];
+      error: og.restoreComponentTypeDefaultsResponseError["data"];
+    };
+  };
   "/components": {
     get: {
       path: never;
@@ -3377,6 +3387,14 @@ export interface paths {
       data: og.getUserResponseSuccess["data"];
       error: og.getUserResponseError["data"];
     };
+    delete: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteUserResponseSuccess["data"];
+      error: og.deleteUserResponseError["data"];
+    };
     patch: {
       path: { "id": string };
       query: never;
@@ -3562,6 +3580,16 @@ export interface paths {
       bodyRequired: true;
       data: og.setUserAvatarResponseSuccess["data"];
       error: og.setUserAvatarResponseError["data"];
+    };
+  };
+  "/users/{id}:undelete": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.undeleteUserResponseSuccess["data"];
+      error: og.undeleteUserResponseError["data"];
     };
   };
   "/variables": {

@@ -59,7 +59,7 @@ Delete an action rule
 omniglass action-rule delete <name>
 ```
 
-Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant.
+Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
 
 Example:
 
@@ -250,7 +250,7 @@ Delete one of your omnibot conversations
 omniglass assistant conversation delete <name>
 ```
 
-Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use.
+Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use. Hard delete: the row is removed.
 
 Example:
 
@@ -519,7 +519,7 @@ Unsubscribe: delete one of your alarm subscriptions
 omniglass auth me action-rule delete <name>
 ```
 
-Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe.
+Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe. Hard delete: the row is removed.
 
 Example:
 
@@ -940,7 +940,7 @@ Delete a calc rule
 omniglass calc-rule delete <name>
 ```
 
-Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.
+Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
 
 Example:
 
@@ -1123,7 +1123,7 @@ Delete a command type
 omniglass command-type delete <name>
 ```
 
-Removes a custom command type by name. Official types are read-only. Gated by command_type:delete.
+Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -1259,7 +1259,7 @@ Clear an alarm
 omniglass component alarm delete <name> <id>
 ```
 
-Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -1536,7 +1536,7 @@ Delete a component
 omniglass component delete <name>
 ```
 
-Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.
+Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -1584,7 +1584,7 @@ Remove a component's dependency on another
 omniglass component dependency delete <name> <kind> <upstream>
 ```
 
-Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either.
+Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
 
 Arguments:
   <name>  Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -1776,7 +1776,7 @@ Unbind an identity a conduit reports
 omniglass component identity-binding delete <name> <key> <value>
 ```
 
-Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either.
+Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
 
 Arguments:
   <name>  Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -1892,7 +1892,7 @@ Delete an instance
 omniglass component instance delete <name> <instance> [flags]
 ```
 
-Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -2127,7 +2127,7 @@ Clear a property on a component
 omniglass component property delete <name> <property>
 ```
 
-Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -2496,7 +2496,7 @@ Delete a component type
 omniglass component-type delete <id>
 ```
 
-Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restore` is the only removal a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete.
+Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -2528,12 +2528,28 @@ Restore a component type's shipped values
 omniglass component-type restore <id>
 ```
 
-Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.
+Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{id}:restoreDefaults, which does the same; this alias stays for released clients.
 
 Example:
 
 ```sh
 omniglass component-type restore display
+```
+
+### `omniglass component-type restoreDefaults`
+
+Restore a component type's shipped values
+
+```
+omniglass component-type restoreDefaults <id>
+```
+
+Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+
+Example:
+
+```sh
+omniglass component-type restoreDefaults display
 ```
 
 ### `omniglass component-type update`
@@ -2544,7 +2560,7 @@ Update a component type
 omniglass component-type update <id> [flags]
 ```
 
-Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by component_type:update.
+Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -2596,7 +2612,7 @@ Delete a driver
 omniglass driver delete <id>
 ```
 
-Deletes a custom driver, refused if official (422). Gated by driver:delete.
+Deletes a custom driver, refused if official (422). Gated by driver:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -2762,7 +2778,7 @@ Delete an endpoint
 omniglass endpoint delete <endpoint>
 ```
 
-Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split.
+Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <endpoint>  The endpoint, as <component>/<endpoint name> (the component by name, dotted address or uuid) or by its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -2949,7 +2965,7 @@ Delete an event rule
 omniglass event-rule delete <name>
 ```
 
-Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.
+Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
 
 Example:
 
@@ -3123,7 +3139,7 @@ Delete an event type
 omniglass event-type delete <name>
 ```
 
-Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete.
+Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -3249,7 +3265,7 @@ Delete a file
 omniglass file delete <file>
 ```
 
-Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete.
+Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -3627,7 +3643,7 @@ Delete a location
 omniglass location delete <name>
 ```
 
-Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split.
+Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -3794,7 +3810,7 @@ Clear a property on a location
 omniglass location property delete <name> <property>
 ```
 
-Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split.
+Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 Arguments:
   <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -4035,7 +4051,7 @@ Delete a location type
 omniglass location-type delete <id>
 ```
 
-Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete.
+Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -4071,7 +4087,7 @@ Withdraw a metric from a location type
 omniglass location-type metric delete <id> <metric>
 ```
 
-Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.
+Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -4128,7 +4144,7 @@ Withdraw a property from a location type
 omniglass location-type property delete <id> <property>
 ```
 
-Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.
+Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -4327,7 +4343,7 @@ Delete a metric type
 omniglass metric-type delete <name>
 ```
 
-Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete.
+Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -4522,7 +4538,7 @@ Delete a notification target
 omniglass notification-target delete <name>
 ```
 
-Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant.
+Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant. Hard delete: the row is removed.
 
 Example:
 
@@ -4655,7 +4671,7 @@ Delete a notification type
 omniglass notification-type delete <name>
 ```
 
-Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete.
+Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -4843,7 +4859,7 @@ Delete an outpost
 omniglass outpost delete <name>
 ```
 
-Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete.
+Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -5157,7 +5173,7 @@ Delete a product
 omniglass product delete <id>
 ```
 
-Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete.
+Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -5214,7 +5230,7 @@ Withdraw a metric from a product
 omniglass product metric delete <id> <metric>
 ```
 
-Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.
+Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -5271,7 +5287,7 @@ Withdraw a property from a product
 omniglass product property delete <id> <property>
 ```
 
-Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.
+Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -5399,7 +5415,7 @@ Delete a property
 omniglass property-type delete <name>
 ```
 
-Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete.
+Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -5584,7 +5600,7 @@ Delete a secret
 omniglass secret delete <secret>
 ```
 
-Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.
+Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <secret>  The secret: its name, or <owner>/<name> where more than one you can see shares it (the owner by name, dotted address or uuid, or $platform), or its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -5792,7 +5808,7 @@ Restore a settings namespace to defaults
 omniglass setting delete <namespace>
 ```
 
-Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.
+Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed.
 
 Example:
 
@@ -5911,7 +5927,7 @@ Delete a severity level
 omniglass severity-level delete <name>
 ```
 
-Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant.
+Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant. Hard delete: the row is removed.
 
 Example:
 
@@ -6188,7 +6204,7 @@ Delete a standard
 omniglass standard delete <id>
 ```
 
-Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete.
+Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -6240,7 +6256,7 @@ Withdraw a metric from a standard
 omniglass standard metric delete <id> <metric>
 ```
 
-Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.
+Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -6297,7 +6313,7 @@ Withdraw a property from a standard
 omniglass standard property delete <id> <property>
 ```
 
-Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.
+Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -6374,7 +6390,7 @@ Withdraw a slot from a standard
 omniglass standard slot delete <id> <slot>
 ```
 
-Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete.
+Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -6583,7 +6599,7 @@ Delete a system
 omniglass system delete <name>
 ```
 
-Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split.
+Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -6763,7 +6779,7 @@ Take a component out of a system
 omniglass system member delete <name> <component>
 ```
 
-Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).
+Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it). Hard delete: the row is removed.
 
 Arguments:
   <name>  Name of the system, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -6936,7 +6952,7 @@ Clear a property on a system
 omniglass system property delete <name> <property>
 ```
 
-Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.
+Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -7161,7 +7177,7 @@ Unassign a component from a slot
 omniglass system slot assignment delete <name> <slot> <component>
 ```
 
-Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it).
+Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it). Hard delete: the row is removed.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -7201,7 +7217,7 @@ Withdraw a slot from a system
 omniglass system slot delete <name> <slot>
 ```
 
-Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split.
+Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -7349,7 +7365,7 @@ Delete a system type
 omniglass system-type delete <id>
 ```
 
-Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete.
+Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -7449,7 +7465,7 @@ Delete a tag key
 omniglass tag delete <name>
 ```
 
-Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope).
+Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope). Hard delete: the row is removed.
 
 Example:
 
@@ -7705,7 +7721,7 @@ Archive a user
 omniglass user archive <id>
 ```
 
-Soft-deletes a user: it is hidden from the directory, can no longer authenticate, and its rows stay intact, reversibly (restore) until purged. Gated by user:archive (all-scope). The last active owner cannot be archived.
+Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted. Deprecated: use DELETE /users/{id}, which does the same; this alias stays for released clients.
 
 Example:
 
@@ -7754,6 +7770,22 @@ Example:
 
 ```sh
 omniglass user create --username username
+```
+
+### `omniglass user delete`
+
+Delete (archive) a user
+
+```
+omniglass user delete <id>
+```
+
+Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted. Soft delete: the row is kept, marked removed, so its history stays readable.
+
+Example:
+
+```sh
+omniglass user delete <id>
 ```
 
 ### `omniglass user disable`
@@ -7839,7 +7871,7 @@ Revoke a grant
 omniglass user grant delete <id> <grantId>
 ```
 
-Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked.
+Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked. Hard delete: the row is removed.
 
 Example:
 
@@ -7879,7 +7911,7 @@ Unlink a person from an identity at the provider
 omniglass user identity-link delete <id> <link>
 ```
 
-Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited.
+Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited. Hard delete: the row is removed.
 
 Example:
 
@@ -7953,7 +7985,7 @@ Purge a user
 omniglass user purge <id>
 ```
 
-Hard-deletes an archived user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be archived first.
+Permanently removes a soft-deleted (archived) user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be soft-deleted (archived) first. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
 
 Example:
 
@@ -8005,7 +8037,7 @@ Restore a user
 omniglass user restore <id>
 ```
 
-Reverses an archive: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).
+Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope). Deprecated: use POST /users/{id}:undelete, which does the same; this alias stays for released clients.
 
 Example:
 
@@ -8089,6 +8121,22 @@ Example:
 omniglass user setAvatar <id> --image-base64 image_base64
 ```
 
+### `omniglass user undelete`
+
+Undelete a user
+
+```
+omniglass user undelete <id>
+```
+
+Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).
+
+Example:
+
+```sh
+omniglass user undelete <id>
+```
+
 ### `omniglass user update`
 
 Update a user
@@ -8145,7 +8193,7 @@ Delete a user group
 omniglass user-group delete <group>
 ```
 
-Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope).
+Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope). Hard delete: the row is removed.
 
 Example:
 
@@ -8204,7 +8252,7 @@ Revoke a group grant
 omniglass user-group grant delete <group> <grantId>
 ```
 
-Removes one grant from a group. Gated by user_grant:delete (all-scope).
+Removes one grant from a group. Gated by user_grant:delete (all-scope). Hard delete: the row is removed.
 
 Example:
 
@@ -8261,7 +8309,7 @@ Remove an identity provider group mapping
 omniglass user-group idp-mapping delete <group> <mappingId>
 ```
 
-Removes one mapping. When it was the group's last mapping from its issuer, that issuer's idp memberships of the group are removed with it; otherwise they are re-judged at each person's next sign-in or re-check. Local memberships are never touched. Gated by user_group:update (all-scope).
+Removes one mapping. When it was the group's last mapping from its issuer, that issuer's idp memberships of the group are removed with it; otherwise they are re-judged at each person's next sign-in or re-check. Local memberships are never touched. Gated by user_group:update (all-scope). Hard delete: the row is removed.
 
 Example:
 
@@ -8333,7 +8381,7 @@ Remove a member from a group
 omniglass user-group member delete <group> <user>
 ```
 
-Removes a user from a group; it stops inheriting the group's grants. An idp membership comes back at the person's next sign-in or re-check while a mapping still puts them in the group. Gated by user_group:update (all-scope).
+Removes a user from a group; it stops inheriting the group's grants. An idp membership comes back at the person's next sign-in or re-check while a mapping still puts them in the group. Gated by user_group:update (all-scope). Hard delete: the row is removed.
 
 Example:
 
@@ -8435,7 +8483,7 @@ Delete a variable
 omniglass variable delete <variable>
 ```
 
-Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.
+Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <variable>  The variable: its name, or <owner>/<name> where more than one you can see shares it (the owner by name, dotted address or uuid, or $platform), or its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -8523,7 +8571,7 @@ Delete a vendor
 omniglass vendor delete <id>
 ```
 
-Deletes a custom vendor, refused if official (422). Gated by vendor:delete.
+Deletes a custom vendor, refused if official (422). Gated by vendor:delete. Hard delete: the row is removed.
 
 Example:
 

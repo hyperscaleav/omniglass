@@ -22297,7 +22297,7 @@
     },
     "/action-rules/{name}": {
       "delete": {
-        "description": "Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant.",
+        "description": "Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
         "operationId": "delete-action-rule",
         "parameters": [
           {
@@ -22327,7 +22327,8 @@
           }
         },
         "summary": "Delete an action rule",
-        "x-omniglass-permission": "rule:delete"
+        "x-omniglass-permission": "rule:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one action rule by name or uuid. Gated by rule:read.",
@@ -22737,7 +22738,7 @@
     },
     "/assistant/conversations/{name}": {
       "delete": {
-        "description": "Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use.",
+        "description": "Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use. Hard delete: the row is removed.",
         "operationId": "delete-assistant-conversation",
         "parameters": [
           {
@@ -22767,7 +22768,8 @@
           }
         },
         "summary": "Delete one of your omnibot conversations",
-        "x-omniglass-permission": "assistant:use"
+        "x-omniglass-permission": "assistant:use",
+        "x-removal": "hard"
       },
       "get": {
         "description": "One of your own conversations with its transcript, its pending write if a run paused on one, and the tokens it has spent. Anyone else's is a 404. Gated by assistant:use.",
@@ -23261,7 +23263,7 @@
     },
     "/auth/me/action-rules/{name}": {
       "delete": {
-        "description": "Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe.",
+        "description": "Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe. Hard delete: the row is removed.",
         "operationId": "delete-auth-me-action-rule",
         "parameters": [
           {
@@ -23291,7 +23293,8 @@
           }
         },
         "summary": "Unsubscribe: delete one of your alarm subscriptions",
-        "x-omniglass-permission": "notification:subscribe"
+        "x-omniglass-permission": "notification:subscribe",
+        "x-removal": "hard"
       },
       "get": {
         "description": "One of your own personal action rules, by name or uuid; another user's is a 404. Gated by notification:subscribe.",
@@ -24383,7 +24386,7 @@
     },
     "/calc-rules/{name}": {
       "delete": {
-        "description": "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.",
+        "description": "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
         "operationId": "delete-calc-rule",
         "parameters": [
           {
@@ -24413,7 +24416,8 @@
           }
         },
         "summary": "Delete a calc rule",
-        "x-omniglass-permission": "rule:delete"
+        "x-omniglass-permission": "rule:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one calc rule by name (or uuid). Gated by rule:read.",
@@ -24727,7 +24731,7 @@
     },
     "/command-types/{name}": {
       "delete": {
-        "description": "Removes a custom command type by name. Official types are read-only. Gated by command_type:delete.",
+        "description": "Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-command-type",
         "parameters": [
           {
@@ -24757,7 +24761,8 @@
           }
         },
         "summary": "Delete a command type",
-        "x-omniglass-permission": "command_type:delete"
+        "x-omniglass-permission": "command_type:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one command type by name. Gated by command_type:read.",
@@ -24921,7 +24926,7 @@
     },
     "/component-types/{id}": {
       "delete": {
-        "description": "Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restore` is the only removal a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete.",
+        "description": "Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-component-type",
         "parameters": [
           {
@@ -24954,10 +24959,11 @@
           }
         },
         "summary": "Delete a component type",
-        "x-omniglass-permission": "component_type:delete"
+        "x-omniglass-permission": "component_type:delete",
+        "x-removal": "hard"
       },
       "patch": {
-        "description": "Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by component_type:update.",
+        "description": "Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update.",
         "operationId": "update-component-type",
         "parameters": [
           {
@@ -25012,8 +25018,55 @@
     },
     "/component-types/{id}:restore": {
       "post": {
-        "description": "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.",
+        "deprecated": true,
+        "description": "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{id}:restoreDefaults, which does the same; this alias stays for released clients.",
         "operationId": "restore-component-type",
+        "parameters": [
+          {
+            "description": "The component type, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The component type, by name or uuid",
+              "examples": [
+                "display"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentTypeBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Restore a component type's shipped values",
+        "x-omniglass-permission": "component_type:update",
+        "x-replaced-by": "POST /component-types/{id}:restoreDefaults"
+      }
+    },
+    "/component-types/{id}:restoreDefaults": {
+      "post": {
+        "description": "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.",
+        "operationId": "restore-component-type-defaults",
         "parameters": [
           {
             "description": "The component type, by name or uuid",
@@ -25172,7 +25225,7 @@
     },
     "/components/{name}": {
       "delete": {
-        "description": "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
+        "description": "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
         "operationId": "delete-component",
         "parameters": [
           {
@@ -25212,7 +25265,8 @@
           }
         },
         "summary": "Delete a component",
-        "x-omniglass-permission": "component:delete"
+        "x-omniglass-permission": "component:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches a component by name within the caller's read scope. Out of scope is a non-disclosing 404. Gated by component:read.",
@@ -25450,7 +25504,7 @@
     },
     "/components/{name}/alarms/{id}": {
       "delete": {
-        "description": "Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+        "description": "Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
         "operationId": "clear-component-alarm",
         "parameters": [
           {
@@ -25490,7 +25544,8 @@
           }
         },
         "summary": "Clear an alarm",
-        "x-omniglass-permission": "component:update"
+        "x-omniglass-permission": "component:update",
+        "x-removal": "soft"
       }
     },
     "/components/{name}/alarms/{id}:acknowledge": {
@@ -26053,7 +26108,7 @@
     },
     "/components/{name}/dependencies/{kind}/{upstream}": {
       "delete": {
-        "description": "Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either.",
+        "description": "Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.",
         "operationId": "delete-component-dependency",
         "parameters": [
           {
@@ -26118,7 +26173,8 @@
         },
         "summary": "Remove a component's dependency on another",
         "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:update"
+        "x-omniglass-permission": "component:update",
+        "x-removal": "hard"
       }
     },
     "/components/{name}/effective-secrets": {
@@ -26456,7 +26512,7 @@
     },
     "/components/{name}/identity-bindings/{key}/{value}": {
       "delete": {
-        "description": "Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either.",
+        "description": "Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.",
         "operationId": "delete-identity-binding",
         "parameters": [
           {
@@ -26519,7 +26575,8 @@
         "summary": "Unbind an identity a conduit reports",
         "x-omniglass-conditional-permission": "system:update",
         "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:update"
+        "x-omniglass-permission": "component:update",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Ties this value, reported by the conduit component under this match key, to one owner, a system or a component, so the conduit's samples naming it land on that owner. One identity on one conduit has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the conduit itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the conduit: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the conduit, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.",
@@ -26757,7 +26814,7 @@
     },
     "/components/{name}/instances/{instance}": {
       "delete": {
-        "description": "Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+        "description": "Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
         "operationId": "delete-component-instance",
         "parameters": [
           {
@@ -26829,7 +26886,8 @@
           }
         },
         "summary": "Delete an instance",
-        "x-omniglass-permission": "component:update"
+        "x-omniglass-permission": "component:update",
+        "x-removal": "soft"
       }
     },
     "/components/{name}/logs": {
@@ -27149,7 +27207,7 @@
     },
     "/components/{name}/properties/{property}": {
       "delete": {
-        "description": "Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+        "description": "Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
         "operationId": "clear-component-property",
         "parameters": [
           {
@@ -27189,7 +27247,8 @@
           }
         },
         "summary": "Clear a property on a component",
-        "x-omniglass-permission": "component:update"
+        "x-omniglass-permission": "component:update",
+        "x-removal": "soft"
       },
       "put": {
         "description": "Declares a value for the property on this component, overriding the product contract's default. Idempotent: the first set stores the value, a later set replaces it. The property need not be on the contract, but it must exist in the catalog (422 otherwise), and the value must satisfy the property type's data type and validation (422 otherwise). Gated by component:update; read and update scopes drive the 404 versus 403 split.",
@@ -28134,7 +28193,7 @@
     },
     "/drivers/{id}": {
       "delete": {
-        "description": "Deletes a custom driver, refused if official (422). Gated by driver:delete.",
+        "description": "Deletes a custom driver, refused if official (422). Gated by driver:delete. Hard delete: the row is removed.",
         "operationId": "delete-driver",
         "parameters": [
           {
@@ -28167,7 +28226,8 @@
           }
         },
         "summary": "Delete a driver",
-        "x-omniglass-permission": "driver:delete"
+        "x-omniglass-permission": "driver:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches a driver by id. Gated by driver:read.",
@@ -28481,7 +28541,7 @@
     },
     "/endpoints/{endpoint}": {
       "delete": {
-        "description": "Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split.",
+        "description": "Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split. Hard delete: the row is removed.",
         "operationId": "delete-endpoint",
         "parameters": [
           {
@@ -28515,7 +28575,8 @@
         },
         "summary": "Delete an endpoint",
         "x-omniglass-mcp": {},
-        "x-omniglass-permission": "endpoint:delete"
+        "x-omniglass-permission": "endpoint:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches an endpoint by its address (<component>/<endpoint name>) or uuid. An endpoint whose component is out of the caller's read scope is a non-disclosing 404, and a name no endpoint the caller can see answers to is a 404 naming what was looked up, and a name more than one answers to is a 409 listing each match. Gated by endpoint:read.",
@@ -28870,7 +28931,7 @@
     },
     "/event-rules/{name}": {
       "delete": {
-        "description": "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.",
+        "description": "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
         "operationId": "delete-event-rule",
         "parameters": [
           {
@@ -28900,7 +28961,8 @@
           }
         },
         "summary": "Delete an event rule",
-        "x-omniglass-permission": "rule:delete"
+        "x-omniglass-permission": "rule:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one event rule by name, with its live state as counts over the components the caller may read. Gated by rule:read.",
@@ -29201,7 +29263,7 @@
     },
     "/event-types/{name}": {
       "delete": {
-        "description": "Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete.",
+        "description": "Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-event-type",
         "parameters": [
           {
@@ -29231,7 +29293,8 @@
           }
         },
         "summary": "Delete an event type",
-        "x-omniglass-permission": "event_type:delete"
+        "x-omniglass-permission": "event_type:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one event type by name. Gated by event_type:read.",
@@ -29435,7 +29498,7 @@
     },
     "/files/{file}": {
       "delete": {
-        "description": "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete.",
+        "description": "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.",
         "operationId": "delete-file",
         "parameters": [
           {
@@ -29468,7 +29531,8 @@
           }
         },
         "summary": "Delete a file",
-        "x-omniglass-permission": "file:delete"
+        "x-omniglass-permission": "file:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.",
@@ -29754,7 +29818,7 @@
     },
     "/location-types/{id}": {
       "delete": {
-        "description": "Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete.",
+        "description": "Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-location-type",
         "parameters": [
           {
@@ -29787,7 +29851,8 @@
           }
         },
         "summary": "Delete a location type",
-        "x-omniglass-permission": "location_type:delete"
+        "x-omniglass-permission": "location_type:delete",
+        "x-removal": "hard"
       },
       "patch": {
         "description": "Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by location_type:update.",
@@ -29890,7 +29955,7 @@
     },
     "/location-types/{id}/metrics/{metric}": {
       "delete": {
-        "description": "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.",
+        "description": "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-location-type-metric",
         "parameters": [
           {
@@ -29933,7 +29998,8 @@
           }
         },
         "summary": "Withdraw a metric from a location type",
-        "x-omniglass-permission": "location_type:delete"
+        "x-omniglass-permission": "location_type:delete",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update.",
@@ -30046,7 +30112,7 @@
     },
     "/location-types/{id}/properties/{property}": {
       "delete": {
-        "description": "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.",
+        "description": "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-location-type-property",
         "parameters": [
           {
@@ -30089,7 +30155,8 @@
           }
         },
         "summary": "Withdraw a property from a location type",
-        "x-omniglass-permission": "location_type:delete"
+        "x-omniglass-permission": "location_type:delete",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update.",
@@ -30324,7 +30391,7 @@
     },
     "/locations/{name}": {
       "delete": {
-        "description": "Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split.",
+        "description": "Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
         "operationId": "delete-location",
         "parameters": [
           {
@@ -30364,7 +30431,8 @@
           }
         },
         "summary": "Delete a location",
-        "x-omniglass-permission": "location:delete"
+        "x-omniglass-permission": "location:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches a location by name within the caller's read scope. Out of scope is a non-disclosing 404. Gated by location:read.",
@@ -30618,7 +30686,7 @@
     },
     "/locations/{name}/properties/{property}": {
       "delete": {
-        "description": "Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split.",
+        "description": "Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
         "operationId": "clear-location-property",
         "parameters": [
           {
@@ -30658,7 +30726,8 @@
           }
         },
         "summary": "Clear a property on a location",
-        "x-omniglass-permission": "location:update"
+        "x-omniglass-permission": "location:update",
+        "x-removal": "soft"
       },
       "put": {
         "description": "Declares a value for the property on this location, overriding the location type contract's default. Idempotent: the first set stores the value, a later set replaces it. The property need not be on the contract, but it must exist in the catalog (422 otherwise), and the value must satisfy the property type's data type and validation (422 otherwise). Gated by location:update; read and update scopes drive the 404 versus 403 split.",
@@ -31308,7 +31377,7 @@
     },
     "/metric-types/{name}": {
       "delete": {
-        "description": "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete.",
+        "description": "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-metric-type",
         "parameters": [
           {
@@ -31338,7 +31407,8 @@
           }
         },
         "summary": "Delete a metric type",
-        "x-omniglass-permission": "metric_type:delete"
+        "x-omniglass-permission": "metric_type:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one metric type by name. Gated by metric_type:read.",
@@ -31556,7 +31626,7 @@
     },
     "/notification-targets/{name}": {
       "delete": {
-        "description": "Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant.",
+        "description": "Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant. Hard delete: the row is removed.",
         "operationId": "delete-notification-target",
         "parameters": [
           {
@@ -31586,7 +31656,8 @@
           }
         },
         "summary": "Delete a notification target",
-        "x-omniglass-permission": "notification_target:delete"
+        "x-omniglass-permission": "notification_target:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one notification target by name or uuid, its URL masked. Gated by notification_target:read with an all-scope grant.",
@@ -31888,7 +31959,7 @@
     },
     "/notification-types/{name}": {
       "delete": {
-        "description": "Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete.",
+        "description": "Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-notification-type",
         "parameters": [
           {
@@ -31918,7 +31989,8 @@
           }
         },
         "summary": "Delete a notification type",
-        "x-omniglass-permission": "notification_type:delete"
+        "x-omniglass-permission": "notification_type:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one notification type by name or uuid. Gated by notification_type:read.",
@@ -32302,7 +32374,7 @@
     },
     "/outposts/{name}": {
       "delete": {
-        "description": "Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete.",
+        "description": "Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.",
         "operationId": "delete-outpost",
         "parameters": [
           {
@@ -32332,7 +32404,8 @@
           }
         },
         "summary": "Delete an outpost",
-        "x-omniglass-permission": "outpost:delete"
+        "x-omniglass-permission": "outpost:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches an outpost by name. Requires an all-scope read. Gated by outpost:read.",
@@ -33046,7 +33119,7 @@
     },
     "/products/{id}": {
       "delete": {
-        "description": "Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete.",
+        "description": "Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. Hard delete: the row is removed.",
         "operationId": "delete-product",
         "parameters": [
           {
@@ -33079,7 +33152,8 @@
           }
         },
         "summary": "Delete a product",
-        "x-omniglass-permission": "product:delete"
+        "x-omniglass-permission": "product:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches a product by its name or its uuid. Either form resolves, so `omniglass product get acme-soundbar` and the uuid are interchangeable. Gated by product:read.",
@@ -33226,7 +33300,7 @@
     },
     "/products/{id}/metrics/{metric}": {
       "delete": {
-        "description": "Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.",
+        "description": "Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.",
         "operationId": "delete-product-metric",
         "parameters": [
           {
@@ -33269,7 +33343,8 @@
           }
         },
         "summary": "Withdraw a metric from a product",
-        "x-omniglass-permission": "product:delete"
+        "x-omniglass-permission": "product:delete",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Declares a catalog metric on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a metric the catalog does not know is a 422. Gated by product:update.",
@@ -33382,7 +33457,7 @@
     },
     "/products/{id}/properties/{property}": {
       "delete": {
-        "description": "Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.",
+        "description": "Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.",
         "operationId": "delete-product-property",
         "parameters": [
           {
@@ -33425,7 +33500,8 @@
           }
         },
         "summary": "Withdraw a property from a product",
-        "x-omniglass-permission": "product:delete"
+        "x-omniglass-permission": "product:delete",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Declares a catalog property on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by product:update.",
@@ -33613,7 +33689,7 @@
     },
     "/property-types/{name}": {
       "delete": {
-        "description": "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete.",
+        "description": "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-property-type",
         "parameters": [
           {
@@ -33643,7 +33719,8 @@
           }
         },
         "summary": "Delete a property",
-        "x-omniglass-permission": "property_type:delete"
+        "x-omniglass-permission": "property_type:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one property by name. Gated by property_type:read.",
@@ -33985,7 +34062,7 @@
     },
     "/secrets/{secret}": {
       "delete": {
-        "description": "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.",
+        "description": "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.",
         "operationId": "delete-secret",
         "parameters": [
           {
@@ -34019,7 +34096,8 @@
         },
         "summary": "Delete a secret",
         "x-omniglass-permission": "secret:delete",
-        "x-omniglass-platform-permission": "platform:delete"
+        "x-omniglass-platform-permission": "platform:delete",
+        "x-removal": "hard"
       },
       "patch": {
         "description": "Replaces the given field values on a secret, re-sealing secret fields, and patches its label. Only those change; name, type, and owner are fixed at creation. An omitted field keeps its value, an omitted label leaves it alone, and an empty label clears it. Gated by secret:update, plus platform:update when the secret sits at the platform tier.",
@@ -34230,7 +34308,7 @@
     },
     "/settings/{namespace}": {
       "delete": {
-        "description": "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.",
+        "description": "Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed.",
         "operationId": "delete-settings-namespace",
         "parameters": [
           {
@@ -34261,7 +34339,8 @@
         },
         "summary": "Restore a settings namespace to defaults",
         "x-omniglass-permission": "settings:update",
-        "x-omniglass-platform-permission": "platform:update"
+        "x-omniglass-platform-permission": "platform:update",
+        "x-removal": "hard"
       },
       "patch": {
         "description": "Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {\"egress_allow\":null}). Gated by settings:update and platform:update.",
@@ -34422,7 +34501,7 @@
     },
     "/severity-levels/{name}": {
       "delete": {
-        "description": "Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant.",
+        "description": "Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant. Hard delete: the row is removed.",
         "operationId": "delete-severity-level",
         "parameters": [
           {
@@ -34452,7 +34531,8 @@
           }
         },
         "summary": "Delete a severity level",
-        "x-omniglass-permission": "severity_level:delete"
+        "x-omniglass-permission": "severity_level:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Returns one severity level by name. Gated by severity_level:read.",
@@ -34717,7 +34797,7 @@
     },
     "/standards/{id}": {
       "delete": {
-        "description": "Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete.",
+        "description": "Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. Hard delete: the row is removed.",
         "operationId": "delete-standard",
         "parameters": [
           {
@@ -34750,7 +34830,8 @@
           }
         },
         "summary": "Delete a standard",
-        "x-omniglass-permission": "standard:delete"
+        "x-omniglass-permission": "standard:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches a standard by id. Gated by standard:read.",
@@ -34896,7 +34977,7 @@
     },
     "/standards/{id}/metrics/{metric}": {
       "delete": {
-        "description": "Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.",
+        "description": "Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.",
         "operationId": "delete-standard-metric",
         "parameters": [
           {
@@ -34939,7 +35020,8 @@
           }
         },
         "summary": "Withdraw a metric from a standard",
-        "x-omniglass-permission": "standard:delete"
+        "x-omniglass-permission": "standard:delete",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Declares a catalog metric on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a metric the catalog does not know is a 422. Gated by standard:update.",
@@ -35052,7 +35134,7 @@
     },
     "/standards/{id}/properties/{property}": {
       "delete": {
-        "description": "Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.",
+        "description": "Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.",
         "operationId": "delete-standard-property",
         "parameters": [
           {
@@ -35095,7 +35177,8 @@
           }
         },
         "summary": "Withdraw a property from a standard",
-        "x-omniglass-permission": "standard:delete"
+        "x-omniglass-permission": "standard:delete",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Declares a catalog property on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by standard:update.",
@@ -35208,7 +35291,7 @@
     },
     "/standards/{id}/slots/{slot}": {
       "delete": {
-        "description": "Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete.",
+        "description": "Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. Hard delete: the row is removed.",
         "operationId": "delete-standard-slot",
         "parameters": [
           {
@@ -35251,7 +35334,8 @@
           }
         },
         "summary": "Withdraw a slot from a standard",
-        "x-omniglass-permission": "standard:delete"
+        "x-omniglass-permission": "standard:delete",
+        "x-removal": "hard"
       },
       "patch": {
         "description": "Declares a slot every conforming system needs filled, or revises it in place (the slot is addressed by name, so the write is idempotent and declaring is this same route). Partial by default: the fields present in the body change and the rest of the declaration is left alone. update_mask overrides that, writing exactly the fields it names, which is how a field is cleared, and [\"*\"] replaces the whole declaration. An unknown standard, type, or product is a 422, as is a mask naming a field this resource does not patch. A name a conforming system already declares itself is a 409, since a slot name must mean one slot in a system, and so is a capacity below what a conforming system already holds; either names the conflicting system only if the caller may read it. Gated by standard:update.",
@@ -35480,7 +35564,7 @@
     },
     "/system-types/{id}": {
       "delete": {
-        "description": "Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete.",
+        "description": "Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-system-type",
         "parameters": [
           {
@@ -35513,7 +35597,8 @@
           }
         },
         "summary": "Delete a system type",
-        "x-omniglass-permission": "system_type:delete"
+        "x-omniglass-permission": "system_type:delete",
+        "x-removal": "hard"
       },
       "patch": {
         "description": "Patches a custom system_type's label, stem, icon, abbrev, or label_rule. An unparseable label_rule is a 422 at rule-edit time, never a broken row at create time, and setting one restamps nothing on its own: apply it with /systems:recomputeLabels after seeing the blast radius with :previewLabels. Official types are read-only (422). Gated by system_type:update.",
@@ -35664,7 +35749,7 @@
     },
     "/systems/{name}": {
       "delete": {
-        "description": "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split.",
+        "description": "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
         "operationId": "delete-system",
         "parameters": [
           {
@@ -35704,7 +35789,8 @@
           }
         },
         "summary": "Delete a system",
-        "x-omniglass-permission": "system:delete"
+        "x-omniglass-permission": "system:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches a system by name within the caller's read scope. Out of scope is a non-disclosing 404. Gated by system:read.",
@@ -36147,7 +36233,7 @@
     },
     "/systems/{name}/members/{component}": {
       "delete": {
-        "description": "Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).",
+        "description": "Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it). Hard delete: the row is removed.",
         "operationId": "remove-system-member",
         "parameters": [
           {
@@ -36188,7 +36274,8 @@
         },
         "summary": "Take a component out of a system",
         "x-omniglass-conditional-permission": "component:update",
-        "x-omniglass-permission": "system:update"
+        "x-omniglass-permission": "system:update",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.",
@@ -36472,7 +36559,7 @@
     },
     "/systems/{name}/properties/{property}": {
       "delete": {
-        "description": "Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
+        "description": "Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.",
         "operationId": "clear-system-property",
         "parameters": [
           {
@@ -36512,7 +36599,8 @@
           }
         },
         "summary": "Clear a property on a system",
-        "x-omniglass-permission": "system:update"
+        "x-omniglass-permission": "system:update",
+        "x-removal": "soft"
       },
       "put": {
         "description": "Declares a value for the property on this system, overriding the standard contract's default. Idempotent: the first set stores the value, a later set replaces it. The property need not be on the contract, but it must exist in the catalog (422 otherwise), and the value must satisfy the property type's data type and validation (422 otherwise). Gated by system:update; read and update scopes drive the 404 versus 403 split.",
@@ -36721,7 +36809,7 @@
     },
     "/systems/{name}/slots/{slot}": {
       "delete": {
-        "description": "Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split.",
+        "description": "Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
         "operationId": "delete-system-slot",
         "parameters": [
           {
@@ -36761,7 +36849,8 @@
           }
         },
         "summary": "Withdraw a slot from a system",
-        "x-omniglass-permission": "system:update"
+        "x-omniglass-permission": "system:update",
+        "x-removal": "hard"
       },
       "patch": {
         "description": "Declares a slot directly on this system (how a one-off system gets slots at all, and how a conforming one adds what its standard does not cover), or revises it in place. Partial by default: the fields present in the body change and the rest of the declaration is left alone. update_mask overrides that, writing exactly the fields it names, which is how a field is cleared, and [\"*\"] replaces the whole declaration. A name the system's standard already declares is a 409: a system slot never shadows an inherited one, since a slot name must mean one slot in a system. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
@@ -36826,7 +36915,7 @@
     },
     "/systems/{name}/slots/{slot}/assignments/{component}": {
       "delete": {
-        "description": "Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it).",
+        "description": "Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it). Hard delete: the row is removed.",
         "operationId": "unassign-system-slot",
         "parameters": [
           {
@@ -36877,7 +36966,8 @@
         },
         "summary": "Unassign a component from a slot",
         "x-omniglass-conditional-permission": "component:update",
-        "x-omniglass-permission": "system:update"
+        "x-omniglass-permission": "system:update",
+        "x-removal": "hard"
       },
       "put": {
         "description": "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot makes the component a member and writes onto it: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.",
@@ -37607,7 +37697,7 @@
     },
     "/tags/{name}": {
       "delete": {
-        "description": "Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope).",
+        "description": "Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope). Hard delete: the row is removed.",
         "operationId": "delete-tag",
         "parameters": [
           {
@@ -37637,7 +37727,8 @@
           }
         },
         "summary": "Delete a tag key",
-        "x-omniglass-permission": "tag:delete"
+        "x-omniglass-permission": "tag:delete",
+        "x-removal": "hard"
       },
       "patch": {
         "description": "Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).",
@@ -38161,7 +38252,7 @@
     },
     "/user-groups/{group}": {
       "delete": {
-        "description": "Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope).",
+        "description": "Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope). Hard delete: the row is removed.",
         "operationId": "delete-group",
         "parameters": [
           {
@@ -38194,7 +38285,8 @@
           }
         },
         "summary": "Delete a user group",
-        "x-omniglass-permission": "user_group:delete"
+        "x-omniglass-permission": "user_group:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "One user group, by name or uuid. Gated by user_group:read:admin.",
@@ -38393,7 +38485,7 @@
     },
     "/user-groups/{group}/grants/{grantId}": {
       "delete": {
-        "description": "Removes one grant from a group. Gated by user_grant:delete (all-scope).",
+        "description": "Removes one grant from a group. Gated by user_grant:delete (all-scope). Hard delete: the row is removed.",
         "operationId": "revoke-group-grant",
         "parameters": [
           {
@@ -38436,7 +38528,8 @@
           }
         },
         "summary": "Revoke a group grant",
-        "x-omniglass-permission": "user_grant:delete"
+        "x-omniglass-permission": "user_grant:delete",
+        "x-removal": "hard"
       }
     },
     "/user-groups/{group}/idp-mappings": {
@@ -38539,7 +38632,7 @@
     },
     "/user-groups/{group}/idp-mappings/{mappingId}": {
       "delete": {
-        "description": "Removes one mapping. When it was the group's last mapping from its issuer, that issuer's idp memberships of the group are removed with it; otherwise they are re-judged at each person's next sign-in or re-check. Local memberships are never touched. Gated by user_group:update (all-scope).",
+        "description": "Removes one mapping. When it was the group's last mapping from its issuer, that issuer's idp memberships of the group are removed with it; otherwise they are re-judged at each person's next sign-in or re-check. Local memberships are never touched. Gated by user_group:update (all-scope). Hard delete: the row is removed.",
         "operationId": "delete-group-idp-mapping",
         "parameters": [
           {
@@ -38582,7 +38675,8 @@
           }
         },
         "summary": "Remove an identity provider group mapping",
-        "x-omniglass-permission": "user_group:update"
+        "x-omniglass-permission": "user_group:update",
+        "x-removal": "hard"
       }
     },
     "/user-groups/{group}/members": {
@@ -38678,7 +38772,7 @@
     },
     "/user-groups/{group}/members/{user}": {
       "delete": {
-        "description": "Removes a user from a group; it stops inheriting the group's grants. An idp membership comes back at the person's next sign-in or re-check while a mapping still puts them in the group. Gated by user_group:update (all-scope).",
+        "description": "Removes a user from a group; it stops inheriting the group's grants. An idp membership comes back at the person's next sign-in or re-check while a mapping still puts them in the group. Gated by user_group:update (all-scope). Hard delete: the row is removed.",
         "operationId": "remove-group-member",
         "parameters": [
           {
@@ -38724,7 +38818,8 @@
           }
         },
         "summary": "Remove a member from a group",
-        "x-omniglass-permission": "user_group:update"
+        "x-omniglass-permission": "user_group:update",
+        "x-removal": "hard"
       }
     },
     "/user-groups/{group}:rename": {
@@ -38878,6 +38973,40 @@
       }
     },
     "/users/{id}": {
+      "delete": {
+        "description": "Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted. Soft delete: the row is kept, marked removed, so its history stays readable.",
+        "operationId": "delete-user",
+        "parameters": [
+          {
+            "description": "The user, addressed by its uuid, a person's username, or a machine user's name",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The user, addressed by its uuid, a person's username, or a machine user's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete (archive) a user",
+        "x-omniglass-permission": "user:archive",
+        "x-removal": "soft"
+      },
       "get": {
         "description": "Fetches one user by id with its profile and grants. Gated by user:read:admin.",
         "operationId": "get-user",
@@ -39065,7 +39194,7 @@
     },
     "/users/{id}/grants/{grantId}": {
       "delete": {
-        "description": "Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked.",
+        "description": "Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked. Hard delete: the row is removed.",
         "operationId": "revoke-grant",
         "parameters": [
           {
@@ -39105,7 +39234,8 @@
           }
         },
         "summary": "Revoke a grant",
-        "x-omniglass-permission": "user_grant:delete"
+        "x-omniglass-permission": "user_grant:delete",
+        "x-removal": "hard"
       }
     },
     "/users/{id}/identity-links": {
@@ -39232,7 +39362,7 @@
     },
     "/users/{id}/identity-links/{link}": {
       "delete": {
-        "description": "Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited.",
+        "description": "Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited. Hard delete: the row is removed.",
         "operationId": "delete-user-identity-link",
         "parameters": [
           {
@@ -39302,7 +39432,8 @@
           }
         },
         "summary": "Unlink a person from an identity at the provider",
-        "x-omniglass-permission": "user:link-identity"
+        "x-omniglass-permission": "user:link-identity",
+        "x-removal": "hard"
       }
     },
     "/users/{id}/sessions": {
@@ -39536,7 +39667,8 @@
     },
     "/users/{id}:archive": {
       "post": {
-        "description": "Soft-deletes a user: it is hidden from the directory, can no longer authenticate, and its rows stay intact, reversibly (restore) until purged. Gated by user:archive (all-scope). The last active owner cannot be archived.",
+        "deprecated": true,
+        "description": "Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted. Deprecated: use DELETE /users/{id}, which does the same; this alias stays for released clients.",
         "operationId": "archive-user",
         "parameters": [
           {
@@ -39566,7 +39698,8 @@
           }
         },
         "summary": "Archive a user",
-        "x-omniglass-permission": "user:archive"
+        "x-omniglass-permission": "user:archive",
+        "x-replaced-by": "DELETE /users/{id}"
       }
     },
     "/users/{id}:disable": {
@@ -39724,7 +39857,7 @@
     },
     "/users/{id}:purge": {
       "post": {
-        "description": "Hard-deletes an archived user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be archived first.",
+        "description": "Permanently removes a soft-deleted (archived) user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be soft-deleted (archived) first. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.",
         "operationId": "purge-user",
         "parameters": [
           {
@@ -39754,7 +39887,8 @@
           }
         },
         "summary": "Purge a user",
-        "x-omniglass-permission": "user:purge:admin"
+        "x-omniglass-permission": "user:purge:admin",
+        "x-removal": "purge"
       }
     },
     "/users/{id}:removeAvatar": {
@@ -39840,7 +39974,8 @@
     },
     "/users/{id}:restore": {
       "post": {
-        "description": "Reverses an archive: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).",
+        "deprecated": true,
+        "description": "Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope). Deprecated: use POST /users/{id}:undelete, which does the same; this alias stays for released clients.",
         "operationId": "restore-user",
         "parameters": [
           {
@@ -39870,7 +40005,8 @@
           }
         },
         "summary": "Restore a user",
-        "x-omniglass-permission": "user:archive"
+        "x-omniglass-permission": "user:archive",
+        "x-replaced-by": "POST /users/{id}:undelete"
       }
     },
     "/users/{id}:setAvatar": {
@@ -39916,6 +40052,41 @@
         },
         "summary": "Set a user's profile picture",
         "x-omniglass-permission": "user:set-avatar"
+      }
+    },
+    "/users/{id}:undelete": {
+      "post": {
+        "description": "Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).",
+        "operationId": "undelete-user",
+        "parameters": [
+          {
+            "description": "The user, addressed by its uuid, a person's username, or a machine user's name",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The user, addressed by its uuid, a person's username, or a machine user's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Undelete a user",
+        "x-omniglass-permission": "user:archive"
       }
     },
     "/variables": {
@@ -39989,7 +40160,7 @@
     },
     "/variables/{variable}": {
       "delete": {
-        "description": "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.",
+        "description": "Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.",
         "operationId": "delete-variable",
         "parameters": [
           {
@@ -40023,7 +40194,8 @@
         },
         "summary": "Delete a variable",
         "x-omniglass-permission": "variable:delete",
-        "x-omniglass-platform-permission": "platform:delete"
+        "x-omniglass-platform-permission": "platform:delete",
+        "x-removal": "hard"
       },
       "patch": {
         "description": "Replaces a variable's value (validated against its fixed value_type) and patches its label; either may be omitted, and an empty label clears it. Name, type, and owner are fixed at creation. Gated by variable:update, plus platform:update when the variable sits at the platform tier.",
@@ -40151,7 +40323,7 @@
     },
     "/vendors/{id}": {
       "delete": {
-        "description": "Deletes a custom vendor, refused if official (422). Gated by vendor:delete.",
+        "description": "Deletes a custom vendor, refused if official (422). Gated by vendor:delete. Hard delete: the row is removed.",
         "operationId": "delete-vendor",
         "parameters": [
           {
@@ -40184,7 +40356,8 @@
           }
         },
         "summary": "Delete a vendor",
-        "x-omniglass-permission": "vendor:delete"
+        "x-omniglass-permission": "vendor:delete",
+        "x-removal": "hard"
       },
       "get": {
         "description": "Fetches a vendor by id. Gated by vendor:read.",

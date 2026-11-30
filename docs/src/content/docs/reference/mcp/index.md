@@ -544,7 +544,7 @@ Records that this component depends on the upstream: power (fed from the named o
 
 Remove a component's dependency on another
 
-Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either.
+Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
 
 - Route: `DELETE /api/v1/components/{name}/dependencies/{kind}/{upstream}`
 - Gate: `component:update`
@@ -646,7 +646,7 @@ Ties this value, reported by the conduit component under this match key, to one 
 
 Unbind an identity a conduit reports
 
-Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either.
+Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
 
 - Route: `DELETE /api/v1/components/{name}/identity-bindings/{key}/{value}`
 - Gate: `component:update`
@@ -1033,7 +1033,7 @@ Patches an endpoint's outpost placement, params, label, out-of-band mark, or (dr
 
 Delete an endpoint
 
-Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split.
+Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split. Hard delete: the row is removed.
 
 - Route: `DELETE /api/v1/endpoints/{endpoint}`
 - Gate: `endpoint:delete`
