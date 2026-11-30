@@ -186,29 +186,18 @@ property_types:
     description: >-
       Whether a component is on, off, or in standby. A settable state: the set-power
       command tells the component which to enter, and its report settles it.
-  # A switched outlet's state on a power conditioner (#1368). One name per
-  # outlet until the outlets collect as one outlet-state with the outlet as
-  # its instance (#2891).
-  - name: outlet-1-state
+  # A switched outlet's state on a power conditioner (#1368), one instance
+  # per outlet named by its number (#2891, ADR-2877 point 10): outlet 3 is
+  # outlet-state[3]. It replaced outlet-1-state .. outlet-4-state, whose
+  # history the migration 20261129154749 carried onto these instances.
+  - name: outlet-state
     data_type: string
     validation: { enum: ["on", "off"] }
-    label: Outlet 1 State
-    description: Whether the first outlet of a power conditioner is switched on or off, as the component reports it.
-  - name: outlet-2-state
-    data_type: string
-    validation: { enum: ["on", "off"] }
-    label: Outlet 2 State
-    description: Whether the second outlet of a power conditioner is switched on or off, as the component reports it.
-  - name: outlet-3-state
-    data_type: string
-    validation: { enum: ["on", "off"] }
-    label: Outlet 3 State
-    description: Whether the third outlet of a power conditioner is switched on or off, as the component reports it.
-  - name: outlet-4-state
-    data_type: string
-    validation: { enum: ["on", "off"] }
-    label: Outlet 4 State
-    description: Whether the fourth outlet of a power conditioner is switched on or off, as the component reports it.
+    label: Outlet State
+    description: >-
+      Whether one outlet of a power conditioner is switched on or off, as the
+      component reports it. One instance per outlet, named by its number as the
+      component numbers it (outlet 3 is instance 3).
   - name: mute
     data_type: string
     validation: { enum: ["true", "false"] }
@@ -262,7 +251,11 @@ property_types:
     data_type: string
     validation: { enum: [up, down] }
     label: Link State
-    description: Whether the link between a signal device and its far end (an extender's cable run to its transmitter) is up or down, as the device reports it.
+    description: >-
+      Whether a link is up or down, as the component at its end reports it: a
+      signal device's link to its far end (an extender's cable run to its
+      transmitter), or a network switch's port, one instance per port named by
+      its ifName.
   - name: playback-state
     data_type: string
     validation: { enum: [playing, paused, stopped] }

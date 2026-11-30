@@ -27,7 +27,10 @@ import { DRIVERS_KEY } from "../lib/drivers";
 import { uuidFor } from "../lib/testids";
 import { seedSeverityLevels } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
-import { answerConfirms } from "../lib/confirm.testkit";
+import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
+import { api } from "../api/client";
+import { componentInstancesKey, type ComponentKeyInstances } from "../lib/component_instances";
+import { metricSeriesKey, propertySeriesKey } from "../lib/series";
 
 // ComponentDetail (#2423): the component page and the component blade render
 // ONE body, so a blade shows every section, tab and action its page shows.
@@ -72,6 +75,7 @@ function seed(actions: string[] = ["update", "delete"]) {
   qc.setQueryData([...EVENTS_KEY(CID)], { component: "videobar-1", events: [] });
   qc.setQueryData([...ENDPOINTS_KEY], []);
   qc.setQueryData([...DRIVERS_KEY], []);
+  qc.setQueryData([...componentInstancesKey(CID)], []);
   return qc;
 }
 
@@ -326,5 +330,164 @@ describe("a nested open stacks on the ambient stack", () => {
     const serves = await within(blade).findByTestId("leaf-memberships");
     fireEvent.click(within(serves).getByRole("button", { name: /^Boardroom System/ }));
     await waitFor(() => expect(r.controller().stack().map((x) => x.kind)).toEqual(["component", "system"]));
+  });
+});
+
+// A key read as a table (#2889, ADR-2877) is drawn as its instances, once:
+// its rows in the instance table, and not again as one value among the
+// component's facts.
+describe("a key's instances", () => {
+  const outlets: ComponentKeyInstances = {
+    key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true, static: false,
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
+    instances: [
+      { instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
+      { instance: "3", value: "off", ts: iso(900), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", last_observed_at: iso(800),
+        missing_since: iso(770), expiry_seconds: 7 * 86400, ends_at: new Date(Date.now() - 800_000 + 7 * 86400_000).toISOString() },
+    ],
+  };
+  const seeded = (permissions: string[]) => {
+    const qc = seed();
+    qc.setQueryData([...ME_KEY], { ...me, permissions });
+    qc.setQueryData([...componentInstancesKey(CID)], [outlets]);
+    qc.setQueryData([...effectivePropertiesKey(CID)], [
+      { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true },
+      { property_type_name: "outlet-state", label: "Outlet State", value: null, is_set: false, from_contract: false, reconciliation: { is: "off", is_instance: "3", drift: false } },
+    ]);
+    qc.setQueryData([...propertySeriesKey("components", CID, "outlet-state", 24), 500], []);
+    return qc;
+  };
+
+  it("draws the key as its instance table on Overview, and not among what it is", async () => {
+    mountPage(`/web/components/${CID}`, seeded([">"]));
+    const table = await screen.findByTestId("instances-outlet-state");
+    expect(within(table).getByTestId("instance-row-1").dataset.presence).toBe("live");
+    expect(within(table).getByTestId("instance-row-3").dataset.presence).toBe("missing");
+    expect(within(screen.getByTestId("leaf-identity")).queryByText("Outlet State")).toBeNull();
+    expect(within(screen.getByTestId("leaf-identity")).getByText("Serial Number")).toBeTruthy();
+    expect(within(table).getByRole("button", { name: "Remove outlet 3" })).toBeTruthy();
+  });
+
+  // The remove names its table read (the architect's ruling of 2026-11-30
+  // on #2910): the outlet leaves the outlets table alone, and the confirm
+  // speaks of that list only.
+  it("removes a missing row from its own table read, and says so of that list alone", async () => {
+    const asked = answerConfirms(true);
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({ data: undefined, error: undefined } as never);
+    try {
+      mountPage(`/web/components/${CID}`, seeded([">"]));
+      const table = await screen.findByTestId("instances-outlet-state");
+      fireEvent.click(within(table).getByRole("button", { name: "Remove outlet 3" }));
+      await waitFor(() => expect(del).toHaveBeenCalledWith("/components/{name}/instances/{instance}", { params: { path: { name: CID, instance: "3" }, query: { endpoint: "snmp", poll: "outlets" } } }));
+      expect(asked).toHaveBeenCalledWith(expect.not.stringMatching(/also names?/));
+    } finally {
+      del.mockRestore();
+      resetAnswers();
+    }
+  });
+
+  it("offers a viewer the rows and no remove", async () => {
+    mountPage(`/web/components/${CID}`, seeded(["*:read"]));
+    const table = await screen.findByTestId("instances-outlet-state");
+    expect(within(table).getByTestId("instance-row-3")).toBeTruthy();
+    expect(within(table).queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+});
+
+// The architect's ruling of 2026-11-29 on #2889: only a key read as a table,
+// or one a driver declares static instances of, is drawn as an instance
+// table. A probe key's per-endpoint instances stay in Vitals, spread by
+// endpoint (#1020), even when a read lists them.
+describe("which keys are drawn as instance tables", () => {
+  const probe: ComponentKeyInstances = {
+    key: "icmp-rtt-avg", lane: "metric", label: "RTT avg", data_type: "float", table: false, static: false, tables: [], polls: [],
+    instances: [
+      { instance: "http", value: 6.1, ts: iso(20), source: "http", sources: ["http"], endpoint: true, presence: "live" },
+      { instance: "snmp", value: 5.9, ts: iso(25), source: "snmp", sources: ["snmp"], endpoint: true, presence: "live" },
+    ],
+  };
+  const fans: ComponentKeyInstances = {
+    key: "fan-speed", lane: "metric", label: "Fan Speed", data_type: "float", table: false, static: true, tables: [], polls: [{ endpoint: "http", poll: "fans" }],
+    instances: [
+      { instance: "exhaust", value: 1300, ts: iso(20), source: "http", sources: ["http"], endpoint: false, presence: "live" },
+      { instance: "intake", value: 1200, ts: iso(20), source: "http", sources: ["http"], endpoint: false, presence: "live" },
+    ],
+  };
+  const outlets: ComponentKeyInstances = {
+    key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true, static: false,
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "outlets" }],
+    instances: [{ instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) }],
+  };
+
+  it("keeps a probe key in Vitals, and draws the table key and the static key as tables", async () => {
+    const qc = seed();
+    qc.setQueryData([...componentInstancesKey(CID)], [probe, fans, outlets]);
+    qc.setQueryData([...effectiveMetricsKey(CID)], [
+      { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false,
+        instance: "http", instance_count: 2, instances: [{ instance: "http", source: "http", value: 6.1, ts: iso(20), endpoint: true, presence: "live" }, { instance: "snmp", source: "snmp", value: 5.9, ts: iso(25), endpoint: true, presence: "live" }] },
+    ]);
+    qc.setQueryData([...propertySeriesKey("components", CID, "outlet-state", 24), 500], []);
+    qc.setQueryData([...metricSeriesKey("components", CID, "fan-speed", 1), 500], []);
+    mountPage(`/web/components/${CID}`, qc);
+    await screen.findByTestId("instances-outlet-state");
+    expect(screen.getByTestId("instances-fan-speed")).toBeTruthy();
+    expect(screen.queryByTestId("instances-icmp-rtt-avg")).toBeNull();
+    expect(screen.getByTestId("vital-icmp-rtt-avg")).toBeTruthy();
+    expect(screen.getByTestId("vital-spread-icmp-rtt-avg").textContent).toContain("latest of 2 endpoints");
+  });
+
+  // A table key's owner-level metric is one row of the table, not the
+  // component's own value: the PoE switch drew "Link Speed 1000" under
+  // Metrics, one port's speed standing in for all eight. Its rows are the
+  // instance table's; the switch's own total PoE draw keeps its card.
+  it("leaves a table key out of the Metrics grid, on Overview and on Timeline", async () => {
+    const power: ComponentKeyInstances = {
+      key: "port-poe-power", lane: "metric", label: "Port PoE Power", data_type: "float", table: true, static: false,
+      tables: [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "ports" }],
+      instances: [
+        { instance: "ge1", value: 6.2, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
+        { instance: "ge2", value: 58.08, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
+      ],
+    };
+    const qc = seed();
+    qc.setQueryData([...componentInstancesKey(CID)], [power]);
+    qc.setQueryData([...effectiveMetricsKey(CID)], [
+      { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false, instance: "" },
+      { metric_type_name: "poe-power", label: "PoE Power", data_type: "float", value: 64.28, is_sampled: true, from_contract: true, required: false, instance: "" },
+      { metric_type_name: "port-poe-power", label: "Port PoE Power", data_type: "float", value: 58.08, is_sampled: true, from_contract: true, required: false, instance: "ge2", instance_count: 2 },
+    ]);
+    qc.setQueryData([...metricSeriesKey("components", CID, "port-poe-power", 1), 500], []);
+    mountPage(`/web/components/${CID}`, qc);
+    await screen.findByTestId("instances-port-poe-power");
+    const grid = await screen.findByTestId("metrics-grid");
+    expect(within(grid).getByTestId("metric-card-icmp-rtt-avg")).toBeTruthy();
+    expect(within(grid).getByTestId("metric-card-poe-power")).toBeTruthy();
+    expect(within(grid).queryByTestId("metric-card-port-poe-power")).toBeNull();
+    cleanup();
+    mountPage(`/web/components/${CID}?tab=timeline`, qc);
+    const timeline = await screen.findByTestId("timeline-tab");
+    const tgrid = await within(timeline).findByTestId("metrics-grid");
+    expect(within(tgrid).getByTestId("metric-card-icmp-rtt-avg")).toBeTruthy();
+    expect(within(tgrid).queryByTestId("metric-card-port-poe-power")).toBeNull();
+  });
+  // One table per table read (the architect's rulings of 2026-11-29 on
+  // #2910): the switch's ports poll emits link state and PoE power, so its
+  // ports are one table with a column for each, named Port.
+  it("draws the keys one poll reads as one table, named by its row noun", async () => {
+    const ports = [{ endpoint: "snmp", poll: "ports", row: "port" }];
+    const tables = [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }];
+    const at = (instance: string, value: unknown) => ({ instance, value, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" as const, last_observed_at: iso(20) });
+    const state: ComponentKeyInstances = { key: "link-state", lane: "property", label: "Link State", data_type: "string", table: true, static: false, tables, polls: ports, instances: [at("ge1", "up"), at("ge2", "down")] };
+    const power: ComponentKeyInstances = { key: "port-poe-power", lane: "metric", label: "Port PoE Power", data_type: "float", unit: "W", table: true, static: false, tables, polls: ports, instances: [at("ge1", 6.2), at("ge2", 0)] };
+    const qc = seed();
+    qc.setQueryData([...componentInstancesKey(CID)], [state, power]);
+    qc.setQueryData([...propertySeriesKey("components", CID, "link-state", 24), 500], []);
+    qc.setQueryData([...metricSeriesKey("components", CID, "port-poe-power", 1), 500], []);
+    mountPage(`/web/components/${CID}`, qc);
+    const table = await screen.findByTestId("instances-link-state+port-poe-power");
+    expect(within(table).getByRole("columnheader", { name: /^Port$/ })).toBeTruthy();
+    expect(within(table).getByTestId("instances-count").textContent).toBe("2 ports live");
+    expect(within(within(table).getByTestId("instance-row-ge1")).getByTestId("cell-port-poe-power").textContent).toBe("6.2 W");
+    expect(screen.queryByTestId("instances-link-state")).toBeNull();
   });
 });

@@ -216,17 +216,33 @@ polls:
     request:
       walk: { columns: ["1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.2.2.1.8"] }   # ifName, ifOperStatus
     instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }                           # rows named by ifName
+    row: port                                                             # what one row is
     emits:
       - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
 ```
 
-That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. With no
-`instance`, a row is named by its OID index (`10101`). A walk stops at the end of each column, at its
+That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. The shipped
+`gantry-poe-snmp` reads a PoE switch's ports this way (#2892): its `ports` poll walks ifName,
+ifOperStatus and ifHighSpeed beside the vendor's per-port PoE draw and error columns, joined by the
+port's index, so every port lands as `link-state`, `link-speed`, `port-poe-power` and
+`port-error-count` at its ifName (`ge1` to `ge48`), and the 8-, 24- and 48-port models share the one
+driver. ifName is the name column because it is the one an agent keeps unique: ifDescr repeats across
+vendors' ports and ifAlias is operator text. With no
+`instance`, a row is named by its OID index (`10101`). The shipped `ferrite-pdu-snmp` reads a PDU's
+outlets this way with no `instance`: its `outlets` poll walks the state column
+(`1.3.6.1.4.1.55560.2.1.2`), so each outlet lands as `outlet-state` at its outlet number, which is
+physical, where the outlet's name is operator text and would rename the row. A walk stops at the end of each column, at its
 row cap (`max_rows`, 10,000 by default and 100,000 at most) or at the poll's timeout, and says which
 rows exist only when it read every column to its end: past the cap it lands the rows it read and a
 fault names the cap, and a timeout is a fault naming the column. A `get` beside the `walk` reads its
 scalars as a second read in the same poll. The full field list is in
 [the driver spec](/developer/driver-spec/).
+
+`row` says what one row of the table is, as an operator counts them: the console names the table's
+first column by it, counts its rows in it (*24 ports live, 2 missing*) and uses it in the remove
+confirm and the alarm rule's field. It is optional, one lowercase word of at most 20 letters (`port`,
+`outlet`, `channel`); a poll that declares none reads as **Instance**. For example, the shipped
+`gantry-poe-snmp` declares `row: port` on its `ports` poll.
 
 ## Check, preview, and run a poll now
 

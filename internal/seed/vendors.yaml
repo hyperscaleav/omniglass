@@ -17,6 +17,10 @@ vendors:
     label: Ferrite
     kind: manufacturer
     website: https://ferrite.example
+  - id: gantry
+    label: Gantry
+    kind: manufacturer
+    website: https://gantry.example
   - id: kestrel
     label: Kestrel
     kind: manufacturer

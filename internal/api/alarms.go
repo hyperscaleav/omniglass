@@ -59,6 +59,8 @@ type alarmBody struct {
 	// the same (component, dedup_key) reads the same pair.
 	SnoozedUntil *time.Time `json:"snoozed_until,omitempty" doc:"Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at"`
 	SnoozedBy    string     `json:"snoozed_by,omitempty" doc:"Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name)"`
+	// The hold on a rule's alarm whose instance is missing (#2888).
+	InstanceMissingSince *time.Time `json:"instance_missing_since,omitempty" doc:"Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm"`
 	// The fleet queue's context (#2333): present on GET /alarms only.
 	Location     string   `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced, and on every read but the fleet queue"`
 	LocationPath string   `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
@@ -69,28 +71,29 @@ type alarmBody struct {
 
 func toAlarmBody(a *storage.Alarm) alarmBody {
 	return alarmBody{
-		ID:             a.ID,
-		Component:      a.ComponentName,
-		ComponentID:    a.ComponentID,
-		RaisedByRule:   derefStr(a.RaisedByRule),
-		RaisedByRuleID: derefStr(a.RaisedByRuleID),
-		Severity:       a.Severity,
-		Message:        a.Message,
-		DedupKey:       a.DedupKey,
-		Instance:       a.Instance(),
-		RaisedAt:       a.RaisedAt,
-		ClearedAt:      a.ClearedAt,
-		Active:         a.Active(),
-		AcknowledgedAt: a.AcknowledgedAt,
-		AcknowledgedBy: a.AcknowledgedBy,
-		Acknowledged:   a.Acknowledged(),
-		SnoozedUntil:   a.SnoozedUntil,
-		SnoozedBy:      a.SnoozedBy,
-		Location:       a.LocationName,
-		LocationPath:   strings.Join(a.LocationPath, "."),
-		Systems:        a.Systems,
-		SystemIDs:      a.SystemIDs,
-		LocationID:     a.LocationID,
+		ID:                   a.ID,
+		Component:            a.ComponentName,
+		ComponentID:          a.ComponentID,
+		RaisedByRule:         derefStr(a.RaisedByRule),
+		RaisedByRuleID:       derefStr(a.RaisedByRuleID),
+		Severity:             a.Severity,
+		Message:              a.Message,
+		DedupKey:             a.DedupKey,
+		Instance:             a.Instance(),
+		RaisedAt:             a.RaisedAt,
+		ClearedAt:            a.ClearedAt,
+		Active:               a.Active(),
+		AcknowledgedAt:       a.AcknowledgedAt,
+		AcknowledgedBy:       a.AcknowledgedBy,
+		Acknowledged:         a.Acknowledged(),
+		SnoozedUntil:         a.SnoozedUntil,
+		SnoozedBy:            a.SnoozedBy,
+		InstanceMissingSince: a.InstanceMissingSince,
+		Location:             a.LocationName,
+		LocationPath:         strings.Join(a.LocationPath, "."),
+		Systems:              a.Systems,
+		SystemIDs:            a.SystemIDs,
+		LocationID:           a.LocationID,
 	}
 }
 
@@ -465,7 +468,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 type alarmTimelineEntryBody struct {
 	At       time.Time `json:"at" doc:"When it happened (a notification: when it was queued, the transition's own moment)"`
 	Kind     string    `json:"kind" enum:"event,audit,notification" doc:"An event carrying the alarm (a rule's fire or clear event), an audit row about it, or a notification about it (#618)"`
-	What     string    `json:"what" doc:"The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, or snooze-end when a snooze reached its deadline), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed)"`
+	What     string    `json:"what" doc:"The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, or resume when it returned), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed)"`
 	Actor    string    `json:"actor,omitempty" doc:"Who acted, by name; absent when the platform acted for a rule"`
 	Rule     string    `json:"rule,omitempty" doc:"The event rule the entry belongs to, by name: the rule that wrote the event, or the rule the platform acted for"`
 	Instance string    `json:"instance,omitempty" doc:"The series instance (an endpoint) an event is about"`
@@ -501,7 +504,7 @@ func registerAlarmTimelineRoute(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/alarms/{id}:timeline",
 		Summary:     "Read an alarm's timeline",
-		Description: "The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
+		Description: "The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
 	}, "alarm", "read"), func(ctx context.Context, in *clearAlarmInput) (*alarmTimelineOutput, error) {
 		compID, err := requireComponentInScope(ctx, a, gw, in.Name, "read")
 		if err != nil {

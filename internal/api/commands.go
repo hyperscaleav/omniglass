@@ -40,7 +40,7 @@ type issueCommandInput struct {
 	WaitTimeout int    `query:"wait_timeout" minimum:"1" maximum:"120" default:"30" doc:"How long a wait may block, in seconds (1 to 120). A command still in flight when it passes is answered as it stands, its phase saying where"`
 	Body        struct {
 		CommandType string          `json:"command_type" minLength:"1" doc:"The command_type to invoke"`
-		Instance    string          `json:"instance,omitempty" doc:"The series discriminator (e.g. an endpoint), when the target is instanced"`
+		Instance    string          `json:"instance,omitempty" doc:"Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here"`
 		Value       json.RawMessage `json:"value,omitempty" doc:"The intended value for the target property (a settleable command)"`
 		Params      json.RawMessage `json:"params,omitempty" doc:"The invocation params, stored on the command and the caused event"`
 	}
@@ -227,7 +227,9 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}
-		verdict, err := gw.CommandSettlement(ctx, "component", compID, in.Body.CommandType, in.Body.Instance)
+		// The settlement of the series it was issued on: an instance its
+		// type's param named (ADR-2877 point 9) is on the command, not the body.
+		verdict, err := gw.CommandSettlement(ctx, "component", compID, in.Body.CommandType, cmd.Instance)
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}
@@ -383,7 +385,9 @@ func mapCommandErr(err error) error {
 		return huma.Error422UnprocessableEntity("intended value for a metric target must be numeric")
 	// The params refusal keeps the storage detail: the 422 names the violated
 	// constraint, not just the fact of violation.
-	case errors.Is(err, storage.ErrCommandParamsInvalid):
+	case errors.Is(err, storage.ErrCommandParamsInvalid), errors.Is(err, storage.ErrCommandInstanceNamedTwice),
+		errors.Is(err, storage.ErrCommandInstanceUnknown),
+		errors.Is(err, storage.ErrCommandValueNamedTwice):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, storage.ErrCommandNotFound):
 		return huma.Error404NotFound("command not found")

@@ -47,30 +47,44 @@ import (
 // order is insertion instead (seriesOrderSQL).
 // lane is property or metric; value is the column expression read as value.
 func latestObservedPerInstanceSQL(lane, value, col string) string {
-	return fmt.Sprintf(`with recursive inst(instance, source) as (
+	walk, newest := observedPerspectivesSQL(lane, value, col)
+	return walk + `
+		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + ` from ` + newest + ` x
+		where ` + liveInstanceSQL("x.instance", "x.source", "x.source_conduit_id", "$1", "$2", "$4", "$3", "$5") + `
+		order by x.ts desc, x.id desc`
+}
+
+// observedPerspectivesSQL is the walk latestObservedPerInstanceSQL reads by,
+// in two parts: the recursive CTE that walks an owner's observed
+// perspectives of one key ($1 owner kind, $2 arc, $3 key), and the subquery
+// that reads each one's newest row as (value, ts, id, provenance, instance,
+// source, source_conduit_id), one per perspective, judged live by no one:
+// a reader that keeps only the live ones filters it (latestObservedPerInstanceSQL),
+// and one that lists a missing row beside them classifies it
+// (instancePerspectivesSQL). lane, value and col are latestObservedPerInstanceSQL's.
+func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
+	walk = fmt.Sprintf(`with recursive inst(instance, source) as (
 			(select instance, source from %[1]s
-				where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
+				where owner_kind = $1 and %[2]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
 				  and provenance = 'observed'
 				order by source, instance limit 1)
 			union all
 			select nx.instance, nx.source from inst cross join lateral (
 				select x.instance, x.source from %[1]s x
-					where x.owner_kind = $1 and x.%[3]s = $2 and x.%[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
+					where x.owner_kind = $1 and x.%[2]s = $2 and x.%[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
 					  and x.provenance = 'observed' and (x.source, x.instance) > (inst.source, inst.instance)
-					order by x.source, x.instance limit 1) nx)
-		select x.value, x.ts, x.provenance, x.instance, `+sourceRendered("x")+` from (
-			select distinct on (i.instance, n.source_conduit_id, %[5]s) n.value, n.ts, n.id, n.provenance, i.instance, i.source, n.source_conduit_id
+					order by x.source, x.instance limit 1) nx)`, lane, col)
+	newest = fmt.Sprintf(`(
+			select distinct on (i.instance, n.source_conduit_id, %[4]s) n.value, n.ts, n.id, n.provenance, i.instance, i.source, n.source_conduit_id
 			from inst i,
 				lateral (select %[2]s as value, ts, provenance, id, source_conduit_id from %[1]s
 					where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
 					  and instance = i.instance and source = i.source and provenance = 'observed'
 					order by ts desc, id desc limit 1) n
 			where n.value is not null
-			order by i.instance, n.source_conduit_id, %[5]s, n.ts desc, n.id desc) x
-		where %[4]s
-		order by x.ts desc, x.id desc`, lane, value, col,
-		liveInstanceSQL("x.instance", "x.source", "x.source_conduit_id", "$1", "$2", "$4", "$3", "$5"),
+			order by i.instance, n.source_conduit_id, %[4]s, n.ts desc, n.id desc)`, lane, value, col,
 		observerKeySQL("i.source", "n.source_conduit_id"))
+	return walk, newest
 }
 
 // latestObservedMetricPerInstanceSQL is latestObservedPerInstanceSQL on the
@@ -80,13 +94,24 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 // collecting outpost, which this merges), newest first. lane is the metric
 // lane's days.
 func latestObservedMetricPerInstanceSQL(lane string) string {
-	return `select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + ` from (
+	return `select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + ` from ` +
+		observedMetricPerspectivesSQL(lane, liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "$1", "$2::uuid", "$4", "$3", "$5")) + ` x
+	order by x.ts desc, x.id desc`
+}
+
+// observedMetricPerspectivesSQL is the subquery latestObservedMetricPerInstanceSQL
+// reads: the newest sample of each observed perspective of one key on an owner
+// ($1 owner kind, $2 arc, $3 key) as (value, ts, id, provenance, instance,
+// source, source_conduit_id), kept to those where holds (an SQL predicate over
+// the series s; "true" keeps every one, for a reader that classifies them,
+// instancePerspectivesSQL). lane is the metric lane's days.
+func observedMetricPerspectivesSQL(lane, where string) string {
+	return `(
 		select distinct on (s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.source_conduit_id
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
-		  and s.provenance = 'observed' and ` + liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "$1", "$2::uuid", "$4", "$3", "$5") + `
-		order by s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `, n.ts desc, n.id desc) x
-	order by x.ts desc, x.id desc`
+		  and s.provenance = 'observed' and ` + where + `
+		order by s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `, n.ts desc, n.id desc)`
 }
 
 // observerKeySQL is the observer a row's source names, as two rows of one

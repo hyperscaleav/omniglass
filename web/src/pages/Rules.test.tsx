@@ -13,6 +13,7 @@ import { COMPONENTS_KEY, type Component } from "../lib/components";
 import { effectiveMetricsKey } from "../lib/component_metrics";
 import { ownerPropertiesKey } from "../lib/owner_properties";
 import { ME_KEY, type Me } from "../lib/auth";
+import { componentInstancesKey } from "../lib/component_instances";
 import { uuidFor } from "../lib/testids";
 import { EVENT_TYPES_KEY, type EventTypeRow } from "../lib/event_types";
 import { pickInPicker, typeInPicker } from "../components/ui/Picker.testkit";
@@ -994,6 +995,54 @@ describe("the rule form, found and explained (#2432)", () => {
     expect(within(panel).getAllByTestId("preview-series").map((e) => e.textContent)).toEqual(
       [expect.stringMatching(/display-1\s*· Temperature/)],
     );
+  });
+
+  // A rule on one component may name one instance of what it reads (#2889):
+  // the instances that component has of the key are offered, and the rule's
+  // criteria name the one picked.
+  it("offers the watched component's instances of the key and saves the criteria on the one picked", async () => {
+    const writes = catchWrites();
+    const m = mount(admin, [reach, hot], opts);
+    m.qc.setQueryData([...componentInstancesKey(uuidFor("d1a"), "endpoint-reachable")], [{
+      key: "endpoint-reachable", lane: "property", data_type: "string", table: true, static: false, tables: [], polls: [],
+      instances: [
+        { instance: "1", value: "up", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" },
+        { instance: "2", value: "down", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing" },
+      ],
+    }]);
+    fireEvent.click(screen.getByText("New rule"));
+    fireEvent.input(await waitFor(() => screen.getByLabelText("Name")), { target: { value: "port-2-down" } });
+    // No instance to name until the rule watches one component.
+    await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
+    expect(screen.queryByLabelText("Instance")).toBeNull();
+    await pickInPicker(screen.getByLabelText("Watches components"), "Display 1");
+    const instance = (await waitFor(() => screen.getByLabelText("Instance"))) as HTMLSelectElement;
+    expect([...instance.options].map((o) => o.textContent)).toEqual(["Every instance", "1", "2 (missing)"]);
+    fireEvent.change(instance, { target: { value: "2" } });
+    fireEvent.input(screen.getByLabelText("Fire value"), { target: { value: "down" } });
+    const submit = screen.getByText("Create rule").closest("button") as HTMLButtonElement;
+    fireEvent.click(submit);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect((writes[0].body as { fire_criteria: unknown }).fire_criteria).toEqual({ expr: 'instance == "2" && (value == "down")' });
+  });
+
+  // The field takes the read's row noun (the architect's ruling of
+  // 2026-11-29 on #2910): a rule on the PDU's outlet state names an Outlet.
+  it("labels the instance field by the read's row noun", async () => {
+    const m = mount(admin, [reach, hot], opts);
+    m.qc.setQueryData([...componentInstancesKey(uuidFor("d1a"), "endpoint-reachable")], [{
+      key: "endpoint-reachable", lane: "property", data_type: "string", table: true, static: false, tables: [], polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
+      instances: [
+        { instance: "1", value: "up", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" },
+        { instance: "2", value: "down", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing" },
+      ],
+    }]);
+    fireEvent.click(screen.getByText("New rule"));
+    await pickInPicker(await waitFor(() => screen.getByLabelText("Reads")), "Endpoint reachable");
+    await pickInPicker(screen.getByLabelText("Watches components"), "Display 1");
+    const outlet = (await waitFor(() => screen.getByLabelText("Outlet"))) as HTMLSelectElement;
+    expect([...outlet.options].map((o) => o.textContent)).toEqual(["Every outlet", "1", "2 (missing)"]);
+    expect(screen.queryByLabelText("Instance")).toBeNull();
   });
 
   it("opens from a component's metric with the key and the component filled in", async () => {

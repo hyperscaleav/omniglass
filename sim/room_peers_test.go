@@ -1,6 +1,10 @@
 package sim
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/sim/fleet"
+)
 
 // A component names a room peer by the product it is, so the peer must resolve
 // whether its profile is the family (one package, several models) or the
@@ -25,5 +29,22 @@ func TestRoomPeersResolveByProductAndProfile(t *testing.T) {
 	}
 	if _, leaked := peers["newtron-panel-10"]; leaked {
 		t.Error("a peer from another room leaked in")
+	}
+}
+
+// A component also names a room peer's MAC, as {room-component:mac:<product>},
+// the address the peer reports of itself, so a switch can say what it learned
+// on the port the peer is plugged into.
+func TestRoomPeersCarryTheirMAC(t *testing.T) {
+	snaps := []ComponentSnapshot{
+		{ComponentID: "id-bar", Hostname: "hq-1-video-bar", ProfileName: "kestrel-vroom", SiteCode: "hq", Room: "1"},
+		{ComponentID: "id-touch", Hostname: "hq-1-touch", ProfileName: "newtron-panel", Product: "newtron-panel-7", SiteCode: "hq", Room: "1"},
+	}
+	peers := roomPeers(snaps)[roomKey{"hq", "", "1"}]
+	if got, want := peers["mac:kestrel-vroom"], fleet.MAC("id-bar"); got == "" || got != want {
+		t.Errorf("mac by profile: got %q, want %q", got, want)
+	}
+	if got, want := peers["mac:newtron-panel-7"], fleet.MAC("id-touch"); got == "" || got != want {
+		t.Errorf("mac by product: got %q, want %q", got, want)
 	}
 }

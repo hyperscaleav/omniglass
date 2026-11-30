@@ -486,11 +486,21 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			QuietSeconds        int            `yaml:"quiet_seconds"`
 			HoldSeconds         int            `yaml:"hold_seconds"`
 			PowerOutletParam    string         `yaml:"power_outlet_param"`
+			InstanceParam       string         `yaml:"instance_param"`
+			ValueParam          string         `yaml:"value_param"`
+			IntendedValue       any            `yaml:"intended_value"`
+			DisruptiveWhen      map[string]any `yaml:"disruptive_when"`
+			SettleAfterSeconds  *int           `yaml:"settle_after_seconds"`
+			ValueMap            map[string]any `yaml:"value_map"`
 			ParamsSchema        map[string]any `yaml:"params_schema"`
 		} `yaml:"command_types"`
 	}
 	if err := yaml.Unmarshal(commandTypesYAML, &doc); err != nil {
 		return fmt.Errorf("seed: parse command_types: %w", err)
+	}
+	tableKeys, err := shippedTableKeys()
+	if err != nil {
+		return err
 	}
 	for _, c := range doc.CommandTypes {
 		var params []byte
@@ -501,12 +511,43 @@ func seedCommandTypes(ctx context.Context, gw storage.Gateway) error {
 			}
 			params = b
 		}
+		var valueMap []byte
+		if c.ValueMap != nil {
+			b, err := json.Marshal(c.ValueMap)
+			if err != nil {
+				return fmt.Errorf("seed: command type %q: marshal value_map: %w", c.Name, err)
+			}
+			valueMap = b
+		}
+		// A delay needs a target read as a table (#2891). The command types
+		// land before the drivers, so the seed checks its own shipped ones.
+		if delays := c.SettleAfterSeconds != nil || valueMapWaits(c.ValueMap); delays && !tableKeys[c.TargetPropertyType+c.TargetMetricType] {
+			return fmt.Errorf("seed: command type %q delays its settlement on %q, which no shipped driver reads as a table", c.Name, c.TargetPropertyType+c.TargetMetricType)
+		}
+		var when []byte
+		if c.DisruptiveWhen != nil {
+			b, err := json.Marshal(c.DisruptiveWhen)
+			if err != nil {
+				return fmt.Errorf("seed: command type %q: marshal disruptive_when: %w", c.Name, err)
+			}
+			when = b
+		}
+		var intended []byte
+		if c.IntendedValue != nil {
+			b, err := json.Marshal(c.IntendedValue)
+			if err != nil {
+				return fmt.Errorf("seed: command type %q: marshal intended_value: %w", c.Name, err)
+			}
+			intended = b
+		}
 		if err := gw.UpsertCommandType(ctx, storage.CommandType{
 			Name: c.Name, Label: c.Label, Description: c.Description, ParamsSchema: params,
 			TargetPropertyType: c.TargetPropertyType, TargetMetricType: c.TargetMetricType,
 			SettleWindowSeconds: c.SettleWindowSeconds, Official: true,
 			Disruptive: c.Disruptive, QuietSeconds: c.QuietSeconds, HoldSeconds: c.HoldSeconds,
-			PowerOutletParam: c.PowerOutletParam,
+			PowerOutletParam: c.PowerOutletParam, InstanceParam: c.InstanceParam,
+			ValueParam: c.ValueParam, IntendedValue: intended, DisruptiveWhen: when,
+			SettleAfterSeconds: c.SettleAfterSeconds, ValueMap: valueMap,
 		}); err != nil {
 			return err
 		}
@@ -851,4 +892,47 @@ func seedLocationTypes(ctx context.Context, gw storage.Gateway) error {
 		}
 	}
 	return nil
+}
+
+// shippedTableKeys is every key a shipped driver reads as a table (an snmp
+// walk, or a records poll with no identity): the keys a command type may
+// delay its settlement on (#2891).
+func shippedTableKeys() (map[string]bool, error) {
+	var doc driversDoc
+	if err := yaml.Unmarshal(driversYAML, &doc); err != nil {
+		return nil, fmt.Errorf("seed: parse drivers: %w", err)
+	}
+	keys := map[string]bool{}
+	for _, d := range doc.Drivers {
+		polls, _ := d.Spec["polls"].([]any)
+		for _, p := range polls {
+			poll, _ := p.(map[string]any)
+			req, _ := poll["request"].(map[string]any)
+			_, walk := req["walk"]
+			_, records := poll["records"]
+			_, identity := poll["identity"]
+			if !(walk || records) || identity {
+				continue
+			}
+			emits, _ := poll["emits"].([]any)
+			for _, e := range emits {
+				if em, ok := e.(map[string]any); ok {
+					if name, ok := em["name"].(string); ok {
+						keys[name] = true
+					}
+				}
+			}
+		}
+	}
+	return keys, nil
+}
+
+// valueMapWaits reports whether a seeded value map delays any value.
+func valueMapWaits(m map[string]any) bool {
+	for _, v := range m {
+		if e, ok := v.(map[string]any); ok && e["settle_after_seconds"] != nil {
+			return true
+		}
+	}
+	return false
 }

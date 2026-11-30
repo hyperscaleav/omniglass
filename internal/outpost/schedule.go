@@ -157,6 +157,13 @@ func (s *pollSchedule) releaseRefused(taskID string, sessionUp bool) bool {
 	return true
 }
 
+// isRefused reports a poll waiting on its gate's release.
+func (s *pollSchedule) isRefused(taskID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refused[taskID]
+}
+
 // refusedIDs is every refused poll, sorted, for the dispatcher's release
 // sweep.
 func (s *pollSchedule) refusedIDs() []string {

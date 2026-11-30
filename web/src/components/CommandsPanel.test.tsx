@@ -14,6 +14,7 @@ import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
 import { ME_KEY, type Me } from "../lib/auth";
 import { clearToasts } from "../lib/toast";
 import { uuidFor } from "../lib/testids";
+import { componentInstancesKey, type ComponentKeyInstances } from "../lib/component_instances";
 
 // The commands panel (#1155): a component's commands, each where it stands
 // (queued, delivered, awaiting its reply or observation, then settled, failed
@@ -96,7 +97,16 @@ const drivers = [
 const catalog: CommandTypeRow[] = [
   { name: "set-volume", label: "Set Volume", settle_window_seconds: 15, target_metric_type: "volume", official: true },
   { name: "set-power", label: "Set Power", settle_window_seconds: 15, target_property_type: "power-state", official: true },
-  { name: "outlet-off", label: "Outlet Off", settle_window_seconds: 0, official: true, params_schema: { type: "object", required: ["outlet"], properties: { outlet: { type: "integer", minimum: 1, maximum: 4 } } } },
+  {
+    name: "set-outlet",
+    label: "Set Outlet",
+    settle_window_seconds: 90,
+    target_property_type: "outlet-state",
+    value_param: "state",
+    instance_param: "outlet",
+    official: true,
+    params_schema: { type: "object", required: ["outlet", "state"], properties: { outlet: { type: "integer", minimum: 1 }, state: { type: "string", enum: ["on", "off"] } } },
+  },
 ];
 const propertyTypes = [{ name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, official: true }] as PropertyRow[];
 const metricTypes = [{ name: "volume", data_type: "float", unit: "ratio", official: true }] as MetricRow[];
@@ -114,7 +124,7 @@ function Where() {
   return null;
 }
 
-function mount(opts: { me?: Me; rows?: Command[]; open?: number; endpoints?: Endpoint[]; drivers?: Driver[]; productDriver?: string; onAddEndpoint?: () => void } = {}) {
+function mount(opts: { instances?: ComponentKeyInstances[]; me?: Me; rows?: Command[]; open?: number; endpoints?: Endpoint[]; drivers?: Driver[]; productDriver?: string; onAddEndpoint?: () => void } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], opts.me ?? operator);
   if (opts.rows !== undefined || !("rows" in opts)) qc.setQueryData([...componentCommandsKey(comp)], opts.rows ?? rows);
@@ -123,6 +133,7 @@ function mount(opts: { me?: Me; rows?: Command[]; open?: number; endpoints?: End
   qc.setQueryData([...COMMAND_TYPES_KEY], catalog);
   qc.setQueryData([...PROPERTIES_KEY], propertyTypes);
   qc.setQueryData([...METRICS_KEY], metricTypes);
+  if (opts.instances) qc.setQueryData([...componentInstancesKey(comp, "outlet-state")], opts.instances);
   window.history.pushState({}, "", `/web/components/${comp}?tab=activity`);
   return render(() => (
     <QueryClientProvider client={qc}>
@@ -231,21 +242,46 @@ describe("CommandsPanel", () => {
     expect(added).toHaveBeenCalledTimes(1);
   });
 
-  it("offers set-power's values as a select and an outlet as a ranged number", async () => {
-    mount({ drivers: [{ ...drivers[0], spec: { version: 1, transport: "wss", commands: [{ command_type: "set-power", request: {} }, { command_type: "outlet-off", request: {} }] } } as Driver] });
+  it("offers set-power's values as a select and an outlet, before any read of its table, as a number from 1", async () => {
+    mount({ drivers: [{ ...drivers[0], spec: { version: 1, transport: "wss", commands: [{ command_type: "set-power", request: {} }, { command_type: "set-outlet", request: {} }] } } as Driver] });
     fireEvent.click(screen.getByRole("button", { name: "Issue a command" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "set-power" } });
     const value = (await within(dialog).findByLabelText("Value")) as HTMLSelectElement;
     expect(value.tagName).toBe("SELECT");
     expect([...value.options].map((o) => o.value).filter(Boolean)).toEqual(["on", "off", "standby"]);
-    fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "outlet-off" } });
+    fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "set-outlet" } });
     const outlet = await within(dialog).findByLabelText("Outlet");
-    fireEvent.input(outlet, { target: { value: "9" } });
-    expect(dialog.textContent).toContain("outside 1 to 4");
+    expect(within(dialog).queryByLabelText("Value")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("State"), { target: { value: "off" } });
+    expect(outlet.tagName).toBe("INPUT");
+    fireEvent.input(outlet, { target: { value: "0" } });
+    expect(dialog.textContent).toContain("outside 1 or more");
     expect((within(dialog).getByRole("button", { name: "Issue" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.input(outlet, { target: { value: "3" } });
+    fireEvent.input(outlet, { target: { value: "9" } });
     expect((within(dialog).getByRole("button", { name: "Issue" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // The architect's ruling of 2026-11-30 on #2910: an outlet is one of the
+  // rows the PDU's outlet table holds, live then missing (marked), the field
+  // named by the row noun, never a number in a fixed range.
+  it("offers an outlet as the rows its table holds, a missing one marked", async () => {
+    const outlets: ComponentKeyInstances = {
+      key: "outlet-state", lane: "property", data_type: "string", table: true, static: false,
+      tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 604800, read_at: at(5) }],
+      polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
+      instances: [
+        ...["1", "2", "5", "8"].map((i) => ({ instance: i, value: "on", ts: at(5), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" as "live" | "missing", table_endpoint: "snmp", table_poll: "outlets" })),
+        { instance: "3", value: "off", ts: at(5), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", table_endpoint: "snmp", table_poll: "outlets" },
+      ],
+    };
+    mount({ drivers: [{ ...drivers[0], spec: { version: 1, transport: "wss", commands: [{ command_type: "set-outlet", request: {} }] } } as Driver], instances: [outlets] });
+    fireEvent.click(screen.getByRole("button", { name: "Issue a command" }));
+    const dialog = await screen.findByRole("dialog");
+    const outlet = (await within(dialog).findByLabelText("Outlet")) as HTMLSelectElement;
+    await waitFor(() => expect(outlet.tagName).toBe("SELECT"));
+    const select = within(dialog).getByLabelText("Outlet") as HTMLSelectElement;
+    expect([...select.options].filter((o) => o.value).map((o) => o.textContent)).toEqual(["1", "2", "5", "8", "3 (missing)"]);
   });
 
   it("alerts a failed read and retries it", async () => {

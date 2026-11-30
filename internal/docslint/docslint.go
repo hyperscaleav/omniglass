@@ -409,6 +409,19 @@ var retiredIdentifiers = []BannedTerm{
 		Pattern:     regexp.MustCompile(`(?i)\bgenus\b|\bgenera\b`),
 		Replacement: "type (the catalog row that says what kind of thing an instance is: a component type, a system type)",
 		Origin:      "ADR-2034",
+	}, {
+		// The PDU's outlets are instances of one key (ADR-2877, #2891): the
+		// four per-outlet property types were backfilled onto outlet-state and
+		// retired.
+		Pattern:     regexp.MustCompile(`outlet-[1-4]-state|outlet-N-state`),
+		Replacement: "outlet-state at the outlet's instance (outlet-state[3])",
+		Origin:      "ADR-2877",
+	}, {
+		// One command switches an outlet (ADR-2877, #2891): outlet-off and
+		// outlet-on were rewritten onto set-outlet and deleted.
+		Pattern:     regexp.MustCompile(`outlet-(?:off|on)`),
+		Replacement: "set-outlet (params outlet and state: on, off or reboot)",
+		Origin:      "ADR-2877",
 	},
 }
 

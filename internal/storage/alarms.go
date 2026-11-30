@@ -65,6 +65,12 @@ type Alarm struct {
 	// of who set it, resolved as AcknowledgedBy is.
 	SnoozedUntil *time.Time
 	SnoozedBy    string
+	// InstanceMissingSince is the hold on a rule's alarm whose instance, a
+	// table row, has gone missing (#2888, ADR-2877 point 5): since when, while
+	// the alarm is open and no table of its component's endpoints sees the
+	// row, nil otherwise. A held alarm is never resolved by the absence; it
+	// clears when the instance ends, with that reason.
+	InstanceMissingSince *time.Time
 	// LocationName, LocationPath and Systems are the fleet queue's context
 	// (#2333), read by ListFleetAlarms alone and zero on every other read: the
 	// room the component's plane root sits in (its name and its ancestor chain,
@@ -182,11 +188,15 @@ var (
 // The component's name comes the same way, as a scalar subquery rather than a
 // join, so every read path carries the component's uuid AND its name (#557: the
 // winning raise used to echo the caller's ref while the others scanned a uuid).
+// The hold on a rule's alarm whose instance is missing (#2888) is read the same
+// way, derived from the instance's rows rather than stored, so it lifts the
+// moment the row returns.
 var alarmCols = `a.id, a.component_id, (select c.name from component c where c.id = a.component_id),
 	a.severity, a.message, a.dedup_key, a.raised_at, a.cleared_at, a.raised_by_rule_id::text,
 	(select r.name from event_rule r where r.id = a.raised_by_rule_id),
 	a.acknowledged_at, ` + userIdentCols("a.acknowledged_by") + `,
-	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by"))
+	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
+	` + alarmHeldSinceSQL()
 
 // snoozeOf reads one column of the snooze in force on the alarm's dedup key
 // (#1318): a scalar subquery on the primary key, so it rides the UPDATE ...
@@ -207,7 +217,7 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	var snzUsername, snzServiceName, snzOutpostName *string
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
-		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName}, extra...)
+		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
@@ -878,7 +888,11 @@ func (p *PG) activeAlarmsFor(ctx context.Context, q txQuerier, componentIDs []st
 // the caller's transaction. It returns the cleared alarm's id, which the
 // rule's clear event carries (#949). No open alarm of that dedup key is not
 // an error: there is nothing to clear, nothing is written, and the id is "".
-func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, dedupKey string, ruleID *string) (string, error) {
+//
+// A clear with a cause (an instance that ended, #2888) carries its reason
+// and the sentence the alarm's timeline reads (the image's Message) in its
+// audit row, as the re-key's closes do (RekeyedReason).
+func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, dedupKey string, ruleID *string, cause clearCause) (string, error) {
 	var alarmID string
 	var cleared time.Time
 	err := tx.QueryRow(ctx, `
@@ -892,8 +906,11 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	if err != nil {
 		return "", fmt.Errorf("storage: clear alarm %s on %q: %w", dedupKey, component.Name, err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil},
-		map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared, "raised_by_rule_id": ruleID}); err != nil {
+	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared, "raised_by_rule_id": ruleID}
+	if cause.reason != "" {
+		image["reason"], image["Message"] = cause.reason, cause.message
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return "", err
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {

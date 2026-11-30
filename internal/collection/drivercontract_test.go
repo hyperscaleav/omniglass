@@ -10,11 +10,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gosnmp/gosnmp"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
@@ -22,6 +25,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
@@ -55,6 +59,13 @@ type contractSkip struct {
 // signals from each driver's spec. A product added to the seed is covered the
 // day it ships, with no list to extend. This replaces the golden wire
 // transcripts (#2826).
+//
+// A table read is held to every row the device serves (#2891): an snmp walk's
+// complete read names each row the agent answers under its columns (walked
+// again here, apart from the collector), and each emit reading a column comes
+// back at every one of those rows' instances. A row is named as the poll
+// names it (#2892): by its index, or by the column its instance declares,
+// read here from the agent's own answer for that column.
 func TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily(t *testing.T) {
 	cat := shipped.Catalog(t)
 	lanes := contractLanes(t)
@@ -131,12 +142,14 @@ func TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily(t *testing.T) {
 		served[d.ComponentID] = d
 	}
 
+	snmp := collection.NewSNMPGetter()
 	runner := &collection.Runner{
-		SNMP:      collection.NewSNMPGetter(),
+		SNMP:      snmp,
+		SNMPWalk:  snmp,
 		Line:      collection.NewLineExchanger(),
 		HTTPFetch: collection.NewHTTPFetcher(),
 	}
-	var covered struct{ products, drivers, polls, signals int }
+	var covered struct{ products, drivers, polls, signals, rows int }
 	coveredProducts := map[string]bool{}
 	coveredDrivers := map[string]bool{}
 
@@ -182,18 +195,55 @@ func TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily(t *testing.T) {
 				// the one record that still answers.
 				records := map[int]bool{}
 				got := map[int]map[int]bool{} // emit index to the records it resolved in
+				var tableRows []string
+				atRow := map[int]map[string]bool{} // emit index to the row instances it resolved at
 				for _, s := range samples {
+					if s.Lane == driver.LaneTable {
+						tableRows = append(tableRows, s.Rows...)
+						continue
+					}
+					if w := fn.Request.Walk; w != nil && contractReadsColumn(*w, fn.Emits[s.Emit]) {
+						if atRow[s.Emit] == nil {
+							atRow[s.Emit] = map[string]bool{}
+						}
+						atRow[s.Emit][s.Instance] = true
+						continue
+					}
 					records[s.Record] = true
 					if got[s.Emit] == nil {
 						got[s.Emit] = map[int]bool{}
 					}
 					got[s.Emit][s.Record] = true
 				}
+				var served []string
+				if w := fn.Request.Walk; w != nil {
+					served = contractServedRows(t, pt.Target, pt.Secrets["community"]["community"], *w, fn.Instance)
+					covered.rows += len(served)
+					sort.Strings(tableRows)
+					switch {
+					case len(served) == 0:
+						t.Errorf("product %s, driver %s, poll %s: the simulated %s family serves no row of the walked table", f.product, f.driver, poll.Name, products[f.product])
+					case strings.Join(tableRows, ",") != strings.Join(served, ","):
+						t.Errorf("product %s, driver %s, poll %s: the walk's complete read saw rows %v, the agent serves %v", f.product, f.driver, poll.Name, tableRows, served)
+					}
+				}
 				for i, em := range fn.Emits {
 					if em.Lane != driver.LaneMetric && em.Lane != driver.LaneProperty {
 						continue // an event or a log line fires when something happens
 					}
 					covered.signals++
+					if w := fn.Request.Walk; w != nil && contractReadsColumn(*w, em) {
+						var missing []string
+						for _, row := range served {
+							if !atRow[i][row] {
+								missing = append(missing, row)
+							}
+						}
+						if len(missing) > 0 {
+							t.Errorf("product %s, driver %s, poll %s, signal %s: the simulated %s family left it out of row(s) %v of %d it serves", f.product, f.driver, poll.Name, em.Name, products[f.product], missing, len(served))
+						}
+						continue
+					}
 					key := f.product + "/" + f.driver + "/" + poll.Name + "/" + em.Name
 					var missing []int
 					for r := range records {
@@ -230,10 +280,15 @@ func TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily(t *testing.T) {
 	for _, s := range skips {
 		t.Logf("not polled: product %q driver %q: %s", s.product, s.driver, s.reason)
 	}
-	t.Logf("driver contract: %d products, %d drivers, %d polls, %d metric and property signals resolved against their simulated families; %d driver faces skipped",
-		covered.products, covered.drivers, covered.polls, covered.signals, len(skips))
+	t.Logf("driver contract: %d products, %d drivers, %d polls, %d metric and property signals and %d table rows resolved against their simulated families; %d driver faces skipped",
+		covered.products, covered.drivers, covered.polls, covered.signals, covered.rows, len(skips))
 	if covered.products == 0 || covered.polls == 0 || covered.signals == 0 {
 		t.Fatalf("the contract covered nothing: %+v", covered)
+	}
+	// The shipped PDU reads its outlets by a walk (#2891), so a contract that
+	// walked no table row has stopped holding table reads to their devices.
+	if covered.rows == 0 {
+		t.Errorf("the contract covered no table row: no shipped walk resolved against its simulated family")
 	}
 }
 
@@ -305,7 +360,7 @@ func contractLanes(t *testing.T) map[string]string {
 // contractBake is a poll as attach bakes it into a task spec: the request, the
 // records and identity, and each emit with its catalog lane.
 func contractBake(drv string, p driver.Poll, lanes map[string]string) (*driver.BakedFunction, error) {
-	fn := &driver.BakedFunction{Driver: drv, Function: p.Name, Request: &p.Request, Records: p.Records, Identity: p.Identity}
+	fn := &driver.BakedFunction{Driver: drv, Function: p.Name, Request: &p.Request, Records: p.Records, Identity: p.Identity, Instance: p.Instance}
 	sched := p.Schedule
 	fn.Schedule = &sched
 	for _, em := range p.Emits {
@@ -393,6 +448,69 @@ func contractTask(sp *driver.Spec, inputs map[string]string, secrets map[string]
 	return task, nil
 }
 
+// contractReadsColumn reports whether a baked emit reads a column of the walk
+// (one value per row) rather than the get beside it.
+func contractReadsColumn(w driver.Walk, em driver.BakedEmit) bool {
+	return em.Extract.OID != "" && slices.Contains(w.ColumnOIDs(), strings.TrimPrefix(em.Extract.OID, "."))
+}
+
+// contractServedRows is every row the agent serves under the walk's columns,
+// walked here by GETBULK apart from the collector, sorted as text: each row's
+// index, or, where the poll names its rows by a column (instance: { oid }),
+// the name that column holds at the row (#2892), its index when it holds none.
+func contractServedRows(t *testing.T, target, community string, w driver.Walk, named *driver.Extract) []string {
+	t.Helper()
+	host, port, err := net.SplitHostPort(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := strconv.Atoi(port)
+	g := &gosnmp.GoSNMP{Target: host, Port: uint16(n), Community: community, Version: gosnmp.Version2c, Timeout: 5 * time.Second, Retries: 1, MaxRepetitions: 25}
+	if err := g.Connect(); err != nil {
+		t.Fatalf("snmp connect %s: %v", target, err)
+	}
+	defer g.Conn.Close()
+	nameCol := ""
+	if named != nil {
+		nameCol = strings.TrimPrefix(named.OID, ".")
+	}
+	seen := map[string]bool{}
+	names := map[string]string{}
+	for _, col := range w.ColumnOIDs() {
+		pdus, err := g.BulkWalkAll("." + col)
+		if err != nil {
+			t.Fatalf("walk %s on %s: %v", col, target, err)
+		}
+		for _, v := range pdus {
+			if idx, ok := strings.CutPrefix(strings.TrimPrefix(v.Name, "."), col+"."); ok {
+				seen[idx] = true
+				if col == nameCol {
+					names[idx] = strings.TrimSpace(contractText(v))
+				}
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for idx := range seen {
+		if name := names[idx]; name != "" {
+			out = append(out, name)
+			continue
+		}
+		out = append(out, idx)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// contractText is a varbind's value as text: an octet string's bytes, else
+// the value printed.
+func contractText(v gosnmp.SnmpPDU) string {
+	if b, ok := v.Value.([]byte); ok {
+		return string(b)
+	}
+	return fmt.Sprint(v.Value)
+}
+
 func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -400,4 +518,134 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance holds the PoE
+// switch's port walk (#2892) to each model of its line: on the 8, the 24 and
+// the 48, the ports poll lands link state, speed, PoE draw and errors at every
+// port, each an instance named by its ifName (ge1 to geN), and its complete
+// read names the same ports. The models come from the family's own table, so
+// a model it gains is held here too.
+func TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance(t *testing.T) {
+	const drv = "gantry-poe-snmp"
+	sp, err := seed.ShippedDriverSpec(drv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ports *driver.Poll
+	for i := range sp.Polls {
+		if sp.Polls[i].Name == "ports" {
+			ports = &sp.Polls[i]
+		}
+	}
+	if ports == nil {
+		t.Fatalf("driver %s declares no ports poll", drv)
+	}
+	fn, err := contractBake(drv, *ports, contractLanes(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKeys := []string{"link-state", "link-speed", "port-poe-power", "port-error-count"}
+	var gotKeys []string
+	for _, em := range fn.Emits {
+		gotKeys = append(gotKeys, em.Name)
+	}
+	if !slices.Equal(gotKeys, wantKeys) {
+		t.Fatalf("the ports poll emits %v, want %v", gotKeys, wantKeys)
+	}
+	secrets := map[string]map[string]string{}
+	for _, s := range devseed.SimSecretSpecs() {
+		secrets[s.Name] = s.Fields
+	}
+	cat := shipped.Catalog(t)
+	engine := shipped.Engine(t)
+	engine.SetPortMap(sim.EphemeralPorts)
+	t.Cleanup(engine.StopAll)
+	addrs := map[string]string{}
+	var snaps []sim.ComponentSnapshot
+	for _, r := range gantrypoe.Rows {
+		res, ok := cat.ForProduct(r.Product)
+		if !ok {
+			t.Fatalf("no family serves %s", r.Product)
+		}
+		addrs[r.Product] = simtest.ClaimLoopback(t)
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: r.Product, Hostname: r.Product, LoopbackIP: addrs[r.Product],
+			ProfileName: res.Definition.ID(), Product: r.Product, Version: 1})
+	}
+	if err := engine.Sync(snaps); err != nil {
+		t.Fatal(err)
+	}
+	served := map[string]*sim.Component{}
+	for _, d := range engine.Components() {
+		served[d.ComponentID] = d
+	}
+	snmp := collection.NewSNMPGetter()
+	runner := &collection.Runner{SNMP: snmp, SNMPWalk: snmp}
+	for _, r := range gantrypoe.Rows {
+		t.Run(r.Product, func(t *testing.T) {
+			target, inputs, err := contractTarget(sp, drv, addrs[r.Product], served[r.Product])
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := contractTask(sp, inputs, secrets, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.Fn = fn
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			samples, faults := runner.CollectDriverPoll(ctx, task)
+			for _, e := range faults {
+				t.Errorf("fault: %v", e)
+			}
+			var want []string
+			for n := 1; n <= r.Ports; n++ {
+				want = append(want, fmt.Sprintf("ge%d", n))
+			}
+			slices.Sort(want)
+			at := map[string][]string{}
+			var rows []string
+			for _, s := range samples {
+				if s.Lane == driver.LaneTable {
+					rows = append(rows, s.Rows...)
+					continue
+				}
+				at[fn.Emits[s.Emit].Name] = append(at[fn.Emits[s.Emit].Name], s.Instance)
+			}
+			slices.Sort(rows)
+			if !slices.Equal(rows, want) {
+				t.Errorf("the complete read names %v, want the %d ports %v", rows, r.Ports, want)
+			}
+			for _, k := range wantKeys {
+				got := at[k]
+				slices.Sort(got)
+				if !slices.Equal(got, want) {
+					t.Errorf("%s lands at %v, want every port %v", k, got, want)
+				}
+			}
+		})
+	}
+}
+
+// The shipped table reads name their rows (#2889, the architect's ruling of
+// 2026-11-29 on #2910): the PDU's outlets poll says outlet and the PoE
+// switch's ports poll says port, so the console's tables read "Outlet" and
+// "Port" rather than the generic "Instance".
+func TestTheShippedTableReadsNameTheirRows(t *testing.T) {
+	for _, c := range []struct{ driver, poll, row string }{
+		{"ferrite-pdu-snmp", "outlets", "outlet"},
+		{"gantry-poe-snmp", "ports", "port"},
+	} {
+		sp, err := seed.ShippedDriverSpec(c.driver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(sp.Polls, func(p driver.Poll) bool { return p.Name == c.poll })
+		if i < 0 {
+			t.Fatalf("driver %s declares no %s poll", c.driver, c.poll)
+		}
+		if got := sp.Polls[i].Row; got != c.row {
+			t.Errorf("driver %s poll %s row = %q, want %q", c.driver, c.poll, got, c.row)
+		}
+	}
 }

@@ -69,6 +69,7 @@ standards:
       video-switcher: meridian-mx-84
       display-endpoint: meridian-xl-1
       power: ferrite-pdu-4c
+      network-switch: gantry-poe-8
       touch-control: newtron-panel-7
       scheduling-panel: newtron-slate-5
       people-counter: tessellate-census-c1

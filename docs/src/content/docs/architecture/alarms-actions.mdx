@@ -56,8 +56,9 @@ An alarm's history is one read (#950): `GET /components/{name}/alarms/{id}:timel
 
 - the **events that carry the alarm** (`event.alarm_id`): the rule's fire event that opened it and its
   clear event that resolved it;
-- its **audit rows**: the raise, each acknowledgement, snooze and unsnooze, the clear, and a rule edit
-  that turned a severity on or off, naming the editor;
+- its **audit rows**: the raise, each acknowledgement, snooze and unsnooze, the clear (with its reason
+  when the alarm's instance ended), a hold and a resume as its instance went missing and returned, and
+  a rule edit that turned a severity on or off, naming the editor;
 - the **notifications** it caused, each after the edge that queued it, with its delivery status as it
   stands.
 
@@ -198,14 +199,31 @@ closed with the reason "re-keyed by ADR-2877", audited as the platform and shown
 firing and streak gone; the rule raised it afresh on the new key at the series' next sample. Closed
 alarms kept their keys.
 
-:::design[An alarm on a missing instance is held, then cleared when the instance ends (ADR-2877), tracked in #2877]
-Once an instance names the row and its observer is its `source`
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
-a rule on `port-link-state` holds one alarm per port, keyed by the port. An open alarm whose instance goes missing from a complete read
-of its table is held and annotated ("instance missing since 14:02"), never resolved by the absence.
-When the instance ends (its table's expiry, an operator's end, or its endpoint or table gone), its
-firings end and the alarm clears with that reason, so a deleted endpoint's alarm no longer stays open.
-:::
+**An alarm on a missing instance is held**
+([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+A table's rows are instances, so a rule on `port-link-state` holds one alarm per port, keyed by the
+port. An open alarm whose instance goes missing from a complete read of its table (and is live on no
+other table of the component that emits the rule's key; a row of another table that shares the name,
+an input 3 beside an output 3, neither holds nor releases it) stays open: a missing row has no live sample, so nothing judges it
+clear, and nothing releases it for having none, since an outlet that vanished while off is often the
+fault. The alarm read carries `instance_missing_since`, and the timeline a **hold** line from the
+platform ("instance 7 missing since 2026-11-29 14:02 UTC; the alarm is held until it returns or
+ends"). A row that returns before it ends lifts the hold (a **resume** line), the alarm still open and
+judged by its next sample as any is.
+
+**When the instance ends, its alarm clears with the reason.** Its table's expiry passing, an
+operator's remove (`DELETE /components/{name}/instances/{instance}`), or its driver no longer reading the table ends the instance, and the sweep that
+ends rows each minute also ends the rule's firing there and clears the alarm, its clear's audit row
+carrying the reason (`expired`, `operator`, `table_gone`) and the timeline the sentence ("instance 7
+expired"). An operator's end releases its instance at once, the clear audited as the operator. A
+remove naming one table read (`?endpoint=&poll=`, what the console sends) ends that table's row alone
+and releases only the alarms on the keys that table emits; one naming none ends the row in every
+table of the component.
+**Deleting an endpoint** clears, in the same transaction, the alarms on the series it alone observed,
+with the reason `endpoint_gone` ("endpoint snmp deleted"): before, no path ended a firing whose
+observer went away, so a deleted endpoint's alarm stayed open. A series another observer still speaks
+for is judged by that observer instead, and an instance still missing on another endpoint keeps its
+hold. A static instance or a plain value is never missing, so only a table's rows are held.
 
 **A hand clear holds until the rule clears and fires again.** Firing is the firing row, not the alarm, so
 an operator clearing a rule's alarm leaves the firing alone, and a further sample that still meets the

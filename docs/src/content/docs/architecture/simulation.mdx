@@ -66,7 +66,11 @@ A package is its model table, its `Spec`, and what answers on each surface, and 
   `httpapi.Element`, and a paged list declares its names once (`httpapi.Paging`).
 - **SNMP** is `sim/surface/snmp` (the system group and the identity arc) and typed scalars (`surface.Text`,
   `surface.Integer`) each naming the state path it reads, so the console lists it and an operator can fire a
-  get at it. A line protocol is `sim/surface/nvp` or a `surface.Commander`, listed on the face that serves it.
+  get at it. A table is an `snmp.Table` in `Surface.Subtrees` (#2853): each column at each row the state
+  holds when a request arrives, so a row the state gains or loses is served or gone on the next walk. The
+  PDU's outlets are one, and so are the Gantry PoE switch's ports, whose 8-, 24- and 48-port models differ
+  by their row's port count alone (#2892). A line protocol is `sim/surface/nvp` or a `surface.Commander`,
+  listed on the face that serves it.
 - **A web page** is `html/template` over a typed view struct, both embedded in the package. The markup
   names no state path; the script is a static asset spliced in as written, because the template engine would
   otherwise drop its comments.
@@ -755,6 +759,7 @@ calendar is read only by the few readers that say so.
 | `RouteFollowsRoom`, `SignalOnInput` | a switcher routes the codec's feed in a call, the lectern while content is shared and the empty input between meetings, on the edge only, and reports the signal on the routed input | the switcher's `room_meeting` and `signal_follow` |
 | `ExtenderSignal` | an extender carries a signal while a meeting someone attends is held | the extender's `room_meeting` |
 | `BookingsAt`, `RoomBooking`, `SumBookings`, `FixedDay` | a room's booked count, state, now and next, and the day a service with no calendar keeps | the panel's, the scheduling service's and the booking service's readings |
+| `PortErrors` | a switch port's error counter only rises, and only while the port has a link | the PoE switch's `port_errors` |
 | `MicActivity`, `MicLevel`, `Gates`, `AmpSignalPresent`, `AmpTemperature`, `AmpOutputLevel`, `OutletCurrent` | microphones, mixer gates, amplifier signal and levels and a PDU outlet's load follow the people in the room | the Lyra, Polaris and Ferrite room behaviors |
 
 Each primitive has its own unit test. A primitive that reads the room also has a table test over the pinned room day of the calendar's own phase tests (a booked meeting, a

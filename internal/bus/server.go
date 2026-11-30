@@ -706,7 +706,7 @@ const (
 )
 
 // startInstanceEnd runs the table row expiry sweep on a goroutine of its
-// own: once at start (a restart ends what came due while it was down) and
+// own (it also lets go of what the rules hold on an ended instance, #2888): once at start (a restart ends what came due while it was down) and
 // every tableInstanceSweepEvery after. A failed pass is logged and the next
 // retries it; a row ended a minute late costs nothing.
 func (s *Server) startInstanceEnd() {
@@ -723,8 +723,9 @@ func (s *Server) startInstanceEnd() {
 			done()
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("table row expiry sweep failed", "facility", "collection", "error", err.Error())
-			} else if n.Expired+n.TableGone > 0 {
-				slog.Info("table rows ended", "facility", "collection", "expired", n.Expired, "table_gone", n.TableGone)
+			} else if n.Expired+n.TableGone+n.Released > 0 {
+				slog.Info("table rows ended", "facility", "collection", "expired", n.Expired, "table_gone", n.TableGone,
+					"rules_released", n.Released)
 			}
 			select {
 			case <-ctx.Done():
@@ -826,6 +827,7 @@ func (s *Server) answerCommands(ctx context.Context, outpost string, respond fun
 			ID: d.ID, CommandType: d.CommandType, Transport: d.Transport, Target: d.Target, Line: d.Line,
 			EndpointID: d.EndpointID, Reply: d.Reply, SessionOnly: d.SessionOnly, Retries: d.Retries, Request: d.Request,
 			Disruptive: d.Disruptive, QuietSeconds: d.QuietSeconds, HoldSeconds: d.HoldSeconds, HoldEndpoints: d.HoldEndpoints,
+			Watch: settleWatches(d.Watch),
 		})
 	}
 	b, err := json.Marshal(reply)
@@ -854,4 +856,13 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 	if err != nil {
 		slog.Warn("command execution report rejected", "facility", "command", "outpost", outpost, "command", st.ID, "error", err.Error())
 	}
+}
+
+// settleWatches is a delivery's settle watch on the wire (#2891).
+func settleWatches(ws []storage.CommandWatch) []collection.SettleWatch {
+	var out []collection.SettleWatch
+	for _, w := range ws {
+		out = append(out, collection.SettleWatch{TaskID: w.TaskID, EveryMs: w.EveryMs, Until: w.Until})
+	}
+	return out
 }

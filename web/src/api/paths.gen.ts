@@ -864,14 +864,24 @@ export interface paths {
       error: og.setComponentImpairmentResponseError["data"];
     };
   };
-  "/components/{name}/instances/{instance}:end": {
-    post: {
-      path: { "name": string; "instance": string };
-      query: never;
+  "/components/{name}/instances": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentInstances>[1]>;
       body: never;
       bodyRequired: false;
-      data: og.endComponentInstanceResponseSuccess["data"];
-      error: og.endComponentInstanceResponseError["data"];
+      data: og.listComponentInstancesResponseSuccess["data"];
+      error: og.listComponentInstancesResponseError["data"];
+    };
+  };
+  "/components/{name}/instances/{instance}": {
+    delete: {
+      path: { "name": string; "instance": string };
+      query: NonNullable<Parameters<typeof og.deleteComponentInstance>[2]>;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteComponentInstanceResponseSuccess["data"];
+      error: og.deleteComponentInstanceResponseError["data"];
     };
   };
   "/components/{name}/logs": {

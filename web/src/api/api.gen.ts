@@ -507,6 +507,8 @@ export type AlarmBody = {
   id: string;
   /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
   instance?: string;
+  /** Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm */
+  instance_missing_since?: string;
   /** The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced, and on every read but the fleet queue */
   location?: string;
   /** That location's uuid, the stable form of location; only on the fleet queue */
@@ -599,7 +601,7 @@ export type AlarmTimelineEntryBody = {
   target?: string;
   /** The alarm edge a notification is about: raised or cleared */
   transition?: string;
-  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, or snooze-end when a snooze reached its deadline), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed) */
+  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, or resume when it returned), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed) */
   what: string;
 };
 
@@ -1777,10 +1779,16 @@ export type CommandTypeBody = {
   description?: string;
   /** The command takes its device down (reboot): its delivery closes the gates of the hold set on the delivering outpost until each reads up again. The hold set is the target and what it hosts (host dependencies, followed down), less any out-of-band endpoint of the target */
   disruptive: boolean;
+  /** Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue */
+  disruptive_when?: unknown;
   /** A disruptive type's backstop: an endpoint with no up reading this long after delivery reopens anyway, counted as hold-expiry-count. Not the settle window. 0 on a type that is not disruptive */
   hold_seconds: number;
   /** The command type's uuid, the stable form of name */
   id: string;
+  /** The param that carries the instance the command acts on (a PDU's outlet): an issue records its intended value at that instance and settles on that instance's observed series, whichever endpoint observes it. A param params_schema declares and requires, typed a string or an integer */
+  instance_param?: string;
+  /** The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param */
+  intended_value?: unknown;
   label?: string;
   name: string;
   official: boolean;
@@ -1790,12 +1798,18 @@ export type CommandTypeBody = {
   power_outlet_param?: string;
   /** A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive */
   quiet_seconds: number;
+  /** A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window */
+  settle_after_seconds?: number;
   /** How long the device is given to actuate before a mismatch is a failed command */
   settle_window_seconds: number;
   /** The metric this command sets (the other arm of the arc; never set together with target_property_type) */
   target_metric_type?: string;
   /** The property this command sets (one arm of the exclusive target arc; empty for fire-and-forget or a metric target) */
   target_property_type?: string;
+  /** Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param */
+  value_map?: unknown;
+  /** The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value */
+  value_param?: string;
 };
 
 /**
@@ -2340,6 +2354,38 @@ export type CreateCalcRuleInputBody = {
   selector?: CalcSelectorBody;
 };
 
+export type ValueMapEntryBody = {
+  /** The value the issue intends on the target */
+  intended: unknown;
+  /**
+     * This value's own settle delay, in place of the type's
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /** A value the target must be observed passing through since issue before the intended one settles it */
+  through?: unknown;
+};
+
+/**
+ * Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param
+ */
+export type CreateCommandTypeInputBodyValueMap = {[key: string]: ValueMapEntryBody};
+
+export type DisruptiveWhenBody = {
+  /**
+     * The values of the param that hold
+     * @minItems 1
+     * @nullable
+     */
+  in: unknown[] | null;
+  /**
+     * The param whose value decides whether an issue holds
+     * @minLength 1
+     * @maxLength 64
+     */
+  param: string;
+};
+
 export type CreateCommandTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -2347,11 +2393,20 @@ export type CreateCommandTypeInputBody = {
   description?: string;
   /** The command takes its device down (reboot): its delivery closes the gates of the hold set (the target and what it hosts) on the delivering outpost until each reads up again */
   disruptive?: boolean;
+  /** Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue */
+  disruptive_when?: DisruptiveWhenBody;
   /**
      * A disruptive type's backstop in seconds, greater than quiet_seconds: an endpoint with no up reading by then reopens anyway, counted. Not the settle window. Only on a disruptive type
      * @minimum 0
      */
   hold_seconds?: number;
+  /**
+     * The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer
+     * @maxLength 64
+     */
+  instance_param?: string;
+  /** The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param */
+  intended_value?: unknown;
   /** A human label */
   label?: string;
   /**
@@ -2372,6 +2427,11 @@ export type CreateCommandTypeInputBody = {
      */
   quiet_seconds?: number;
   /**
+     * A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /**
      * The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so.
      * @minimum 0
      */
@@ -2380,6 +2440,13 @@ export type CreateCommandTypeInputBody = {
   target_metric_type?: string;
   /** The property this command sets, for settlement (at most one target arm) */
   target_property_type?: string;
+  /** Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param */
+  value_map?: CreateCommandTypeInputBodyValueMap;
+  /**
+     * The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value
+     * @maxLength 64
+     */
+  value_param?: string;
 };
 
 /**
@@ -3813,45 +3880,6 @@ export type EffectiveVariablesOutputBody = {
   variables: ResolvedVariableBody[] | null;
 };
 
-/**
- * Why it ended: operator for this end; for one already ended, its reason (expired, operator, table_gone)
- */
-export type EndedInstanceBodyEndReason = typeof EndedInstanceBodyEndReason[keyof typeof EndedInstanceBodyEndReason];
-
-
-export const EndedInstanceBodyEndReason = {
-  expired: 'expired',
-  operator: 'operator',
-  table_gone: 'table_gone',
-} as const;
-
-/**
- * The instance's presence now: ended
- */
-export type EndedInstanceBodyPresence = typeof EndedInstanceBodyPresence[keyof typeof EndedInstanceBodyPresence];
-
-
-export const EndedInstanceBodyPresence = {
-  ended: 'ended',
-} as const;
-
-export type EndedInstanceBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The component's name, as the request addressed it */
-  component: string;
-  /** Why it ended: operator for this end; for one already ended, its reason (expired, operator, table_gone) */
-  end_reason: EndedInstanceBodyEndReason;
-  /** When the instance ended: now, or, for one already ended, when it did */
-  ended_at: string;
-  /** The instance ended */
-  instance: string;
-  /** When a complete read of its table last saw it */
-  last_observed_at: string;
-  /** The instance's presence now: ended */
-  presence: EndedInstanceBodyPresence;
-};
-
 export type WebhookRefusedBody = {
   /** When the latest was refused, flushed once per tick */
   at: string;
@@ -4791,6 +4819,19 @@ export type ImpersonateOutputBody = {
   token: string;
 };
 
+export type InstanceTableBody = {
+  /** The component's endpoint whose poll reads the table */
+  endpoint: string;
+  /** How long after it was last observed a missing row of the table ends: the poll's expiry, 7 days when it declares none */
+  expiry_seconds: number;
+  /** The poll (a function of the endpoint's driver) that reads the table */
+  poll: string;
+  /** When the table's latest complete read arrived; a row it saw is live */
+  read_at: string;
+  /** Since when the table's reads have failed (a timeout, a refusal, a cap): its rows are as the read at read_at left them, none made missing by the failure; absent while its reads complete */
+  stale_since?: string;
+};
+
 export type IssueCommandInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -4799,12 +4840,107 @@ export type IssueCommandInputBody = {
      * @minLength 1
      */
   command_type: string;
-  /** The series discriminator (e.g. an endpoint), when the target is instanced */
+  /** Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here */
   instance?: string;
   /** The invocation params, stored on the command and the caused event */
   params?: unknown;
   /** The intended value for the target property (a settleable command) */
   value?: unknown;
+};
+
+/**
+ * live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did
+ */
+export type KeyInstanceBodyPresence = typeof KeyInstanceBodyPresence[keyof typeof KeyInstanceBodyPresence];
+
+
+export const KeyInstanceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+} as const;
+
+export type KeyInstanceBody = {
+  /** True when the instance names an endpoint of the component (a probe key's instance) */
+  endpoint: boolean;
+  /** When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only */
+  ends_at?: string;
+  /** A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only */
+  expiry_seconds?: number;
+  /** Which value of the key it is (a port, an outlet, a channel), empty for the component's own value */
+  instance: string;
+  /** When a complete read of its table last saw the row; absent for a value that is no table's row */
+  last_observed_at?: string;
+  /** When the first complete read of its table without the row arrived; missing rows only */
+  missing_since?: string;
+  /** live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did */
+  presence: KeyInstanceBodyPresence;
+  /** Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint> */
+  source: string;
+  /**
+     * Every live observer of the instance, newest first; a missing row's last observer alone
+     * @nullable
+     */
+  sources: string[] | null;
+  /** The endpoint whose table holds the row; absent for a value that is no table's row */
+  table_endpoint?: string;
+  /** The poll that reads that table; absent for a value that is no table's row */
+  table_poll?: string;
+  /** When that value was taken */
+  ts: string;
+  /** Its latest value: the newest live observer's, or a missing row's last */
+  value: unknown;
+};
+
+/**
+ * Which catalog the key is: a property (a state) or a metric (a number)
+ */
+export type KeyInstancesBodyLane = typeof KeyInstancesBodyLane[keyof typeof KeyInstancesBodyLane];
+
+
+export const KeyInstancesBodyLane = {
+  property: 'property',
+  metric: 'metric',
+} as const;
+
+export type KeyPollBody = {
+  /** The component's endpoint whose driver declares the poll */
+  endpoint: string;
+  /** The poll (a function of the endpoint's driver) that emits the key */
+  poll: string;
+  /** What one row the poll reads is, as its driver names it (outlet, port); absent when it names none, read as instance */
+  row?: string;
+};
+
+export type KeyInstancesBody = {
+  /** The key's value type, from its catalog */
+  data_type: string;
+  /**
+     * The key's live instances in natural order (outlet 2 before outlet 10), then its missing ones; an ended instance is left out
+     * @nullable
+     */
+  instances: KeyInstanceBody[] | null;
+  /** The property or metric name */
+  key: string;
+  /** The key's human label; omitted when unset */
+  label?: string;
+  /** Which catalog the key is: a property (a state) or a metric (a number) */
+  lane: KeyInstancesBodyLane;
+  /**
+     * The polls of the component's endpoints that emit the key (a table read, or a poll declaring its static instances), by endpoint then poll, each with the noun its row takes. The keys one table read emits are one table, a column each
+     * @nullable
+     */
+  polls: KeyPollBody[] | null;
+  /** True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake]) */
+  static: boolean;
+  /** True when a table one of the component's endpoints reads emits the key, one instance per row */
+  table: boolean;
+  /**
+     * Those tables, each with its expiry, latest complete read and staleness
+     * @nullable
+     */
+  tables: InstanceTableBody[] | null;
+  /** A metric's display unit; omitted when it names none */
+  unit?: string;
 };
 
 export type Keybindings = {
@@ -5164,6 +5300,18 @@ export type ListInboxOutputBody = {
   notifications: NotificationBody[] | null;
   /** How many entries the caller has not read, over the same scope */
   unread: number;
+};
+
+export type ListInstancesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The component's name, as the request addressed it */
+  component: string;
+  /**
+     * Each key with its instances, in the order its table reads lay them out: by the first poll that emits it (endpoint, then poll), the keys of one poll as it emits them, then by name; a key no poll emits last. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key
+     * @nullable
+     */
+  keys: KeyInstancesBody[] | null;
 };
 
 export type LocationTypeMetricBody = {
@@ -7289,14 +7437,16 @@ export type RunIdentity = {
 };
 
 /**
- * The sample's labels, its instance among them
+ * The sample's labels
  */
 export type RunSampleLabels = {[key: string]: string};
 
 export type RunSample = {
   /** The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names */
   identity?: RunIdentity;
-  /** The sample's labels, its instance among them */
+  /** Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value */
+  instance?: string;
+  /** The sample's labels */
   labels?: RunSampleLabels;
   /** event or log for an event or a log line; absent for a metric or a property */
   lane?: string;
@@ -9276,6 +9426,11 @@ export type UpdateCalcRuleInputBody = {
   selector?: CalcSelectorBody;
 };
 
+/**
+ * The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row
+ */
+export type UpdateCommandTypeInputBodyValueMap = {[key: string]: ValueMapEntryBody};
+
 export type UpdateCommandTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -9283,11 +9438,20 @@ export type UpdateCommandTypeInputBody = {
   description?: string;
   /** Whether the command takes its device down; checked with quiet_seconds and hold_seconds on the merged row */
   disruptive?: boolean;
+  /** The hold condition; omit to leave unchanged, or name disruptive_when in update_mask with no value here to CLEAR it. Checked against params_schema and disruptive on the merged row */
+  disruptive_when?: DisruptiveWhenBody;
   /**
      * A disruptive type's backstop in seconds, greater than quiet_seconds; not the settle window
      * @minimum 0
      */
   hold_seconds?: number;
+  /**
+     * The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row
+     * @maxLength 64
+     */
+  instance_param?: string;
+  /** The one value every issue intends; omit to leave unchanged, or name intended_value in update_mask with no value here to CLEAR it. Checked against the target and value_param on the merged row */
+  intended_value?: unknown;
   /** A human label */
   label?: string;
   /** A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it */
@@ -9303,6 +9467,11 @@ export type UpdateCommandTypeInputBody = {
      */
   quiet_seconds?: number;
   /**
+     * The settle delay; omit to leave unchanged, or name settle_after_seconds in update_mask with no value here to CLEAR it. Checked against the window and the target on the merged row
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /**
      * The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately)
      * @minimum 0
      */
@@ -9316,6 +9485,13 @@ export type UpdateCommandTypeInputBody = {
      * @nullable
      */
   update_mask?: string[] | null;
+  /** The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row */
+  value_map?: UpdateCommandTypeInputBodyValueMap;
+  /**
+     * The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row
+     * @maxLength 64
+     */
+  value_param?: string;
 };
 
 export type UpdateComponentInputBody = {
@@ -10145,6 +10321,18 @@ export type GetComponentHealthParams = {
   since?: string;
   /** Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
   until?: string;
+};
+
+export type ListComponentInstancesParams = {
+  /** One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key read from a table or declared with static instances */
+  key?: string;
+};
+
+export type DeleteComponentInstanceParams = {
+  /** With poll, the one table read to remove the row from: the endpoint whose poll reads the table. With neither, the row leaves every table of the component holding the instance */
+  endpoint?: string;
+  /** With endpoint, the poll that reads the table to remove the row from */
+  poll?: string;
 };
 
 export type ListComponentLogsParams = {
@@ -13208,7 +13396,7 @@ export const getUpdateCommandTypeUrl = (name: string,) => {
 }
 
 /**
- * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
+ * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
  * @summary Update a command type
  */
 export const updateCommandType = async (name: string,
@@ -13945,7 +14133,7 @@ export const getGetComponentAlarmTimelineUrl = (name: string,
 }
 
 /**
- * The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+ * The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
  * @summary Read an alarm's timeline
  */
 export const getComponentAlarmTimeline = async (name: string,
@@ -14775,45 +14963,107 @@ export const setComponentImpairment = async (name: string,
 
 
 
-export type endComponentInstanceResponse200 = {
-  data: EndedInstanceBody
+export type listComponentInstancesResponse200 = {
+  data: ListInstancesOutputBody
   status: 200
 }
 
-export type endComponentInstanceResponseDefault = {
+export type listComponentInstancesResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type endComponentInstanceResponseSuccess = (endComponentInstanceResponse200) & {
+export type listComponentInstancesResponseSuccess = (listComponentInstancesResponse200) & {
   headers: Headers;
 };
-export type endComponentInstanceResponseError = (endComponentInstanceResponseDefault) & {
+export type listComponentInstancesResponseError = (listComponentInstancesResponseDefault) & {
   headers: Headers;
 };
 
-export type endComponentInstanceResponse = (endComponentInstanceResponseSuccess | endComponentInstanceResponseError)
+export type listComponentInstancesResponse = (listComponentInstancesResponseSuccess | listComponentInstancesResponseError)
 
-export const getEndComponentInstanceUrl = (name: string,
-    instance: string,) => {
+export const getListComponentInstancesUrl = (name: string,
+    params?: ListComponentInstancesParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/components/${name}/instances/${instance}:end`
+  return stringifiedParams.length > 0 ? `/components/${name}/instances?${stringifiedParams}` : `/components/${name}/instances`
 }
 
 /**
- * Ends an instance a table of the component's endpoints reads (a port, an outlet) now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. Every row of the instance, whichever endpoint's table reads it, ends with the reason operator, and the end is audited on the component. A later complete read that sees the row makes it live again, its series the one it had. Ending an instance already ended changes nothing and returns it as it is; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
- * @summary End an instance of a component early
+ * Every key of the component read from a table one of its endpoints reads (a port, an outlet, a channel per row) or declared with static instances (fan-speed[intake]), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * @summary List a component's instances, key by key
  */
-export const endComponentInstance = async (name: string,
-    instance: string, options?: Parameters<typeof ogFetch>[1]): Promise<endComponentInstanceResponse> => {
+export const listComponentInstances = async (name: string,
+    params?: ListComponentInstancesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentInstancesResponse> => {
 
-  return ogFetch<endComponentInstanceResponse>(getEndComponentInstanceUrl(name,instance),
+  return ogFetch<listComponentInstancesResponse>(getListComponentInstancesUrl(name,params),
   {
     ...options,
-    method: 'POST'
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type deleteComponentInstanceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteComponentInstanceResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteComponentInstanceResponseSuccess = (deleteComponentInstanceResponse204) & {
+  headers: Headers;
+};
+export type deleteComponentInstanceResponseError = (deleteComponentInstanceResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteComponentInstanceResponse = (deleteComponentInstanceResponseSuccess | deleteComponentInstanceResponseError)
+
+export const getDeleteComponentInstanceUrl = (name: string,
+    instance: string,
+    params?: DeleteComponentInstanceParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/instances/${instance}?${stringifiedParams}` : `/components/${name}/instances/${instance}`
+}
+
+/**
+ * Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * @summary Delete an instance
+ */
+export const deleteComponentInstance = async (name: string,
+    instance: string,
+    params?: DeleteComponentInstanceParams, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentInstanceResponse> => {
+
+  return ogFetch<deleteComponentInstanceResponse>(getDeleteComponentInstanceUrl(name,instance,params),
+  {
+    ...options,
+    method: 'DELETE'
 
 
   }

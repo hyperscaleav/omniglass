@@ -183,7 +183,7 @@ templates:
     name: divisible-conference
     label: Divisible Conference
     description: >-
-      One side of a combinable space: two displays, two room microphones and a wireless microphone each, with one DSP, amplifier and power conditioner rack shared by both sides, the shared-component quorum case.
+      One side of a combinable space: two displays, two room microphones and a wireless microphone each, with one DSP, amplifier, power conditioner and PoE switch rack shared by both sides, the shared-component quorum case.
     standard:
       slots:
         - name: video-bar
@@ -224,6 +224,9 @@ templates:
         - name: power
           label: Power Conditioner
           accepted_types: [power-device]
+        - name: network-switch
+          label: Network Switch
+          accepted_types: [network-device]
         - name: touch-control
           label: Touch Control
           accepted_types: [touch-panel]

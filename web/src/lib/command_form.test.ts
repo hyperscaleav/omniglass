@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { commandControls, controlFromSchema, initialDraft, readDraft, readControl, commandGap } from "./command_form";
+import { tableRowsOf, commandControls, controlFromSchema, initialDraft, readDraft, readControl, commandGap } from "./command_form";
 import type { CommandTypeRow } from "./command_types";
 import type { PropertyRow } from "./properties";
 import type { MetricRow } from "./metric_types";
@@ -11,11 +11,17 @@ const setPower: CommandTypeRow = { name: "set-power", settle_window_seconds: 15,
 const setVolume: CommandTypeRow = { name: "set-volume", settle_window_seconds: 15, target_metric_type: "volume", official: true };
 const setMute: CommandTypeRow = { name: "set-mute", settle_window_seconds: 15, target_property_type: "mute", official: true };
 const reboot: CommandTypeRow = { name: "reboot", settle_window_seconds: 0, official: true };
-const outletOff: CommandTypeRow = {
-  name: "outlet-off",
-  settle_window_seconds: 0,
+const setOutlet: CommandTypeRow = {
+  name: "set-outlet",
+  settle_window_seconds: 90,
+  target_property_type: "outlet-state",
+  value_param: "state",
   official: true,
-  params_schema: { type: "object", required: ["outlet"], properties: { outlet: { type: "integer", minimum: 1, maximum: 4, description: "The outlet to switch." } } },
+  params_schema: {
+    type: "object",
+    required: ["outlet", "state"],
+    properties: { outlet: { type: "integer", minimum: 1, maximum: 4, description: "The outlet to switch." }, state: { type: "string", enum: ["on", "off"] } },
+  },
 };
 const props: PropertyRow[] = [
   { name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, official: true } as PropertyRow,
@@ -45,9 +51,35 @@ describe("commandControls", () => {
     expect(commandControls(reboot, types)).toEqual([]);
   });
 
+  it("offers no value control when the type carries its own value (#2891)", () => {
+    const setOutlet: CommandTypeRow = {
+      name: "relay-set", settle_window_seconds: 30, target_property_type: "power-state", official: false, value_param: "state",
+      params_schema: { type: "object", required: ["state"], properties: { state: { enum: ["on", "off"] } } },
+    };
+    expect(commandControls(setOutlet, types).map((c) => c.field)).toEqual(["params.state"]);
+    const fixed: CommandTypeRow = { name: "lamp-off", settle_window_seconds: 30, target_property_type: "power-state", official: false, intended_value: "off" };
+    expect(commandControls(fixed, types)).toEqual([]);
+  });
+
   it("generates a param control from the params schema, range included", () => {
-    const [c] = commandControls(outletOff, types);
+    const [c] = commandControls(setOutlet, types);
     expect(c).toMatchObject({ field: "params.outlet", kind: "number", integer: true, min: 1, max: 4, required: true });
+  });
+
+  // An instance param is the target table's rows, not a free number (the
+  // architect's ruling of 2026-11-30 on #2910): its control offers the rows
+  // the table holds, live then missing (marked), labelled by the row noun,
+  // and sends the number the schema types it as.
+  it("offers an instance param as the rows its target's table holds", () => {
+    const outletParam: CommandTypeRow = { ...setOutlet, instance_param: "outlet" };
+    const rows = { noun: "outlet", rows: [{ instance: "1", presence: "live" }, { instance: "2", presence: "live" }, { instance: "3", presence: "missing" }] };
+    const [c] = commandControls(outletParam, types, rows);
+    expect(c).toMatchObject({ field: "params.outlet", kind: "select", options: ["1", "2", "3"], numeric: true, label: "Outlet", labels: { "3": "3 (missing)" } });
+    expect(readControl(c, "3")).toEqual({ value: 3 });
+    expect(readControl(c, "9").error).toBeTruthy();
+    // No rows known yet (no complete read of the table): the schema's number.
+    expect(commandControls(outletParam, types, { noun: "outlet", rows: [] })[0]).toMatchObject({ kind: "number" });
+    expect(commandControls(outletParam, types)[0]).toMatchObject({ kind: "number" });
   });
 
   it("falls back to free text only when the target type declares no values", () => {
@@ -74,7 +106,7 @@ describe("controlFromSchema", () => {
 describe("readControl", () => {
   const [power] = commandControls(setPower, types);
   const [volume] = commandControls(setVolume, types);
-  const [outlet] = commandControls(outletOff, types);
+  const [outlet] = commandControls(setOutlet, types);
   const [mute] = commandControls(setMute, types);
 
   it("refuses a select with nothing chosen and accepts a choice", () => {
@@ -111,11 +143,11 @@ describe("readControl", () => {
 
 describe("drafts", () => {
   it("starts a switch off and everything else empty, and reads a whole draft", () => {
-    const controls = [...commandControls(setMute, types), ...commandControls(outletOff, types)];
+    const controls = [...commandControls(setMute, types), ...commandControls(setOutlet, types)];
     const d = initialDraft(controls);
-    expect(d).toEqual({ value: "off", "params.outlet": "" });
+    expect(d).toEqual({ value: "off", "params.outlet": "", "params.state": "" });
     expect(readDraft(controls, d).error).toBeTruthy();
-    expect(readDraft(controls, { ...d, "params.outlet": "2" })).toMatchObject({ value: "false", params: { outlet: 2 } });
+    expect(readDraft(controls, { ...d, "params.outlet": "2", "params.state": "off" })).toMatchObject({ value: "false", params: { outlet: 2, state: "off" } });
   });
 });
 
@@ -142,5 +174,30 @@ describe("commandGap", () => {
   it("leaves another component's endpoints out", () => {
     const other = { component_id: "c-2", driver: "snmp-v2c" } as Endpoint;
     expect(commandGap("c-1", [other], drivers, undefined).attachedWithout).toEqual([]);
+  });
+});
+
+// The rows the form offers are the server's rows (the review of the ruling of
+// 2026-11-30 on #2910): a table's rows alone, never an instance a non-table
+// observer reports, and none at all before a complete read of the table, when
+// the server refuses nothing and the form is the schema's number.
+describe("tableRowsOf", () => {
+  const at = "2026-11-30T02:00:00Z";
+  const inst = (instance: string, presence: "live" | "missing", table: boolean) => ({
+    instance, value: "on", ts: at, source: "snmp", sources: ["snmp"], endpoint: false, presence,
+    ...(table ? { table_endpoint: "snmp", table_poll: "outlets", last_observed_at: at } : {}),
+  });
+  const key = {
+    key: "outlet-state", lane: "property" as const, data_type: "string", table: true, static: false,
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 604800, read_at: at }],
+    polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
+    instances: [inst("1", "live", true), inst("3", "missing", true), inst("7", "live", false)],
+  };
+  it("offers the table's rows, not a pushed instance", () => {
+    expect(tableRowsOf(key)).toEqual({ noun: "outlet", rows: [{ instance: "1", presence: "live" }, { instance: "3", presence: "missing" }] });
+  });
+  it("offers nothing before any complete read of the table", () => {
+    expect(tableRowsOf({ ...key, tables: [] })).toBeUndefined();
+    expect(tableRowsOf(undefined)).toBeUndefined();
   });
 });

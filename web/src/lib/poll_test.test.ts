@@ -74,6 +74,10 @@ describe("readSample", () => {
     expect(readSample({ name: "model-number", text: "PDU 4C", ts: "t" }, undefined).text).toBe("PDU 4C");
     expect(readSample({ name: "boot", text: "started", lane: "event", ts: "t" }, undefined).lane).toBe("event");
   });
+  it("a table row's sample names its instance beside its key, the way the emit is written (#2889)", () => {
+    expect(readSample({ name: "outlet-state", instance: "3", text: "on", ts: "t" }, undefined).name).toBe("outlet-state[3]");
+    expect(readSample({ name: "outlet-state", text: "on", ts: "t" }, undefined).name).toBe("outlet-state");
+  });
 });
 
 describe("testPollRefusal", () => {

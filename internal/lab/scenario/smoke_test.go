@@ -42,8 +42,9 @@ func missingProducts(m *scenario.Manifest, p *scenario.Plan) []string {
 // lab.SmokeSystems: the smallest round size past the last one that drops a
 // product, so the smoke run exercises every simulator profile the scale
 // levels do. At 16 and 17 the headquarters is too small to place a divisible
-// conference room, and its microphone, DSP and amplifier are never seeded;
-// from 18 on, through every rung of the ladder, every product is.
+// conference room, and the products only it carries are never seeded (the lab
+// guide renders which, from lab.SmokeGapFacts); from 18 on, through every rung
+// of the ladder, every product is.
 func TestCorporateSmokeSizeSeedsEveryProduct(t *testing.T) {
 	m, err := scenario.Shipped("corporate")
 	if err != nil {

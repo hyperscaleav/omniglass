@@ -409,28 +409,10 @@
    "description": "Whether a component is on, off, or in standby. A settable state: the set-power command tells the component which to enter, and its report settles it."
   },
   {
-   "name": "outlet-1-state",
+   "name": "outlet-state",
    "data_type": "string",
-   "label": "Outlet 1 State",
-   "description": "Whether the first outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-2-state",
-   "data_type": "string",
-   "label": "Outlet 2 State",
-   "description": "Whether the second outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-3-state",
-   "data_type": "string",
-   "label": "Outlet 3 State",
-   "description": "Whether the third outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-4-state",
-   "data_type": "string",
-   "label": "Outlet 4 State",
-   "description": "Whether the fourth outlet of a power conditioner is switched on or off, as the component reports it."
+   "label": "Outlet State",
+   "description": "Whether one outlet of a power conditioner is switched on or off, as the component reports it. One instance per outlet, named by its number as the component numbers it (outlet 3 is instance 3)."
   },
   {
    "name": "mute",
@@ -484,7 +466,7 @@
    "name": "link-state",
    "data_type": "string",
    "label": "Link State",
-   "description": "Whether the link between a signal device and its far end (an extender's cable run to its transmitter) is up or down, as the device reports it."
+   "description": "Whether a link is up or down, as the component at its end reports it: a signal device's link to its far end (an extender's cable run to its transmitter), or a network switch's port, one instance per port named by its ifName."
   },
   {
    "name": "playback-state",
@@ -1376,6 +1358,43 @@
    "description": "The total current a component reports drawing, in amperes."
   },
   {
+   "name": "link-speed",
+   "data_type": "int",
+   "unit": "Mbps",
+   "label": "Link Speed",
+   "description": "The rate a link reports it negotiated, in megabits per second (a switch port's, one instance per port); 0 when the link is down."
+  },
+  {
+   "name": "port-poe-power",
+   "data_type": "float",
+   "unit": "W",
+   "precision": 1,
+   "label": "Port PoE Power",
+   "description": "The power a network switch reports delivering to the component on one of its ports, in watts, one instance per port; 0 when nothing is powered."
+  },
+  {
+   "name": "port-error-count",
+   "data_type": "int",
+   "label": "Port Errors",
+   "description": "The frames one port of a network switch reports received in error and sent in error since it started, one instance per port, a counter that only rises until the switch restarts."
+  },
+  {
+   "name": "poe-power",
+   "data_type": "float",
+   "unit": "W",
+   "precision": 1,
+   "label": "PoE Power",
+   "description": "The total power a network switch reports delivering to its ports, in watts."
+  },
+  {
+   "name": "poe-power-budget-ratio",
+   "data_type": "float",
+   "unit": "ratio",
+   "precision": 3,
+   "label": "PoE Budget Used",
+   "description": "The share of its power budget a network switch reports delivering to its ports, as a fraction (0 to 1); above 1 is over budget."
+  },
+  {
    "name": "pan-angle",
    "data_type": "float",
    "unit": "deg",
@@ -1635,14 +1654,9 @@
    "description": "Tell a component to restart. A fire-and-forget command: it opens no intended value, so its outpost's execution report settles or fails it, and it times out when no report arrives within its delivery window. A disruptive one: its delivery closes the gates of its hold set on that outpost (the component's in-band endpoints and those of what it hosts), the outpost runs nothing against them for the quiet period, then each reopens on its own first up reading, with the hold as the backstop for one that never reads up."
   },
   {
-   "name": "outlet-off",
-   "label": "Outlet Off",
-   "description": "Switch one outlet of a PDU off. A fire-and-forget command and a power command: its delivery closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, so the outpost sends nothing to a component while its power is cut. Each reopens on its own first up reading after the quiet period, with the hold as the backstop for one that stays dark."
-  },
-  {
-   "name": "outlet-on",
-   "label": "Outlet On",
-   "description": "Switch one outlet of a PDU on. A fire-and-forget command that disrupts nothing: restoring power holds no gate, and what the outlet feeds reads up again on its own probes as it boots."
+   "name": "set-outlet",
+   "label": "Set Outlet",
+   "description": "Switch one outlet of a PDU on or off, or reboot it (off, then on again after the PDU's reboot delay). A settleable command: it intends the state at the outlet's instance of outlet-state (on, for a reboot) and settles when the PDU reports that outlet in that state within the settle window; a reboot settles only once the outlet was seen off and then confirmed on after its delay. A power command when it cuts the outlet: state off or reboot closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, each reopening on its own first up reading after the quiet period with the hold as the backstop; state on holds nothing."
   },
   {
    "name": "set-volume",
@@ -2780,7 +2794,7 @@
    "kind": "standard_template",
    "name": "divisible-conference",
    "label": "Divisible Conference",
-   "description": "One side of a combinable space: two displays, two room microphones and a wireless microphone each, with one DSP, amplifier and power conditioner rack shared by both sides, the shared-component quorum case.",
+   "description": "One side of a combinable space: two displays, two room microphones and a wireless microphone each, with one DSP, amplifier, power conditioner and PoE switch rack shared by both sides, the shared-component quorum case.",
    "standard": {
     "slots": [
      {
@@ -2867,6 +2881,13 @@
       "label": "Power Conditioner",
       "accepted_types": [
        "power-device"
+      ]
+     },
+     {
+      "name": "network-switch",
+      "label": "Network Switch",
+      "accepted_types": [
+       "network-device"
       ]
      },
      {
@@ -3828,6 +3849,12 @@
    "website": "https://ferrite.example"
   },
   {
+   "id": "gantry",
+   "label": "Gantry",
+   "kind": "manufacturer",
+   "website": "https://gantry.example"
+  },
+  {
    "id": "kestrel",
    "label": "Kestrel",
    "kind": "manufacturer",
@@ -3945,7 +3972,14 @@
    "label": "Ferrite PDU SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 3
+  },
+  {
+   "id": "gantry-poe-snmp",
+   "label": "Gantry PoE SNMP",
+   "version": "1.0.0",
+   "transport": "snmp",
+   "polls": 3
   },
   {
    "id": "ferrite-pdu-api",
@@ -3953,7 +3987,7 @@
    "version": "1.0.0",
    "transport": "http",
    "polls": 1,
-   "commands": 2
+   "commands": 1
   },
   {
    "id": "kestrel-api",
@@ -4338,6 +4372,30 @@
    "vendor_id": "ferrite",
    "driver_id": "ferrite-pdu-snmp",
    "component_type": "power-device",
+   "kind": "device"
+  },
+  {
+   "id": "gantry-poe-8",
+   "label": "Gantry PoE 8",
+   "vendor_id": "gantry",
+   "driver_id": "gantry-poe-snmp",
+   "component_type": "network-device",
+   "kind": "device"
+  },
+  {
+   "id": "gantry-poe-24",
+   "label": "Gantry PoE 24",
+   "vendor_id": "gantry",
+   "driver_id": "gantry-poe-snmp",
+   "component_type": "network-device",
+   "kind": "device"
+  },
+  {
+   "id": "gantry-poe-48",
+   "label": "Gantry PoE 48",
+   "vendor_id": "gantry",
+   "driver_id": "gantry-poe-snmp",
+   "component_type": "network-device",
    "kind": "device"
   },
   {

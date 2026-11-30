@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 )
 
 // TestLabFactsMatchCommitted is the drift gate for the lab guide's generated
@@ -144,5 +147,47 @@ steps:
 	}
 	if len(f.Walkthroughs) != 1 || len(f.Walkthroughs[0].Setup) != 1 || !strings.Contains(f.Walkthroughs[0].Setup[0], "component create") {
 		t.Fatalf("setup facts = %+v, want the one create", f.Walkthroughs)
+	}
+}
+
+// The smoke size's reason is generated (#2892): the sizes just under it that
+// drop products, and which, read from the shipped manifest. The lab guide's
+// sentence once said three products while the room carried many more.
+func TestSmokeGapNamesWhatTheSizesBelowDrop(t *testing.T) {
+	g, err := SmokeGapFacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Smoke != SmokeSystems {
+		t.Errorf("smoke = %d, want %d", g.Smoke, SmokeSystems)
+	}
+	if !reflect.DeepEqual(g.Drops, []int{16, 17}) || g.SeedsFrom != 18 {
+		t.Errorf("drops %v, seeds every product from %d; want [16 17] and 18", g.Drops, g.SeedsFrom)
+	}
+	// What the sizes below drop is every product the divisible conference
+	// room alone carries, read from the shipped manifest, never pinned here.
+	m, err := scenario.Shipped(MeasureScenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := map[string]bool{}
+	var only []string
+	for _, st := range m.Standards {
+		for _, ref := range st.Products {
+			if st.Name.Name != "divisible-conference" {
+				elsewhere[ref.Name] = true
+			}
+		}
+	}
+	for _, st := range m.Standards {
+		for _, ref := range st.Products {
+			if st.Name.Name == "divisible-conference" && !elsewhere[ref.Name] && !slices.Contains(only, ref.Name) {
+				only = append(only, ref.Name)
+			}
+		}
+	}
+	slices.Sort(only)
+	if len(only) == 0 || !reflect.DeepEqual(g.Products, only) {
+		t.Errorf("products %v, want the divisible conference room's own %v", g.Products, only)
 	}
 }

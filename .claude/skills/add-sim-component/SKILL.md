@@ -44,10 +44,13 @@ Under `internal/seed/`:
    **and** one in `AttachSecret` (the platform secret it references, keyed by driver; an SNMP driver takes
    `CommunitySecret`). A product whose second face is another driver goes in `Control` beside it. Without
    the entries the contract test fails ("the simulated fleet has no attach for it").
-7. **A driver cannot read a table yet (#2877).** A product with a table of like things (ports,
-   outlets, channels) cannot collect per-row signals until epic #2877 lands its table reads, every row an
-   instance of one type (ADR-2877). Until then collect the chassis-level signals only and serve the table.
-   One metric or property type per row (`port-3-poe-power`) is not the answer: it bloats the catalog.
+7. **A table is read as instances (ADR-2877).** A product with a table of like things (ports,
+   outlets, channels) collects each row as an instance of one generic type: an snmp poll declares
+   `walk: { columns: [...] }` and, where a column names the row, `instance: { oid: <column> }`
+   (`gantry-poe-snmp` walks its ports named by ifName, `ferrite-pdu-snmp` its outlets by index); a
+   JSON poll declares `instance: { jsonpath: ... }`. One metric or property type per row
+   (`port-3-poe-power`) is not the answer: it bloats the catalog. Sizes of one product line differ by
+   the rows they serve, not by driver or per-model code.
 8. Run `make gen` now, before the seed test: `TestSeedFactsMatchesCommitted` fails until `seed.json` is
    regenerated. The alignment test stays red until the family exists (or an `Unsimulated` entry is added).
 
@@ -162,8 +165,10 @@ Write each test before the code it needs; watch it fail for the right reason.
 
 - A room peer is named by **product**, not family: `{room-component:newtron-panel-7}` (`sim/engine.go`
   `roomPeers` keys both). It expands to the peer's **hostname**. `roomPeers`' map is the extension point
-  for other peer facts: add a prefixed key per fact (e.g. `mac:<product>` for the peer's address, read
-  as `{room-component:mac:<product>}`); this is the pattern, not something that exists yet.
+  for other peer facts: a prefixed key per fact, as `mac:<product>` is the peer's id-derived MAC, read
+  as `{room-component:mac:<product>}` (the PoE switch's LLDP and forwarding rows use it). Room peers
+  resolve only where the lab places components in rooms: the dev lab has no world, so its peers are
+  fleet-wide.
 - A **family of one is named for its product**, or the lab's manifests and pushers cannot resolve it.
 - A **binary frame** is listed as a hex command on its own band (`Commands: []wire.Command{{Match: "hex
   AA 01"...}}`), not under the text band; `conformListed` fails an unlisted typed line.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -41,6 +42,10 @@ const (
 type TableInstanceEnds struct {
 	Expired   int64
 	TableGone int64
+	// Released counts the rule series on an ended instance the sweep let
+	// go of (#2888): each firing ended and its alarm cleared with the end's
+	// reason.
+	Released int64
 }
 
 // readsTableSQL is whether the driver row d (an alias) still reads the
@@ -112,6 +117,14 @@ func (p *PG) EndTableInstances(ctx context.Context, now time.Time) (TableInstanc
 		}
 		out.Expired += tag.RowsAffected()
 	}
+	// What the rules hold on an instance now ended lets go, its alarm
+	// clearing with the end's reason (#2888): this pass's ends, and any an
+	// earlier pass or an operator's end left unreleased.
+	released, err := p.releaseEndedInstances(ctx, "", "", "")
+	if err != nil {
+		return out, err
+	}
+	out.Released = released
 	return out, nil
 }
 
@@ -128,6 +141,17 @@ const (
 // ErrTableInstanceNotFound is an instance no table of the component's
 // endpoints has a row for.
 var ErrTableInstanceNotFound = errors.New("storage: no table row of the component has that instance")
+
+// ErrTableReadNotFound is a table read (an endpoint and its poll) the
+// component's endpoints do not read.
+var ErrTableReadNotFound = errors.New("storage: the component has no table read by that endpoint and poll")
+
+// InstanceTableRef names one table read of a component: the endpoint and
+// the poll that reads the table.
+type InstanceTableRef struct {
+	Endpoint string
+	Poll     string
+}
 
 // EndedInstance is an instance an operator ended (EndInstance): the time and
 // reason of its end, and when it was last observed (the latest of its rows,
@@ -157,8 +181,11 @@ func presenceSQL(ti, tr string) string {
 // non-disclosing not-found and one outside action its forbidden. An
 // instance no table of the component has is ErrTableInstanceNotFound; one
 // already ended is returned as it is, with no second audit row. A later
-// complete read that sees the row makes it live again.
-func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance string, read, action scope.Set) (*EndedInstance, error) {
+// complete read that sees the row makes it live again. With table, only that
+// table read's row ends (the architect's ruling of 2026-11-30 on #2910), and
+// only the alarms held on the keys its poll emits release; a table read the
+// component does not have is ErrTableReadNotFound.
+func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance string, table *InstanceTableRef, read, action scope.Set) (*EndedInstance, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin end instance: %w", err)
@@ -168,14 +195,27 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 	if err != nil {
 		return nil, err
 	}
+	var tEndpoint, tPoll *string
+	if table != nil {
+		var ok bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from table_read tr join endpoint e on e.id = tr.endpoint_id
+			where e.component = $1::uuid and e.name = $2 and tr.function_name = $3)`, compID, table.Endpoint, table.Poll).Scan(&ok); err != nil {
+			return nil, fmt.Errorf("storage: end instance %s: %w", instance, err)
+		}
+		if !ok {
+			return nil, ErrTableReadNotFound
+		}
+		tEndpoint, tPoll = &table.Endpoint, &table.Poll
+	}
 	// The instance's rows, locked, with each one's presence: its before-image.
 	rows, err := tx.Query(ctx, `select `+presenceSQL("ti", "tr")+`, ti.last_observed_at, ti.missing_since, ti.ended_at, ti.end_reason
 		from table_instance ti
 		join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
 		join endpoint e on e.id = ti.endpoint_id
 		where e.component = $1::uuid and ti.instance = $2
+		  and ($3::text is null or (e.name = $3 and ti.function_name = $4))
 		order by ti.last_observed_at desc
-		for update of ti`, compID, instance)
+		for update of ti`, compID, instance, tEndpoint, tPoll)
 	if err != nil {
 		return nil, fmt.Errorf("storage: end instance %s: %w", instance, err)
 	}
@@ -228,12 +268,17 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 	if err := tx.QueryRow(ctx, `with ended as (
 			update table_instance ti set ended_at = now(), end_reason = '`+EndReasonOperator+`'
 			from endpoint e where e.id = ti.endpoint_id and e.component = $1::uuid and ti.instance = $2 and ti.ended_at is null
+			  and ($3::text is null or (e.name = $3 and ti.function_name = $4))
 			returning ti.ended_at)
-		select coalesce(max(ended_at), now()) from ended`, compID, instance).Scan(&now); err != nil {
+		select coalesce(max(ended_at), now()) from ended`, compID, instance, tEndpoint, tPoll).Scan(&now); err != nil {
 		return nil, fmt.Errorf("storage: end instance %s: %w", instance, err)
 	}
 	image := func(presence string) map[string]any {
-		return map[string]any{"instance": instance, "presence": presence, "last_observed_at": lastObserved, "missing_since": missingSince}
+		m := map[string]any{"instance": instance, "presence": presence, "last_observed_at": lastObserved, "missing_since": missingSince}
+		if table != nil {
+			m["endpoint"], m["poll"] = table.Endpoint, table.Poll
+		}
+		return m
 	}
 	after := image(PresenceEnded)
 	after["ended_at"], after["end_reason"] = now, EndReasonOperator
@@ -242,6 +287,16 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit end instance: %w", err)
+	}
+	// The rules held on the instance let go, its alarms clearing with the
+	// operator's end, audited as the operator (#2888). After the end's
+	// commit, in transactions of their own, under the rule paths' lock order
+	// (the end holds the instance's rows, which an ingest judging the
+	// instance takes after its series lock); a release that fails is the
+	// expiry sweep's to retry, the end standing.
+	if _, err := p.releaseEndedInstances(ctx, actorID, compID, instance); err != nil {
+		slog.Warn("an ended instance's rules could not be released; the expiry sweep retries them",
+			"facility", "rules", "component", compID, "instance", instance, "error", err.Error())
 	}
 	return &EndedInstance{Instance: instance, EndedAt: now, EndReason: EndReasonOperator, LastObservedAt: lastObserved}, nil
 }

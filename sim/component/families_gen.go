@@ -10,6 +10,7 @@ import (
 	fam_borealcast "github.com/hyperscaleav/omniglass/sim/component/borealcast"
 	fam_borealedge "github.com/hyperscaleav/omniglass/sim/component/borealedge"
 	fam_ferritepdu "github.com/hyperscaleav/omniglass/sim/component/ferritepdu"
+	fam_gantrypoe "github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
 	fam_genericcomponent "github.com/hyperscaleav/omniglass/sim/component/genericcomponent"
 	fam_kestrelgaze "github.com/hyperscaleav/omniglass/sim/component/kestrelgaze"
 	fam_kestrelrelay "github.com/hyperscaleav/omniglass/sim/component/kestrelrelay"
@@ -37,6 +38,7 @@ func families() []spec.Spec {
 		fam_borealcast.Spec(),
 		fam_borealedge.Spec(),
 		fam_ferritepdu.Spec(),
+		fam_gantrypoe.Spec(),
 		fam_genericcomponent.Spec(),
 		fam_kestrelgaze.Spec(),
 		fam_kestrelrelay.Spec(),
@@ -66,6 +68,7 @@ func familyDirs() []string {
 		"borealcast",
 		"borealedge",
 		"ferritepdu",
+		"gantrypoe",
 		"genericcomponent",
 		"kestrelgaze",
 		"kestrelrelay",

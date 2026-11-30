@@ -219,6 +219,13 @@ func (p *PG) UpdatePropertyType(ctx context.Context, actorID, name string, patch
 		}
 		return nil, fmt.Errorf("storage: reload property %q: %w", name, err)
 	}
+	// A command type's value source is held to its target's schema (#2891),
+	// so a validation patch that leaves one behind is refused.
+	if w.Has(PropertyTypeFieldValidation) {
+		if err := recheckCommandTypesTargeting(ctx, tx, prop.ID); err != nil {
+			return nil, err
+		}
+	}
 	after, err := catalogAuditImage(ctx, tx, "property_type", name)
 	if err != nil {
 		return nil, fmt.Errorf("storage: audit image property_type %q: %w", name, err)

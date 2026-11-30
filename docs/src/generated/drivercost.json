@@ -175,6 +175,7 @@
         "boreal-beam-snmp",
         "boreal-edge-snmp",
         "ferrite-pdu-snmp",
+        "gantry-poe-snmp",
         "lyra-arc-snmp",
         "lyra-hx-snmp",
         "meridian-mx-snmp",
@@ -185,7 +186,6 @@
       "drivers": [
         "boreal-beam-snmp",
         "boreal-edge-snmp",
-        "ferrite-pdu-snmp",
         "lyra-arc-snmp",
         "lyra-hx-snmp",
         "meridian-mx-snmp",
@@ -195,28 +195,28 @@
         "snmp-generic"
       ],
       "memory_per_task_kib": {
-        "median": 5.805937500000001,
+        "median": 5.850625,
         "min": 4.865,
         "max": 10.2925,
-        "n": 8
+        "n": 7
       },
       "memory_per_endpoint_kib": {
-        "median": 11.52,
+        "median": 11.5225,
         "min": 9.73,
         "max": 13.1725,
-        "n": 8
+        "n": 7
       },
       "cpu_per_run_ms": {
-        "median": 2.677907902870901,
+        "median": 2.6210581682526137,
         "min": 1.5444207381351678,
         "max": 3.9860106665348987,
-        "n": 10
+        "n": 9
       },
       "millicores_per_task": {
-        "median": 0.08926359676236337,
+        "median": 0.08736860560842045,
         "min": 0.05148069127117226,
         "max": 0.13286702221782995,
-        "n": 10
+        "n": 9
       }
     },
     {
@@ -228,7 +228,6 @@
       "drivers": [
         "boreal-beam-snmp",
         "boreal-edge-snmp",
-        "ferrite-pdu-snmp",
         "lyra-arc-snmp",
         "lyra-hx-snmp",
         "meridian-mx-snmp",
@@ -238,28 +237,28 @@
         "snmp-generic"
       ],
       "memory_per_task_kib": {
-        "median": 5.805937500000001,
+        "median": 5.850625,
         "min": 4.865,
         "max": 10.2925,
-        "n": 8
+        "n": 7
       },
       "memory_per_endpoint_kib": {
-        "median": 11.52,
+        "median": 11.5225,
         "min": 9.73,
         "max": 13.1725,
-        "n": 8
+        "n": 7
       },
       "cpu_per_run_ms": {
-        "median": 2.677907902870901,
+        "median": 2.6210581682526137,
         "min": 1.5444207381351678,
         "max": 3.9860106665348987,
-        "n": 10
+        "n": 9
       },
       "millicores_per_task": {
-        "median": 0.044631798381181684,
+        "median": 0.04368430280421023,
         "min": 0.02574034563558613,
         "max": 0.06643351110891497,
-        "n": 10
+        "n": 9
       }
     },
     {
@@ -269,6 +268,7 @@
         "boreal-beam-snmp",
         "boreal-edge-snmp",
         "ferrite-pdu-snmp",
+        "gantry-poe-snmp",
         "lyra-arc-snmp",
         "lyra-hx-snmp",
         "meridian-mx-snmp",
@@ -279,7 +279,6 @@
       "drivers": [
         "boreal-beam-snmp",
         "boreal-edge-snmp",
-        "ferrite-pdu-snmp",
         "lyra-arc-snmp",
         "lyra-hx-snmp",
         "meridian-mx-snmp",
@@ -289,28 +288,28 @@
         "snmp-generic"
       ],
       "memory_per_task_kib": {
-        "median": 5.805937500000001,
+        "median": 5.850625,
         "min": 4.865,
         "max": 10.2925,
-        "n": 8
+        "n": 7
       },
       "memory_per_endpoint_kib": {
-        "median": 11.52,
+        "median": 11.5225,
         "min": 9.73,
         "max": 13.1725,
-        "n": 8
+        "n": 7
       },
       "cpu_per_run_ms": {
-        "median": 2.677907902870901,
+        "median": 2.6210581682526137,
         "min": 1.5444207381351678,
         "max": 3.9860106665348987,
-        "n": 10
+        "n": 9
       },
       "millicores_per_task": {
-        "median": 0.008926359676236336,
+        "median": 0.008736860560842045,
         "min": 0.0051480691271172255,
         "max": 0.013286702221782996,
-        "n": 10
+        "n": 9
       }
     },
     {
@@ -443,17 +442,23 @@
       "product": "ferrite-pdu-4c",
       "polls": [
         "5m0s",
+        "30s",
         "30s"
       ],
-      "measured": true,
-      "step_tasks": 1600,
-      "memory_per_task_kib": 4.95375,
-      "memory_per_endpoint_kib": 9.9075,
-      "memory_warm_mib": 9.528645833333336,
-      "millicores_per_task": 0.05163674341233344,
-      "cpu_per_run_ms": 2.816549640672733,
-      "thread_cpu_per_run_ms": 0.45310638649305457,
-      "thread_share": 0.16087285661502848
+      "measured": false,
+      "reason": "its polls changed since the sweep; not yet measured at its polls"
+    },
+    {
+      "driver": "gantry-poe-snmp",
+      "kind": "snmp",
+      "product": "gantry-poe-8",
+      "polls": [
+        "5m0s",
+        "30s",
+        "30s"
+      ],
+      "measured": false,
+      "reason": "not yet measured"
     },
     {
       "driver": "kestrel-api",

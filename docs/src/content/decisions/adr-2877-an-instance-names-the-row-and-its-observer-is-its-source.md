@@ -15,7 +15,11 @@ refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
   and so are point 2 with its backfill (#2885), point 4's static instance (#1252), point 3's
 JSON table read with the live state of its rows and point 11's refusal (#2886), and point 3's SNMP
 walk with point 7's per-read row cap (#2853), and point 4's lifecycle with point 7's per-owner cap
-and retention (#2887).
+and retention (#2887), and point 5's held alarm and its clear on the instance's end (#2888), and
+point 9's declared instance param with its settlement on the named instance from any endpoint
+(#2890), with a command on a missing instance settling on live readings alone (decided
+2026-11-29 under #2890), and point 10's backfill and retirement of the outlet types (#2891), and
+the Consequences' instance read and console instance table (#2889).
   1. **An instance names the row; its observer is its `source`** (ruled). `instance` says which value
      of one key on one owner a row is: a port, an outlet, a channel, a static suffix
      (`fan-speed[intake]`, #1252), or empty for the owner's own value. The observer of an observed
@@ -90,6 +94,10 @@ and retention (#2887).
      exist. A `get` beside the `walk` is a second read in the same task, each landing or faulting on its
      own, and one endpoint's walks run one at a time. The walk counts as a table in liveness beside a
      records poll with no identity.
+     **Amended (#2892, as built):** the first shipped IF-MIB driver, the PoE switch's, declares
+     `ifName` as its name column, walked beside columns of ifTable and the vendor's arc joined by the
+     port's index, so a port's instance is `ge3`; the driver contract names each served row by the
+     same column, read from the agent apart from the collector.
   4. **Lifecycle** (ruled). A table instance is **live** while complete reads of its table see it. One
      complete read without it makes it **missing since T**, T that read's time; its last observed time
      is the read before. A failed, faulted or capped read changes no instance: it marks the table
@@ -130,6 +138,21 @@ and retention (#2887).
      and annotated ("instance missing since 14:02"), never resolved by the absence, since an outlet
      that vanished while off is often the fault. When the instance ends, its firings end and the
      alarm clears with a reason: expired, ended by an operator, or its endpoint or table gone.
+     **Amended (#2888, as built):** the hold is derived, not stored: an open rule alarm on a named
+     instance is held while a row of it on the component's endpoints is missing and none is live, the
+     alarm read carrying `instance_missing_since` (the earliest missing time), so it lifts the moment
+     the row returns. The timeline's annotation is a `hold` audit row on the alarm from the platform,
+     written by the complete read that made it missing, and a `resume` when the row returns; the alarm
+     row is not written, so the hold takes no lock a raise or clear contends on. An instance ends
+     when every row of it on the component has ended; the expiry sweep then releases each rule held
+     there (its firing, its streak, its alarm cleared), the clear's audit row carrying the end's reason
+     (`expired`, `operator`, `table_gone`) and the timeline's sentence, and it also catches up a
+     release a crash cut off. An operator's `:end` releases its instance after its commit, audited as
+     the operator. Deleting an endpoint releases, in its transaction, the series it alone observed
+     (a live sample of its, a probe key's instance naming it, or a row of its tables), with the reason
+     `endpoint_gone`, its rules taken FOR UPDATE as a rule write takes them; a series another observer
+     still speaks for is re-judged by that observer, and a series whose instance is missing elsewhere
+     is never released, by this or by the boot heal of a retired series.
   6. **Reads count live instances** (ruled, ADR-0456 point 3 carried forward). An owner-level read,
      reconciliation's `is` and settlement reduce over live instances only; a missing or ended
      instance's series stays readable on its own. Liveness no longer infers the observer from the
@@ -166,8 +189,72 @@ and retention (#2887).
      declares which parameter carries the instance (the PDU's `outlet`), so `outlet-off` for outlet 3
      opens an intended `outlet-state` at instance `3` and settles against the observed `outlet-state`
      at `3` from whichever endpoint reads it: the PDU is read over snmp and switched over http.
+     **Amended (#2890, as built):** the declaration is `command_type.instance_param`, a param the
+     type's `params_schema` declares and requires, typed a string or an integer (an instance is one
+     name); the create, the merged-row patch and the seed refuse any other. An issue of such a type
+     takes its instance from that param alone, an integer as its digits, and refuses an `instance`
+     sent beside it, so the command, its caused event and its intended value sit at that instance and
+     settlement reads that instance's observed series from any source (the existing named-instance
+     path). The seeded `outlet-off` and `outlet-on` declare `outlet`; they stay fire-and-forget until
+     #2891 gives them `outlet-state` to settle on. **A command on a missing instance** (the
+     architect's ruling of 2026-11-29 under #2890, of the three offered: refuse it, hold it, or issue
+     it and judge it on live evidence alone): it is issued and delivered, never refused or held, and
+     a named instance counts toward settlement only while it is live (point 6), its newest live
+     reading from any observer read through the liveness test the owner-level reads apply, so a
+     missing or ended row's last reading settles nothing. Past its window, and at once for a zero
+     window, it times out, its reason naming the instance and since when it is missing (the alarm
+     hold's spelling, "instance 3 missing since 2026-11-29 14:02 UTC"), or when it ended. Refusing
+     would block the switch that may be the remedy (point 5's outlet that vanished while off), and a
+     held command could wait on a row that returns only once it runs.
   10. **The PDU's outlets** (ruled). The four `outlet-N-state` types are backfilled to `outlet-state`
-      instances and retired.
+      instances and retired. **Amended (#2891, as built):** the PDU driver walks its outlet table's
+      state column with no declared name column, so an outlet is named by its OID index, its
+      number. #2885 had already moved the outlet series to the empty instance, so the migration
+      (`20261129154749`) moves every row of a shipped `outlet-N-state`, of any provenance, to
+      `outlet-state` at `N`, its source kept (a row still at an endpoint-named instance #2885 did not
+      move takes that endpoint as its source), writing `outlet-state` itself where the old types
+      exist (the boot seed runs after the migrations). A rule reading an old type no operator type
+      of that name shadows, in any of the three catalogs, reads `outlet-state` with its criteria wrapped as
+      `instance == "N" && (...)`, a short form lowered first and one that does not lower left for
+      the judge to hold; its open alarms close with point 2's reason, its firings and streaks go.
+      Each old type is then deleted where nothing references it, else kept; a calc rule reading one
+      keeps it but is not carried over, its input having no instance to hold. **Amended (the
+      architect's rulings of 2026-11-29 under #2891, as built):** a command type says where its
+      intended value comes from: `value_param`, the param that carries it, or `intended_value`, one
+      value every issue opens (a fixed command), exclusive, each needing a target and held to the
+      target's schema on every write (a patch on its merged row), and a body value beside either is a
+      422. A disruptive type's `disruptive_when` (`{param, in}`) makes it hold only for issues whose
+      param is one of the values. `outlet-off` and `outlet-on` are dropped outright for one
+      `set-outlet` (`outlet` its instance param, `state` its value param, target `outlet-state`, a
+      90 s window, holding on `off` and never on `on`), by a one-time migration (`20261129164424`)
+      rewriting every issued command of either to it with the state it switched to, audited, then
+      deleting the two types, except where an operator's own driver still binds one, which keeps it
+      and its commands; no reconcile-and-delete carve-out. A settle delay
+      (`settle_after_seconds`) counts an observation only once a complete table read confirms the
+      instance at or after issue plus it (`table_instance.last_observed_at`, stamped on arrival),
+      option A of the ruling, since a property is stored only when it changes; it is refused on a
+      target no driver reads as a table, where settlement is unchanged. A `value_map` maps a value
+      param's value to the value it intends, one it must be seen passing through since issue, and
+      its own delay: `set-outlet`'s `reboot` intends `on` through `off` after 10 s (the simulated
+      PDU's cycle is 5 s) and holds like `off`. A command with a through value never settles on an
+      old matching reading; past its window it times out naming what was missing. The delay and the
+      through value an issue takes are stamped on its command. A delay needs an `instance_param`,
+      only a read of a table emitting the target confirms it, a through row counts when written
+      after the command's intended row (the database's order, not the outpost's clock) or when it is the
+      value the instance held at issue (a reboot of an outlet already off, which writes no new off), a driver
+      edit or delete that would leave a custom type's delayed target unread as a table is refused,
+      and an outlet type kept for an operator's driver becomes theirs (local, not official). **A
+      settle watch** (the architect's ruling of 2026-11-29 under #2891): a delivered command with a
+      target and a window carries each task that emits its target on the component's endpoints on
+      the delivering outpost, which the outpost reads every second (never below the poll's
+      `min_interval`, a new optional poll field no slower than its schedule) until issue plus the
+      window, beside its own cadence, one watch per task shared by the commands that ask (the later
+      end, the faster interval), one due per task so a watch read never doubles a scheduled one; a
+      slot that comes while a watch read runs is read as it ends, never skipped, and a held or
+      refused poll waits for its gate. The watches of a pull are read in one statement.
+      The reads land through the normal batch as complete reads, so confirmation and the through
+      check are unchanged and the shipped 30 s walk sees the 5 s reboot's off. The outpost learns
+      nothing of settlement, so a watch reads to its end.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`
       fans out as ADR-1282 has it; one with an `instance` and no identity is a table on its own
       component. A poll carrying both is refused in this epic.
@@ -233,4 +320,42 @@ and retention (#2887).
   - **The console** shows a key with more than one instance as an instance table (instance, value,
     presence, last observed, a sparkline), missing rows dimmed at the bottom with the sentence the
     inboxes use ("Missing since 14:02. Ends 7 days after last observed unless it returns."), ended
-    rows behind a filter.
+    rows behind a filter. **Amended (#2889, as built):** the per-instance read is its own route,
+    `GET /components/{name}/instances` (`?key=` for one key), gated by `component:read` and scoped as
+    the property reads, on both lanes, rather than entries on the property read; it lists each key
+    read from a table or declared with static instances (`static`, an emit named `key[instance]`),
+    every live and missing instance with its value,
+    its observers, `last_observed_at`, `missing_since`, its table's expiry and `ends_at`, and each
+    table's `stale_since`. **Ended instances are left out** of the read and the table, not put behind
+    a filter (the slice's scope, #2889): an ended row is gone from the component and its history stays
+    on the samples reads. The table sits on the component's Overview with a sparkline per row, the
+    key leaving the identity and vitals cards and the Metrics charts, and an operator with `component:update` ends a missing
+    row from it through a confirm. An alarm rule's editor names one instance of the key on a watched
+    component, its criteria stored `instance == "N" && (...)`, point 10's spelling. **Which keys are
+    tables** (the architect's ruling of 2026-11-29 under #2889, narrowing "a key with more than one
+    instance"): only a key read as a table (a records or walk poll) or declared with static instances
+    is drawn as an instance table; a probe key's per-endpoint instances and the self-monitoring
+    components' per-route metrics stay in Vitals, spread by endpoint as #1020 built it. **Amended (#2889,
+    the architect's rulings of 2026-11-29 on #2910):** the console draws **one table per table read**,
+    not one per key: the keys one poll emits (a static key: the poll declaring it) are one table, a row
+    per instance and a column per key, each row of a several-column table opening in place to its
+    keys' sparklines. A poll may declare `row`, the noun one row is (a lowercase word of at most 20
+    letters, on a poll that names rows), exposed on the instance read as each key's `polls[].row`; the
+    console names the first column, the counts, the confirm and the rule editor's field by it, and says
+    "Instance" when none is declared. The operator action reads **Remove** ("its history stays, and it
+    returns if the device reports it again"), and the route is a soft delete, `DELETE
+    /components/{name}/instances/{instance}`, following the alarm clear (`DELETE
+    /components/{name}/alarms/{id}`, which keeps its row) for consistency with the API's AIP standard
+    methods; it replaces `POST .../{instance}:end`, which shipped in no release and goes with no alias.
+    The lifecycle keeps its words: the row's presence becomes `ended`, its reason `operator`, audited as
+    `end_instance`. **Amended (#2889, the architect's rulings of 2026-11-30 on #2910):**
+    operator removal is **per table read**: the delete takes `endpoint` and `poll` (both or neither) and
+    with them ends only that table read's row, releasing only the alarms held on the keys that table
+    emits; without them it ends the row in every table of the component, as point 4 built it, for the
+    API and CLI. The console always sends its table's reads. An alarm's hold and release read only the
+    rows of the tables whose polls emit its rule's key, so a row of another table that shares the
+    instance's name neither holds nor releases it. A missing row's sentence is "Missing since 14:02.
+    Leaves the list <when> unless it returns.", the expiry said once, in the table's footer. A command's instance
+    param is checked at issue against the rows its target's table read holds, live or missing (an
+    unknown or ended row is a 422 naming the rows; before the first complete read nothing is
+    refused), so no params schema bounds an instance by a fixed range: `set-outlet`'s 1 to 4 is gone.

@@ -491,5 +491,28 @@
       "closed_loop_bracket": "1m",
       "for": "the product's own defaults: what a deployment's outpost runs at"
     }
-  ]
+  ],
+  "smoke_gap": {
+    "smoke": 20,
+    "drops": [
+      16,
+      17
+    ],
+    "seeds_from": 18,
+    "products": [
+      "boreal-beam-340",
+      "ferrite-pdu-4c",
+      "gantry-poe-8",
+      "kestrel-gaze-p2",
+      "kestrel-relay-c1",
+      "lyra-arc-a2",
+      "lyra-hx-1",
+      "meridian-mx-84",
+      "meridian-xl-1",
+      "newtron-core-3",
+      "polaris-amp-4100",
+      "polaris-dsp-16",
+      "tessellate-census-c1"
+    ]
+  }
 }

@@ -94,7 +94,7 @@ func (e *Engine) SetSessionPublisher(pub SessionEventPublisher) {
 
 // roomKey groups components that share a room, so a component's defaults can
 // name a sibling in the same room via {room-component:<profile>} (e.g. a video
-// bar's paired touch panel). Mirrors the fleet compiler's seed-time
+// bar's paired touch panel), or its address as {room-component:mac:<profile>}. Mirrors the fleet compiler's seed-time
 // expansion so reset-to-defaults yields the same per-room identity.
 type roomKey struct{ site, building, room string }
 
@@ -112,6 +112,13 @@ func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
 		// the product it is ({room-component:newtron-panel-7}), so key that too.
 		if snap.Product != "" {
 			peers[snap.Product] = snap.Hostname
+		}
+		// The address the peer reports of itself, under the same names behind
+		// "mac:" ({room-component:mac:kestrel-vroom}), for a switch's forwarding table.
+		mac := fleet.MAC(snap.ComponentID)
+		peers["mac:"+snap.ProfileName] = mac
+		if snap.Product != "" {
+			peers["mac:"+snap.Product] = mac
 		}
 	}
 	return peersByRoom
@@ -158,9 +165,10 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 
 	// The component's defaults carry its per-instance identity (hostname,
 	// serial and MAC from its id, address), so a reset to defaults keeps
-	// the identity the component started with.
-	peers := peersByRoom[roomKey{snap.SiteCode, snap.Building, snap.Room}]
-	defaults := wire.ExpandIdentityTokens(def.InitialState(), snap.SiteCode, snap.Building, snap.Room, peers)
+	// the identity the component started with. The model's overlay is
+	// merged first, so a token it carries (a switch model's own ports, each
+	// naming its room peer) expands per room like the family's (#2892).
+	defaults := deepCopy(def.InitialState())
 	if defaults == nil {
 		defaults = map[string]any{}
 	}
@@ -171,6 +179,8 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 			model = r.Model
 		}
 	}
+	peers := peersByRoom[roomKey{snap.SiteCode, snap.Building, snap.Room}]
+	defaults = wire.ExpandIdentityTokens(defaults, snap.SiteCode, snap.Building, snap.Room, peers)
 	fleet.Enrich(defaults, snap.Hostname, snap.ComponentID, ip)
 	state := snap.State
 	if state == nil {

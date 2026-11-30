@@ -326,6 +326,13 @@ drivers:
       # at .1, and an outlet table at .2.1.<column>.<outlet> (column 2 the state,
       # 3 the current). Identity sits at .5, sysDescr and sysUpTime are MIB-II's.
       # Read only: ferrite-pdu-api switches an outlet (#1653).
+      #
+      # The outlets are a table (#2891, ADR-2877 points 3 and 10): the outlets
+      # poll walks the state column, and each row is one instance of
+      # outlet-state named by its outlet number, the row's index, which is
+      # physical (the outlet's name is operator text, not its identity). An
+      # outlet the agent stops serving goes missing after the next complete
+      # walk, and one it gains is collected with no driver edit.
       transport: snmp
       inputs:
         - { name: host, kind: string, required: true }
@@ -346,20 +353,88 @@ drivers:
               - "1.3.6.1.2.1.1.3.0"
               - "1.3.6.1.4.1.55560.1.1.0"
               - "1.3.6.1.4.1.55560.1.2.0"
-              - "1.3.6.1.4.1.55560.2.1.2.1"
-              - "1.3.6.1.4.1.55560.2.1.2.2"
-              - "1.3.6.1.4.1.55560.2.1.2.3"
-              - "1.3.6.1.4.1.55560.2.1.2.4"
           emits:
             - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
             # The agent reports millivolts and milliamps; the canon is volts and amperes.
             - { name: voltage, extract: { oid: "1.3.6.1.4.1.55560.1.1.0" }, transform: { scale: 0.001 } }
             - { name: current, extract: { oid: "1.3.6.1.4.1.55560.1.2.0" }, transform: { scale: 0.001 } }
-            # One property per outlet until they collect as outlet-state instances (#2891).
-            - { name: outlet-1-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.1" } }
-            - { name: outlet-2-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.2" } }
-            - { name: outlet-3-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.3" } }
-            - { name: outlet-4-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.4" } }
+        - name: outlets
+          schedule: { every: 30s }
+          request:
+            walk: { columns: ["1.3.6.1.4.1.55560.2.1.2"] }
+          # One row is one outlet: the console's table, counts and remove
+          # dialog say outlet (#2889).
+          row: outlet
+          emits:
+            - { name: outlet-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2" } }
+  - id: gantry-poe-snmp
+    label: Gantry PoE SNMP
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The Gantry PoE line over v2c (#2892), a rack network switch in 8, 24
+      # and 48 ports: identity, the chassis' health and each port. The chassis
+      # sits on the Gantry enterprise arc (1.3.6.1.4.1.55570): .1 the chassis
+      # (cpu in percent, temperature, fan, PoE milliwatts delivered, the budget
+      # used in thousandths), identity at .5.
+      #
+      # The ports are a table (ADR-2877 point 3): the ports poll walks
+      # ifOperStatus and ifXTable's ifName and ifHighSpeed beside the arc's
+      # port columns (.2.1.1 the PoE draw in milliwatts, .2.1.2 the frames in
+      # error, received and sent), joined by the port's ifIndex, and each row
+      # is one instance named by its ifName (never ifDescr, which vendors
+      # repeat, nor ifAlias, which is operator text). A model's port count is
+      # the rows it serves, so one driver reads every model. The switch also
+      # serves its LLDP neighbor table and its forwarding table, which no poll
+      # reads (#2875 does).
+      transport: snmp
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "161" }
+        - { name: community, kind: secret, secret_type: snmp-community, required: true }
+      polls:
+        - name: identity
+          schedule: { every: 5m }
+          request: { get: ["1.3.6.1.2.1.1.1.0", "1.3.6.1.4.1.55570.5.2.0", "1.3.6.1.4.1.55570.5.1.0"] }
+          emits:
+            - { name: model-number, extract: { oid: "1.3.6.1.2.1.1.1.0" } }
+            - { name: serial-number, extract: { oid: "1.3.6.1.4.1.55570.5.2.0" } }
+            - { name: firmware-version, extract: { oid: "1.3.6.1.4.1.55570.5.1.0" } }
+        - name: health
+          schedule: { every: 30s }
+          request:
+            get:
+              - "1.3.6.1.2.1.1.3.0"
+              - "1.3.6.1.4.1.55570.1.1.0"
+              - "1.3.6.1.4.1.55570.1.2.0"
+              - "1.3.6.1.4.1.55570.1.3.0"
+              - "1.3.6.1.4.1.55570.1.4.0"
+              - "1.3.6.1.4.1.55570.1.5.0"
+          emits:
+            - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
+            - { name: cpu-utilization, extract: { oid: "1.3.6.1.4.1.55570.1.1.0" }, transform: { scale: 0.01 } }
+            - { name: temperature, extract: { oid: "1.3.6.1.4.1.55570.1.2.0" } }
+            - { name: fan-speed, extract: { oid: "1.3.6.1.4.1.55570.1.3.0" } }
+            - { name: poe-power, extract: { oid: "1.3.6.1.4.1.55570.1.4.0" }, transform: { scale: 0.001 } }
+            - { name: poe-power-budget-ratio, extract: { oid: "1.3.6.1.4.1.55570.1.5.0" }, transform: { scale: 0.001 } }
+        - name: ports
+          schedule: { every: 30s }
+          request:
+            walk:
+              columns:
+                - "1.3.6.1.2.1.31.1.1.1.1"
+                - "1.3.6.1.2.1.2.2.1.8"
+                - "1.3.6.1.2.1.31.1.1.1.15"
+                - "1.3.6.1.4.1.55570.2.1.1"
+                - "1.3.6.1.4.1.55570.2.1.2"
+          instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }
+          # One row is one port (#2889).
+          row: port
+          emits:
+            - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+            - { name: link-speed, extract: { oid: "1.3.6.1.2.1.31.1.1.1.15" } }
+            - { name: port-poe-power, extract: { oid: "1.3.6.1.4.1.55570.2.1.1" }, transform: { scale: 0.001 } }
+            - { name: port-error-count, extract: { oid: "1.3.6.1.4.1.55570.2.1.2" } }
   - id: ferrite-pdu-api
     label: Ferrite PDU API
     version: "1.0.0"
@@ -369,11 +444,9 @@ drivers:
       # request behind basic auth, switching one outlet on or off by its id.
       # It carries the PDU's commands, and reads only the identity the JSON
       # document's agent block names (the poll that carries its login to the
-      # outpost); ferrite-pdu-snmp reads the outlets, so its next status poll
-      # shows the switch. Both
-      # commands are fire-and-forget, settled at their issue, so no reply
-      # settles them; settling against the outlet's state waits on one
-      # outlet-state property with the outlet as its instance (#2890, #2891).
+      # outpost); ferrite-pdu-snmp reads the outlets, so its next walk of the
+      # outlet table shows the switch at outlet-state[N], which is what
+      # set-outlet settles on (#2891); no reply settles it.
       transport: http
       inputs:
         - { name: host, kind: string, required: true }
@@ -392,11 +465,10 @@ drivers:
             - { name: firmware-version, extract: { jsonpath: Agent.Version } }
       commands:
         # A whole-leaf ${arg.outlet} keeps the param's type: the outlet
-        # rides as a number, as the PDU's own document numbers it.
-        - command_type: outlet-off
-          request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "off" } }
-        - command_type: outlet-on
-          request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "on" } }
+        # rides as a number, as the PDU's own document numbers it, and the
+        # state as the text the PDU takes.
+        - command_type: set-outlet
+          request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "${arg.state}" } }
   - id: kestrel-api
     label: Kestrel Device API
     version: "1.0.0"

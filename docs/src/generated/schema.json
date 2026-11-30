@@ -4976,6 +4976,16 @@
       "type": "integer",
       "nullable": false,
       "default": "0"
+     },
+     {
+      "name": "settle_after_seconds",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "settle_through",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -5091,12 +5101,50 @@
       "name": "power_outlet_param",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "instance_param",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "value_param",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "intended_value",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "disruptive_when",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "settle_after_seconds",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "value_map",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "command_type_disruption_check",
       "expr": "CHECK (((quiet_seconds \u003e= 0) AND (hold_seconds \u003e= 0) AND (disruptive OR ((quiet_seconds = 0) AND (hold_seconds = 0))) AND ((NOT disruptive) OR (hold_seconds \u003e quiet_seconds))))"
+     },
+     {
+      "name": "command_type_disruptive_when_check",
+      "expr": "CHECK (((disruptive_when IS NULL) OR (disruptive AND (jsonb_typeof(disruptive_when) = 'object'::text))))"
+     },
+     {
+      "name": "command_type_instance_param_check",
+      "expr": "CHECK (((instance_param IS NULL) OR ((char_length(instance_param) \u003e= 1) AND (char_length(instance_param) \u003c= 64))))"
      },
      {
       "name": "command_type_namespace_check",
@@ -5111,8 +5159,24 @@
       "expr": "CHECK (((power_outlet_param IS NULL) OR (disruptive AND ((char_length(power_outlet_param) \u003e= 1) AND (char_length(power_outlet_param) \u003c= 64)))))"
      },
      {
+      "name": "command_type_settle_after_check",
+      "expr": "CHECK (((settle_after_seconds IS NULL) OR ((settle_after_seconds \u003e= 0) AND (settle_after_seconds \u003c settle_window_seconds))))"
+     },
+     {
       "name": "command_type_target_arc_check",
       "expr": "CHECK (((target_property_type_id IS NULL) OR (target_metric_type_id IS NULL)))"
+     },
+     {
+      "name": "command_type_value_map_check",
+      "expr": "CHECK (((value_map IS NULL) OR ((value_param IS NOT NULL) AND (jsonb_typeof(value_map) = 'object'::text))))"
+     },
+     {
+      "name": "command_type_value_param_check",
+      "expr": "CHECK (((value_param IS NULL) OR ((char_length(value_param) \u003e= 1) AND (char_length(value_param) \u003c= 64))))"
+     },
+     {
+      "name": "command_type_value_source_check",
+      "expr": "CHECK (((value_param IS NULL) OR (intended_value IS NULL)))"
      }
     ],
     "uniques": [

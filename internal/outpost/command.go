@@ -71,7 +71,12 @@ func newCommandState() *commandState {
 // finds its outcome remembered. Each command waits for its endpoint's lane on
 // pool, ahead of the scheduled tasks queued there (#1634), so it never talks
 // to a device a poll is talking to; a nil pool runs it at once.
-func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState, self *outpostReport) {
+// A delivered command's settle watch (#2891) is armed after it runs, on the
+// dispatcher (watch, nil for none), so the poll that emits its target reads
+// fast while it is unsettled; the outpost learns nothing of settlement, so
+// each watch reads to its until.
+func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState, self *outpostReport,
+	watch func(id string, every time.Duration, until time.Time)) {
 	now := time.Now()
 	pruneCommandMemory(st.executed, now)
 	msg, err := nc.Request(collection.CommandSubject(name), nil, worklistTimeout)
@@ -106,6 +111,11 @@ func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collec
 				slog.Info("command actuated", "facility", "command", "command", d.ID, "type", d.CommandType)
 			} else {
 				slog.Warn("command failed", "facility", "command", "command", d.ID, "type", d.CommandType, "error", outcome)
+			}
+		}
+		if watch != nil && outcome == "" {
+			for _, w := range d.Watch {
+				watch(w.TaskID, time.Duration(w.EveryMs)*time.Millisecond, w.Until)
 			}
 		}
 		report, err := json.Marshal(collection.CommandStatus{ID: d.ID, Error: outcome, Reply: reply})

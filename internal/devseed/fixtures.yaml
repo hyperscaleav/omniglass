@@ -581,6 +581,14 @@ components:
   - key: power-b
     product: ferrite-pdu-4c
     location: boardroom-b
+  # Each half's rack PoE switch: the bar, camera and panels plug into it, and
+  # it answers SNMP with the neighbors its room peers name. The dev lab places
+  # no component in a room (it has no world), so its room peers are the
+  # fleet's, and both switches name the same neighbors; the corporate scale
+  # lab, which has one, names each room's own.
+  - key: switch-b
+    product: gantry-poe-8
+    location: boardroom-b
   - key: cp-b
     product: newtron-core-3
     location: boardroom-b
@@ -615,6 +623,9 @@ components:
   - key: power
     product: ferrite-pdu-4c
     label: Power Conditioner
+    location: boardroom-a
+  - key: switch-a
+    product: gantry-poe-8
     location: boardroom-a
   # The lab's generic-SNMP device (#1372): an unclassified box on the generic
   # device product, so snmp-generic keeps a simulated device now that every
@@ -1518,6 +1529,9 @@ slot_assignments:
     slot: power
     component: power
   - system: boardroom-a
+    slot: network-switch
+    component: switch-a
+  - system: boardroom-a
     slot: control-system
     component: cp-a
   - system: boardroom-a
@@ -1571,6 +1585,9 @@ slot_assignments:
   - system: boardroom-b
     slot: power
     component: power-b
+  - system: boardroom-b
+    slot: network-switch
+    component: switch-b
   - system: boardroom-b
     slot: control-system
     component: cp-b
@@ -2452,9 +2469,9 @@ sim_endpoints:
     label: Panel Telnet
     inputs: { login: sim-panel-login-rotated }
   # The boardroom PDU's control face (#1653): its JSON API behind basic auth,
-  # beside the SNMP agent its product attaches. It carries outlet-off and
-  # outlet-on; a component given a power dependency on one of its outlets is
-  # held while that outlet is switched off.
+  # beside the SNMP agent its product attaches. It carries set-outlet (#2891);
+  # a component given a power dependency on one of its outlets is held while
+  # set-outlet switches that outlet off.
   - component: power
     driver: ferrite-pdu-api
     label: PDU control

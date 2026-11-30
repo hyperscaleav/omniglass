@@ -148,6 +148,18 @@ terms:
     schema: DriverBody
     permission: driver
     nav: /drivers
+  - word: instance
+    plural: instances
+    definition: One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own.
+    audience: operator
+  - word: table read
+    plural: table reads
+    definition: A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing.
+    audience: admin
+  - word: row noun
+    plural: row nouns
+    definition: The word a table read gives its rows, such as outlet or port, which the console shows in place of instance.
+    audience: admin
   - word: endpoint
     plural: endpoints
     definition: A connection to a component over one transport, the API Omniglass reaches it through.

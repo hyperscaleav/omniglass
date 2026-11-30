@@ -379,6 +379,56 @@ which holds only what is declared or calculated. A calculated property is not re
 asked for its value), so it shows in Properties alone. A location has no Reconciliation panel: a
 location owns no observed value.
 
+## A key's instances
+
+Some keys hold several values on one component: a power conditioner's **outlet state**, one per
+outlet; a switch's ports; a mixer's channels. Each value is an **instance**, named by the row of the
+table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever endpoint reads it, or
+by the driver itself when it declares a fixed set (`fan-speed[intake]`, `fan-speed[exhaust]`). A
+component's **Overview** draws **one table per table read**, under the **Vitals**: every key one poll
+reads is a column of the same table, one row per instance. A PoE switch's ports read as **Port | Link
+State | Link Speed | Port PoE Power | Port Error Count | Last observed**, each cell that key's latest
+value with its unit; a PDU, whose outlet poll reads one key, shows **Outlet | Value | Last observed**
+and each row's sparkline beside it. The first column, the count (*3 outlets live, 1 missing*), the
+remove's confirm and the alarm rule's field are named by the noun the driver gives one row of that read
+(`row: outlet`, `row: port`), and say **Instance** when it gives none. Last observed is when a read of
+the table last saw the row (for a value no table reads, when a state last changed or a number was last
+sampled). On a table of several columns, the chevron beside a row's name opens it in place to each
+key's recent series as a sparkline (a state's last day as steps, a number's last hour), so one port's
+history is a click away; each column header carries its own **Alarm on this**. Live rows come first,
+in the order you count them (outlet 2 before outlet 10). The keys then leave **What it is**, **Vitals**
+and the **Metrics** charts (on Overview and on Timeline), so they are read only there: one value for
+the whole component
+would be a single port's or outlet's, standing in for all of them. The (i) beside the table's name says what one row is. A probe's reading per endpoint
+(the round trip to each of a component's endpoints) is not a table: it stays in **Vitals**, the newest
+shown and the rest a click away, as are the platform's own per-route figures.
+
+**A row goes missing, then ends.** A complete read of the table that no longer sees a row makes it
+**missing**: the row dims, keeps its last value, and says so, for example *Missing since 02:02 PM.
+Leaves the list Dec 6, 02:01 PM unless it returns.* (the table's footer says its expiry, 7 days by
+default). A read that failed (a timeout, a
+refusal, a cap) makes nothing missing, since not reaching the PDU is not outlet 3 being gone: the
+table says its reads are failing and its rows stay as the last complete read left them. A missing row
+**ends** at its table's expiry (the poll's `expiry`, 7 days when it declares none), and an ended row
+leaves the table; its history stays readable. A row a later read sees again is live on the series it
+had, missing or ended. An alarm on a missing instance is held, not cleared, until the row returns or
+ends ([alarms](/operator/alarms/)).
+
+**Remove a missing row yourself** when you know it is gone for good (an outlet removed, a port
+decommissioned): **Remove** on its row, with `component:update`, asks first (*Remove outlet 3 from the
+list? Its history stays, and it returns if the PDU reports it again.*), then takes it out of that table
+now rather than at its expiry and clears any alarm held on its keys. It removes the whole row, every
+column of it, from that table alone: a row of the same name in another of the component's tables (an
+input 3 beside an output 3) stays, with its alarms. Its lifecycle reads **ended** (the reason
+`operator`), its history stays, and a later read that reports it brings it back live. The remove is
+audited on the component. Someone who may only read the component sees the rows and no **Remove**. From
+the CLI the same read and remove are
+`omniglass component instance list <component>` (`--key` for one key) and `omniglass component
+instance delete <component> <instance> --endpoint <endpoint> --poll <poll>`; over the API, `GET
+/components/{name}/instances` (`?key=` for one key) and `DELETE
+/components/{name}/instances/{instance}?endpoint=&poll=`. Without `endpoint` and `poll` the row leaves
+every table of the component that holds it.
+
 ## Slots on a system
 
 A **system** carries one more panel: **Slots**, the places it needs filled. A slot (a room

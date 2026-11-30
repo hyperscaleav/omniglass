@@ -582,6 +582,35 @@ metric_types:
     precision: 2
     label: Current
     description: The total current a component reports drawing, in amperes.
+  # A switch's ports, one instance per port named by its ifName (#2892,
+  # ADR-2877 point 3): port ge3's PoE draw is port-poe-power[ge3].
+  - name: link-speed
+    data_type: int
+    unit: Mbps
+    label: Link Speed
+    description: The rate a link reports it negotiated, in megabits per second (a switch port's, one instance per port); 0 when the link is down.
+  - name: port-poe-power
+    data_type: float
+    unit: W
+    precision: 1
+    label: Port PoE Power
+    description: The power a network switch reports delivering to the component on one of its ports, in watts, one instance per port; 0 when nothing is powered.
+  - name: port-error-count
+    data_type: int
+    label: Port Errors
+    description: The frames one port of a network switch reports received in error and sent in error since it started, one instance per port, a counter that only rises until the switch restarts.
+  - name: poe-power
+    data_type: float
+    unit: W
+    precision: 1
+    label: PoE Power
+    description: The total power a network switch reports delivering to its ports, in watts.
+  - name: poe-power-budget-ratio
+    data_type: float
+    unit: ratio
+    precision: 3
+    label: PoE Budget Used
+    description: The share of its power budget a network switch reports delivering to its ports, as a fraction (0 to 1); above 1 is over budget.
   # A PTZ camera's position and a codec's plugged-in peripherals (#897).
   - name: pan-angle
     data_type: float

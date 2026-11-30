@@ -27,6 +27,11 @@ import InfoTip from "./InfoTip";
 import { ChevronRight } from "./icons";
 import { CalcRuleLink } from "./RuleLink";
 import AlarmOnThis from "./AlarmOnThis";
+import InstanceTable from "./InstanceTable";
+import { instanceGroups } from "../lib/instance_groups";
+import KeyedFor from "./KeyedFor";
+import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys, sparkLimit, sparkLines, tableKeys } from "../lib/component_instances";
+import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { createTabState, type DetailHost } from "../lib/tabstate";
@@ -184,9 +189,50 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // The component's own health rides on its alarms read, polled; the fleet
   // view's dot (read once, for the location and the path) stands in until then.
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
-  const identity = createMemo(() => identityRows(propsQ.data ?? []));
+  // A key read as a table, or declared with static instances (#2889), is
+  // drawn as its instance table, polled with the vitals; its rows' sparklines read
+  // the key's series on the slower series clock (a property's last day, a
+  // metric's last hour).
+  const instancesQ = useQuery(() => ({
+    queryKey: componentInstancesKey(id()),
+    queryFn: () => componentInstances(id()),
+    enabled: !!component(),
+    refetchInterval: LEAF_POLL_MS,
+  }));
+  const drawn = createMemo(() => tableKeys(instancesQ.data));
+  const groups = createMemo(() => instanceGroups(drawn()));
+  const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
+  const sparkHours = (lane: string) => (lane === "metric" ? 1 : 24);
+  const instanceSeries = useQueries(() => ({
+    queries: drawn().map((k) =>
+      k.lane === "metric"
+        ? { queryKey: [...metricSeriesKey("components", id(), k.key, 1), sparkLimit((k.instances ?? []).length, "metric")], queryFn: () => metricSeries("components", id(), k.key, 1, sparkLimit((k.instances ?? []).length, "metric")), refetchInterval: SERIES_POLL_MS }
+        : { queryKey: [...propertySeriesKey("components", id(), k.key, 24), sparkLimit((k.instances ?? []).length, "property")], queryFn: () => propertySeries("components", id(), k.key, 24, sparkLimit((k.instances ?? []).length, "property")), refetchInterval: SERIES_POLL_MS },
+    ),
+  }));
+  const sparkByKey = createMemo(() => {
+    const out = new Map<string, { lines: ReturnType<typeof sparkLines>; at: number }>();
+    drawn().forEach((k, i) => {
+      const q = instanceSeries[i];
+      if (q?.data) out.set(k.key, { lines: sparkLines(q.data, k.lane, k.instances), at: q.dataUpdatedAt || pageNow() });
+    });
+    return out;
+  });
+  const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
+  // An operator's remove (the audited soft DELETE): the instance leaves the table, and
+  // the reads that count instances or hold an alarm on one read it again.
+  const removeRow = async (instance: string, reads: { endpoint: string; poll: string }[]) => {
+    await removeInstance(id(), instance, reads);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: [...COMPONENT_INSTANCES_PREFIX] }),
+      qc.invalidateQueries({ queryKey: effectiveMetricsKey(id()) }),
+      qc.invalidateQueries({ queryKey: effectivePropertiesKey(id()) }),
+      qc.invalidateQueries({ queryKey: componentAlarmsReadKey(id()) }),
+    ]);
+  };
+  const identity = createMemo(() => identityRows(propsQ.data ?? []).filter((r) => !instanceKeys().has(r.name)));
   const lifecycle = createMemo(() => lifecycleRows(propsQ.data ?? [], metricsQ.data ?? []));
-  const vitals = createMemo(() => vitalRows(metricsQ.data ?? []));
+  const vitals = createMemo(() => vitalRows(metricsQ.data ?? []).filter((v) => !instanceKeys().has(v.name)));
   // The vitals rows are kept by metric name, never by the objects a poll
   // hands back (each poll is fresh), so an opened row and its tooltip survive
   // the next poll, the rule the collection rows below follow (#1059).
@@ -319,7 +365,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
                   <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" id={oid} range={range()} />}</Show>
-                  <MetricsGrid kind="components" id={id()} range={range()} />
+                  <MetricsGrid kind="components" id={id()} range={range()} omit={instanceKeys()} />
                 </div>
               </CursorProvider>
             </Show>
@@ -545,9 +591,26 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </dl>
               </section>
             </Show>
+            {/* Each table read (an outlet, a port per row), one table with a
+                column per key it reads (#2889). */}
+            <KeyedFor each={groups()} by={(g) => g.id}>
+              {(g) => (
+                <InstanceTable
+                  group={g()}
+                  componentId={component()?.id ?? id()}
+                  reporter={component() ? entityLabel(component()!) : "the component"}
+                  series={(key) => sparkByKey().get(key)?.lines}
+                  seriesHours={sparkHours}
+                  seriesNow={sparkByKey().get(g().keys[0].key)?.at ?? pageNow()}
+                  now={pageNow()}
+                  canRemove={canUpdate()}
+                  onRemove={(instance) => removeRow(instance, g().reads)}
+                />
+              )}
+            </KeyedFor>
             {/* Seam: each endpoint row below is what #2436's shared
                 endpoint body takes over. */}
-            <MetricsGrid kind="components" id={id()} range={range()} />
+            <MetricsGrid kind="components" id={id()} range={range()} omit={instanceKeys()} />
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
               <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-base-content/60">No endpoint declared yet, so nothing collects from this component.</p>}>

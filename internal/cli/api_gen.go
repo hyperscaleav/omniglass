@@ -1604,15 +1604,21 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fDescription string
 				var fDisruptive bool
+				var fDisruptiveWhen string
 				var fHoldSeconds int
+				var fInstanceParam string
+				var fIntendedValue string
 				var fLabel string
 				var fName string
 				var fParamsSchema string
 				var fPowerOutletParam string
 				var fQuietSeconds int
+				var fSettleAfterSeconds int
 				var fSettleWindowSeconds int
 				var fTargetMetricType string
 				var fTargetPropertyType string
+				var fValueMap string
+				var fValueParam string
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a command type",
@@ -1628,8 +1634,17 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("disruptive") {
 							body["disruptive"] = fDisruptive
 						}
+						if cmd.Flags().Changed("disruptive-when") {
+							body["disruptive_when"] = jsonOrString(fDisruptiveWhen)
+						}
 						if cmd.Flags().Changed("hold-seconds") {
 							body["hold_seconds"] = fHoldSeconds
+						}
+						if cmd.Flags().Changed("instance-param") {
+							body["instance_param"] = fInstanceParam
+						}
+						if cmd.Flags().Changed("intended-value") {
+							body["intended_value"] = jsonOrString(fIntendedValue)
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
@@ -1646,6 +1661,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("quiet-seconds") {
 							body["quiet_seconds"] = fQuietSeconds
 						}
+						if cmd.Flags().Changed("settle-after-seconds") {
+							body["settle_after_seconds"] = fSettleAfterSeconds
+						}
 						if cmd.Flags().Changed("settle-window-seconds") {
 							body["settle_window_seconds"] = fSettleWindowSeconds
 						}
@@ -1655,21 +1673,33 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("target-property-type") {
 							body["target_property_type"] = fTargetPropertyType
 						}
+						if cmd.Flags().Changed("value-map") {
+							body["value_map"] = jsonOrString(fValueMap)
+						}
+						if cmd.Flags().Changed("value-param") {
+							body["value_param"] = fValueParam
+						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the command does")
 				cmd.Flags().BoolVar(&fDisruptive, "disruptive", false, "The command takes its device down (reboot): its delivery closes the gates of the hold set (the target and what it hosts) on the delivering outpost until each reads up again")
+				cmd.Flags().StringVar(&fDisruptiveWhen, "disruptive-when", "", "Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue")
 				cmd.Flags().IntVar(&fHoldSeconds, "hold-seconds", 0, "A disruptive type's backstop in seconds, greater than quiet_seconds: an endpoint with no up reading by then reopens anyway, counted. Not the settle window. Only on a disruptive type")
+				cmd.Flags().StringVar(&fInstanceParam, "instance-param", "", "The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer")
+				cmd.Flags().StringVar(&fIntendedValue, "intended-value", "", "The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "The command type name (lowercase kebab)")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fParamsSchema, "params-schema", "", "A JSON Schema fragment for the params")
 				cmd.Flags().StringVar(&fPowerOutletParam, "power-outlet-param", "", "Marks a power command: the name of the param that carries the outlet, so its hold set is what that outlet feeds. Only on a disruptive type")
 				cmd.Flags().IntVar(&fQuietSeconds, "quiet-seconds", 0, "A disruptive type's quiet period in seconds: no poll, probe or session dial runs against the held endpoints. Only on a disruptive type")
+				cmd.Flags().IntVar(&fSettleAfterSeconds, "settle-after-seconds", 0, "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window")
 				cmd.Flags().IntVar(&fSettleWindowSeconds, "settle-window-seconds", 0, "The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so.")
 				cmd.Flags().StringVar(&fTargetMetricType, "target-metric-type", "", "The metric this command sets, for settlement (at most one target arm)")
 				cmd.Flags().StringVar(&fTargetPropertyType, "target-property-type", "", "The property this command sets, for settlement (at most one target arm)")
+				cmd.Flags().StringVar(&fValueMap, "value-map", "", "Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param")
+				cmd.Flags().StringVar(&fValueParam, "value-param", "", "The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value")
 				return cmd
 			}()
 			return cmd
@@ -1729,19 +1759,25 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fDescription string
 				var fDisruptive bool
+				var fDisruptiveWhen string
 				var fHoldSeconds int
+				var fInstanceParam string
+				var fIntendedValue string
 				var fLabel string
 				var fParamsSchema string
 				var fPowerOutletParam string
 				var fQuietSeconds int
+				var fSettleAfterSeconds int
 				var fSettleWindowSeconds int
 				var fTargetMetricType string
 				var fTargetPropertyType string
 				var fUpdateMask string
+				var fValueMap string
+				var fValueParam string
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a command type",
-					Long:    "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
+					Long:    "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
 					Example: "  omniglass command-type update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -1753,8 +1789,17 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("disruptive") {
 							body["disruptive"] = fDisruptive
 						}
+						if cmd.Flags().Changed("disruptive-when") {
+							body["disruptive_when"] = jsonOrString(fDisruptiveWhen)
+						}
 						if cmd.Flags().Changed("hold-seconds") {
 							body["hold_seconds"] = fHoldSeconds
+						}
+						if cmd.Flags().Changed("instance-param") {
+							body["instance_param"] = fInstanceParam
+						}
+						if cmd.Flags().Changed("intended-value") {
+							body["intended_value"] = jsonOrString(fIntendedValue)
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
@@ -1768,6 +1813,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("quiet-seconds") {
 							body["quiet_seconds"] = fQuietSeconds
 						}
+						if cmd.Flags().Changed("settle-after-seconds") {
+							body["settle_after_seconds"] = fSettleAfterSeconds
+						}
 						if cmd.Flags().Changed("settle-window-seconds") {
 							body["settle_window_seconds"] = fSettleWindowSeconds
 						}
@@ -1780,20 +1828,32 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("update-mask") {
 							body["update_mask"] = jsonOrString(fUpdateMask)
 						}
+						if cmd.Flags().Changed("value-map") {
+							body["value_map"] = jsonOrString(fValueMap)
+						}
+						if cmd.Flags().Changed("value-param") {
+							body["value_param"] = fValueParam
+						}
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the command does")
 				cmd.Flags().BoolVar(&fDisruptive, "disruptive", false, "Whether the command takes its device down; checked with quiet_seconds and hold_seconds on the merged row")
+				cmd.Flags().StringVar(&fDisruptiveWhen, "disruptive-when", "", "The hold condition; omit to leave unchanged, or name disruptive_when in update_mask with no value here to CLEAR it. Checked against params_schema and disruptive on the merged row")
 				cmd.Flags().IntVar(&fHoldSeconds, "hold-seconds", 0, "A disruptive type's backstop in seconds, greater than quiet_seconds; not the settle window")
+				cmd.Flags().StringVar(&fInstanceParam, "instance-param", "", "The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row")
+				cmd.Flags().StringVar(&fIntendedValue, "intended-value", "", "The one value every issue intends; omit to leave unchanged, or name intended_value in update_mask with no value here to CLEAR it. Checked against the target and value_param on the merged row")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fParamsSchema, "params-schema", "", "A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it")
 				cmd.Flags().StringVar(&fPowerOutletParam, "power-outlet-param", "", "The param that carries a power command's outlet (empty clears it); only on a disruptive type, checked on the merged row")
 				cmd.Flags().IntVar(&fQuietSeconds, "quiet-seconds", 0, "A disruptive type's quiet period in seconds")
+				cmd.Flags().IntVar(&fSettleAfterSeconds, "settle-after-seconds", 0, "The settle delay; omit to leave unchanged, or name settle_after_seconds in update_mask with no value here to CLEAR it. Checked against the window and the target on the merged row")
 				cmd.Flags().IntVar(&fSettleWindowSeconds, "settle-window-seconds", 0, "The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately)")
 				cmd.Flags().StringVar(&fTargetMetricType, "target-metric-type", "", "The metric this command sets (empty clears it; a non-empty arm clears the other)")
 				cmd.Flags().StringVar(&fTargetPropertyType, "target-property-type", "", "The property this command sets (empty clears it; a non-empty arm clears the other)")
 				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fValueMap, "value-map", "", "The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row")
+				cmd.Flags().StringVar(&fValueParam, "value-param", "", "The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row")
 				return cmd
 			}()
 			return cmd
@@ -1948,7 +2008,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "timeline <name> <id>",
 						Short:   "Read an alarm's timeline",
-						Long:    "The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component alarm timeline <name> <id>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -2108,7 +2168,7 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().StringVar(&fCommandType, "command-type", "", "The command_type to invoke")
 					_ = cmd.MarkFlagRequired("command-type")
-					cmd.Flags().StringVar(&fInstance, "instance", "", "The series discriminator (e.g. an endpoint), when the target is instanced")
+					cmd.Flags().StringVar(&fInstance, "instance", "", "Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here")
 					cmd.Flags().StringVar(&fParams, "params", "", "The invocation params, stored on the command and the caused event")
 					cmd.Flags().StringVar(&fValue, "value", "", "The intended value for the target property (a settleable command)")
 					cmd.Flags().BoolVar(&qWait, "wait", false, "Block until the command settles, fails or times out, or until wait_timeout passes, and answer with where it stands then. Refused with a 429, before anything is issued, while too many commands are already being waited on")
@@ -2679,17 +2739,57 @@ func generatedCommands() []*cobra.Command {
 			}
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
+					var qEndpoint string
+					var qPoll string
 					cmd := &cobra.Command{
-						Use:     "end <name> <instance>",
-						Short:   "End an instance of a component early",
-						Long:    "Ends an instance a table of the component's endpoints reads (a port, an outlet) now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. Every row of the instance, whichever endpoint's table reads it, ends with the reason operator, and the end is audited on the component. A later complete read that sees the row makes it live again, its series the one it had. Ending an instance already ended changes nothing and returns it as it is; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component instance end core-switch ge-0/0/2",
+						Use:     "delete <name> <instance>",
+						Short:   "Delete an instance",
+						Long:    "Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component instance delete core-switch ge-0/0/2",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/instances/%s:end", pathSegment(args[0]), pathSegment(args[1]))
-							return runAPICommand(cmd, "POST", path, nil)
+							path := fmt.Sprintf("/api/v1/components/%s/instances/%s", pathSegment(args[0]), pathSegment(args[1]))
+							q := url.Values{}
+							if cmd.Flags().Changed("endpoint") {
+								q.Set("endpoint", fmt.Sprintf("%v", qEndpoint))
+							}
+							if cmd.Flags().Changed("poll") {
+								q.Set("poll", fmt.Sprintf("%v", qPoll))
+							}
+							if enc := q.Encode(); enc != "" {
+								path += "?" + enc
+							}
+							return runAPICommand(cmd, "DELETE", path, nil)
 						},
 					}
+					cmd.Flags().StringVar(&qEndpoint, "endpoint", "", "With poll, the one table read to remove the row from: the endpoint whose poll reads the table. With neither, the row leaves every table of the component holding the instance")
+					cmd.Flags().StringVar(&qPoll, "poll", "", "With endpoint, the poll that reads the table to remove the row from")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var qKey string
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a component's instances, key by key",
+						Long:    "Every key of the component read from a table one of its endpoints reads (a port, an outlet, a channel per row) or declared with static instances (fan-speed[intake]), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component instance list core-switch",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/instances", pathSegment(args[0]))
+							q := url.Values{}
+							if cmd.Flags().Changed("key") {
+								q.Set("key", fmt.Sprintf("%v", qKey))
+							}
+							if enc := q.Encode(); enc != "" {
+								path += "?" + enc
+							}
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					cmd.Flags().StringVar(&qKey, "key", "", "One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key read from a table or declared with static instances")
 					return cmd
 				}()
 				return cmd

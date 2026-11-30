@@ -188,6 +188,11 @@ sits.
   includes every type beneath it. Leave both empty to watch every component. Components are found by
   typing too, and each option shows where the component sits (its location and system), since a
   fleet repeats labels: forty panels can all be `Display 1`.
+- **Instance**: shown when the rule watches exactly one component that has several values of the key
+  it reads (an outlet, a port: one row of a table its endpoint reads), listing them with the missing
+  ones marked. **Every instance** judges each one on its own; naming one stores the criteria wrapped
+  in it, `instance == "3" && (value == "off")`, the shape the outlet migration wrote for the rules
+  that named `outlet-3-state`, and such a rule opens back into the instance and the comparison inside.
 - **Message**, **Description**, **Enabled**.
 
 Every field is checked as you type. **Create rule** is never greyed: pressed with the rule not
@@ -233,7 +238,8 @@ A component's page has an **Alarm on this** link beside each metric in its **Vit
 It opens **New rule** with **Reads** and **Watches components** already filled in, so only the
 condition is left to write. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
-address, so a reload does not reopen it. Properties and the other places a component lists its keys do not have the link yet.
+address, so a reload does not reopen it. A key drawn as an [instance table](/operator/entities/#a-keys-instances)
+carries the link in its heading too. Properties and the other places a component lists its keys do not have the link yet.
 
 ::walkthrough{#alarm-on-what-you-are-looking-at}
 

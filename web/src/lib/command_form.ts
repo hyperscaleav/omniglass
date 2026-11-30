@@ -4,6 +4,8 @@ import type { MetricRow } from "./metric_types";
 import type { Driver } from "./drivers";
 import type { Endpoint } from "./endpoints";
 import { readCommandValue } from "./commands";
+import type { ComponentKeyInstances } from "./component_instances";
+import { rowNoun } from "./instance_groups";
 
 // The command form's controls, generated from schemas (#2466). A command type
 // declares what it takes in two places: the type it TARGETS (a property type's
@@ -27,8 +29,9 @@ type Base = {
 
 export type ControlSpec = Base &
   (
-    // `numeric`: the options are numbers, sent as numbers.
-    | { kind: "select"; options: string[]; numeric?: boolean }
+    // `numeric`: the options are numbers, sent as numbers. `labels`: how an
+    // option reads when not as itself ("3 (missing)").
+    | { kind: "select"; options: string[]; numeric?: boolean; labels?: Record<string, string> }
     | { kind: "number"; integer: boolean; min?: number; max?: number; unit?: string }
     // The two values a switch sends: true/false, or the strings "true"/"false"
     // a string-typed property enumerates.
@@ -78,14 +81,34 @@ export function controlFromSchema(
 }
 
 // commandControls is every control a command type's issue form shows: its value
-// (from the type it targets) then its params (from its params_schema). A target
+// (from the type it targets, unless the type carries its own) then its params
+// (from its params_schema). A target
 // type the caller could not read leaves the value as free text, the old form.
+// InstanceRows are the rows the table read of a command's target holds on the
+// component (the instance read), live then missing, and the noun one row is.
+export type InstanceRows = { noun: string; rows: readonly { instance: string; presence: string }[] };
+
+// tableRowsOf is the rows an issue may name, as the server checks them: a
+// table's rows of the target key (a pushed or otherwise observed instance is
+// none), and undefined before any complete read of its table has landed, when
+// the server refuses nothing and the form keeps the schema's number.
+export function tableRowsOf(k: ComponentKeyInstances | undefined): InstanceRows | undefined {
+  if (!k || (k.tables ?? []).length === 0) return undefined;
+  return { noun: rowNoun(k), rows: (k.instances ?? []).filter((i) => !!i.table_endpoint).map((i) => ({ instance: i.instance, presence: i.presence })) };
+}
+
 export function commandControls(
   ct: CommandTypeRow,
   types: { properties?: readonly PropertyRow[]; metrics?: readonly MetricRow[] },
+  rows?: InstanceRows,
 ): ControlSpec[] {
   const out: ControlSpec[] = [];
-  if (ct.target_metric_type) {
+  // A type that carries its own intended value (a value_param, or one fixed
+  // intended_value, #2891) takes no body value: the server refuses one.
+  const ownValue = !!ct.value_param || ct.intended_value !== undefined;
+  if (ownValue) {
+    // its value is a param below, or the type's own
+  } else if (ct.target_metric_type) {
     const m = types.metrics?.find((x) => x.name === ct.target_metric_type);
     // A metric lane stores numbers whatever the type could be read.
     const schema = { type: m?.data_type === "int" ? "integer" : "number" };
@@ -100,7 +123,25 @@ export function commandControls(
   if (ps && isObject(ps.properties)) {
     const required = Array.isArray(ps.required) ? ps.required.map(String) : [];
     for (const [name, sub] of Object.entries(ps.properties)) {
-      out.push(controlFromSchema(`params.${name}`, sub, { label: name, required: required.includes(name) }));
+      const c = controlFromSchema(`params.${name}`, sub, { label: name, required: required.includes(name) });
+      // The instance param names a row of the target's table (the architect's
+      // ruling of 2026-11-30 on #2910): with the rows known, it is one of
+      // them, the field named by the row noun; before any read, the schema's.
+      if (name === ct.instance_param && rows && rows.rows.length > 0) {
+        const s = isObject(sub) ? sub : {};
+        const labels: Record<string, string> = {};
+        for (const r of rows.rows) if (r.presence === "missing") labels[r.instance] = `${r.instance} (missing)`;
+        const noun = rows.noun || "instance";
+        out.push({
+          field: c.field, description: c.description, required: c.required, kind: "select",
+          label: noun.charAt(0).toUpperCase() + noun.slice(1),
+          options: rows.rows.map((r) => r.instance),
+          numeric: s.type === "integer" || s.type === "number" || undefined,
+          labels: Object.keys(labels).length > 0 ? labels : undefined,
+        });
+        continue;
+      }
+      out.push(c);
     }
   }
   return out;

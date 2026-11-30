@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -65,7 +66,13 @@ const (
 	pathModel     = "configuration.device.model"
 	pathSerial    = "configuration.device.serial"
 	pathFirmware  = "configuration.firmware.version"
+	// pathRebootDelay is how long a reboot holds an outlet off before it
+	// comes back on by itself, in seconds, as a real PDU declares it.
+	pathRebootDelay = "configuration.outlets.reboot_delay_s"
 )
+
+// rebootDelay is the PDU's declared reboot delay as it starts.
+const rebootDelay = 5
 
 func outletPath(i int, field string) string { return fmt.Sprintf("%s.%d.%s", pathOutlets, i, field) }
 
@@ -108,7 +115,7 @@ func stateFor(r Row) map[string]any {
 		if o.On {
 			state = "on"
 		}
-		list[i] = map[string]any{"id": o.ID, "name": o.Name, "state": state, "current_ma": o.CurrentMA}
+		list[i] = map[string]any{"id": o.ID, "name": o.Name, "state": state, "current_ma": o.CurrentMA, "reboot_until": 0}
 	}
 	return map[string]any{
 		"status": map[string]any{
@@ -121,6 +128,7 @@ func stateFor(r Row) map[string]any {
 		"configuration": map[string]any{
 			"device":   map[string]any{"serial": "", "model": r.Model, "manufacturer": "Ferrite"},
 			"firmware": map[string]any{"version": r.Firmware},
+			"outlets":  map[string]any{"reboot_delay_s": rebootDelay},
 			"network":  map[string]any{"hostname": ""},
 		},
 	}
@@ -160,6 +168,7 @@ func Spec() spec.Spec {
 		Ticks: []spec.Tick{
 			bind.DriftWhole("mains_drift", bind.Seconds(30), pathVoltage, mains),
 			loadTick(),
+			rebootTick(),
 		},
 		Surface: surfaceOf,
 	}
@@ -225,8 +234,10 @@ type ack struct {
 	State  string `json:"state"`
 }
 
-// The states an outlet takes.
-var states = []string{"on", "off"}
+// The states a switch asks an outlet for: on, off, or a reboot, the PDU's
+// one-shot cycle, which cuts the outlet and brings it back on by itself once
+// the declared reboot delay passes (#2891).
+var states = []string{"on", "off", "reboot"}
 
 // switchRoute switches an outlet on or off by its id. The outlet is the one whose
 // id prints as the request's outlet: an id the PDU does not have names no outlet
@@ -247,13 +258,22 @@ func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	}
 	path := fmt.Sprintf("%s.%s.state", pathOutlets, index)
 	state := httpapi.FieldText(r.Body["state"])
-	if state != "on" && state != "off" {
+	if state != "on" && state != "off" && state != "reboot" {
 		return httpapi.Reject(httpapi.Invalid{Path: path, Value: state, Enum: states})
 	}
 	if index == "" {
 		return httpapi.MutationFailed(httpapi.FailedMutation{Path: path, Error: fmt.Sprintf("setting %q: segment 2 (\"\"): \"\" is not an integer index", path)})
 	}
-	if err := d.Write(path, state); err != nil {
+	// A reboot cuts the outlet now and marks when it comes back on
+	// (rebootTick); an on or off ends any reboot under way.
+	until, next := int64(0), state
+	if state == "reboot" {
+		until, next = d.Now().Add(time.Duration(spec.Int64(d, pathRebootDelay))*time.Second).Unix(), "off"
+	}
+	if err := d.Write(path, next); err != nil {
+		return spec.Failure(500, err.Error())
+	}
+	if err := d.Write(fmt.Sprintf("%s.%s.reboot_until", pathOutlets, index), until); err != nil {
 		return spec.Failure(500, err.Error())
 	}
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Spaced(ack{true, r.Body["outlet"], state})}
@@ -286,9 +306,34 @@ func loadTick() spec.Tick {
 	}
 }
 
+// rebootTick brings an outlet a reboot cut back on once its reboot delay has
+// passed, each second, so the walk sees it off for about the delay and then on.
+func rebootTick() spec.Tick {
+	var writes []string
+	for i := range outletParams {
+		writes = append(writes, outletPath(i, "state"), outletPath(i, "reboot_until"))
+	}
+	return spec.Tick{
+		Name: "outlet_reboot", Interval: bind.Seconds(1), Writes: writes,
+		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
+			var out []surface.Change
+			for i := range outletsOf(d) {
+				until := spec.Int64(d, outletPath(i, "reboot_until"))
+				if until > 0 && c.Now.Unix() >= until {
+					out = append(out, surface.Change{Path: outletPath(i, "state"), Value: "on"},
+						surface.Change{Path: outletPath(i, "reboot_until"), Value: int64(0)})
+				}
+			}
+			return out
+		},
+	}
+}
+
 // surfaceOf is the SNMP agent: the MIB-II system group, then the Ferrite arc.
 // Every scalar past the system group reads as text, as the agent has always
-// reported them.
+// reported them. The outlets are a table (#2891), read as each request
+// arrives: one row per outlet the state holds, indexed by its id, so a walk
+// of a column finds every outlet and a driver names each by its index.
 func surfaceOf(d spec.Component) spec.Surface {
 	oids := snmp.System{
 		Descr: func() string { return spec.String(d, pathModel) }, UptimeSeconds: func() int64 { return spec.Int64(d, pathUptime) },
@@ -299,11 +344,36 @@ func surfaceOf(d spec.Component) spec.Surface {
 		return surface.Text(arc(suffix), func() string { return spec.String(d, path) }).At(path)
 	}
 	oids = append(oids, text("1.1.0", pathVoltage), text("1.2.0", pathTotal), text("1.3.0", pathEnergy))
-	for _, col := range []struct{ column, field string }{{"1", "name"}, {"2", "state"}, {"3", "current_ma"}} {
-		for i := range outletParams {
-			oids = append(oids, text(fmt.Sprintf("2.1.%s.%d", col.column, i+1), outletPath(i, col.field)))
+	oids = append(oids, text("5.1.0", pathFirmware), text("5.2.0", pathSerial))
+	return spec.Surface{OIDs: oids, Subtrees: []surface.Subtree{outletTable(d)}}
+}
+
+// outletTable is the outlet table at .2.1.<column>.<outlet>: column 1 the
+// name, 2 the state, 3 the current in milliamps, each as text.
+func outletTable(d spec.Component) surface.Subtree {
+	cell := func(field string) func(index string) any {
+		return func(index string) any {
+			for _, o := range outletsOf(d) {
+				if text(o["id"]) == index {
+					return text(o[field])
+				}
+			}
+			return ""
 		}
 	}
-	oids = append(oids, text("5.1.0", pathFirmware), text("5.2.0", pathSerial))
-	return spec.Surface{OIDs: oids}
+	column := func(n int, field string) snmp.Column {
+		return snmp.Column{OID: fmt.Sprintf("1.3.6.1.4.1.%d.2.1.%d", enterprise, n), Kind: surface.KindOctetString, Get: cell(field)}
+	}
+	return snmp.Table{
+		Path:    pathOutlets,
+		Columns: []snmp.Column{column(1, "name"), column(2, "state"), column(3, "current_ma")},
+		Rows: func() []string {
+			list := outletsOf(d)
+			out := make([]string, 0, len(list))
+			for _, o := range list {
+				out = append(out, text(o["id"]))
+			}
+			return out
+		},
+	}.Subtree()
 }

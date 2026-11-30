@@ -423,7 +423,7 @@ Snoozes the alarm, by its component and dedup_key, for a duration from now (1m t
 
 Read an alarm's timeline
 
-The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/alarms/{id}:timeline`
 - Gate: `alarm:read`
@@ -500,7 +500,7 @@ Records a command invocation, writes a caused event, and (for a settleable comma
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `command_type` | string | yes | The command_type to invoke |
-| `instance` | string | no | The series discriminator (e.g. an endpoint), when the target is instanced |
+| `instance` | string | no | Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here |
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `params` | any | no | The invocation params, stored on the command and the caused event |
 | `value` | any | no | The intended value for the target property (a settleable command) |

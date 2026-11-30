@@ -390,7 +390,30 @@ type Poll struct {
 	// year, declared only on a poll that reads a table; DefaultTableExpiry
 	// when absent.
 	Expiry string `json:"expiry,omitempty"`
-	Emits  []Emit `json:"emits"`
+	// Row is what one row of the poll's table is, as an operator counts
+	// them (#2889, the architect's ruling of 2026-11-29 on #2910): "outlet",
+	// "port". The console names the table's column, its counts and its
+	// remove dialog by it, and says "instance" when a poll declares none. A
+	// lowercase word of at most MaxRowNoun letters, declared only on a poll
+	// that names rows: a table read, or one whose emits declare static
+	// instances (`name[instance]`).
+	Row string `json:"row,omitempty"`
+	// MinInterval is the fastest a settle watch may read the poll (#2891):
+	// a delivered command whose target the poll emits reads it every second
+	// until it settles, never faster than this. A duration above zero and no
+	// slower than the poll's schedule; absent, a watch reads every second.
+	MinInterval string `json:"min_interval,omitempty"`
+	Emits       []Emit `json:"emits"`
+}
+
+// MinIntervalOr is the poll's declared min_interval, zero when it declares
+// none (Validate refuses a malformed one).
+func (p Poll) MinIntervalOr() time.Duration {
+	d, err := time.ParseDuration(p.MinInterval)
+	if err != nil || d <= 0 {
+		return 0
+	}
+	return d
 }
 
 // The bounds of a table's expiry (ADR-2877 point 4, current-best): seven
@@ -431,6 +454,41 @@ func validateExpiry(p Poll) error {
 		return fmt.Errorf("driver: poll %q expiry %q is not a duration of %v to %v (e.g. 168h)", p.Name, p.Expiry, MinTableExpiry, MaxTableExpiry)
 	}
 	return nil
+}
+
+// MaxRowNoun is the longest a poll's row noun may be: a word the console
+// fits in a column header and a sentence.
+const MaxRowNoun = 20
+
+// validateRow holds a poll's row noun to its shape: a lowercase word of at
+// most MaxRowNoun letters, on a poll that names rows (a table read, or an
+// emit of a static instance). Pure.
+func validateRow(p Poll) error {
+	if p.Row == "" {
+		return nil
+	}
+	if len(p.Row) > MaxRowNoun {
+		return fmt.Errorf("driver: poll %q row %q is longer than %d letters: a row noun is one short word (outlet, port)", p.Name, p.Row, MaxRowNoun)
+	}
+	for _, c := range p.Row {
+		if c < 'a' || c > 'z' {
+			return fmt.Errorf("driver: poll %q row %q is not one lowercase word: a row noun is letters a to z alone (outlet, port)", p.Name, p.Row)
+		}
+	}
+	if !p.ReadsTable() && !emitsStatic(p.Emits) {
+		return fmt.Errorf("driver: poll %q declares a row and names no rows: a row noun says what one row of a table is, so declare it on a poll reading a table, or one whose emits declare static instances (name[instance])", p.Name)
+	}
+	return nil
+}
+
+// emitsStatic is whether any of emits declares a static instance. Pure.
+func emitsStatic(emits []Emit) bool {
+	for _, e := range emits {
+		if _, instance, err := SplitEmitName(e.Name); err == nil && instance != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // IdentitySpec is a function's identity (#1386, ADR-1282): the match key (a
@@ -782,6 +840,15 @@ func (s *Spec) Validate(cat Catalog) error {
 		if p.Request.Empty() {
 			return fmt.Errorf("driver: poll %q has an empty request", p.Name)
 		}
+		if p.MinInterval != "" {
+			d, err := time.ParseDuration(p.MinInterval)
+			if err != nil || d <= 0 {
+				return fmt.Errorf("driver: poll %q has an uninterpretable min_interval %q: a duration above zero", p.Name, p.MinInterval)
+			}
+			if d > p.Schedule.Interval() {
+				return fmt.Errorf("driver: poll %q min_interval %q is slower than its schedule %q: a watch only ever reads faster", p.Name, p.MinInterval, p.Schedule.Every)
+			}
+		}
 		// Validate each emit first (exactly one extractor, a known name, a
 		// compilable regex), then bind the request and extractors to the
 		// transport: a spec that cannot be interpreted (an snmp poll with no
@@ -797,6 +864,9 @@ func (s *Spec) Validate(cat Catalog) error {
 			return err
 		}
 		if err := validateExpiry(p); err != nil {
+			return err
+		}
+		if err := validateRow(p); err != nil {
 			return err
 		}
 		if err := validateIdentity("poll", p.Name, p.Identity, p.Records, p.Emits, cat); err != nil {
