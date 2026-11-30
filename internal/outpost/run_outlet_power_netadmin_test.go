@@ -50,6 +50,8 @@ func (n *netlinkSink) Reconcile(served map[string]netip.Addr, wants map[string]i
 // at the 2 s quiet), and the command settles on the PDU's walk, the PDU
 // itself powered throughout. Run through make test-netadmin.
 func TestNetlinkARebootOfAnOutletDarkensWhatItFeedsUntilItBootsAndSettles(t *testing.T) {
+	// Serial: it owns the namespace's one firewall table and root qdisc, which
+	// a parallel impairing test would overwrite.
 	if os.Getenv("OMNIGLASS_NETADMIN") != "1" {
 		t.Fatal("this test rewrites the network it runs in; run it through make test-netadmin")
 	}
