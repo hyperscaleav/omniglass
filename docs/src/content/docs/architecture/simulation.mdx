@@ -491,7 +491,9 @@ unplugged, applied by the impairer like an operator's, so it needs `--impairment
 without them the simulator logs once that what an outlet feeds keeps answering. While the outlet is
 off, the platform's power command holds what it feeds (a power command holds every endpoint of a
 component on that outlet, [commands](/architecture/commands/#the-hold-set-follows-dependency-edges)), and each endpoint reopens on its own
-first up reading, after the boot.
+first up reading, after the boot. The hold keeps the polls off, not the probe: past the command's quiet a
+component still booting reads down, so one dark for longer than the quiet and the reachability rule's
+sustain raises a short alarm before it answers.
 
 ## Exercising a simulated component
 
