@@ -24,6 +24,9 @@ export type InstanceGroup = {
   noun: string;
   keys: ComponentKeyInstances[];
   rows: InstanceRow[];
+  // The table reads the group's rows come from, each once, by endpoint then
+  // poll: what the remove names (the ruling of 2026-11-30 on #2910).
+  reads: { endpoint: string; poll: string }[];
 };
 
 // rowNoun is a key's row noun: the first noun its polls declare, "" when
@@ -65,7 +68,7 @@ export function instanceGroups(keys: ComponentKeyInstances[] | undefined): Insta
     const root = find(i);
     let g = byRoot.get(root);
     if (!g) {
-      g = { id: "", noun: "", keys: [], rows: [] };
+      g = { id: "", noun: "", keys: [], rows: [], reads: [] };
       byRoot.set(root, g);
       groups.push(g);
     }
@@ -74,6 +77,9 @@ export function instanceGroups(keys: ComponentKeyInstances[] | undefined): Insta
   });
   for (const g of groups) {
     g.id = [...new Set(g.keys.flatMap(readsOf))].sort().join(",");
+    const reads = new Map<string, { endpoint: string; poll: string }>();
+    for (const k of g.keys) for (const p of k.polls ?? []) reads.set(`${p.endpoint}/${p.poll}`, { endpoint: p.endpoint, poll: p.poll });
+    g.reads = [...reads.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, r]) => r);
     const rows = new Map<string, InstanceRow>();
     for (const k of g.keys) {
       for (const i of k.instances ?? []) {
@@ -127,23 +133,15 @@ export function countWords(live: number, missing: number, noun: string): string 
 }
 
 // removeWords is the remove action's words: the button's label and its
-// confirm. Removing takes the row out of the list (the API's soft DELETE);
-// its history stays, and a read that reports it brings it back. The delete
-// ends the instance on the whole component (ADR-2877 point 4), so the
-// confirm names any other list of the component that holds a row of that
-// name (others, by their titles): it leaves those too.
-export function removeWords(noun: string, instance: string, reporter: string, others: string[] = []) {
+// confirm. Removing takes the row out of this list (the API's soft DELETE,
+// scoped to the list's table reads); its history stays, and a read that
+// reports it brings it back.
+export function removeWords(noun: string, instance: string, reporter: string) {
   const w = nounWords(noun);
-  const also =
-    others.length === 0
-      ? ""
-      : others.length === 1
-        ? ` ${others[0]} on ${reporter} also names ${instance}: it leaves that list too.`
-        : ` ${others.slice(0, -1).join(", ")} and ${others.at(-1)} on ${reporter} also name ${instance}: it leaves those lists too.`;
   return {
     label: `Remove ${w.one} ${instance}`,
     title: `Remove ${w.one} ${instance} from the list?`,
-    body: `Its history stays, and it returns if ${reporter} reports it again. Any alarm held on it clears.${also}`,
+    body: `Its history stays, and it returns if ${reporter} reports it again. Any alarm held on it clears.`,
     confirm: "Remove",
   };
 }
@@ -153,10 +151,4 @@ export function removeWords(noun: string, instance: string, reporter: string, ot
 export function tableLabel(g: Pick<InstanceGroup, "keys" | "noun">): string {
   if (g.keys.length === 1) return entityLabel({ name: g.keys[0].key, label: g.keys[0].label });
   return nounWords(g.noun).titleMany;
-}
-
-// otherLists is, for one row of a table, the titles of the component's other
-// tables that hold a row of the same name.
-export function otherLists(groups: InstanceGroup[], self: InstanceGroup, instance: string): string[] {
-  return groups.filter((g) => g.id !== self.id && g.rows.some((r) => r.instance === instance)).map(tableLabel);
 }

@@ -41,9 +41,6 @@ export default function InstanceTable(props: {
   now: number;
   canRemove: boolean;
   onRemove: (instance: string) => Promise<unknown>;
-  // The titles of the component's other tables holding a row of this name:
-  // the delete ends the instance on the whole component, so they lose it too.
-  alsoIn?: (instance: string) => string[];
 }) {
   const keys = () => props.group.keys;
   const single = () => keys().length === 1;
@@ -67,7 +64,7 @@ export default function InstanceTable(props: {
   const stale = createMemo(() => staleTables({ tables: tables() }));
 
   async function remove(r: InstanceRow) {
-    const w = removeWords(props.group.noun, instanceName(r.instance), props.reporter, props.alsoIn?.(r.instance) ?? []);
+    const w = removeWords(props.group.noun, instanceName(r.instance), props.reporter);
     await confirmAction({ title: w.title, body: w.body, confirmLabel: w.confirm, tone: "danger", run: () => props.onRemove(r.instance) });
   }
 

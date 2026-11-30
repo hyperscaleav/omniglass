@@ -28,7 +28,7 @@ import { ChevronRight } from "./icons";
 import { CalcRuleLink } from "./RuleLink";
 import AlarmOnThis from "./AlarmOnThis";
 import InstanceTable from "./InstanceTable";
-import { instanceGroups, otherLists } from "../lib/instance_groups";
+import { instanceGroups } from "../lib/instance_groups";
 import KeyedFor from "./KeyedFor";
 import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys, sparkLimit, sparkLines, tableKeys } from "../lib/component_instances";
 import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
@@ -221,8 +221,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
-  const removeRow = async (instance: string) => {
-    await removeInstance(id(), instance);
+  const removeRow = async (instance: string, reads: { endpoint: string; poll: string }[]) => {
+    await removeInstance(id(), instance, reads);
     await Promise.all([
       qc.invalidateQueries({ queryKey: [...COMPONENT_INSTANCES_PREFIX] }),
       qc.invalidateQueries({ queryKey: effectiveMetricsKey(id()) }),
@@ -604,8 +604,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   seriesNow={sparkByKey().get(g().keys[0].key)?.at ?? pageNow()}
                   now={pageNow()}
                   canRemove={canUpdate()}
-                  onRemove={removeRow}
-                  alsoIn={(instance) => otherLists(groups(), g(), instance)}
+                  onRemove={(instance) => removeRow(instance, g().reads)}
                 />
               )}
             </KeyedFor>

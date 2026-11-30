@@ -35,7 +35,7 @@ const outlets: ComponentKeyInstances = {
 
 const operator: Me = { user: { id: "op", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
-function mount(opts: { alsoIn?: (instance: string) => string[]; entry?: ComponentKeyInstances; entries?: ComponentKeyInstances[]; canEnd?: boolean; onEnd?: (i: string) => Promise<unknown>; series?: Map<string, SparkLine>; seriesByKey?: Map<string, Map<string, SparkLine>> } = {}) {
+function mount(opts: { entry?: ComponentKeyInstances; entries?: ComponentKeyInstances[]; canEnd?: boolean; onEnd?: (i: string) => Promise<unknown>; series?: Map<string, SparkLine>; seriesByKey?: Map<string, Map<string, SparkLine>> } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], operator);
   const onEnd = opts.onEnd ?? vi.fn(async () => {});
@@ -54,7 +54,6 @@ function mount(opts: { alsoIn?: (instance: string) => string[]; entry?: Componen
               seriesNow={now}
               now={now}
               canRemove={opts.canEnd ?? true}
-              alsoIn={opts.alsoIn}
               onRemove={onEnd}
             />
           )}
@@ -92,7 +91,7 @@ describe("InstanceTable", () => {
     expect(within(row).getByText("4").classList.contains("text-base-content/45")).toBe(true);
     expect(q.getByTestId("instance-row-1").dataset.presence).toBe("live");
     const words = q.getByTestId("instance-missing-4").textContent ?? "";
-    expect(words).toMatch(/^Missing since .+\. Ends .+ \(7 days after last observed\) unless it returns\.$/);
+    expect(words).toMatch(/^Missing since [^.]+\. Leaves the list [^(]+ unless it returns\.$/);
     expect(q.queryByTestId("instance-missing-1")).toBeNull();
   });
 
@@ -119,15 +118,6 @@ describe("InstanceTable", () => {
     fireEvent.click(button);
     await waitFor(() => expect(q.onEnd).toHaveBeenCalledWith("4"));
     expect(asked).toHaveBeenCalledWith(expect.stringMatching(/^Remove outlet 4 from the list\? Its history stays, and it returns if the PDU reports it again\./));
-  });
-
-  // The delete ends the instance on the whole component, so the confirm
-  // names the other lists holding a row of that name (the review of #2910).
-  it("says which other lists lose the row too", async () => {
-    const asked = answerConfirms(false);
-    const q = mount({ alsoIn: (i) => (i === "4" ? ["Inputs"] : []) });
-    fireEvent.click(q.getByRole("button", { name: "Remove outlet 4" }));
-    await waitFor(() => expect(asked).toHaveBeenCalledWith(expect.stringMatching(/Inputs on the PDU also names 4: it leaves that list too\.$/)));
   });
 
   it("does not remove the row when the confirm is cancelled", async () => {

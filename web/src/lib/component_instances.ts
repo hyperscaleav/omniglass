@@ -25,9 +25,23 @@ export async function componentInstances(component: string, key?: string): Promi
 // removeInstance takes an instance out of the component's tables now, rather
 // than at its table's expiry: the soft DELETE (the alarm clear's precedent),
 // its row ended by an operator, its history kept, back live if a read sees it.
-export async function removeInstance(component: string, instance: string): Promise<void> {
-  const res = await api.DELETE("/components/{name}/instances/{instance}", { params: { path: { name: component, instance } } });
-  if (res.error) throw res.error;
+// With reads, only those table reads lose the row (the architect's ruling of
+// 2026-11-30 on #2910), one DELETE each; a read holding no such row is no
+// failure while another removed it. Without, every table of the component.
+export async function removeInstance(component: string, instance: string, reads?: { endpoint: string; poll: string }[]): Promise<void> {
+  const path = { name: component, instance };
+  if (!reads || reads.length === 0) {
+    const res = await api.DELETE("/components/{name}/instances/{instance}", { params: { path } });
+    if (res.error) throw res.error;
+    return;
+  }
+  const results = await Promise.all(
+    reads.map((r) => api.DELETE("/components/{name}/instances/{instance}", { params: { path, query: { endpoint: r.endpoint, poll: r.poll } } })),
+  );
+  const failed = results.filter((r) => r.error);
+  if (failed.length === results.length) throw failed[0].error;
+  const other = failed.find((r) => (r.error as { status?: number } | undefined)?.status !== 404);
+  if (other) throw other.error;
 }
 
 // expiryWords is a table's expiry as a reader says it: "7 days", "1 day",
@@ -48,15 +62,14 @@ export function whenWords(iso: string, now: number): string {
   return d.toDateString() === new Date(now).toDateString() ? fmtClock(iso) : fmtTime(iso);
 }
 
-// missingWords is a missing row's sentence, the inboxes' shape (ADR-2877):
-// "Missing since 14:02. Ends Dec 6, 02:01 PM (7 days after last observed)
-// unless it returns." Empty for a live row.
-export function missingWords(i: Pick<ComponentInstance, "presence" | "missing_since" | "ends_at" | "expiry_seconds">, now: number): string {
+// missingWords is a missing row's sentence (the architect's ruling of
+// 2026-11-30 on #2910): "Missing since 14:02. Leaves the list Dec 6, 02:01
+// PM unless it returns." The table's footer says its expiry, so the row does
+// not. Empty for a live row.
+export function missingWords(i: Pick<ComponentInstance, "presence" | "missing_since" | "ends_at">, now: number): string {
   if (i.presence !== "missing") return "";
   const since = i.missing_since ? `Missing since ${whenWords(i.missing_since, now)}.` : "Missing.";
-  const after = i.expiry_seconds ? `${expiryWords(i.expiry_seconds)} after last observed` : "";
-  if (!i.ends_at) return after ? `${since} Ends ${after} unless it returns.` : since;
-  return `${since} Ends ${fmtTime(i.ends_at)}${after ? ` (${after})` : ""} unless it returns.`;
+  return i.ends_at ? `${since} Leaves the list ${fmtTime(i.ends_at)} unless it returns.` : since;
 }
 
 // instanceValueText is how an instance's value reads in its row: a metric's

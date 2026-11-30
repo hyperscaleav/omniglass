@@ -11,11 +11,14 @@ describe("component instances", () => {
     expect(expiryWords(60)).toBe("1 minute");
   });
 
-  it("words a missing row with since when and its end, and a live row not at all", () => {
+  // The architect's ruling of 2026-11-30 on #2910: the row leaves the list
+  // at its end, said once; the table's footer already says the expiry.
+  it("words a missing row with since when and when it leaves the list, and a live row not at all", () => {
     const now = Date.parse("2026-11-29T15:00:00Z");
     const missing = { presence: "missing" as const, missing_since: "2026-11-29T14:02:00Z", ends_at: "2026-12-06T14:01:00Z", expiry_seconds: 7 * 86400 };
-    expect(missingWords(missing, now)).toMatch(/^Missing since .+\. Ends .+ \(7 days after last observed\) unless it returns\.$/);
-    expect(missingWords({ ...missing, ends_at: undefined }, now)).toMatch(/^Missing since .+\. Ends 7 days after last observed unless it returns\.$/);
+    expect(missingWords(missing, now)).toMatch(/^Missing since [^.]+\. Leaves the list [^(]+ unless it returns\.$/);
+    expect(missingWords(missing, now)).not.toContain("Ends");
+    expect(missingWords({ ...missing, ends_at: undefined }, now)).toMatch(/^Missing since [^.]+\.$/);
     expect(missingWords({ presence: "live" }, now)).toBe("");
   });
 
@@ -69,5 +72,22 @@ describe("removeInstance", () => {
     const spy = vi.spyOn(api, "DELETE").mockResolvedValue({ data: undefined, error: undefined } as never);
     await removeInstance("pdu-1", "3");
     expect(spy).toHaveBeenCalledWith("/components/{name}/instances/{instance}", { params: { path: { name: "pdu-1", instance: "3" } } });
+  });
+
+  // The console removes a row from its own table read alone (the
+  // architect's ruling of 2026-11-30 on #2910): each read of the table goes
+  // as endpoint and poll, and a read that holds no such row is no failure
+  // while another removed it.
+  it("removes the row from each table read it is given, and only those", async () => {
+    const spy = vi.spyOn(api, "DELETE").mockImplementation((async (_p: string, init: { params: { query?: { endpoint?: string } } }) =>
+      init.params.query?.endpoint === "api" ? { data: undefined, error: { status: 404, detail: "no row" } } : { data: undefined, error: undefined }) as never);
+    await removeInstance("sw-1", "ge2", [{ endpoint: "snmp", poll: "ports" }, { endpoint: "api", poll: "ports" }]);
+    expect(spy).toHaveBeenCalledWith("/components/{name}/instances/{instance}", { params: { path: { name: "sw-1", instance: "ge2" }, query: { endpoint: "snmp", poll: "ports" } } });
+    expect(spy).toHaveBeenCalledWith("/components/{name}/instances/{instance}", { params: { path: { name: "sw-1", instance: "ge2" }, query: { endpoint: "api", poll: "ports" } } });
+  });
+
+  it("throws when no table read removed the row", async () => {
+    vi.spyOn(api, "DELETE").mockResolvedValue({ data: undefined, error: { status: 404, detail: "no row" } } as never);
+    await expect(removeInstance("sw-1", "ge2", [{ endpoint: "snmp", poll: "ports" }])).rejects.toMatchObject({ status: 404 });
   });
 });

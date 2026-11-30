@@ -27,7 +27,8 @@ import { DRIVERS_KEY } from "../lib/drivers";
 import { uuidFor } from "../lib/testids";
 import { seedSeverityLevels } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
-import { answerConfirms } from "../lib/confirm.testkit";
+import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
+import { api } from "../api/client";
 import { componentInstancesKey, type ComponentKeyInstances } from "../lib/component_instances";
 import { metricSeriesKey, propertySeriesKey } from "../lib/series";
 
@@ -365,6 +366,24 @@ describe("a key's instances", () => {
     expect(within(screen.getByTestId("leaf-identity")).queryByText("Outlet State")).toBeNull();
     expect(within(screen.getByTestId("leaf-identity")).getByText("Serial Number")).toBeTruthy();
     expect(within(table).getByRole("button", { name: "Remove outlet 3" })).toBeTruthy();
+  });
+
+  // The remove names its table read (the architect's ruling of 2026-11-30
+  // on #2910): the outlet leaves the outlets table alone, and the confirm
+  // speaks of that list only.
+  it("removes a missing row from its own table read, and says so of that list alone", async () => {
+    const asked = answerConfirms(true);
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({ data: undefined, error: undefined } as never);
+    try {
+      mountPage(`/web/components/${CID}`, seeded([">"]));
+      const table = await screen.findByTestId("instances-outlet-state");
+      fireEvent.click(within(table).getByRole("button", { name: "Remove outlet 3" }));
+      await waitFor(() => expect(del).toHaveBeenCalledWith("/components/{name}/instances/{instance}", { params: { path: { name: CID, instance: "3" }, query: { endpoint: "snmp", poll: "outlets" } } }));
+      expect(asked).toHaveBeenCalledWith(expect.not.stringMatching(/also names?/));
+    } finally {
+      del.mockRestore();
+      resetAnswers();
+    }
   });
 
   it("offers a viewer the rows and no remove", async () => {

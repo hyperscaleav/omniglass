@@ -66,7 +66,7 @@ describe("instance groups", () => {
   it("words the remove: history stays, and the row returns if the component reports it again", () => {
     const w = removeWords("outlet", "3", "the PDU");
     expect(w.title).toBe("Remove outlet 3 from the list?");
-    expect(w.body).toMatch(/^Its history stays, and it returns if the PDU reports it again\./);
+    expect(w.body).toBe("Its history stays, and it returns if the PDU reports it again. Any alarm held on it clears.");
     expect(w.confirm).toBe("Remove");
     expect(w.label).toBe("Remove outlet 3");
     expect(removeWords("", "intake", "the component").title).toBe("Remove instance intake from the list?");
@@ -86,7 +86,11 @@ describe("instance groups", () => {
     expect(groups[0].noun).toBe("port");
   });
 
-  it("words the remove so it says the other lists that name the row lose it too", () => {
-    expect(removeWords("output", "3", "the matrix", ["Inputs"]).body).toBe("Its history stays, and it returns if the matrix reports it again. Any alarm held on it clears. Inputs on the matrix also names 3: it leaves that list too.");
+  // A group's table reads, which the remove sends (the ruling of
+  // 2026-11-30 on #2910): every poll its keys' rows come from, once.
+  it("names a group's table reads, each once", () => {
+    const api = { endpoint: "api", poll: "ports" };
+    const groups = instanceGroups([key("link-state", "property", [api, ...ports], []), key("link-speed", "metric", ports, [])]);
+    expect(groups[0].reads).toEqual([{ endpoint: "api", poll: "ports" }, { endpoint: "snmp", poll: "ports" }]);
   });
 });
