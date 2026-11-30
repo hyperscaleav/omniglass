@@ -13,7 +13,8 @@ cannot drift from the implementation.
 Request/response types are Go structs (Huma). The OpenAPI 3.1 document is *generated* from
 them, server-less, and committed. Everything downstream is generated from that document.
 This is the rule: **you change a Go route or shape, you regenerate, you commit the derived
-artifacts.** The `gen-drift` workflow (`.github/workflows/gen-drift.yml`) enforces it in CI,
+artifacts.** Which method a route takes follows one vocabulary, with removal declared soft, hard or
+purge at registration ([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)). The `gen-drift` workflow (`.github/workflows/gen-drift.yml`) enforces it in CI,
 failing the PR on any diff in the committed generated artifacts.
 
 ## The generation pipeline

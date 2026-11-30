@@ -268,8 +268,10 @@ An admin who wants a shipped row to read differently **forks** it
 ([ADR-0095](/architecture/decisions/#adr-0095-an-operator-forks-a-shipped-registry-row-instead-of-the-platform-writing-it)).
 The edit stores the admin's version of the row's mutable facts in `catalog_shadow`, keyed on the
 shipped row's uuid, and every read resolves the shadow over it. The shipped row is never written, so
-the next release can still improve it, and `:restore` (on component types and location types)
-discards the shadow. A fork restates facts, never structure: the uuid, name, `official` flag and
+the next release can still improve it, and `:restoreDefaults` on component types (`:restore` on
+location types) discards the shadow. **BREAKING (#2916):** a component type's `:restore` is a
+deprecated alias of `POST /component-types/{id}:restoreDefaults`, the name `/settings` uses for the
+same undo; it still works, and a later release retires it. A fork restates facts, never structure: the uuid, name, `official` flag and
 parent stay shipped, so foreign keys, tree walks and URLs keep naming the same row. The console
 reads three origins: official, custom, and overridden.
 

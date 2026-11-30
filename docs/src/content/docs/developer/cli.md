@@ -272,7 +272,8 @@ page here restating them would.
   The resource and verb come from the AIP-style path (`POST /locations` is `location
   create`, `GET /locations/{name}` is `location get <name>`, a `:verb` custom method is
   `<resource> <verb> <id>`, so the user lifecycle is `user disable <id>`,
-  `user archive <id>`, `user restore <id>`, and `user purge <id>`); path
+  `user delete <id>`, `user undelete <id>`, and `user purge <id>`; `user archive` and
+  `user restore` are their deprecated aliases); path
   parameters are positional args, the request body is
   `--flags`, and OpenAPI query parameters become optional `--flags` (a set flag is
   appended to the request query string, an unset one keeps the server default), so
