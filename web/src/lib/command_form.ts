@@ -4,6 +4,8 @@ import type { MetricRow } from "./metric_types";
 import type { Driver } from "./drivers";
 import type { Endpoint } from "./endpoints";
 import { readCommandValue } from "./commands";
+import type { ComponentKeyInstances } from "./component_instances";
+import { rowNoun } from "./instance_groups";
 
 // The command form's controls, generated from schemas (#2466). A command type
 // declares what it takes in two places: the type it TARGETS (a property type's
@@ -85,6 +87,15 @@ export function controlFromSchema(
 // InstanceRows are the rows the table read of a command's target holds on the
 // component (the instance read), live then missing, and the noun one row is.
 export type InstanceRows = { noun: string; rows: readonly { instance: string; presence: string }[] };
+
+// tableRowsOf is the rows an issue may name, as the server checks them: a
+// table's rows of the target key (a pushed or otherwise observed instance is
+// none), and undefined before any complete read of its table has landed, when
+// the server refuses nothing and the form keeps the schema's number.
+export function tableRowsOf(k: ComponentKeyInstances | undefined): InstanceRows | undefined {
+  if (!k || (k.tables ?? []).length === 0) return undefined;
+  return { noun: rowNoun(k), rows: (k.instances ?? []).filter((i) => !!i.table_endpoint).map((i) => ({ instance: i.instance, presence: i.presence })) };
+}
 
 export function commandControls(
   ct: CommandTypeRow,

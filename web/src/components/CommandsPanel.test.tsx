@@ -267,11 +267,12 @@ describe("CommandsPanel", () => {
   // named by the row noun, never a number in a fixed range.
   it("offers an outlet as the rows its table holds, a missing one marked", async () => {
     const outlets: ComponentKeyInstances = {
-      key: "outlet-state", lane: "property", data_type: "string", table: true, static: false, tables: [],
+      key: "outlet-state", lane: "property", data_type: "string", table: true, static: false,
+      tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 604800, read_at: at(5) }],
       polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
       instances: [
-        ...["1", "2", "5", "8"].map((i) => ({ instance: i, value: "on", ts: at(5), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" as "live" | "missing" })),
-        { instance: "3", value: "off", ts: at(5), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing" },
+        ...["1", "2", "5", "8"].map((i) => ({ instance: i, value: "on", ts: at(5), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" as "live" | "missing", table_endpoint: "snmp", table_poll: "outlets" })),
+        { instance: "3", value: "off", ts: at(5), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", table_endpoint: "snmp", table_poll: "outlets" },
       ],
     };
     mount({ drivers: [{ ...drivers[0], spec: { version: 1, transport: "wss", commands: [{ command_type: "set-outlet", request: {} }] } } as Driver], instances: [outlets] });

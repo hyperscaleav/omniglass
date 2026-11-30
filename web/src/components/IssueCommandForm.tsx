@@ -7,9 +7,8 @@ import { useFormActions } from "../lib/formactions";
 import { COMMAND_TYPES_KEY, listCommandTypes } from "../lib/command_types";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
 import { METRICS_KEY, listMetricTypes } from "../lib/metric_types";
-import { commandControls, initialDraft, rangeWords, readDraft, type ControlSpec, type Draft } from "../lib/command_form";
+import { commandControls, tableRowsOf, initialDraft, rangeWords, readDraft, type ControlSpec, type Draft } from "../lib/command_form";
 import { componentInstances, componentInstancesKey } from "../lib/component_instances";
-import { rowNoun } from "../lib/instance_groups";
 import {
   PHASE_WORDS,
   commandKey,
@@ -60,10 +59,7 @@ export default function IssueCommandForm(props: { component: string; name: strin
     enabled: !!chosen()?.instance_param && !!target(),
     retry: false,
   }));
-  const rows = createMemo(() => {
-    const k = (rowsQ.data ?? []).find((x) => x.key === target() && x.table);
-    return k ? { noun: rowNoun(k), rows: (k.instances ?? []).map((i) => ({ instance: i.instance, presence: i.presence })) } : undefined;
-  });
+  const rows = createMemo(() => tableRowsOf((rowsQ.data ?? []).find((x) => x.key === target())));
   const controls = createMemo(() => {
     const ct = chosen();
     return ct ? commandControls(ct, { properties: properties.data, metrics: metrics.data }, rows()) : [];

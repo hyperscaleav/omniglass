@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { commandControls, controlFromSchema, initialDraft, readDraft, readControl, commandGap } from "./command_form";
+import { tableRowsOf, commandControls, controlFromSchema, initialDraft, readDraft, readControl, commandGap } from "./command_form";
 import type { CommandTypeRow } from "./command_types";
 import type { PropertyRow } from "./properties";
 import type { MetricRow } from "./metric_types";
@@ -174,5 +174,30 @@ describe("commandGap", () => {
   it("leaves another component's endpoints out", () => {
     const other = { component_id: "c-2", driver: "snmp-v2c" } as Endpoint;
     expect(commandGap("c-1", [other], drivers, undefined).attachedWithout).toEqual([]);
+  });
+});
+
+// The rows the form offers are the server's rows (the review of the ruling of
+// 2026-11-30 on #2910): a table's rows alone, never an instance a non-table
+// observer reports, and none at all before a complete read of the table, when
+// the server refuses nothing and the form is the schema's number.
+describe("tableRowsOf", () => {
+  const at = "2026-11-30T02:00:00Z";
+  const inst = (instance: string, presence: "live" | "missing", table: boolean) => ({
+    instance, value: "on", ts: at, source: "snmp", sources: ["snmp"], endpoint: false, presence,
+    ...(table ? { table_endpoint: "snmp", table_poll: "outlets", last_observed_at: at } : {}),
+  });
+  const key = {
+    key: "outlet-state", lane: "property" as const, data_type: "string", table: true, static: false,
+    tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 604800, read_at: at }],
+    polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
+    instances: [inst("1", "live", true), inst("3", "missing", true), inst("7", "live", false)],
+  };
+  it("offers the table's rows, not a pushed instance", () => {
+    expect(tableRowsOf(key)).toEqual({ noun: "outlet", rows: [{ instance: "1", presence: "live" }, { instance: "3", presence: "missing" }] });
+  });
+  it("offers nothing before any complete read of the table", () => {
+    expect(tableRowsOf({ ...key, tables: [] })).toBeUndefined();
+    expect(tableRowsOf(undefined)).toBeUndefined();
   });
 });
