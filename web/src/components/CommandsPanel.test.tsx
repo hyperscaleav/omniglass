@@ -177,7 +177,10 @@ describe("CommandsPanel", () => {
     });
     const reboot = screen.getByTestId("command-7");
     expect(reboot.textContent).toContain("set-outletreboot, socket 1");
-    expect(reboot.textContent).not.toContain("to on");
+    // Structural, not textContent: Solid joins sibling spans with no space, so
+    // "to on" never appears in text even when both are drawn.
+    expect(within(reboot).queryByText("to", { exact: true })).toBeNull();
+    expect(within(reboot).queryByText("on", { exact: true })).toBeNull();
     expect(reboot.textContent).toContain("observed on, the intended value");
     fireEvent.click(within(reboot).getByRole("button", { name: "Details of set-outlet command 7" }));
     expect(within(reboot).getByTestId("command-asked").textContent).toContain("reboot, socket 1");
