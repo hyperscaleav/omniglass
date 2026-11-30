@@ -1210,7 +1210,7 @@ func (UnimplementedGateway) ReconcileEventRules(context.Context, *RuleReconcileS
 func (UnimplementedGateway) EndTableInstances(context.Context, time.Time) (TableInstanceEnds, error) {
 	return TableInstanceEnds{}, nil
 }
-func (UnimplementedGateway) EndInstance(context.Context, string, string, string, scope.Set, scope.Set) (*EndedInstance, error) {
+func (UnimplementedGateway) EndInstance(context.Context, string, string, string, *InstanceTableRef, scope.Set, scope.Set) (*EndedInstance, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ComponentInstances(context.Context, string, string, scope.Set) ([]KeyInstances, error) {

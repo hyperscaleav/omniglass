@@ -19453,7 +19453,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/instances/{instance}:
     delete:
-      description: "Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: every row of the instance, whichever endpoint's table reads it, ends with the reason operator, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split."
+      description: "Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split."
       operationId: delete-component-instance
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -19464,6 +19464,24 @@ paths:
             description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
             examples:
               - core-switch
+            type: string
+        - description: "With poll, the one table read to remove the row from: the endpoint whose poll reads the table. With neither, the row leaves every table of the component holding the instance"
+          explode: false
+          in: query
+          name: endpoint
+          schema:
+            description: "With poll, the one table read to remove the row from: the endpoint whose poll reads the table. With neither, the row leaves every table of the component holding the instance"
+            examples:
+              - snmp
+            type: string
+        - description: With endpoint, the poll that reads the table to remove the row from
+          explode: false
+          in: query
+          name: poll
+          schema:
+            description: With endpoint, the poll that reads the table to remove the row from
+            examples:
+              - ports
             type: string
         - description: The instance to delete, as a row of a table the component's endpoints read names it (a port, an outlet); percent-encode a slash
           in: path

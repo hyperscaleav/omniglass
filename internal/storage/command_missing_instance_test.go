@@ -99,7 +99,7 @@ func TestACommandOnAMissingInstanceTimesOutNamingIt(t *testing.T) {
 	r.read(t, map[string]float64{"f1": 1210}, "f1")
 	since := r.row(t, "f2").missingSince
 	all := scope.Set{All: true}
-	if _, err := r.gw.EndInstance(r.ctx, actor, r.comp, "f3", all, all); err != nil {
+	if _, err := r.gw.EndInstance(r.ctx, actor, r.comp, "f3", nil, all, all); err != nil {
 		t.Fatalf("end f3: %v", err)
 	}
 

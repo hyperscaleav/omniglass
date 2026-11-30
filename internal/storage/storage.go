@@ -603,8 +603,9 @@ type Gateway interface {
 	EndTableInstances(ctx context.Context, now time.Time) (TableInstanceEnds, error)
 	// EndInstance ends an instance of a component early, an operator's
 	// audited write (#2887): every row of it a table of the component's
-	// endpoints holds ends now.
-	EndInstance(ctx context.Context, actorID, componentRef, instance string, read, action scope.Set) (*EndedInstance, error)
+	// endpoints holds ends now, or with table, only that table read's row
+	// (the architect's ruling of 2026-11-30 on #2910).
+	EndInstance(ctx context.Context, actorID, componentRef, instance string, table *InstanceTableRef, read, action scope.Set) (*EndedInstance, error)
 	// ComponentInstances is a component's instance read (#2889): each key
 	// with more than one live or missing instance, or read from a table,
 	// with those instances (ended ones left out); or key alone.

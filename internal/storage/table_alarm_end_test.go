@@ -58,7 +58,7 @@ func TestAnAlarmClearsWhenAnOperatorEndsItsInstance(t *testing.T) {
 	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
 	r.read(t, map[string]float64{"f1": 1210}, "f1")
 	all := scope.Set{All: true}
-	if _, err := r.gw.EndInstance(r.ctx, "", "rack-t", "f2", all, all); err != nil {
+	if _, err := r.gw.EndInstance(r.ctx, "", "rack-t", "f2", nil, all, all); err != nil {
 		t.Fatalf("end f2: %v", err)
 	}
 	a := r.alarm(t, "f2")

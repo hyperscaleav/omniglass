@@ -877,7 +877,7 @@ export interface paths {
   "/components/{name}/instances/{instance}": {
     delete: {
       path: { "name": string; "instance": string };
-      query: never;
+      query: NonNullable<Parameters<typeof og.deleteComponentInstance>[2]>;
       body: never;
       bodyRequired: false;
       data: og.deleteComponentInstanceResponseSuccess["data"];

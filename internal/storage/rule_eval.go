@@ -1859,7 +1859,7 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		if !release {
 			return false, nil
 		}
-		if held, err := instanceHeld(ctx, tx, o.comp.ID, instance); err != nil || held {
+		if held, err := instanceHeld(ctx, tx, o.comp.ID, instance, r.SampleKey); err != nil || held {
 			return false, err
 		}
 		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {

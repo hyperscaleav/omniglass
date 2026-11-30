@@ -32,20 +32,46 @@ import (
 // SQL expressions. It is the one test of a hold: the alarm read and the hold
 // lines both apply it.
 func instanceHeldSinceSQL(component, instance string) string {
+	return instanceHeldSinceForKeySQL(component, instance, "")
+}
+
+// instanceHeldSinceForKeySQL is instanceHeldSinceSQL over the rows of the
+// tables whose polls emit key (an SQL expression; "" for every table): an
+// alarm on a key is held by its own table's row, never by another table's
+// row that shares the instance's name (the architect's ruling of 2026-11-30
+// on #2910).
+func instanceHeldSinceForKeySQL(component, instance, key string) string {
+	emits := func(e, ti string) string {
+		if key == "" {
+			return "true"
+		}
+		return tableEmitsKeySQL(e, ti, key)
+	}
 	return fmt.Sprintf(`(select min(ti.missing_since) from endpoint he join table_instance ti on ti.endpoint_id = he.id
-		where he.component = %[1]s and ti.instance = %[2]s and ti.ended_at is null and ti.missing_since is not null
+		where he.component = %[1]s and ti.instance = %[2]s and ti.ended_at is null and ti.missing_since is not null and %[3]s
 		  and not exists (select 1 from endpoint le join table_instance l on l.endpoint_id = le.id
-			where le.component = %[1]s and l.instance = %[2]s and l.ended_at is null and l.missing_since is null))`, component, instance)
+			where le.component = %[1]s and l.instance = %[2]s and l.ended_at is null and l.missing_since is null and %[4]s))`,
+		component, instance, emits("he", "ti"), emits("le", "l"))
+}
+
+// tableEmitsKeySQL is whether the table of row ti (an alias), read by
+// endpoint e (an alias), has a poll that emits key (an SQL expression).
+func tableEmitsKeySQL(e, ti, key string) string {
+	return `jsonb_path_exists((select d.spec from driver d where d.id = ` + e + `.driver_id),
+			'$.polls[*] ? (@.name == $f).emits[*] ? (@.name == $k)', jsonb_build_object('f', ` + ti + `.function_name, 'k', ` + key + `::text))`
 }
 
 // alarmHeldSinceSQL is the hold on the alarm aliased a: an open rule alarm
 // on a named instance, held since its instance went missing; null for any
 // other alarm (a cleared one, a hand-raised one, a rule's alarm on its
 // component's own value).
+// alarmRuleKeySQL is the key of the rule that raised the alarm aliased a.
+const alarmRuleKeySQL = `(select k.sample_key from event_rule k where k.id = a.raised_by_rule_id)`
+
 func alarmHeldSinceSQL() string {
 	inst := ruleKeyInstanceSQL("a.dedup_key")
 	return `(case when a.cleared_at is null and a.raised_by_rule_id is not null and a.dedup_key like 'rule:%' and ` + inst + ` <> ''
-		then ` + instanceHeldSinceSQL("a.component_id", inst) + ` end)`
+		then ` + instanceHeldSinceForKeySQL("a.component_id", inst, alarmRuleKeySQL) + ` end)`
 }
 
 // The audit verbs of a hold, on the alarm (the timeline's hold and resume
@@ -69,9 +95,10 @@ const (
 func recordAlarmHolds(ctx context.Context, tx pgx.Tx, task string) error {
 	inst := ruleKeyInstanceSQL("a.dedup_key")
 	if _, err := tx.Exec(ctx, `with open as (
-			select a.id, a.component_id, a.dedup_key, `+inst+` as instance, `+instanceHeldSinceSQL("a.component_id", inst)+` as since,
+			select a.id, a.component_id, a.dedup_key, `+inst+` as instance, `+instanceHeldSinceForKeySQL("a.component_id", inst, alarmRuleKeySQL)+` as since,
 				exists (select 1 from endpoint le join table_instance l on l.endpoint_id = le.id
-					where le.component = a.component_id and l.instance = `+inst+` and l.ended_at is null and l.missing_since is null) as live,
+					where le.component = a.component_id and l.instance = `+inst+` and l.ended_at is null and l.missing_since is null
+					  and `+tableEmitsKeySQL("le", "l", alarmRuleKeySQL)+`) as live,
 				(select l.verb from audit_log l where l.resource = 'alarm' and l.resource_id = a.id::text
 					and l.verb in ('`+auditVerbHold+`', '`+auditVerbResume+`') order by l.seq desc limit 1) as last,
 				(select l.new->'instance_missing_since' from audit_log l where l.resource = 'alarm' and l.resource_id = a.id::text
@@ -129,12 +156,12 @@ func endpointGoneCause(endpoint string) clearCause {
 // (instanceHeldSinceSQL), so an alarm on it is held. A live row is not a
 // hold: a series with a live row and no live sample (every sample refused
 // since) is released as any series with no observer is.
-func instanceHeld(ctx context.Context, tx pgx.Tx, componentID, instance string) (bool, error) {
+func instanceHeld(ctx context.Context, tx pgx.Tx, componentID, instance, key string) (bool, error) {
 	if instance == "" {
 		return false, nil
 	}
 	var held bool
-	if err := tx.QueryRow(ctx, `select `+instanceHeldSinceSQL("$1::uuid", "$2")+` is not null`, componentID, instance).Scan(&held); err != nil {
+	if err := tx.QueryRow(ctx, `select `+instanceHeldSinceForKeySQL("$1::uuid", "$2", "$3")+` is not null`, componentID, instance, key).Scan(&held); err != nil {
 		return false, fmt.Errorf("storage: whether instance %s of %s is missing: %w", instance, componentID, err)
 	}
 	return held, nil
@@ -165,8 +192,8 @@ type endedHeld struct {
 
 // releaseEndedInstances lets go of what the rules hold on every instance
 // that has ended (#2888, ADR-2877 point 5): a rule's firing or open alarm on
-// an instance whose rows on the component's endpoints have all ended (one
-// ended row, none not ended) ends, its alarm clearing with the latest end's
+// an instance whose rows on the component's endpoints, in the tables whose
+// polls emit the rule's key, have all ended (one ended row, none not ended) ends, its alarm clearing with the latest end's
 // reason, audited as actorID ("" the platform). With component and instance
 // set it is one instance's (an operator's end); else every instance's (the
 // expiry sweep's, which also catches up an end whose release a crash cut
@@ -177,14 +204,21 @@ type endedHeld struct {
 // that cannot be released is logged and passed, the next sweep retrying it.
 // It returns how many series it released.
 func (p *PG) releaseEndedInstances(ctx context.Context, actorID, component, instance string) (int64, error) {
+	// Only the rows of a table whose poll emits the rule's key count: a row
+	// of another table that shares the instance's name (an output 3 beside
+	// an input 3) neither releases the rule when it ends nor holds it while
+	// it lives (the architect's ruling of 2026-11-30 on #2910).
+	emitsKey := func(e, ti string) string { return tableEmitsKeySQL(e, ti, "r.sample_key") }
 	rows, err := p.pool.Query(ctx, `select distinct on (h.rule_id, h.component_id, h.instance)
 			h.rule_id::text, h.component_id::text, h.instance, ti.end_reason
 		from `+heldRulesSQL()+` h(rule_id, component_id, instance)
+		join event_rule r on r.id = h.rule_id
 		join endpoint e on e.component = h.component_id
 		join table_instance ti on ti.endpoint_id = e.id and ti.instance = h.instance and ti.ended_at is not null
 		where h.instance <> '' and ($1::uuid is null or (h.component_id = $1::uuid and h.instance = $2))
+		  and `+emitsKey("e", "ti")+`
 		  and not exists (select 1 from endpoint oe join table_instance o on o.endpoint_id = oe.id
-			where oe.component = h.component_id and o.instance = h.instance and o.ended_at is null)
+			where oe.component = h.component_id and o.instance = h.instance and o.ended_at is null and `+emitsKey("oe", "o")+`)
 		order by h.rule_id, h.component_id, h.instance, ti.ended_at desc`, nullIfEmpty(component), instance)
 	if err != nil {
 		return 0, fmt.Errorf("storage: read the rules held on ended instances: %w", err)

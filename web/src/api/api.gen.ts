@@ -10328,6 +10328,13 @@ export type ListComponentInstancesParams = {
   key?: string;
 };
 
+export type DeleteComponentInstanceParams = {
+  /** With poll, the one table read to remove the row from: the endpoint whose poll reads the table. With neither, the row leaves every table of the component holding the instance */
+  endpoint?: string;
+  /** With endpoint, the poll that reads the table to remove the row from */
+  poll?: string;
+};
+
 export type ListComponentLogsParams = {
   /** Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out */
   severity?: ListComponentLogsSeverity;
@@ -15029,22 +15036,31 @@ export type deleteComponentInstanceResponseError = (deleteComponentInstanceRespo
 export type deleteComponentInstanceResponse = (deleteComponentInstanceResponseSuccess | deleteComponentInstanceResponseError)
 
 export const getDeleteComponentInstanceUrl = (name: string,
-    instance: string,) => {
+    instance: string,
+    params?: DeleteComponentInstanceParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/components/${name}/instances/${instance}`
+  return stringifiedParams.length > 0 ? `/components/${name}/instances/${instance}?${stringifiedParams}` : `/components/${name}/instances/${instance}`
 }
 
 /**
- * Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: every row of the instance, whichever endpoint's table reads it, ends with the reason operator, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split.
  * @summary Delete an instance
  */
 export const deleteComponentInstance = async (name: string,
-    instance: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentInstanceResponse> => {
+    instance: string,
+    params?: DeleteComponentInstanceParams, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentInstanceResponse> => {
 
-  return ogFetch<deleteComponentInstanceResponse>(getDeleteComponentInstanceUrl(name,instance),
+  return ogFetch<deleteComponentInstanceResponse>(getDeleteComponentInstanceUrl(name,instance,params),
   {
     ...options,
     method: 'DELETE'
