@@ -144,6 +144,15 @@ func seedDevPlan(ctx context.Context, out io.Writer, gw storage.Gateway, m *labs
 	if err != nil {
 		return err
 	}
+	// A database holding another fleet (the dev fleet, seeded before the
+	// default moved) is refused, not laid over: the same check a kept lab runs.
+	worlds, err := labscenario.SiteWorlds(m, cat, plan)
+	if err != nil {
+		return err
+	}
+	if err := checkKeptScaleLab(ctx, gw, plan, worlds, "seed-dev", "seed an empty database"); err != nil {
+		return err
+	}
 	if f.simFleet {
 		if err := ensureSiteOutposts(ctx, gw, plan); err != nil {
 			return fmt.Errorf("seed-dev: %w", err)

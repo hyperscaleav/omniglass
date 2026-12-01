@@ -1031,6 +1031,11 @@ func SortedKeys[V any](m map[string]V) []string {
 func RestartCommand(o Options) string {
 	cmd := "omniglass lab run"
 	if !o.Scale() {
+		// A seeded fleet's lab (the dev fleet, until it retires) names its
+		// scenario, or a bare run would start the default world on its volumes.
+		if o.Scenario != "" && o.Scenario != DefaultScenario {
+			cmd += " --scenario " + o.Scenario
+		}
 		return cmd
 	}
 	if o.Learner {

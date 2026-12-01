@@ -291,6 +291,11 @@ func TestLabRunDefaultsToTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 	if !got.Ephemeral || got.Scene != "training" || got.Systems != 20 || got.Project != "ogwalk-1-ab" {
 		t.Errorf("a script's default lab: ephemeral %v, scene %q, %d systems, project %q", got.Ephemeral, got.Scene, got.Systems, got.Project)
 	}
+	// A script's throwaway lab runs at the walkthrough cadence its recordings
+	// are timed to, as the dev lab's did; the learner's kept lab at the lab's.
+	if c, err := lab.LookupCadence(got.Cadence, got.Ephemeral); err != nil || c.Name != lab.CadenceWalkthrough {
+		t.Errorf("a script's default lab runs cadence %q (%v), want %s", got.Cadence, err, lab.CadenceWalkthrough)
+	}
 	// A sized lab is a scale lab, as before: bare, throwaway, its own project.
 	got = lab.Config{}
 	sized := defaults

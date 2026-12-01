@@ -1,7 +1,8 @@
 # Every operator resource answers to its name
 #
 # A component by its dotted address, an endpoint as <component>/<endpoint> (by a
-# bare component name too, where only one component carries it), the
+# bare component name too, where only one component carries it, as the world
+# names each of its components once), the
 # endpoint retried by name, a secret rotated by name and, sealed at a second
 # owner, refused with the two spellings that resolve; a group, its member, a file
 # and a grant's scope by name; and the uuid each answer carries, still working.

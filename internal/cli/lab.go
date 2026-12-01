@@ -261,8 +261,12 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if learner {
 		ephemeral = f.script.ephemeral
 	}
+	// A scale lab measures at the lab's own cadence; the learner's lab leaves
+	// it to the profile for its kind, so a script's throwaway one runs at the
+	// walkthrough cadence its recordings are timed to (#1646), as the dev
+	// lab's did.
 	cadence := f.script.cadence
-	if cadence == "" {
+	if cadence == "" && !learner {
 		cadence = lab.CadenceLab
 	}
 	if f.omnibotReplay != "" {
@@ -1110,7 +1114,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		if err != nil {
 			return err
 		}
-		if err := checkKeptScaleLab(ctx, gw, plan, worlds); err != nil {
+		if err := checkKeptScaleLab(ctx, gw, plan, worlds, "lab seed", "start over with --fresh"); err != nil {
 			return err
 		}
 		if ok, err := gw.SetPassword(ctx, user, pwHash); err != nil {
@@ -1198,12 +1202,14 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 // as the plan names a site's systems but not in this plan is another size's.
 // What the plan has and the database lacks (a run stopped part way, a room
 // a newer release adds) is no refusal: the seed reconciles it.
-func checkKeptScaleLab(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan, worlds map[string]*world.World) error {
+// prefix names the caller in the refusal, and startOver says how to discard
+// the database in its terms.
+func checkKeptScaleLab(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan, worlds map[string]*world.World, prefix, startOver string) error {
 	all := scope.Set{All: true}
 	notThisPlan := func(why string) error {
-		return fmt.Errorf("lab seed: this kept lab's fleet is not scenario %s at %d systems (%s); "+
+		return fmt.Errorf("%s: this kept lab's fleet is not scenario %s at %d systems (%s); "+
 			"run it at the scenario and size it was kept at (a lab kept before the corporate world became the default holds the dev fleet: --scenario dev), "+
-			"or start over with --fresh", plan.Scenario, plan.Totals.Systems, why)
+			"or %s", prefix, plan.Scenario, plan.Totals.Systems, why, startOver)
 	}
 	room := map[string]string{}
 	standards := map[string]bool{}

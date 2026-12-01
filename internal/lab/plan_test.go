@@ -668,8 +668,8 @@ func TestPlanScaleLabSeedCarriesKeepOnlyWhenKept(t *testing.T) {
 // scenario, size and --keep (and its cadence, when not the lab's own), which
 // a bare lab run would not bring back.
 func TestRestartCommandNamesAKeptScaleLabsOwnFlags(t *testing.T) {
-	if got := RestartCommand(testOptions()); got != "omniglass lab run" {
-		t.Errorf("a learner's lab: %q", got)
+	if got := RestartCommand(testOptions()); got != "omniglass lab run --scenario dev" {
+		t.Errorf("a seeded dev fleet's lab: %q", got)
 	}
 	o := scaleOptions()
 	o.Ephemeral, o.Systems, o.Cadence = false, 3000, CadenceLab

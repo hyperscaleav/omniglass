@@ -227,7 +227,7 @@ the prompt as the run's last user message:
 
 ```bash
 omniglass assistant conversation create --name lobby
-omniglass assistant conversation run lobby --messages '[{"role":"user","content":"tag the meeting 405 video bar with its asset id"}]'
+omniglass assistant conversation run lobby --messages '[{"role":"user","content":"tag the Hubble video bar with its asset id"}]'
 ```
 
 The answer is the event stream: `RUN_STARTED`, the model's text, each tool call and its result, and
@@ -246,7 +246,7 @@ run while another still holds the conversation is a 409, so a call the server ru
 many clients answer it; while a run holds the conversation, an append is a 409 too. A run lasts 30 minutes at most. Only you run your conversations, as yourself: an agent token or an impersonation session is
 refused. The server runs omnibot only with a model: the one [configured](#pointing-omnibot-at-a-model),
 else the recording `OMNIGLASS_OMNIBOT_REPLAY` names, and with neither a run is a 503. The lab's
-server plays one that tags the meeting 405 video bar, so the commands above run there as written.
+server plays one that tags the Hubble room's video bar, so the commands above run there as written.
 
 A recording for the server can hold `conversations` beside its turns, each a `match` (text its message
 must contain) or a `prompt` (the question it answers) and turns of its own. A run plays the first

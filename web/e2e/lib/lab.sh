@@ -121,7 +121,7 @@ lab_up() {
     echo "lab: no $LAB_BIN; run make first (it builds the binary and the image the lab runs)" >&2
     return 1
   }
-  echo "lab $LAB_ID: starting (${STACK_SCENARIO:+the scenario $STACK_SCENARIO}${STACK_SCENARIO:-the default world})" >&2
+  echo "lab $LAB_ID: starting (${STACK_SCENARIO:+the scenario }${STACK_SCENARIO:-the default world})" >&2
   # The prefixer ignores the terminal's Ctrl-C and hangup (they reach the
   # whole process group), so the lab's lines keep a reader while it tears
   # down; the lab itself ignores INT, HUP and PIPE when held for a script.

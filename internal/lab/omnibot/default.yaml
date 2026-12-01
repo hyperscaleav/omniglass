@@ -2,7 +2,8 @@
 # of a live one, by position in each run, so every run goes the same way. A run
 # whose message holds a conversation's match plays that conversation; any other
 # reads the Hubble room's video bar (the default world's hq-mr86-1, by its bare
-# name, which holds at any size), asks to tag it, and reports. The recording
+# name: the room is placed from 13 systems up, the learner's 20 among them),
+# asks to tag it, and reports. The recording
 # answers only the prompts it names (#2443): the console offers them, and the
 # server refuses any other question rather than play an unrelated run.
 prompt: Tag the Hubble video bar with its asset id

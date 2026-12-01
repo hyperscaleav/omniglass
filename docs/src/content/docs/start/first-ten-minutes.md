@@ -41,8 +41,9 @@ What each stage means and what "ready" checks is in [the lab](/developer/lab/#wh
 
 ## Break a device, in ten steps
 
-Everything here is in the console. The fleet is the dev fleet; the device is the Touch Panel in Media
-Lab, which serves the system Media Lab Teaching 2.
+Everything here is in the console. The fleet is the lab's world (the corporate scenario with its
+training scene); the device is the Touch Panel in the Hubble meeting room at headquarters, which
+serves the system Hubble.
 
 1. **Sign in.** Open the console address and sign in as `dev`, password `dev`. You land on **Home**.
    Every screen carries a **Lab instance** banner, so a lab is never mistaken for a real deployment.
@@ -50,17 +51,17 @@ Lab, which serves the system Media Lab Teaching 2.
    or incomplete. Note the number; the lab plants a few faults, so it is not zero.
 3. **Open Simulation.** Choose **Simulation** in the sidebar. It lists every simulated component the
    outpost collects from.
-4. **Find the panel.** Type `panel-2` in the filter. One row is left.
+4. **Find the panel.** Type `hq-mr86-1-touch-control-1` in the filter. One row is left.
 5. **Unplug it.** Open the row's **Break** menu and choose **Unplug**. Nothing to type: the menu is
    built from what this device can do.
 6. **Read the fault chip.** The row now carries an **unplugged** chip with how long it has held. The
    panel has gone dark on every protocol, as if its cable were pulled.
-7. **Open the panel.** Press Ctrl-K, type `panel-2` and press Enter. The Touch Panel's page shows the
+7. **Open the panel.** Press Ctrl-K, type `hq-mr86-1-touch-control-1` and press Enter. The Touch Panel's page shows the
    same chip beside its health. It still reads healthy: the reachability rule waits for the failure to
    hold 15 seconds, so one missed probe never pages anyone.
 8. **Watch the alarm open.** Within about a minute the page shows a **High** alarm on the panel and
    its health changes.
-9. **Follow it to the system.** Under the systems the panel serves, open **Media Lab Teaching 2**.
+9. **Follow it to the system.** Under the systems the panel serves, open **Hubble**.
    **Why** names the alarm, the **Touch Control** slot reads short, and the system is degraded. Home's
    **Need attention** count has gone up too.
 10. **Fix it.** Back on the panel's page, click the **x** on the fault chip. The panel is plugged back

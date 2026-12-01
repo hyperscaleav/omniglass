@@ -69,3 +69,20 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 		t.Fatalf("a second seed-dev changed the fleet: %d/%d/%d then %d/%d/%d", s1, c1, e1, s2, c2, e2)
 	}
 }
+
+// A dev database seeded with the dev fleet before the default moved is
+// refused by a bare seed-dev (#2933), naming how to keep it or start over,
+// rather than laying the world over the fleet it holds.
+func TestSeedDevRefusesADatabaseHoldingTheDevFleet(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	var out bytes.Buffer
+	if err := runSeedDev(ctx, &out, seedDevFlags{scenario: "dev", simFleet: true}); err != nil {
+		t.Fatalf("seed-dev --scenario dev: %v", err)
+	}
+	err := runSeedDev(ctx, &out, seedDevFlags{scenario: lab.DefaultScenario, scene: lab.DefaultScene, simFleet: true})
+	if err == nil || !strings.Contains(err.Error(), "--scenario dev") {
+		t.Fatalf("a bare seed-dev over the dev fleet = %v, want a refusal naming --scenario dev", err)
+	}
+}

@@ -11,21 +11,21 @@ setup:
     body: { name: spare-mic, label: Spare Mic, product: lyra-arc-a2, location: hq-tower-13-01 }
 steps:
   - goto: /components/spare-mic?tab=configure
-    caption: A spare microphone, sitting in the signage room.
+    caption: A spare microphone, sitting in the signage room (Hq Tower 13 01).
   - click: '[data-testid="tab-rail"] >> role=button[name="Edit"]'
     caption: Edit the device. Moving it is its own permission, component:move.
   - click: { role: button, name: Move to... }
     caption: Move to is its own action, apart from the memberships. It never rides on Save.
   - type: { target: 'role=combobox[name="Destination"]', text: Hq Tower 2 01 }
-    caption: Type the room. Each place says where it sits, so two rooms named alike tell apart.
+    caption: Type the room. Each place says where it sits, so a room is told apart by the places above it.
   - wait: { role: option, name: Hq Tower 2 01 }
-    caption: The training room's location, with the places above it beneath.
+    caption: Hq Tower 2 01, the training room, with the places above it beneath.
     hold: 1200
   - click: { role: option, name: Hq Tower 2 01 }
     caption: Choose it.
   - click: { role: button, name: Move, exact: true }
     caption: Move. It happens at once; the rest of the edit is untouched.
   - wait: { selector: '[data-testid="breadcrumb"]:has-text("Hq Tower 2")' }
-    caption: The page stays on the device, and its breadcrumb now reads the training room's floor and room.
+    caption: The page stays on the device, and its breadcrumb now reads Hq Tower 2, the training room's floor, and its room.
     hold: 1500
     poster: true
