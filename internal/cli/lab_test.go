@@ -162,6 +162,7 @@ func TestLabRunScenarioRefusals(t *testing.T) {
 		{[]string{"--scenario", "nope", "--plan"}, "scale lab scenarios: corporate"},
 		{[]string{"--scenario", "dev", "--scene", "training"}, "--scene layers a scene onto a scale lab scenario's world"},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
+		{[]string{"--scenario", "corporate", "--systems", "20", "--plan", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
 		{[]string{"--scenario", "dev", "--induce-unregistered"}, "--induce-unregistered is a scale lab's"},
 		{[]string{"--scenario", "dev", "--sim-clock-offset", "36h"}, "--sim-clock-offset moves a scale lab's calendar"},
 		{[]string{"--scenario", "dev", "--health-history"}, "--health-history seeds a scale scenario's storyline"},

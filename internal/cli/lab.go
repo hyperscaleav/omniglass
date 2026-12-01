@@ -185,6 +185,20 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			storyline = err.Error()
 		}
 	}
+	// What the scene breaks on purpose, which the bring-up does not wait on,
+	// read before --plan returns, so a scene the plan cannot take is refused
+	// there too.
+	var planted, faulted []string
+	if f.scene != "" {
+		faults, err := devseed.ScenePlantedFaults(f.scene, plan)
+		if err != nil {
+			return err
+		}
+		planted = plantedLabels(faults)
+		if faulted, err = devseed.SceneFaulted(f.scene, plan); err != nil {
+			return err
+		}
+	}
 	hostMemory, err := parseByteSize(f.scale.hostMemory)
 	if err != nil {
 		return fmt.Errorf("--host-memory: %w", err)
@@ -226,18 +240,6 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 				Components: site.Simulated()})
 		}
 		if pushers, err = scaleLabPushers(plan, auth.NewBearerToken); err != nil {
-			return err
-		}
-	}
-	// What the scene breaks on purpose, which the bring-up does not wait on.
-	var planted, faulted []string
-	if f.scene != "" {
-		faults, err := devseed.ScenePlantedFaults(f.scene, plan)
-		if err != nil {
-			return err
-		}
-		planted = plantedLabels(faults)
-		if faulted, err = devseed.SceneFaulted(f.scene, plan); err != nil {
 			return err
 		}
 	}
