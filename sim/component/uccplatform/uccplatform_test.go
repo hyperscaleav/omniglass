@@ -329,8 +329,8 @@ func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 3 || doc.Next != "" {
 		t.Fatalf("devices = %+v (%v) from %s", doc, err, res.Body)
 	}
-	// The world's devices and one a route reported, never the dev fleet's
-	// fixture devices once a world lists any (#2932).
+	// The world's components and one a route reported, never the dev fleet's
+	// fixture components once a world lists any (#2932).
 	for i, want := range []struct {
 		id, status string
 		seen       int64

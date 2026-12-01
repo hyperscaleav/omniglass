@@ -80,10 +80,10 @@ type PusherPlan struct {
 func (p PusherPlan) IsComponent() bool { return p.Webhook || p.Service }
 
 // Simulated is how many components the site's simulator serves: the site's
-// own and each webhook sender's (#1747), a component with an address on the
+// own but its passive ones (#2932), and each webhook sender's (#1747), a component with an address on the
 // site's outpost. A token pusher is no component and is not counted.
 func (s SitePlan) Simulated() int {
-	n := s.Totals.Components
+	n := s.Totals.Components - s.Totals.Passive
 	for _, p := range s.Pushers {
 		if p.IsComponent() {
 			n++
@@ -123,6 +123,13 @@ type SlotFill struct {
 	// PoweredBy are the outlets that power each component of the slot
 	// (Standard.Feeds, #2915), in the order the standard declares them.
 	PoweredBy []PowerFeed
+	// Member is a component in the room that fills no slot (Standard.Members,
+	// #2932): Slot is the name it is known by, and the seed makes it a member
+	// of the system rather than staffing a slot.
+	Member bool
+	// Passive is a product with no network interface (Catalog.Passive,
+	// #2932): placed and staffing its slot, served by no simulator.
+	Passive bool
 }
 
 // PowerFeed is one outlet powering a slot's components: the slot whose first
@@ -157,8 +164,11 @@ func SiteOutpost(site string) string { return "edge-" + site }
 type Totals struct {
 	Systems    int
 	Components int
-	Standards  []Count
-	Products   []Count
+	// Passive is how many of Components are passive (SlotFill.Passive): placed,
+	// served by no simulator.
+	Passive   int
+	Standards []Count
+	Products  []Count
 }
 
 // MinSystems is the smallest size the manifest resolves at: one system for
@@ -368,6 +378,29 @@ func resolveSite(scenario, name, label string, a *Archetype, ordinal, n int, c *
 		ratios[i] = r.Weight
 	}
 	perStandard := apportion(n, ratios)
+	// The one_each standards (#2932): one room each, first, each taken from
+	// the largest share that holds more than one (the earlier on a tie).
+	type placed struct {
+		standard string
+		count    int
+	}
+	var order []placed
+	for _, ref := range a.OneEach {
+		donor := -1
+		for i, k := range perStandard {
+			if k > 1 && (donor < 0 || k > perStandard[donor]) {
+				donor = i
+			}
+		}
+		if donor < 0 {
+			break
+		}
+		perStandard[donor]--
+		order = append(order, placed{ref.Name, 1})
+	}
+	for i, r := range a.Systems {
+		order = append(order, placed{r.Standard.Name, perStandard[i]})
+	}
 
 	theme := defaultRoomTheme
 	if len(a.RoomNames) > 0 {
@@ -376,13 +409,13 @@ func resolveSite(scenario, name, label string, a *Archetype, ordinal, n int, c *
 	namer := newRoomNamer(scenario, name, theme)
 
 	j := 0
-	for i, r := range a.Systems {
-		cs := c.standards[r.Standard.Name]
-		for k := 1; k <= perStandard[i]; k++ {
+	for _, o := range order {
+		cs := c.standards[o.standard]
+		for k := 1; k <= o.count; k++ {
 			fl := floors[j%len(floors)]
 			sp.Systems = append(sp.Systems, SystemPlan{
 				Name:       fmt.Sprintf("%s-%s-%d", name, cs.name, k),
-				Label:      roomLabel(namer, cs, k, perStandard[i]),
+				Label:      roomLabel(namer, cs, k, o.count),
 				Standard:   cs.name,
 				SystemType: cs.systemType,
 				Building:   fl.building,
@@ -416,6 +449,11 @@ func count(m *Manifest, systems []SystemPlan) Totals {
 		for _, c := range s.Components {
 			perProduct[c.Name] += c.Count
 			t.Components += c.Count
+		}
+		for _, f := range s.Slots {
+			if f.Passive {
+				t.Passive += f.Count
+			}
 		}
 	}
 	for _, s := range m.Standards {

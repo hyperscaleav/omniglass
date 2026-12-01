@@ -133,7 +133,12 @@ type Standard struct {
 	// components' power dependency, and the simulator is handed those, so
 	// the platform and the simulator read one fact.
 	Feeds []Feed `yaml:"feeds"`
-	Line  int    `yaml:"-"`
+	// Members are components a system of the standard holds in its room
+	// that fill no slot (#2932): each named for what it is, the product it
+	// is. The dev fleet's unclassified generic device sat in its auditorium
+	// this way, and joins the corporate world so.
+	Members map[string]Ref `yaml:"members"`
+	Line    int            `yaml:"-"`
 }
 
 // Feed is one outlet of a standard's power source and what is plugged into
@@ -175,7 +180,13 @@ type Archetype struct {
 	// its first and the repeated sites each the next, in turn: a company names
 	// its rooms after something, one theme a site (#2757).
 	RoomNames []Ref `yaml:"room_names"`
-	Line      int   `yaml:"-"`
+	// OneEach are standards a site of this archetype holds exactly one room
+	// of, whatever its size (#2932): placed first in the site's order, each
+	// taking its system from the largest of the ratios' shares that holds
+	// more than one, so the ratios' standards keep their rooms and their
+	// order. A site too small to spare one places none of it.
+	OneEach []Ref `yaml:"one_each"`
+	Line    int   `yaml:"-"`
 }
 
 // Building is one building of a site and how many floors it has.
@@ -230,7 +241,7 @@ func (rs *Ratios) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML decodes a standard and keeps its line.
 func (s *Standard) UnmarshalYAML(n *yaml.Node) error {
 	type plain Standard
-	if err := decodeKnown(n, (*plain)(s), "name", "system_type", "products", "control", "room_name", "feeds"); err != nil {
+	if err := decodeKnown(n, (*plain)(s), "name", "system_type", "products", "control", "room_name", "feeds", "members"); err != nil {
 		return err
 	}
 	s.Line = n.Line
@@ -240,7 +251,7 @@ func (s *Standard) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML decodes an archetype and keeps its line.
 func (a *Archetype) UnmarshalYAML(n *yaml.Node) error {
 	type plain Archetype
-	if err := decodeKnown(n, (*plain)(a), "name", "label", "headquarters", "weight", "typical_systems", "buildings", "systems", "room_names"); err != nil {
+	if err := decodeKnown(n, (*plain)(a), "name", "label", "headquarters", "weight", "typical_systems", "buildings", "systems", "room_names", "one_each"); err != nil {
 		return err
 	}
 	a.Line = n.Line

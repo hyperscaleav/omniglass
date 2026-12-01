@@ -111,10 +111,20 @@ func TestResolveAtScale(t *testing.T) {
 			for _, r := range a.Systems {
 				sumR += r.Weight
 			}
+			// A one_each room (#2932) is one, taken from the largest share,
+			// so the ratios split what is left and the donor may be short
+			// by up to one a one_each standard.
+			once := 0
+			for _, st := range a.OneEach {
+				if have := countOf(sp.Totals.Standards, st.Name); have != 1 {
+					t.Errorf("size %d: site %s has %d %s, want one", size, sp.Name, have, st.Name)
+				}
+				once++
+			}
 			for _, r := range a.Systems {
-				siteQuota := float64(got) * float64(r.Weight) / float64(sumR)
+				siteQuota := float64(got-once) * float64(r.Weight) / float64(sumR)
 				have := countOf(sp.Totals.Standards, r.Standard.Name)
-				if diff := float64(have) - siteQuota; diff <= -1 || diff >= 1 {
+				if diff := float64(have) - siteQuota; diff <= -1-float64(once) || diff >= 1+float64(once) {
 					t.Errorf("size %d: site %s has %d %s, quota %.2f", size, sp.Name, have, r.Standard.Name, siteQuota)
 				}
 				exact[r.Standard.Name] += quota * float64(r.Weight) / float64(sumR)
@@ -189,8 +199,11 @@ func TestResolveCorporateAt100(t *testing.T) {
 	if want := []Count{{"hq", 69}, {"regional-01", 23}, {"branch-01", 8}}; !reflect.DeepEqual(perSite, want) {
 		t.Fatalf("systems per site = %v, want %v", perSite, want)
 	}
-	// hq's 69 split 30:20:12:6:4:8 (sum 80) is 26, 17, 10, 5, 4, 7.
-	want := []Count{{"huddle-room", 26}, {"mr65", 17}, {"mr75", 10}, {"mr86", 5}, {"divisible-conference", 4}, {"ds55", 7}}
+	// hq's 69 split 30:20:12:6:4:8 (sum 80) is 26, 17, 10, 5, 4, 7, and its
+	// one room of each of four standards (#2932) comes out of the largest,
+	// the huddle rooms.
+	want := []Count{{"huddle-room", 22}, {"mr65", 17}, {"mr75", 10}, {"mr86", 5}, {"divisible-conference", 4}, {"ds55", 7},
+		{"auditorium", 1}, {"training-room", 1}, {"classroom", 1}, {"mr55", 1}}
 	if got := p.Sites[0].Totals.Standards; !reflect.DeepEqual(got, want) {
 		t.Fatalf("hq per standard = %v, want %v", got, want)
 	}
@@ -235,6 +248,9 @@ func TestResolveComponentsFollowTheManifest(t *testing.T) {
 	for _, st := range m.Standards {
 		named[st.Name.Name] = map[string]bool{}
 		for _, ref := range st.Products {
+			named[st.Name.Name][ref.Name] = true
+		}
+		for _, ref := range st.Members {
 			named[st.Name.Name][ref.Name] = true
 		}
 		types[st.Name.Name] = st.SystemType.Name
@@ -734,6 +750,9 @@ func TestResolveStaffsEverySlotWithItsProduct(t *testing.T) {
 		for slot, ref := range st.Products {
 			fills[st.Name.Name][slot] = ref.Name
 		}
+		for member, ref := range st.Members {
+			fills[st.Name.Name][member] = ref.Name
+		}
 	}
 	for _, s := range p.allSystems() {
 		perProduct := map[string]int{}
@@ -923,7 +942,7 @@ func TestASiteSimulatesItsWebhookSendersBesideItsComponents(t *testing.T) {
 	}
 	total := 0
 	for i, s := range p.Sites {
-		want := s.Totals.Components
+		want := s.Totals.Components - s.Totals.Passive // a passive product is placed, never simulated (#2932)
 		if i == 0 {
 			want += 3 // the headquarters also runs the fleet's scheduling service (#2765), its meeting platform (#2790) and its recording service (#2757)
 		}

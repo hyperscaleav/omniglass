@@ -21,6 +21,11 @@ type Catalog struct {
 	Product func(name string) (componentType string, ok bool)
 	// Simulated says whether a simulator profile serves the product.
 	Simulated func(product string) bool
+	// Passive says whether the product has no network interface (a loudspeaker,
+	// an analog microphone), so no simulator serves it and none need: it is
+	// placed and staffs its slot, and nothing collects from it (#2932). Nil
+	// is none.
+	Passive func(product string) bool
 	// Within says whether a component type falls within an accepted type,
 	// self-inclusive.
 	Within func(componentType, accepted string) bool
@@ -77,6 +82,7 @@ func shippedOver(cat *spec.Catalog) Catalog {
 		products[p.Name] = p.ComponentType
 	}
 	parents := seed.ShippedComponentTypeParents()
+	passive := component.Accounted().Passive
 	systemTypes := map[string]bool{}
 	for _, st := range seed.ShippedSystemTypes() {
 		systemTypes[st] = true
@@ -95,6 +101,10 @@ func shippedOver(cat *spec.Catalog) Catalog {
 		},
 		Simulated: func(product string) bool {
 			_, ok := cat.ForProduct(product)
+			return ok
+		},
+		Passive: func(product string) bool {
+			_, ok := passive[product]
 			return ok
 		},
 		SimProfile: func(product string) (string, bool) {

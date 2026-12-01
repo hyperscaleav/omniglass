@@ -184,7 +184,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			if err != nil {
 				return 0, 0, err
 			}
-			return len(p.Sites), p.Totals.Components, nil
+			return len(p.Sites), p.Totals.Components - p.Totals.Passive, nil
 		},
 		MinSystems: labscenario.MinSystems(m), MaxSystems: labscenario.MaxSystems,
 		Cost: lab.MeasuredCost, HostMemory: hostMemory, Timeout: f.scale.timeout,
@@ -280,15 +280,17 @@ func startScaleLab(ctx context.Context, out io.Writer, cfg lab.Config) error {
 // shared buffers sized to it and the decision bring-up would make on it. It starts nothing, and a refusal is printed, not
 // returned: the plan was asked for, not the lab.
 func writeScaleCapacity(ctx context.Context, out io.Writer, scale *lab.ScaleRun, plan *labscenario.Plan, readHost hostReader) error {
-	need := scale.Cost.Estimate(len(plan.Sites), plan.Totals.Components)
+	// A passive component (#2932) is placed and simulated by nothing, so it costs no outpost anything.
+	simulated := plan.Totals.Components - plan.Totals.Passive
+	need := scale.Cost.Estimate(len(plan.Sites), simulated)
 	fmt.Fprintf(out, "\nPreflight: about %s of memory and %.1f cores (the server and Postgres, an outpost for each of %d sites, %d simulated components).\n",
-		lab.FormatMiB(need.MemMiB), need.CPU, len(plan.Sites), plan.Totals.Components)
+		lab.FormatMiB(need.MemMiB), need.CPU, len(plan.Sites), simulated)
 	host, err := readHost(ctx, scale.HostMemory)
 	if err != nil {
 		fmt.Fprintf(out, "No decision: %v\n", err)
 		return nil
 	}
-	c, err := lab.AssessCapacity(*scale, host, plan.Totals.Systems, len(plan.Sites), plan.Totals.Components)
+	c, err := lab.AssessCapacity(*scale, host, plan.Totals.Systems, len(plan.Sites), simulated)
 	if err != nil {
 		return err
 	}

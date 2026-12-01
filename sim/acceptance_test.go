@@ -21,6 +21,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	simcomponent "github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 )
 
@@ -52,6 +53,9 @@ func standardsFleet(t *testing.T, e *Engine) []ComponentSnapshot {
 			placed[sys.Standard] = true
 			for _, c := range sys.Components {
 				r, ok := e.cat.ForProduct(c.Name)
+				if _, passive := simcomponent.Accounted().Passive[c.Name]; !ok && passive {
+					continue // a passive product is placed and simulated by nothing (#2932)
+				}
 				if !ok {
 					t.Fatalf("system %s: no profile simulates the product %s", sys.Name, c.Name)
 				}
