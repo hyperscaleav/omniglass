@@ -15,8 +15,12 @@ import PerfGateFigures from '../../../components/PerfGateFigures.astro';
 import SceneItems from '../../../components/SceneItems.astro';
 
 A **lab** is a working omniglass on your own machine, brought up by one command, to learn on. It
-runs the real server and console, its own Postgres, and an edge outpost that runs the simulator in its
-own process, serving a fleet of simulated components and collecting from them for real. Break a
+runs the real server and console, its own Postgres, and an edge outpost per site, each running the
+simulator in its own process, serving a world of simulated components and collecting from them for
+real. A bare `omniglass lab run` seeds the one simulated world
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+the `corporate` scenario at 20 systems, three sites, with the [training scene](#scenes-the-training-scene)
+layered on, so it holds the people, rules and faults to find that a learner's lab carries. Break a
 component on purpose and watch the platform notice. The only thing it needs is Docker, on Linux,
 macOS or Windows.
 
@@ -37,18 +41,21 @@ The lab says what it is doing while it comes up, one line per stage, then where 
 
 ```text
 Starting your omniglass lab. The first run takes a few minutes; later ones, under one.
+The corporate world at 20 systems, 3 sites (an outpost each), with the training scene.
 
-  docker     running (Engine API 1.56, unix:///var/run/docker.sock, from the default socket)
+  docker     running (Engine API 1.57, unix:///var/run/docker.sock, from the default socket)
+  capacity   20 systems: 3 sites, 106 components; about 4.3 GiB (Postgres's 3.9 GiB of shared buffers in it) and 0.2 cores of the 12.5 GiB and 6.4 cores this host can spare
   image      omniglass:dev-4a34346d (built by make beside this binary)
   network    omniglass-lab_default (a private bridge; only the console is published)
   database   Postgres is ready
-  seed       the dev fleet, seeded on this lab's first run
+  seed       scenario corporate at 20 systems: 3 sites, 113 components, 3 pushers, 1 webhook senders, seeded in 6s, with the training scene
   server     answering at http://127.0.0.1:8080/web
   sign in    the login dev / dev works
-  outpost       edge-hq with its simulator: 201 of 201 simulated components running
-  collecting 210 of 210 simulated endpoints up, and 5 broken on purpose for you to find
+  outposts   3, one per site
+  sites      1 of 3 sites up; 103 of 106 simulated components up
+  sites      3 of 3 sites up; 106 of 106 simulated components up
 
-Your omniglass lab is ready (it took 14s).
+Your omniglass lab is ready (it took 47s).
 
   Console    http://127.0.0.1:8080/web
   Sign in    user dev, password dev
@@ -64,8 +71,8 @@ The lab is one Docker project; see it with: docker compose -p omniglass-lab ps
 ```
 
 Ready means four things, each checked before the lab says so: the console answers at the printed
-address, the printed login signs in, the simulator reports every simulated component `running`, and
-every simulated endpoint reads up except the ones the seed breaks on purpose. Two kinds of endpoint
+address, the printed login signs in, every site's simulator reports each of its simulated components
+`running`, and every simulated endpoint reads up except the ones the seed breaks on purpose. Two kinds of endpoint
 are left out of that count: an endpoint that receives pushes (a webhook carries no reachability
 health to wait for), and the ones broken on purpose: the planted faults below, which the seed marks
 itself rather than a list kept here, and every endpoint of a device impaired in the simulator (the
@@ -74,6 +81,14 @@ long as its impairment holds. The lab is one compose project, so `docker compose
 ps` and `docker compose -p omniglass-lab logs server` all see it, and Docker Desktop groups it.
 
 ## What the dev fleet holds
+
+:::note[The dev fleet is no longer the default]
+A bare `lab run` now seeds the corporate world with the training scene (above), which carries the dev
+fleet's people, faults, method zoo and worked telemetry by room role. This section and the one after
+it still describe the dev fleet, which `--scenario dev` brings up until it retires
+([#2863](https://github.com/hyperscaleav/omniglass/issues/2863)); the [training scene](#scenes-the-training-scene)
+lists where each of its lessons lands in the world.
+:::
 
 Open the printed console address and sign in as user `dev`, password `dev`: an owner, so every
 screen is open to you. The login is the same well-known one every walkthrough is recorded with, so
@@ -278,9 +293,11 @@ command itself; here is when you would reach for each:
 - `--listen` publishes the console on another address of this machine, to show a lab to someone on
   your network. It exposes the well-known login with it, and the lab says so.
 - `--fresh` starts over from the seed, removing the lab's data first.
-- `--scenario` picks another fleet for the lab's first run (the [seed-dev reference](/reference/cli/#omniglass-seed-dev) lists them:
-  an empty install, the dev fleet having a bad day, the dev fleet at enterprise size). On a lab that
-  already has data, pair it with `--fresh`.
+- `--scenario` picks another world or fleet for the lab's first run: a scale lab scenario
+  (`corporate`, the default), or a seeded fleet (the [seed-dev reference](/reference/cli/#omniglass-seed-dev) lists them:
+  an empty install, the dev fleet, the dev fleet having a bad day, the dev fleet at enterprise size).
+  On a lab that already has data, pair it with `--fresh`.
+- `--scene` layers another scene onto the world (the learner's lab layers `training`).
 - `--image` runs an omniglass image of your choosing (env `OMNIGLASS_LAB_IMAGE`), with a warning: a lab
   whose server and binary disagree is yours to debug. A build-keyed `make` image needs no flag; reach
   for it for an image that is not the one this binary's `make` built, such as a private build.
@@ -294,10 +311,11 @@ command itself; here is when you would reach for each:
   an older lab sealed is removed. A scale lab takes the flag too, so omnibot answers against a
   corporate-size fleet.
 - `--omnibot-replay <name>` picks the recording omnibot plays when no live model is configured, on a
-  seeded or a scale lab: `default` (the dev fleet's meeting 405) or `corporate-outage` (triages the
-  corporate fleet's `hq-mr86-1` room after its main display is unplugged, the scene the marketing
-  captures stage). Without the flag a lab plays the one written for its scenario's fleet, so its calls
-  resolve: `corporate-outage` on a corporate lab, `default` on the seeded fleets. A recording scripts only omnibot's words; its tool calls run for real
+  seeded or a scale lab: `default` (reads and tags the world's Hubble room video bar, `hq-mr86-1-video-bar-1`)
+  or `corporate-outage` (triages the corporate world's `hq-mr86-1` room after its main display is
+  unplugged, the scene the marketing captures stage). Without the flag a lab plays the one written for
+  its world, so its calls resolve: `default` on a lab with a scene (the learner's) and on the seeded
+  fleets, `corporate-outage` on the bare corporate world. A recording scripts only omnibot's words; its tool calls run for real
   against the lab, so a demo shows real data and costs no model.
 - Every `OMNIGLASS_SETTING__<NAMESPACE>__<KEY>` and `OMNIGLASS_SECRET__<NAME>` variable in your shell
   reaches the lab's server as its [environment settings](/admin/settings/) and
@@ -309,10 +327,12 @@ command itself; here is when you would reach for each:
 - The `omniglass` binary loads `.env`, then `.env.local` over it, from the directory it runs in, under
   whatever your shell already set, so a variable you export wins over the same one in either file.
 
-- `--systems` and `--plan` size a [scale lab scenario](#scale-lab-scenarios) instead of a seeded
-  fleet, and preview it with its preflight.
+- `--systems` makes a [scale lab](#scale-lab-scenarios) of the scenario at that size: bare (no scene
+  unless `--scene`), throwaway unless `--keep`, and its own project, so it runs beside your learning
+  lab. Without it the lab is the learner's: 20 systems with the training scene, kept between runs.
+  `--plan` previews either with its preflight.
 - `--keep` keeps a scale lab's data when it stops, for a run that lasts days ([a soak
-  run](#a-soak-run)). A seeded fleet's lab keeps its data already, so it refuses the flag.
+  run](#a-soak-run)). The learner's lab and a seeded fleet's lab keep their data already.
 
 A few more flags are hidden from the help because they are for scripts, not for you: the repo's
 own browser tests, docs screenshots, demo recorders and probe each bring up a throwaway lab of their
@@ -426,7 +446,8 @@ at another scenario or size, or without `--keep`, is refused, naming `--fresh` t
 print what a size would build without starting anything: three tables (each archetype's sites,
 floors per site, systems of each standard and totals; each site's systems and components; the
 components of each product) and the [preflight](#how-big-a-lab-your-machine-can-run). Without
-`--systems`, a scenario asks for a size (one system per site at the fewest sites, up to 10,000).
+`--systems`, a scenario runs at the learner's 20 systems with the training scene, as the learner's
+lab (above); a size runs from one system per site at the fewest sites up to 10,000.
 
 A scale lab's server serves the calendar its simulators act out: `omniglass lab calendar list --start <rfc3339> --end <rfc3339>`
 (`GET /lab/calendar`, at most 31 days, `--system`, `--room`, `--building` and `--site` narrow it) lists every
@@ -451,8 +472,8 @@ line says how many. At the learner's 20 systems the plan has all of it:
 
 <SceneItems name="training" />
 
-A learner's lab carries the training scene; a perf or scale lab names none, so it measures the fleet and not a
-planted fault. With a scene the lab waits on neither the planted faults nor the impaired components,
+The learner's lab (`omniglass lab run` with no `--systems`) carries the training scene; a perf or
+scale lab names none, so it measures the fleet and not a planted fault. With a scene the lab waits on neither the planted faults nor the impaired components,
 and with `--no-outpost` (a throwaway scale lab with nothing collecting, for a capture) each fault
 lands as the reading an outpost would have, so its rule still judges it. A kept lab with its scene
 re-runs cleanly: the people, rules and telemetry it holds are found, not created again. The room's
@@ -460,7 +481,8 @@ temperature and occupancy series are not in the scene: the world's rooms derive 
 through the plan's room rules.
 
 ```sh
-omniglass lab run --scenario corporate --systems 20 --scene training --keep
+omniglass lab run                                                   # the learner's lab: this, kept in omniglass-lab
+omniglass lab run --scenario corporate --systems 20 --scene training --keep   # the same world as a kept scale lab
 ```
 
 To place every product the dev fleet placed, the headquarters holds **one room of each** of the
