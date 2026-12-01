@@ -258,6 +258,9 @@ health_history:
       health: degraded
       days_ago: 9
       minutes: 18
+    # The room the credential capture fixes is the headquarters' 59th mr65,
+    # which a plan places from 335 systems: a smaller lab (the learner's 20)
+    # tells the boardroom's stretches alone (#2932).
     - system: hq-mr65-59
       component: hq-mr65-59-video-bar-1
       rule: reachability-lost
@@ -267,6 +270,7 @@ health_history:
       health: degraded
       days_ago: 16
       minutes: 25
+      from_systems: 335
 
 # What every room acts out on the simulator's clock (#2757): its meetings, as
 # knobs per standard. The lab calendar is derived from these and a seed, never

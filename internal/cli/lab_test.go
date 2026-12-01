@@ -437,3 +437,26 @@ func TestLabRunForwardsTheBedrockFive(t *testing.T) {
 		t.Errorf("start line should name the secret variable and not its value:\n%s", out.String())
 	}
 }
+
+// --plan says which of the scenario's health storyline a lab of its size
+// tells (#2932): at the learner's 20 systems, the stretches its rooms hold,
+// and the size each other one is told from; a size whose plan lacks a room a
+// stretch it tells names is refused before anything starts.
+func TestLabRunPlanTellsTheStorylineAtItsSize(t *testing.T) {
+	noHost := func(context.Context, int64) (lab.HostResources, error) { return lab.HostResources{}, errors.New("no daemon") }
+	var out strings.Builder
+	if err := runLab(context.Background(), &out, "test", labFlags{scenario: "corporate", systems: 20, plan: true, readHost: noHost,
+		scale: labScale{healthHistory: true}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Health storyline (--health-history): 2 of 3 stretches at 20 systems", "hq-mr65-59 from 335 systems"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the plan lacks %q:\n%s", want, out.String())
+		}
+	}
+	err := runLab(context.Background(), io.Discard, "test", labFlags{scenario: "corporate", systems: 3, readHost: noHost,
+		scale: labScale{healthHistory: true}, start: func(context.Context, io.Writer, lab.Config) error { return nil }})
+	if err == nil || !strings.Contains(err.Error(), "hq-mr86-1") {
+		t.Fatalf("a 3-system lab with --health-history: %v, want a refusal naming the storyline's missing room", err)
+	}
+}

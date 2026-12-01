@@ -1187,6 +1187,47 @@ func TestShippedCorporateHealthHistoryNamesItsRooms(t *testing.T) {
 	}
 }
 
+// The storyline holds at the learner's size (#2932): a stretch on a room a
+// small lab has not says from which size it is told (from_systems), and is
+// the smallest size that places its room, so --health-history resolves at 20
+// with the stretches its plan can hold.
+func TestShippedCorporateHealthHistoryHoldsAtEverySize(t *testing.T) {
+	m, cat := corporate(t)
+	plan := func(n int) *Plan {
+		t.Helper()
+		p, err := Resolve(m, cat, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, n := range []int{20, 300} {
+		if missing := plan(n).MissingStorylineSystems(m.HealthHistory.At(n)); len(missing) > 0 {
+			t.Errorf("at %d the storyline names systems the plan lacks: %v", n, missing)
+		}
+	}
+	if got := len(m.HealthHistory.At(20).Stretches); got == 0 || got == len(m.HealthHistory.Stretches) {
+		t.Errorf("at 20 the storyline tells %d of its %d stretches, want the ones a 20-system lab holds", got, len(m.HealthHistory.Stretches))
+	}
+	scoped := 0
+	for _, s := range m.HealthHistory.Stretches {
+		if s.FromSystems == 0 {
+			continue
+		}
+		scoped++
+		one := &HealthHistory{Days: m.HealthHistory.Days, Stretches: []Stretch{s}}
+		if missing := plan(s.FromSystems).MissingStorylineSystems(one); len(missing) > 0 {
+			t.Errorf("the stretch on %s is told from %d systems, which places no %v", s.System.Name, s.FromSystems, missing)
+		}
+		if missing := plan(s.FromSystems - 1).MissingStorylineSystems(one); len(missing) == 0 {
+			t.Errorf("the stretch on %s is told from %d systems, but %d already places it", s.System.Name, s.FromSystems, s.FromSystems-1)
+		}
+	}
+	if scoped == 0 {
+		t.Error("no stretch is scoped to a size, so the storyline cannot hold at 20")
+	}
+}
+
 // A scenario's polled service is one account for the whole fleet (#2765): one
 // component at the headquarters, however many sites, covering every system of
 // every site, and no other site carries one.

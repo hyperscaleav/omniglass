@@ -174,6 +174,16 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if err != nil {
 		return err
 	}
+	// The storyline a lab of this size tells (#2932), refused before anything
+	// starts when it names a room the plan has not.
+	var storyline string
+	if f.scale.healthHistory {
+		if storyline, err = storylineAt(m, plan); err != nil && !f.plan {
+			return err
+		} else if err != nil {
+			storyline = err.Error()
+		}
+	}
 	hostMemory, err := parseByteSize(f.scale.hostMemory)
 	if err != nil {
 		return fmt.Errorf("--host-memory: %w", err)
@@ -192,6 +202,9 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if f.plan {
 		if err := labscenario.WritePlan(out, plan); err != nil {
 			return err
+		}
+		if storyline != "" {
+			fmt.Fprintf(out, "\n%s\n", storyline)
 		}
 		readHost := f.readHost
 		if readHost == nil {
@@ -260,6 +273,31 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 		Image: choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
 		ScaleRun: scale,
 	})
+}
+
+// storylineAt says which of the scenario's health storyline a lab of the plan's
+// size tells (#2932): how many of its stretches, and the size each other one is
+// told from. A storyline that names a room the plan has not is the error.
+func storylineAt(m *labscenario.Manifest, plan *labscenario.Plan) (string, error) {
+	if m.HealthHistory == nil {
+		return "", fmt.Errorf("the %s scenario declares no health storyline for --health-history", m.Name)
+	}
+	size := plan.Totals.Systems
+	told := m.HealthHistory.At(size)
+	if missing := plan.MissingStorylineSystems(told); len(missing) > 0 {
+		return "", fmt.Errorf("the health storyline names systems a %d-system %s lab has not: %s", size, m.Name, strings.Join(missing, ", "))
+	}
+	line := fmt.Sprintf("Health storyline (--health-history): %d of %d stretches at %d systems", len(told.Stretches), len(m.HealthHistory.Stretches), size)
+	var later []string
+	for _, st := range m.HealthHistory.Stretches {
+		if st.FromSystems > size {
+			later = append(later, fmt.Sprintf("%s from %d systems", st.System.Name, st.FromSystems))
+		}
+	}
+	if len(later) > 0 {
+		line += "; " + strings.Join(later, ", ")
+	}
+	return line + ".", nil
 }
 
 // startScaleLab brings a scale lab's config up on this machine's Docker,
@@ -955,11 +993,8 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		return err
 	}
 	if healthHistory {
-		if m.HealthHistory == nil {
-			return fmt.Errorf("lab seed: the %s scenario declares no health storyline for --health-history", m.Name)
-		}
-		if missing := plan.MissingStorylineSystems(m.HealthHistory); len(missing) > 0 {
-			return fmt.Errorf("lab seed: the health storyline names systems a %d-system %s lab has not: %s", systems, m.Name, strings.Join(missing, ", "))
+		if _, err := storylineAt(m, plan); err != nil {
+			return fmt.Errorf("lab seed: %w", err)
 		}
 	}
 	hashes, err := lab.ParseSiteOutpostTokenHashes(tokenHashes)
@@ -1034,7 +1069,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	// The storyline ends a moment before the seed began, so every system's
 	// own record (created, staffed) follows the seeded past (ADR-2726).
 	if healthHistory {
-		if err := devseed.SeedHealthHistory(ctx, gw, m.HealthHistory, start.Add(-time.Minute)); err != nil {
+		if err := devseed.SeedHealthHistory(ctx, gw, m.HealthHistory.At(plan.Totals.Systems), start.Add(-time.Minute)); err != nil {
 			return fmt.Errorf("lab seed: %w", err)
 		}
 	}

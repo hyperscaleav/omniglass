@@ -34,7 +34,25 @@ type Stretch struct {
 	Health    string `yaml:"health"`
 	DaysAgo   int    `yaml:"days_ago"`
 	Minutes   int    `yaml:"minutes"`
-	Line      int    `yaml:"-"`
+	// FromSystems is the smallest size the stretch is told at (#2932): a room
+	// a smaller lab has not is no part of its storyline. Zero is every size.
+	FromSystems int `yaml:"from_systems"`
+	Line        int `yaml:"-"`
+}
+
+// At is the storyline a lab of size systems tells: the stretches told from
+// that size or a smaller one. Nil stays nil.
+func (h *HealthHistory) At(size int) *HealthHistory {
+	if h == nil {
+		return nil
+	}
+	out := &HealthHistory{Days: h.Days, Line: h.Line}
+	for _, s := range h.Stretches {
+		if s.FromSystems <= size {
+			out.Stretches = append(out.Stretches, s)
+		}
+	}
+	return out
 }
 
 // MaxHealthHistoryDays is the longest window a storyline may span: the health
@@ -54,7 +72,7 @@ func (h *HealthHistory) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML decodes a stretch and keeps its line.
 func (s *Stretch) UnmarshalYAML(n *yaml.Node) error {
 	type plain Stretch
-	if err := decodeKnown(n, (*plain)(s), "system", "component", "rule", "instance", "severity", "message", "health", "days_ago", "minutes"); err != nil {
+	if err := decodeKnown(n, (*plain)(s), "system", "component", "rule", "instance", "severity", "message", "health", "days_ago", "minutes", "from_systems"); err != nil {
 		return err
 	}
 	s.Line = n.Line
@@ -100,6 +118,9 @@ func checkHealthHistory(m *Manifest) []Problem {
 		}
 		if s.DaysAgo < 1 || s.DaysAgo >= h.Days {
 			add(s.Line, "the stretch on %q is days_ago %d, not inside the %d-day window", s.System.Name, s.DaysAgo, h.Days)
+		}
+		if s.FromSystems < 0 {
+			add(s.Line, "the stretch on %q is told from %d systems", s.System.Name, s.FromSystems)
 		}
 		if s.Minutes < 1 {
 			add(s.Line, "the stretch on %q lasts minutes %d", s.System.Name, s.Minutes)
