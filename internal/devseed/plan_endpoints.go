@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/transport"
@@ -85,24 +86,49 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 		return 0, nil, err
 	}
 	run.done("endpoint plan")
-	// A component an earlier seed wired keeps its endpoints (#2932): the plan
-	// hands out the same addresses on every run, so a re-run creates only
-	// the endpoints of components that hold none it dials. A sender's
-	// webhook endpoint is the server's, dialing nothing, and seeded before
-	// these, so it does not count.
-	wired := map[string]bool{}
-	if have, err := gw.ListEndpoints(ctx, all); err != nil {
+	// An endpoint an earlier seed made is kept (#2932): the plan hands out the
+	// same addresses on every run, so a re-run creates only the planned
+	// endpoints a component does not hold, one by one, and a seed cut off
+	// between a component's endpoints finishes. A planned endpoint is known by
+	// its component and its transport, which no two of a component's planned
+	// endpoints share (an induced one keeps its transport under its custom
+	// driver). A sender's webhook endpoint is the server's, dialing nothing,
+	// and seeded before these, so it does not count.
+	driverTransport := map[string]string{}
+	if ds, err := gw.ListDrivers(ctx); err != nil {
+		return 0, nil, fmt.Errorf("devseed: list drivers: %w", err)
+	} else {
+		for _, d := range ds {
+			if len(d.Spec) == 0 {
+				continue
+			}
+			sp, err := driver.Parse(d.Spec)
+			if err != nil {
+				return 0, nil, fmt.Errorf("devseed: parse driver %s: %w", d.Name, err)
+			}
+			driverTransport[d.Name] = sp.Transport
+		}
+	}
+	type held struct{ comp, transport string }
+	have := map[held]bool{}
+	if eps, err := gw.ListEndpoints(ctx, all); err != nil {
 		return 0, nil, fmt.Errorf("devseed: list endpoints: %w", err)
 	} else {
-		for _, e := range have {
+		for _, e := range eps {
 			if e.ComponentID != nil && !transport.IsPush(e.Transport) {
-				wired[*e.ComponentID] = true
+				have[held{*e.ComponentID, e.Transport}] = true
 			}
 		}
 	}
-	reseed := false // a component the fleet plan wires holds endpoints already
+	plannedTransport := func(e plannedEndpoint) string {
+		if e.Transport != "" {
+			return e.Transport
+		}
+		return driverTransport[e.Driver]
+	}
+	reseed := false // an endpoint the fleet plan makes exists already
 	for _, e := range planned {
-		reseed = reseed || wired[compIDs[e.Comp]]
+		reseed = reseed || have[held{compIDs[e.Comp], plannedTransport(e)}]
 	}
 	var in *inducer
 	if opts.InduceUnregistered && !reseed {
@@ -111,7 +137,7 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 	created := 0
 	for _, e := range planned {
 		comp := compIDs[e.Comp]
-		if wired[comp] {
+		if have[held{comp, plannedTransport(e)}] {
 			continue
 		}
 		created++

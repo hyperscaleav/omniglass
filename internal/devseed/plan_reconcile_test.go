@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // tableCounts is every public table's row count, by table, the snapshot two
@@ -131,4 +132,53 @@ func auditedSince(t *testing.T, ctx context.Context, conn *pgx.Conn, mark string
 		out = append(out, s)
 	}
 	return strings.Join(out, ", ")
+}
+
+// A seed cut off between a component's endpoints finishes on a re-run
+// (#2932): the conference video bar is planned with two (its https API and
+// its control socket), and a re-seed of a lab holding only the first creates
+// the second, keeping the first as it was.
+func TestSeedPlanFinishesAComponentsEndpoints(t *testing.T) {
+	t.Parallel()
+	ctx, gw, _ := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	var outposts []string
+	for _, s := range p.Sites {
+		outposts = append(outposts, scenario.SiteOutpost(s.Name))
+	}
+	planOutposts(t, ctx, gw, outposts...)
+	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	bar, err := gw.GetComponent(ctx, "hq-divisible-conference-1-video-bar-1", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eps, err := gw.ListComponentEndpoints(ctx, bar.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eps) != 2 {
+		t.Fatalf("the conference video bar holds %d endpoints, want its two planned ones", len(eps))
+	}
+	kept, gone := eps[0], eps[1]
+	if err := gw.DeleteEndpoint(ctx, "", gone.ID, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	after, err := gw.ListComponentEndpoints(ctx, bar.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, e := range after {
+		names[e.Name] = e.ID
+	}
+	if len(after) != 2 || names[kept.Name] != kept.ID || names[gone.Name] == "" {
+		t.Fatalf("after the re-seed the bar holds %+v, want %s kept and %s created again", after, kept.Name, gone.Name)
+	}
 }
