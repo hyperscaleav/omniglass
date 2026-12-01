@@ -46,8 +46,14 @@ func TestPlanPickFindsWhatARoleNames(t *testing.T) {
 	if got, ok := pick("regional"); !ok || got.Site != "regional-01" || got.Location() != "regional-01" {
 		t.Errorf("regional picks %+v %v", got, ok)
 	}
+	speakers := ""
+	for _, st := range m.Standards {
+		if st.Name.Name == "auditorium" {
+			speakers = st.Products["speakers"].Name
+		}
+	}
 	got, ok := pick("hq/auditorium/speakers#4")
-	if !ok || got.System != "hq-auditorium-1" || got.Component != "hq-auditorium-1-speakers-4" || got.Product != "polaris-sky-c6" || got.Location() != got.Room || got.Room == "" {
+	if !ok || got.System != "hq-auditorium-1" || got.Component != "hq-auditorium-1-speakers-4" || speakers == "" || got.Product != speakers || got.Location() != got.Room || got.Room == "" {
 		t.Errorf("hq/auditorium/speakers#4 picks %+v %v", got, ok)
 	}
 	if got, ok := pick("hq/mr65#2"); !ok || got.System != "hq-mr65-2" || got.Component != "" {
