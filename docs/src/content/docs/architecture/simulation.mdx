@@ -734,10 +734,14 @@ Components that read the calendar:
     (`request.paginate`, [paged lists](/admin/drivers/#paged-lists)) and fans each room's call state and headcount to the
     system the lab's installer bound its id to, and each component's platform status and firmware to the
     component bound to its id; `ucc-webhook` routes a post by the same ids. A room id or a component id nobody
-    bound (`zr-boardroom-b`, `zd-spare-bar`) lands in the conduit's unbound inbox.
-  - A platform with no world (the dev fleet) keeps its own fixture rooms and components; on a world, the
-    account's rooms and components are the world's alone, and the fixture's are not listed beside them
-    (#2932). An id a demo invents through the platform's routes is kept either way.
+    bound lands in the conduit's unbound inbox. On a corporate lab the seed binds every room and every
+    listed device in the world, so the inbox starts empty; a room a demo adds through the simulated
+    platform's own add-a-room route, or a meeting started in a room the account has not seen, is one
+    nobody bound, and lands there.
+  - A platform with no world (the dev fleet) keeps its own fixture rooms and components, two of them
+    deliberately unbound; on a world, the account's rooms and components are the world's alone, and the
+    fixture's are not listed beside them (#2932). An id a demo invents through the platform's routes is
+    kept either way.
 - **PTZ camera and recording service** (#2775): the Gaze camera reports the people actually in its
   room (nobody in a no-show), frames the group when a meeting starts (tracking on, a tighter shot for
   fewer people) and returns to its home preset when it ends, holding still while the room is empty. The
