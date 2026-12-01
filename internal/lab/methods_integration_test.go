@@ -201,9 +201,10 @@ func systemPushed(ctx context.Context, get func(string, any) error) (bool, error
 }
 
 // landed reports a value the endpoint's driver emits, landed from it: a
-// metric or property sample on its component under its endpoint, or a
-// property sample on an owner its component (a conduit) binds, whose
-// source names the endpoint.
+// metric or property sample on its component under its endpoint (its
+// instance, or, for a whole-component key, its source, which names the
+// endpoint that observed it, ADR-2877), or a property sample on an owner its
+// component (a conduit) binds, whose source names the endpoint.
 func landed(get func(string, any) error, compID, comp, ep string, keys []string) (bool, error) {
 	var m metricsRead
 	if err := get("/components/"+compID+"/metrics", &m); err != nil {
@@ -217,7 +218,7 @@ func landed(get func(string, any) error, compID, comp, ep string, keys []string)
 		if !want[x.Name] {
 			continue
 		}
-		if x.Instance == ep {
+		if x.Instance == ep || (x.Instance == "" && x.Source == ep) {
 			return true, nil
 		}
 		for _, i := range x.Instances {
@@ -245,7 +246,7 @@ func landed(get func(string, any) error, compID, comp, ep string, keys []string)
 				continue // a metric key, or nothing of it here
 			}
 			for _, x := range s.Samples {
-				if (owner == owners[0] && x.Instance == ep) || x.Source == comp+"/"+ep {
+				if (owner == owners[0] && (x.Instance == ep || (x.Instance == "" && x.Source == ep))) || x.Source == comp+"/"+ep {
 					return true, nil
 				}
 			}
@@ -258,6 +259,7 @@ type metricsRead struct {
 	Metrics []struct {
 		Name      string `json:"metric_type_name"`
 		Instance  string `json:"instance"`
+		Source    string `json:"source"`
 		Instances []struct {
 			Instance string `json:"instance"`
 		} `json:"instances"`

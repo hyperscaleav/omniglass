@@ -12,7 +12,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
-	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
 // A resolved scenario plan (internal/lab/scenario) seeds as configuration rows:
@@ -305,22 +304,37 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		siteOf[compIDs[i]] = c.Site
 	}
 	var kit Kit
-	var faults map[string]impair.Impairment
 	if opts.Kit {
 		if kit, err = ShippedKit(p); err != nil {
 			return res, err
 		}
 		res.KitSkipped = kit.Skipped
-		if err := seedKitConfig(ctx, gw, actorID, kit, locIDs, byName); err != nil {
-			return res, err
+		// The kit's faults are set once, on the seed that first lays the kit
+		// down (its first event rule is the sentinel), before the rest of the
+		// kit: a lab kept without its kit and run again with it gets them, and
+		// a presenter who lifts one finds it still lifted after a re-run.
+		if opts.Endpoints && len(kit.Doc.EventRules) > 0 {
+			if _, err := gw.GetEventRule(ctx, kit.Doc.EventRules[0].Name, scope.Set{All: true}); errors.Is(err, storage.ErrEventRuleNotFound) {
+				faults, err := kit.impairments(byName)
+				if err != nil {
+					return res, err
+				}
+				for id, imp := range faults {
+					if _, err := gw.SetSimImpairment(ctx, actorID, id, imp); err != nil {
+						return res, fmt.Errorf("devseed: impair %s: %w", id, err)
+					}
+				}
+			} else if err != nil {
+				return res, fmt.Errorf("devseed: look up the kit's event rule: %w", err)
+			}
 		}
-		if faults, err = kit.impairments(byName); err != nil {
+		if err := seedKitConfig(ctx, gw, actorID, kit, locIDs, byName); err != nil {
 			return res, err
 		}
 		run.done("kit")
 	}
 	if opts.Endpoints {
-		n, induced, err := seedPlanEndpoints(ctx, gw, actorID, rows, compIDs, opts, faults, run)
+		n, induced, err := seedPlanEndpoints(ctx, gw, actorID, rows, compIDs, opts, run)
 		if err != nil {
 			return res, err
 		}
@@ -332,9 +346,9 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		return res, nil
 	}
 	outpostOf := func(compID string) *string { return opts.outpostOf(siteOf[compID]) }
-	hq := ""
-	if len(p.Sites) > 0 {
-		if o := opts.outpostOf(p.Sites[0].Name); o != nil {
+	hq := "" // the outpost whose self-logs the kit lands: its telemetry's site's
+	if site := kit.Telemetry.OutpostLogs; site != "" {
+		if o := opts.outpostOf(site); o != nil {
 			hq = *o
 		}
 	}

@@ -419,7 +419,9 @@ keeps its two volumes instead, the way the learning lab does, and the stop line 
 that picks it up again: the same scenario, size and `--keep` (and its `--project`, when not
 `omniglass-scale`). The next run re-attaches the volumes, keeps the fleet it seeded and reconciles it with the plan
 (the seed looks each row up by its world name before it creates it, so a run stopped part way
-finishes and a re-run changes nothing), and enrolls each site's outpost afresh; a kept lab started
+finishes and a re-run of a lab you have not touched changes nothing; a property value, contract line
+or identity binding the seed writes is set back to the seed's if you changed it, while what you added
+stays), and enrolls each site's outpost afresh; a kept lab started
 at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. Add `--plan` to
 print what a size would build without starting anything: three tables (each archetype's sites,
 floors per site, systems of each standard and totals; each site's systems and components; the

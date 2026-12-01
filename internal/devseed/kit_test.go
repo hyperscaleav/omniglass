@@ -10,6 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
 // The corporate kit (#2932) holds whole at the learner's size: every role it
@@ -213,5 +214,44 @@ func TestCorporateKitWithNoOutpostLandsFaultsAsReadings(t *testing.T) {
 		if e.ComponentID != nil && *e.ComponentID == dsp.ID {
 			t.Errorf("the DSP holds endpoint %s with no outpost to run it", e.Name)
 		}
+	}
+}
+
+// A lab seeded without its kit and seeded again with it (a kept lab first run
+// bare, #2932) gets the kit's faults, though its components were wired by the
+// first seed; a third seed sets nothing again, so a lifted fault stays lifted.
+func TestKitFaultsLandOnALabWiredBeforeIt(t *testing.T) {
+	t.Parallel()
+	ctx, gw, _ := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	var outposts []string
+	for _, s := range p.Sites {
+		outposts = append(outposts, scenario.SiteOutpost(s.Name))
+	}
+	planOutposts(t, ctx, gw, outposts...)
+	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	opts.Kit = true
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	dsp, err := gw.GetComponent(ctx, "hq-auditorium-1-dsp-1", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imp, err := gw.GetSimImpairment(ctx, dsp.ID); err != nil || !imp.Unplugged {
+		t.Fatalf("the DSP after the kit landed on a wired lab: %+v %v, want it unplugged", imp, err)
+	}
+	if _, err := gw.SetSimImpairment(ctx, "", dsp.ID, impair.Impairment{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	if imp, err := gw.GetSimImpairment(ctx, dsp.ID); err != nil || imp.Unplugged {
+		t.Fatalf("a lifted fault after a re-seed: %+v %v, want it still lifted", imp, err)
 	}
 }
