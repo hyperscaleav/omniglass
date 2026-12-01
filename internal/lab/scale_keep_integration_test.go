@@ -146,7 +146,7 @@ func TestIntegrationKeptScaleLabSurvivesAStop(t *testing.T) {
 		t.Errorf("the component added on the first run, after a restart: %d, want it kept", code)
 	}
 	second := stop()
-	if !strings.Contains(second, "kept this scale lab's fleet") {
+	if !strings.Contains(second, "kept this lab's fleet") {
 		t.Errorf("the second run's seed did not keep the fleet:\n%s", second)
 	}
 	if !strings.Contains(second, "sites up") {

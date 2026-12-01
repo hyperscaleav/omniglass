@@ -143,17 +143,16 @@ func TestParseByteSizeReadsBinarySuffixes(t *testing.T) {
 	}
 }
 
-// A scale lab scenario without a size, or with a forced host memory that is
-// no size, refuses with what to do before it starts anything; the size knob
-// on a seeded fleet is refused too.
+// A scale lab scenario at a size it cannot take, or with a forced host memory
+// that is no size, refuses with what to do before it starts anything; the
+// size knob on a seeded fleet is refused too. With no size it is the
+// learner's lab at the default size (TestLabRunDefaultsToTheCorporateWorldWithTheTrainingScene).
 func TestLabRunScenarioRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
 		{[]string{"--scenario", "corporate", "--systems", "100", "--host-memory", "banana"}, "--host-memory"},
-		{[]string{"--scenario", "corporate", "--plan"}, "--systems N (3 to 10000)"},
-		{[]string{"--scenario", "corporate", "--systems", "0", "--plan"}, "--systems N"},
 		{[]string{"--scenario", "corporate", "--systems", "-3", "--plan"}, "out of range"},
 		{[]string{"--scenario", "corporate", "--systems", "2", "--plan"}, "ask for 3 to 10000"},
 		{[]string{"--scenario", "dev", "--systems", "100"}, `"dev" is a seeded fleet`},
@@ -248,6 +247,72 @@ func TestLabRunScenarioPlanPreflight(t *testing.T) {
 	}
 	if out := plan(t, largest+1, "4g", host); !strings.Contains(out, "Decision: refused.") {
 		t.Errorf("--systems %d, one past the named size, fits:\n%s", largest+1, out)
+	}
+}
+
+// One world (#2933, ADR-2863): `lab run` with no flags plans the corporate
+// scenario at 20 systems with the training scene, a lab the learner keeps in
+// their own project, an outpost per site. --systems makes a scale lab as
+// before: throwaway unless --keep, in the scale lab's project, with no scene.
+// The run is captured, so no Docker is needed.
+func TestLabRunDefaultsToTheCorporateWorldWithTheTrainingScene(t *testing.T) {
+	cmd := newLabRunCmd("test", "")
+	defaults := labFlags{}
+	for name, into := range map[string]*string{"scenario": &defaults.scenario, "project": &defaults.project, "listen": &defaults.listen, "scene": &defaults.scene} {
+		*into = cmd.Flags().Lookup(name).DefValue
+	}
+	if defaults.scenario != "corporate" || cmd.Flags().Lookup("systems").DefValue != "0" {
+		t.Fatalf("lab run defaults to scenario %q, systems %s; want corporate, sized by the default", defaults.scenario, cmd.Flags().Lookup("systems").DefValue)
+	}
+	var got lab.Config
+	var out strings.Builder
+	defaults.start = func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }
+	if err := runLab(context.Background(), &out, "test", defaults); err != nil {
+		t.Fatal(err)
+	}
+	if got.Scenario != "corporate" || got.Systems != 20 || got.Scene != "training" || !got.Learner {
+		t.Errorf("a bare lab run plans scenario %q at %d systems, scene %q, learner %v; want corporate at 20 with training", got.Scenario, got.Systems, got.Scene, got.Learner)
+	}
+	if got.Ephemeral || got.Project != lab.DefaultProject || len(got.SiteOutposts) != 3 || got.ScaleRun == nil {
+		t.Errorf("a bare lab run: ephemeral %v, project %q, %d site outposts; want the learner's kept lab in %s, an outpost per site",
+			got.Ephemeral, got.Project, len(got.SiteOutposts), lab.DefaultProject)
+	}
+	if !strings.Contains(out.String(), "Starting your omniglass lab") {
+		t.Errorf("a bare lab run does not greet a learner:\n%s", out.String())
+	}
+	// A script's lab (web/e2e/lib/lab.sh) asks for the default world and is
+	// throwaway: the same world and scene, its data gone with it.
+	got = lab.Config{}
+	script := defaults
+	script.project, script.script = "ogwalk-1-ab", labScript{ephemeral: true}
+	if err := runLab(context.Background(), io.Discard, "test", script); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Ephemeral || got.Scene != "training" || got.Systems != 20 || got.Project != "ogwalk-1-ab" {
+		t.Errorf("a script's default lab: ephemeral %v, scene %q, %d systems, project %q", got.Ephemeral, got.Scene, got.Systems, got.Project)
+	}
+	// A sized lab is a scale lab, as before: bare, throwaway, its own project.
+	got = lab.Config{}
+	sized := defaults
+	sized.systems = 20
+	if err := runLab(context.Background(), io.Discard, "test", sized); err != nil {
+		t.Fatal(err)
+	}
+	if got.Learner || got.Scene != "" || !got.Ephemeral || got.Project != lab.ScaleProject {
+		t.Errorf("--systems 20: learner %v, scene %q, ephemeral %v, project %q; want a bare throwaway scale lab", got.Learner, got.Scene, got.Ephemeral, got.Project)
+	}
+	// The plan prints at the default size too.
+	out.Reset()
+	planned := defaults
+	planned.plan = true
+	planned.readHost = func(context.Context, int64) (lab.HostResources, error) {
+		return lab.HostResources{}, errors.New("no daemon")
+	}
+	if err := runLab(context.Background(), &out, "test", planned); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "scenario corporate (Corporate): 20 systems") {
+		t.Errorf("a bare --plan:\n%s", out.String())
 	}
 }
 

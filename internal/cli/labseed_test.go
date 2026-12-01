@@ -790,7 +790,7 @@ func TestLabScaleSeedInducesAnUnregisteredKeyWhenAsked(t *testing.T) {
 	var refusal strings.Builder
 	root.SetOut(&refusal)
 	root.SetErr(&refusal)
-	root.SetArgs([]string{"lab", "seed", "--induce-unregistered"})
+	root.SetArgs([]string{"lab", "seed", "--scenario", "dev", "--induce-unregistered"})
 	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "--systems") {
 		t.Fatalf("lab seed --induce-unregistered without --systems = %v, want a refusal naming --systems", err)
 	}

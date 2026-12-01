@@ -15,7 +15,7 @@ import (
 )
 
 func testOptions() Options {
-	return Options{Image: "omniglass:dev", Port: DefaultPort, OutpostToken: "tok", OutpostTokenHash: "abc",
+	return Options{Image: "omniglass:dev", Port: DefaultPort, Scenario: "dev", OutpostToken: "tok", OutpostTokenHash: "abc",
 		Owner: Owner{Host: "box", PID: 42, Start: "t42"}}
 }
 
@@ -693,6 +693,44 @@ func TestRestartCommandNamesAKeptScaleLabsOwnFlags(t *testing.T) {
 	}
 }
 
+// The learner's lab (ADR-2863) is a scale lab in shape, kept in the learner's
+// project, and comes back with a bare lab run: only what it changed of the
+// default world is named.
+func TestRestartCommandBringsTheLearnersLabBackBare(t *testing.T) {
+	o := scaleOptions()
+	o.Learner, o.Ephemeral, o.Project = true, false, DefaultProject
+	o.Scenario, o.Systems, o.Scene = DefaultScenario, DefaultSystems, DefaultScene
+	if got := RestartCommand(o); got != "omniglass lab run" {
+		t.Errorf("the learner's lab: %q", got)
+	}
+	o.Project = "omniglass-lab-smoke-7"
+	if got := RestartCommand(o); got != "omniglass lab run --project omniglass-lab-smoke-7" {
+		t.Errorf("the learner's lab under its own project: %q", got)
+	}
+}
+
+// The ready file names a scale lab's outposts (#2933): LAB_OUTPOST is the
+// first site's, the headquarters', whose logs a recorder follows, and
+// LAB_OUTPOSTS every one, which the recorders' guard watches.
+func TestReadyVarsNameEverySiteOutpost(t *testing.T) {
+	o := scaleOptions()
+	o.Project = "ogwalk-1-ab"
+	s, err := Plan(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, v := range ReadyVars(&Lab{Spec: s}, "ogp_x") {
+		got[v[0]] = v[1]
+	}
+	if got["LAB_OUTPOST"] != s.Outposts[0].Container || !strings.HasPrefix(got["LAB_OUTPOST"], "ogwalk-1-ab-") {
+		t.Errorf("LAB_OUTPOST = %q, want the first site's outpost %q", got["LAB_OUTPOST"], s.Outposts[0].Container)
+	}
+	if n := len(strings.Fields(got["LAB_OUTPOSTS"])); n != len(o.SiteOutposts) {
+		t.Errorf("LAB_OUTPOSTS = %q, want all %d site outposts", got["LAB_OUTPOSTS"], len(o.SiteOutposts))
+	}
+}
+
 // A scale lab's Postgres records commit timestamps, which `lab measure` reads
 // the ingest lag from (a row's commit time less its probe time), and runs
 // sized for the fleet it simulates (#1930): shared buffers from the host's
@@ -869,7 +907,7 @@ func TestPlanStampsTheFleetOnEveryService(t *testing.T) {
 		o    Options
 		want Fleet
 	}{
-		{"dev", testOptions(), Fleet{Scenario: DefaultScenario}},
+		{"dev", testOptions(), Fleet{Scenario: "dev"}},
 		{"scale", scaleOptions(), Fleet{Scenario: "corporate", Systems: 100}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -69,9 +69,11 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Bring up a lab: omniglass, its database and an outpost collecting from a simulated fleet, until Ctrl-C",
-		Long: "Brings up a working omniglass on this machine's Docker as one compose project of three containers: " +
-			"Postgres, the server, and the edge outpost edge-hq running the simulator in its own process, serving the " +
-			"seeded dev fleet. The outpost collects from the fleet for real, and impairments work. It prints what it is " +
+		Long: "Brings up a working omniglass on this machine's Docker as one compose project: Postgres, the server, " +
+			"and an edge outpost per site, each running the simulator in its own process, serving the simulated world: " +
+			"the " + lab.DefaultScenario + " scenario at " + strconv.Itoa(lab.DefaultSystems) + " systems with the " + lab.DefaultScene +
+			" scene (people, rules and faults to find) unless --scenario, --systems or --scene say otherwise. " +
+			"The outposts collect from the fleet for real, and impairments work. It prints what it is " +
 			"doing while it comes up, then the console's address and the login, and holds until Ctrl-C, which removes " +
 			"the containers and the network and keeps the data for the next run.\n\n" +
 			"Docker is the only requirement. Only the console is published, on 127.0.0.1 (--listen moves it, and says " +
@@ -105,16 +107,16 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	cmd.Flags().IntVar(&port, "port", lab.DefaultPort, "the console's port on this machine; 0 lets Docker pick a free one, printed when the lab is ready")
 	cmd.Flags().StringVar(&listen, "listen", lab.DefaultListen, "the address the console is published on; anything but loopback exposes the lab, and its well-known login, to your network")
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "remove the lab's data first and start over from the seed")
-	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the fleet the lab seeds on its first run (the seed-dev command lists them), or a scale lab scenario ("+strings.Join(labscenario.Names(), ", ")+") sized by --systems")
+	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the world the lab seeds on its first run, a scale lab scenario ("+strings.Join(labscenario.Names(), ", ")+"), or a seeded fleet (the seed-dev command lists them)")
 	// The scale lab (#1357): a scenario manifest resolved at a size, brought
 	// up as one outpost per site (#1554), or printed with --plan.
-	cmd.Flags().IntVar(&systems, "systems", 0, "how many systems a scale lab scenario resolves to")
+	cmd.Flags().IntVar(&systems, "systems", 0, fmt.Sprintf("how many systems a scale lab scenario resolves to; with none, the learner's lab at %d systems with the %s scene, kept between runs. A size makes a scale lab: no scene unless --scene, throwaway unless --keep", lab.DefaultSystems, lab.DefaultScene))
 	// A kept scale lab (#1633): a soak runs for days through restarts, so
 	// its data outlives a stop the way a learner's lab's does.
 	cmd.Flags().BoolVar(&keep, "keep", false, "a scale lab: keep its data when it stops, so the next run with the same scenario, size and --keep picks up where it left off (--fresh starts over)")
 	// The one world's scene (#2932, ADR-2863): a learner's lab carries it, a
 	// lab that measures does not.
-	cmd.Flags().StringVar(&scene, "scene", "", "a scale lab: layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); training carries the people, rules, faults to find, every collection method and worked telemetry a learner's lab does")
+	cmd.Flags().StringVar(&scene, "scene", "", "layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); the learner's lab (no --systems) carries "+lab.DefaultScene+": the people, rules, faults to find, every collection method and worked telemetry")
 	cmd.Flags().BoolVar(&plan, "plan", false, "print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing")
 	cmd.Flags().StringVar(&image, "image", "", "run this omniglass image instead of the one this binary was built with (env OMNIGLASS_LAB_IMAGE); one that is not this binary's own build is warned about")
 	// A live omnibot (#2109): the key stays in the host's env, named here,
@@ -164,8 +166,16 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if f.keep && f.script.ephemeral {
 		return errors.New("--keep and --ephemeral contradict each other: a kept scale lab keeps its data when it stops, a throwaway one removes it")
 	}
-	if f.systems == 0 {
-		return fmt.Errorf("scenario %s is a scale lab scenario: say how many systems with --systems N (%d to %d)", m.Name, labscenario.MinSystems(m), labscenario.MaxSystems)
+	// The learner's lab (#2933, ADR-2863): with no --systems the world runs at
+	// the default size with the training scene, and keeps its data unless a
+	// script asks for a throwaway one. --systems makes a scale lab, bare and
+	// throwaway unless --keep, so its figures measure the fleet.
+	learner := f.systems == 0
+	if learner {
+		f.systems = lab.DefaultSystems
+		if f.scene == "" {
+			f.scene = lab.DefaultScene
+		}
 	}
 	cat, err := labscenario.ShippedCatalog()
 	if err != nil {
@@ -244,8 +254,12 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 		}
 	}
 	project := f.project
-	if project == lab.DefaultProject {
+	if project == lab.DefaultProject && !learner {
 		project = lab.ScaleProject
+	}
+	ephemeral := !f.keep
+	if learner {
+		ephemeral = f.script.ephemeral
 	}
 	cadence := f.script.cadence
 	if cadence == "" {
@@ -268,8 +282,13 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Starting a scale lab: scenario %s at %d systems, %d sites (an outpost each), %d simulated components.\n",
-		m.Name, plan.Totals.Systems, len(plan.Sites), plan.Simulated())
+	if learner {
+		fmt.Fprintln(out, "Starting your omniglass lab. The first run takes a few minutes; later ones, under one.")
+		fmt.Fprintf(out, "The %s world at %d systems, %d sites (an outpost each), with the %s scene.\n", m.Name, plan.Totals.Systems, len(plan.Sites), f.scene)
+	} else {
+		fmt.Fprintf(out, "Starting a scale lab: scenario %s at %d systems, %d sites (an outpost each), %d simulated components.\n",
+			m.Name, plan.Totals.Systems, len(plan.Sites), plan.Simulated())
+	}
 	if names := labServerEnvNames(settingsEnv); len(names) > 0 {
 		fmt.Fprintf(out, "Your server takes %d setting and secret variable(s) from this shell: %s.\n", len(names), strings.Join(names, ", "))
 	}
@@ -285,7 +304,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Project: project, Listen: f.listen, Port: f.port, Image: choice.Ref, Scenario: m.Name,
 			Systems: plan.Totals.Systems, SiteOutposts: outposts, Pushers: pushers,
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
-			Ephemeral: !f.keep, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
+			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
 			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene,
 			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay,
 		},
@@ -635,6 +654,10 @@ func newLabSeedCmd() *cobra.Command {
 			if err := lab.CheckOmnibotReplay(replay); err != nil {
 				return err
 			}
+			// A scale lab scenario with no size is the default size (ADR-2863).
+			if _, err := labscenario.Shipped(scenario); err == nil && systems == 0 {
+				systems = lab.DefaultSystems
+			}
 			if systems > 0 {
 				err = runLabScaleSeed(cmd.Context(), cmd.OutOrStdout(), scenario, systems, user, password, config.Get(lab.SiteOutpostTokenHashesEnv), pushers, scaleSeedFlags{
 					induce: induce, keep: keep, healthHistory: healthHistory, noOutpost: noOutpost, platformHistory: platformHistory, sso: ssoDemo,
@@ -667,7 +690,7 @@ func newLabSeedCmd() *cobra.Command {
 			return lab.WriteOmnibotReplay(cfg().DataDir, replay)
 		},
 	}
-	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the fleet to seed on the first run")
+	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the world (a scale lab scenario, at --systems or the default size) or seeded fleet to seed on the first run")
 	cmd.Flags().StringVar(&outpost, "outpost", lab.OutpostName, "the outpost to enroll")
 	cmd.Flags().StringVar(&user, "user", lab.LoginUser, "the owner's username")
 	cmd.Flags().StringVar(&password, "password", lab.LoginPassword, "the owner's password")
@@ -1100,23 +1123,9 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	}
 	start := time.Now()
 	all := scope.Set{All: true}
-	// A site's outpost must exist before its endpoints name it, and the site it
-	// sits at does not until the plan is seeded: make each outpost first (one a
-	// kept lab already holds is kept), place it at its site after.
-	for _, site := range plan.Sites {
-		if f.noOutpost {
-			break
-		}
-		outpost := labscenario.SiteOutpost(site.Name)
-		if _, err := gw.GetOutpost(ctx, outpost, all); err == nil {
-			continue
-		} else if !errors.Is(err, storage.ErrOutpostNotFound) {
-			return err
-		}
-		if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{
-			Name: outpost, Label: siteOutpostLabel(site) + " Edge Outpost", Description: "the scale lab's outpost for " + site.Name,
-		}, all, all); err != nil {
-			return fmt.Errorf("lab seed: create site outpost %s: %w", outpost, err)
+	if !f.noOutpost {
+		if err := ensureSiteOutposts(ctx, gw, plan); err != nil {
+			return fmt.Errorf("lab seed: %w", err)
 		}
 	}
 	seeded, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: !f.noOutpost, OutpostFor: labscenario.SiteOutpost,
@@ -1124,16 +1133,15 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	if err != nil {
 		return err
 	}
-	for _, site := range plan.Sites {
-		if f.noOutpost {
-			break
+	if !f.noOutpost {
+		if err := placeSiteOutposts(ctx, gw, plan); err != nil {
+			return fmt.Errorf("lab seed: %w", err)
 		}
-		outpost, at := labscenario.SiteOutpost(site.Name), site.Name
-		if _, err := gw.UpdateOutpost(ctx, "", outpost, storage.OutpostPatch{LocationName: &at}, all, all, all); err != nil {
-			return fmt.Errorf("lab seed: place %s at %s: %w", outpost, site.Name, err)
-		}
-		if _, err := gw.SetEnrollmentToken(ctx, "", outpost, hashes[outpost], all); err != nil {
-			return err
+		for _, site := range plan.Sites {
+			outpost := labscenario.SiteOutpost(site.Name)
+			if _, err := gw.SetEnrollmentToken(ctx, "", outpost, hashes[outpost], all); err != nil {
+				return err
+			}
 		}
 	}
 	if err := setPusherTokens(ctx, out, gw, pushers); err != nil {
@@ -1147,7 +1155,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	summary := fmt.Sprintf("scenario %s at %d systems: %d sites, %d components, %d pushers, %d webhook senders, seeded in %s",
 		m.Name, plan.Totals.Systems, len(plan.Sites), plan.Totals.Components, seeded.Pushers, seeded.Senders, time.Since(start).Round(time.Second))
 	if kept {
-		summary = fmt.Sprintf("kept this scale lab's fleet from its last run and reconciled it with the plan: scenario %s at %d systems, %d sites, %d components",
+		summary = fmt.Sprintf("kept this lab's fleet from its last run and reconciled it with the plan: scenario %s at %d systems, %d sites, %d components",
 			plan.Scenario, plan.Totals.Systems, len(plan.Sites), plan.Totals.Components)
 	}
 	if f.scene != "" {
@@ -1244,6 +1252,41 @@ func checkKeptScaleLab(ctx context.Context, gw storage.Gateway, plan *labscenari
 			if _, placed := w.PlaceComponent(d.Name); !placed && w.Covered(d.Name) == nil {
 				return notThisPlan(fmt.Sprintf("%s simulates %s, which the plan's world does not name", outpost, d.Name))
 			}
+		}
+	}
+	return nil
+}
+
+// ensureSiteOutposts makes each site's outpost the plan's endpoints name, one
+// a kept database already holds kept: an outpost must exist before an
+// endpoint names it, and the site it sits at does not until the plan is
+// seeded, so placeSiteOutposts places them after.
+func ensureSiteOutposts(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan) error {
+	all := scope.Set{All: true}
+	for _, site := range plan.Sites {
+		outpost := labscenario.SiteOutpost(site.Name)
+		if _, err := gw.GetOutpost(ctx, outpost, all); err == nil {
+			continue
+		} else if !errors.Is(err, storage.ErrOutpostNotFound) {
+			return err
+		}
+		if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{
+			Name: outpost, Label: siteOutpostLabel(site) + " Edge Outpost", Description: "the scale lab's outpost for " + site.Name,
+		}, all, all); err != nil {
+			return fmt.Errorf("create site outpost %s: %w", outpost, err)
+		}
+	}
+	return nil
+}
+
+// placeSiteOutposts places each site's outpost at its site, once the plan has
+// seeded the site.
+func placeSiteOutposts(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan) error {
+	all := scope.Set{All: true}
+	for _, site := range plan.Sites {
+		outpost, at := labscenario.SiteOutpost(site.Name), site.Name
+		if _, err := gw.UpdateOutpost(ctx, "", outpost, storage.OutpostPatch{LocationName: &at}, all, all, all); err != nil {
+			return fmt.Errorf("place %s at %s: %w", outpost, site.Name, err)
 		}
 	}
 	return nil

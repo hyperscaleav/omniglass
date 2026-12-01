@@ -47,7 +47,9 @@ else
 endif
 
 # The lab (#1193), the short form: build, then `./bin/omniglass lab run` in
-# the foreground until Ctrl-C. LAB_ARGS passes flags (LAB_ARGS="--fresh").
+# the foreground until Ctrl-C: the learner's lab, the corporate world at 20
+# systems with the training scene, kept between runs (ADR-2863; the default is
+# lab run's own). LAB_ARGS passes flags (LAB_ARGS="--fresh").
 lab: all
 	./bin/omniglass lab run $(LAB_ARGS)
 

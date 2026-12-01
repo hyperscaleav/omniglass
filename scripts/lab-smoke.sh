@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The lab smoke (#1194): the user's path on a machine with only Docker. After
-# `make`, run ./bin/omniglass lab run as a person would, wait for its ready
+# `make`, run ./bin/omniglass lab run as a person would (the default world, the
+# corporate scenario at 20 systems with the training scene, ADR-2863), wait for its ready
 # banner, prove the console and the lab flag answer on the printed URL, stop
 # it with Ctrl-C (SIGINT), run it again on the data that kept (#2194), and prove
 # it left no container and no network.

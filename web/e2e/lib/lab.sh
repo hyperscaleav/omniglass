@@ -1,8 +1,10 @@
 # Sourced, not run: the lab a demo recorder or the probe drives (#1197). The
 # demo pipeline rides the product's own lab (omniglass lab run, #1193), not a
-# recipe of its own: Postgres, the server in lab mode, and the outpost edge-hq
-# running the simulator in its own process, seeded with the dev fleet, at the
-# 2s cadence every walkthrough is recorded at.
+# recipe of its own: Postgres, the server in lab mode, and an outpost per site
+# running the simulator in its own process, seeded with the lab's default
+# world (the corporate scenario at 20 systems with the training scene,
+# ADR-2863: lab run's own default, so it is stated once, in the binary), at
+# the 2s cadence every walkthrough is recorded at.
 #
 # Each run is a throwaway lab of a project of its own (<prefix>-<pid>-<random>),
 # so two runs on one Docker daemon (two worktrees, two CI jobs on one runner)
@@ -26,7 +28,7 @@
 # Usage:
 #   . web/e2e/lib/lab.sh
 #   lab_init ogwalk                # run id, traps
-#   lab_up [lab run flags...]      # the lab, seeded with STACK_SCENARIO (default dev);
+#   lab_up [lab run flags...]      # the lab, seeded with STACK_SCENARIO (default: lab run's own);
 #                                  # flags pass through (--no-outpost: a fleet that holds still)
 #   lab_run <docker run args...>   # a one-shot container on the lab network
 #   lab_pw <command...>            # a Playwright container on the lab network
@@ -35,7 +37,7 @@
 # LAB_SERVER_URL (the server on the lab network), LAB_HOST_URL
 # (the console's published loopback address, on a port Docker picked),
 # LAB_TOKEN, LAB_USER, LAB_PASSWORD,
-# LAB_IMAGE, LAB_DSN, LAB_SERVER, LAB_OUTPOST;
+# LAB_IMAGE, LAB_DSN, LAB_SERVER, LAB_OUTPOST (the first site's), LAB_OUTPOSTS (every one);
 # and LAB_LABEL_ARGS, the --label flags a helper container carries.
 
 LAB_PWIMG=mcr.microsoft.com/playwright:v1.65.1-jammy
@@ -119,13 +121,13 @@ lab_up() {
     echo "lab: no $LAB_BIN; run make first (it builds the binary and the image the lab runs)" >&2
     return 1
   }
-  echo "lab $LAB_ID: starting (the scenario ${STACK_SCENARIO:-dev})" >&2
+  echo "lab $LAB_ID: starting (${STACK_SCENARIO:+the scenario $STACK_SCENARIO}${STACK_SCENARIO:-the default world})" >&2
   # The prefixer ignores the terminal's Ctrl-C and hangup (they reach the
   # whole process group), so the lab's lines keep a reader while it tears
   # down; the lab itself ignores INT, HUP and PIPE when held for a script.
   # The prefixer ends when the lab closes its output.
   # LAB_UP_LOG, when set, also keeps the lab's output (lab_note_infra reads it).
-  "$LAB_BIN" lab run --project "$LAB_ID" --ephemeral --port 0 --scenario "${STACK_SCENARIO:-dev}" \
+  "$LAB_BIN" lab run --project "$LAB_ID" --ephemeral --port 0 ${STACK_SCENARIO:+--scenario "$STACK_SCENARIO"} \
     --ready-file "$LAB_READY" --while-pid $$ "$@" > >(trap '' INT TERM HUP; tee "${LAB_UP_LOG:-/dev/null}" | sed -u "s/^/lab $LAB_ID: /" >&2) 2>&1 &
   LAB_RUN_PID=$!
   until [ -s "$LAB_READY" ]; do
@@ -147,10 +149,13 @@ lab_up() {
   local kv
   for kv in $LAB_LABELS; do LAB_LABEL_ARGS+=(--label "$kv"); done
   LAB_CONTAINERS=("$LAB_DB" "$LAB_SERVER")
-  # A scenario with no outpost (empty) runs none.
-  if docker inspect "$LAB_OUTPOST" >/dev/null 2>&1; then
-    LAB_CONTAINERS+=("$LAB_OUTPOST")
-  fi
+  # A scenario with no outpost (empty) runs none; a world runs one per site.
+  local outpost
+  for outpost in ${LAB_OUTPOSTS:-$LAB_OUTPOST}; do
+    if docker inspect "$outpost" >/dev/null 2>&1; then
+      LAB_CONTAINERS+=("$outpost")
+    fi
+  done
 }
 
 # lab_note_infra MARK LOG: after a lab that did not come up, leave MARK holding
