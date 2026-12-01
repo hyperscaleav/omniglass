@@ -1201,8 +1201,9 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 func checkKeptScaleLab(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan, worlds map[string]*world.World) error {
 	all := scope.Set{All: true}
 	notThisPlan := func(why string) error {
-		return fmt.Errorf("lab seed: this kept scale lab's fleet is not scenario %s at %d systems (%s); "+
-			"run it at the scenario and size it was kept at, or start over with --fresh", plan.Scenario, plan.Totals.Systems, why)
+		return fmt.Errorf("lab seed: this kept lab's fleet is not scenario %s at %d systems (%s); "+
+			"run it at the scenario and size it was kept at (a lab kept before the corporate world became the default holds the dev fleet: --scenario dev), "+
+			"or start over with --fresh", plan.Scenario, plan.Totals.Systems, why)
 	}
 	room := map[string]string{}
 	standards := map[string]bool{}

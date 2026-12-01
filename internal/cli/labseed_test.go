@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -941,5 +942,32 @@ func TestLabScaleSeedWritesEachSiteOutpostsWorldFile(t *testing.T) {
 	}
 	if err := writeLabWorlds("no-such-scenario", 20, dir); err == nil {
 		t.Error("an unknown scenario wrote worlds")
+	}
+}
+
+// A learner's lab kept from before the default became the corporate world
+// holds the dev fleet (#2933): the default lab's seed refuses it rather than
+// lay the world over it, and says how to keep using it or start over.
+func TestLabScaleSeedRefusesALabKeptWithTheDevFleet(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	_, hash, _, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runLabSeed(ctx, io.Discard, "dev", lab.OutpostName, lab.LoginUser, lab.LoginPassword, hex.EncodeToString(hash), false, nil, 0, false, false); err != nil {
+		t.Fatalf("the dev fleet's seed: %v", err)
+	}
+	plan := corporateScalePlan(t, lab.DefaultSystems)
+	var outposts []lab.SiteOutpost
+	for i, site := range plan.Sites {
+		outposts = append(outposts, lab.SiteOutpost{Name: labscenario.SiteOutpost(site.Name), TokenHash: fmt.Sprintf("%02d", i)})
+	}
+	_, tokens := scalePusherTokens(t, plan)
+	err = runLabScaleSeed(ctx, io.Discard, lab.DefaultScenario, lab.DefaultSystems, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), tokens,
+		scaleSeedFlags{keep: true, scene: lab.DefaultScene})
+	if err == nil || !strings.Contains(err.Error(), "--scenario dev") || !strings.Contains(err.Error(), "--fresh") {
+		t.Fatalf("the default lab's seed over a kept dev fleet = %v, want a refusal naming --scenario dev and --fresh", err)
 	}
 }
