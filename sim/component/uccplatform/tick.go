@@ -97,7 +97,13 @@ func calendarTick() spec.Tick {
 				}
 			}
 			held, _ := d.Read(pathRooms).(map[string]any)
+			placesRooms := len(rooms) > 0
 			for id, v := range held {
+				// A world that places rooms is the account's rooms (#2932): the
+				// dev fleet's fixture rooms go, and a room a route added stays.
+				if placesRooms && fixtureRoom(id) {
+					continue
+				}
 				if _, placed := world.Place(id); !placed {
 					m, _ := v.(map[string]any)
 					rooms[id] = keptRoom(id, m)

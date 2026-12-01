@@ -81,7 +81,9 @@ func components(d spec.Component) []listed {
 	}
 	held, _ := d.Read(pathComponents).(map[string]any)
 	for id, v := range held {
-		if known[id] {
+		// A world that lists components is the account's (#2932): the dev
+		// fleet's fixture components go, one a route reported stays.
+		if known[id] || (len(known) > 0 && fixtureComponent(id)) {
 			continue
 		}
 		m, _ := v.(map[string]any)

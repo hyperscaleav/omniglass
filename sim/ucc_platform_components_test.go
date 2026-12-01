@@ -95,8 +95,9 @@ func walkComponents(t *testing.T, d *Component, n int) (out []uccListed, pages i
 // The platform's component list is the world's (#2790): paged, every component of
 // the rooms the account covers that a meeting platform manages appears once,
 // in id order, carrying the world's id, name, room, kind and firmware, whatever
-// the size of the page, beside the components the platform holds that no room
-// places; a display, which a meeting platform does not list, appears nowhere.
+// the size of the page, and the dev fleet's fixture components are not listed
+// beside them (#2932); a display, which a meeting platform does not list,
+// appears nowhere.
 func TestTheUCCPlatformListsTheWorldsComponentsPaged(t *testing.T) {
 	at := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
 	d, listed := uccComponentWorld(t, &at)
@@ -105,11 +106,11 @@ func TestTheUCCPlatformListsTheWorldsComponentsPaged(t *testing.T) {
 	}
 	for _, size := range []int{1, 2, 4, 11, 300} {
 		got, pages := walkComponents(t, d, size)
-		if want := (len(listed) + 2 + size - 1) / size; pages != want {
+		if want := (len(listed) + size - 1) / size; pages != want {
 			t.Errorf("page size %d took %d pages, want %d", size, pages, want)
 		}
-		if len(got) != len(listed)+2 {
-			t.Fatalf("page size %d read %d devices, want the %d the world lists and the 2 the platform holds", size, len(got), len(listed))
+		if len(got) != len(listed) {
+			t.Fatalf("page size %d read %d devices, want the %d the world lists", size, len(got), len(listed))
 		}
 		byID := map[string]uccListed{}
 		for i, g := range got {
@@ -133,8 +134,8 @@ func TestTheUCCPlatformListsTheWorldsComponentsPaged(t *testing.T) {
 		if _, ok := byID["dev-hq-r1-main-display-1"]; ok {
 			t.Error("a display, which a meeting platform does not list, is on the list")
 		}
-		if h := byID["zd-annex-codec"]; h.Status != "offline" || h.Type != "codec" {
-			t.Errorf("the held annex codec reads %+v, want it offline", h)
+		if _, ok := byID["zd-annex-codec"]; ok {
+			t.Error("the dev fleet's fixture codec is listed beside the world's")
 		}
 	}
 }
@@ -148,9 +149,9 @@ func TestTheUCCPlatformPostsAComponentStatusChange(t *testing.T) {
 	var c caught
 	sub, _ := json.Marshal(map[string]string{"url": c.server(t).URL, "scheme": "hmac", "secret": "ucc-lab-signing-key"})
 	uccCall(t, d, http.MethodPost, "/api/webhooks", string(sub))
-	uccCall(t, d, http.MethodPost, "/api/devices/status", `{"device":"zd-spare-bar","room":"zr-boardroom-b","status":"offline"}`)
-	uccCall(t, d, http.MethodPost, "/api/rooms/participants/join", `{"room":"zr-huddle-north","participants":4}`)
-	uccCall(t, d, http.MethodPost, "/api/rooms/participants/leave", `{"room":"zr-huddle-north","participants":2}`)
+	uccCall(t, d, http.MethodPost, "/api/devices/status", `{"device":"hq-spare-bar","room":"hq-new-room","status":"offline"}`)
+	uccCall(t, d, http.MethodPost, "/api/rooms/participants/join", `{"room":"hq-walk-in","participants":4}`)
+	uccCall(t, d, http.MethodPost, "/api/rooms/participants/leave", `{"room":"hq-walk-in","participants":2}`)
 	posts := c.wait(t, 3)
 	got := map[string]map[string]any{}
 	for _, p := range posts {
@@ -164,24 +165,24 @@ func TestTheUCCPlatformPostsAComponentStatusChange(t *testing.T) {
 		}
 		got[ev] = b
 	}
-	if b := got["device.status.changed"]; b["device_id"] != "zd-spare-bar" || b["room_id"] != "zr-boardroom-b" || b["status"] != "offline" {
+	if b := got["device.status.changed"]; b["device_id"] != "hq-spare-bar" || b["room_id"] != "hq-new-room" || b["status"] != "offline" {
 		t.Errorf("device post = %v", b)
 	}
-	if b := got["room.participant.joined"]; b["room_id"] != "zr-huddle-north" || b["participants"] != float64(4) {
+	if b := got["room.participant.joined"]; b["room_id"] != "hq-walk-in" || b["participants"] != float64(4) {
 		t.Errorf("joined post = %v", b)
 	}
-	if b := got["room.participant.left"]; b["room_id"] != "zr-huddle-north" || b["participants"] != float64(2) {
+	if b := got["room.participant.left"]; b["room_id"] != "hq-walk-in" || b["participants"] != float64(2) {
 		t.Errorf("left post = %v", b)
 	}
 	// A route's `now` is the component's clock (#2800), the one pinned here.
 	devs, _ := walkComponents(t, d, 300)
 	for _, g := range devs {
-		if g.ID == "zd-spare-bar" && (g.Status != "offline" || g.LastSeen != at.Unix()) {
+		if g.ID == "hq-spare-bar" && (g.Status != "offline" || g.LastSeen != at.Unix()) {
 			t.Errorf("the held bar reads %+v after going offline", g)
 		}
 	}
-	if rooms := readRoomDocs(t, d); rooms["zr-huddle-north"].Participants != 2 {
-		t.Errorf("the room reads %d participants, want 2", rooms["zr-huddle-north"].Participants)
+	if rooms := readRoomDocs(t, d); rooms["hq-walk-in"].Participants != 2 {
+		t.Errorf("the room reads %d participants, want 2", rooms["hq-walk-in"].Participants)
 	}
 }
 
