@@ -12,6 +12,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
 // A resolved scenario plan (internal/lab/scenario) seeds as configuration rows:
@@ -40,6 +41,13 @@ type PlanOptions struct {
 	// catalog registers (#1698), so its samples are refused: off by default,
 	// and only with Endpoints. See InduceSpec.
 	InduceUnregistered bool
+	// Kit seeds the scenario's kit beside the plan (#2932, ADR-2863): its
+	// people, configuration, rules, faults, method zoo and worked telemetry.
+	// A learner's lab takes it; a perf or scale lab seeds the plan bare, so
+	// its figures measure the fleet and not a planted fault. With Endpoints
+	// a fault is the simulator's impairment, without them the reading an
+	// outpost would have landed.
+	Kit bool
 }
 
 // PlanPhase is the time one stage of a seed took.
@@ -64,6 +72,8 @@ type PlanResult struct {
 	Phases   []PlanPhase
 	// Induced is the device InduceUnregistered attached, nil when off.
 	Induced *Induced
+	// KitSkipped names each kit item the plan does not place (Kit.Skipped).
+	KitSkipped []string
 }
 
 // locationRow is one location of a plan; Parent is the key of another, empty
@@ -268,7 +278,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if err != nil {
 		return res, err
 	}
-	sysIDs, compIDs, err := seedRows(ctx, gw, actorID, rows, run) // compIDs by creation order, parallel to rows.Components
+	locIDs, sysIDs, compIDs, err := seedRows(ctx, gw, actorID, rows, run) // compIDs by creation order, parallel to rows.Components
 	if err != nil {
 		return res, err
 	}
@@ -287,8 +297,30 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		return res, err
 	}
 	run.done("services")
+	// The kit's names are the plan's: each component by its world name.
+	byName := make(map[string]string, len(compIDs))
+	siteOf := map[string]string{}
+	for i, c := range rows.Components {
+		byName[c.Name] = compIDs[i]
+		siteOf[compIDs[i]] = c.Site
+	}
+	var kit Kit
+	var faults map[string]impair.Impairment
+	if opts.Kit {
+		if kit, err = ShippedKit(p); err != nil {
+			return res, err
+		}
+		res.KitSkipped = kit.Skipped
+		if err := seedKitConfig(ctx, gw, actorID, kit, locIDs, byName); err != nil {
+			return res, err
+		}
+		if faults, err = kit.impairments(byName); err != nil {
+			return res, err
+		}
+		run.done("kit")
+	}
 	if opts.Endpoints {
-		n, induced, err := seedPlanEndpoints(ctx, gw, actorID, rows, compIDs, opts, run)
+		n, induced, err := seedPlanEndpoints(ctx, gw, actorID, rows, compIDs, opts, faults, run)
 		if err != nil {
 			return res, err
 		}
@@ -296,6 +328,36 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	} else if opts.InduceUnregistered {
 		return res, fmt.Errorf("devseed: an induced refusal needs the simulated fleet's endpoints")
 	}
+	if !opts.Kit {
+		return res, nil
+	}
+	outpostOf := func(compID string) *string { return opts.outpostOf(siteOf[compID]) }
+	hq := ""
+	if len(p.Sites) > 0 {
+		if o := opts.outpostOf(p.Sites[0].Name); o != nil {
+			hq = *o
+		}
+	}
+	if opts.Endpoints {
+		// The method zoo and the planted faults, then the secret copies planted
+		// below the platform, after every endpoint (an attach refuses a name
+		// with two copies to choose from, #820).
+		if err := seedSimEndpoints(ctx, gw, actorID, kit.Doc, locIDs, byName, opts.PortOffset, outpostOf); err != nil {
+			return res, err
+		}
+		if err := seedSimSecrets(ctx, gw, actorID, kit.Doc, locIDs, byName, true); err != nil {
+			return res, err
+		}
+	} else {
+		if err := seedFaultReadings(ctx, gw, kit.Doc, byName); err != nil {
+			return res, err
+		}
+		hq = "" // no outpost runs, so none narrates itself
+	}
+	if err := seedKitTelemetry(ctx, gw, actorID, kit, byName, sysIDs, hq); err != nil {
+		return res, err
+	}
+	run.done("kit endpoints and telemetry")
 	return res, nil
 }
 
@@ -328,7 +390,7 @@ func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, p 
 // seedRows creates the plan's rows through the Gateway's Create methods, one
 // transaction each, and returns the system ids by key and the component ids
 // in creation order.
-func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, run *planRun) (map[string]string, []string, error) {
+func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, run *planRun) (map[string]string, map[string]string, []string, error) {
 	all := scope.Set{All: true}
 	locIDs := make(map[string]string, len(rows.Locations))
 	// Every row is looked up by its plan name before it is created (#2932):
@@ -340,7 +402,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			locIDs[l.Key] = have.ID
 			continue
 		} else if !errors.Is(err, storage.ErrLocationNotFound) {
-			return nil, nil, fmt.Errorf("devseed: look up location %q: %w", l.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: look up location %q: %w", l.Key, err)
 		}
 		spec := storage.LocationSpec{Name: l.Name, Label: l.Label, LocationType: l.Type}
 		if l.Parent != "" {
@@ -349,7 +411,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		}
 		created, err := gw.CreateLocation(ctx, actorID, spec, all, all)
 		if err != nil {
-			return nil, nil, fmt.Errorf("devseed: create location %q: %w", l.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: create location %q: %w", l.Key, err)
 		}
 		locIDs[l.Key] = created.ID
 	}
@@ -360,14 +422,14 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			sysIDs[s.Key] = have.ID
 			continue
 		} else if !errors.Is(err, storage.ErrSystemNotFound) {
-			return nil, nil, fmt.Errorf("devseed: look up system %q: %w", s.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: look up system %q: %w", s.Key, err)
 		}
 		std, st, loc := s.Standard, s.SystemType, locIDs[s.Room]
 		created, err := gw.CreateSystem(ctx, actorID, storage.SystemSpec{
 			Name: s.Name, Label: s.Label, StandardID: &std, SystemTypeID: &st, LocationName: &loc,
 		}, all, all)
 		if err != nil {
-			return nil, nil, fmt.Errorf("devseed: create system %q: %w", s.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: create system %q: %w", s.Key, err)
 		}
 		sysIDs[s.Key] = created.ID
 	}
@@ -379,12 +441,12 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			compIDs = append(compIDs, have.ID)
 			continue
 		} else if !errors.Is(err, storage.ErrComponentNotFound) {
-			return nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
 		}
 		prod, loc := c.Product, locIDs[c.Room]
 		created, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc}, all, all, all, all)
 		if err != nil {
-			return nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
 		}
 		compIDs = append(compIDs, created.ID)
 	}
@@ -400,7 +462,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		if members[sys] == nil {
 			ms, err := gw.ListMembers(ctx, sys, all)
 			if err != nil {
-				return nil, nil, fmt.Errorf("devseed: read the members of %q: %w", c.System, err)
+				return nil, nil, nil, fmt.Errorf("devseed: read the members of %q: %w", c.System, err)
 			}
 			members[sys] = map[string]bool{}
 			for _, m := range ms {
@@ -413,27 +475,27 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		if c.Member {
 			// A member fills no slot (#2932); AddMember is idempotent.
 			if err := gw.AddMember(ctx, actorID, sysIDs[c.System], compIDs[i], all, all, all, all); err != nil {
-				return nil, nil, fmt.Errorf("devseed: make %s a member of %q: %w", c.Key, c.System, err)
+				return nil, nil, nil, fmt.Errorf("devseed: make %s a member of %q: %w", c.Key, c.System, err)
 			}
 			continue
 		}
 		if err := gw.AssignSlot(ctx, actorID, sysIDs[c.System], c.Slot, compIDs[i], all, all, all, all); err != nil {
-			return nil, nil, fmt.Errorf("devseed: staff %s of %q: %w", c.Slot, c.System, err)
+			return nil, nil, nil, fmt.Errorf("devseed: staff %s of %q: %w", c.Slot, c.System, err)
 		}
 	}
 	run.done("slots")
 	for _, d := range rows.Dependencies {
 		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: "power", Outlet: d.Outlet}
 		if _, err := gw.CreateComponentDependency(ctx, actorID, compIDs[d.Comp], spec, all, all); err != nil && !errors.Is(err, storage.ErrDependencyExists) {
-			return nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
 		}
 	}
 	run.done("dependencies")
 	if err := seedRoomRules(ctx, gw, actorID); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	run.done("rules")
-	return sysIDs, compIDs, nil
+	return locIDs, sysIDs, compIDs, nil
 }
 
 // roomRules are the calc rules that carry a member's reading up to its room

@@ -255,7 +255,8 @@ func seedSimSecrets(ctx context.Context, gw storage.Gateway, actorID string, doc
 // component its address. The copies planted below the platform (#168) are not
 // seeded here: an attach refuses a secret name that has more than one copy to
 // choose from (#820), so they land after every endpoint (seedSimSecrets).
-func seedSimEndpoints(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, locIDs, compIDs map[string]string, portOffset int) error {
+// outpostOf is the outpost a component's endpoint is placed on, by its id.
+func seedSimEndpoints(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, locIDs, compIDs map[string]string, portOffset int, outpostOf func(compID string) *string) error {
 	all := scope.Set{All: true}
 	if err := seedSimSecrets(ctx, gw, actorID, doc, locIDs, compIDs, false); err != nil {
 		return err
@@ -286,14 +287,13 @@ func seedSimEndpoints(ctx context.Context, gw storage.Gateway, actorID string, d
 	if shift == nil {
 		shift = func(p int) int { return p } // the simulator binds the profiles' own ports
 	}
-	outpost := reachOutpost
 	for _, se := range doc.SimEndpoints {
 		compID, ok := compIDs[se.Component]
 		if !ok {
 			return fmt.Errorf("devseed: simulated endpoint references unknown component key %q", se.Component)
 		}
 		if se.Driver == "" {
-			if err := seedSimProbe(ctx, gw, actorID, se, compID, endpoints); err != nil {
+			if err := seedSimProbe(ctx, gw, actorID, se, compID, endpoints, outpostOf(compID)); err != nil {
 				return err
 			}
 			continue
@@ -340,7 +340,7 @@ func seedSimEndpoints(ctx context.Context, gw storage.Gateway, actorID string, d
 			inputs[k] = v
 		}
 		comp, drv := compID, se.Driver
-		placed := &outpost
+		placed := outpostOf(compID)
 		if push {
 			placed = nil
 		}
@@ -398,7 +398,7 @@ func seedIdentityBindings(ctx context.Context, gw storage.Gateway, actorID strin
 // the dev outpost. Its target is the host, which is what an icmp probe pings.
 // Idempotent: a component already holding an endpoint of the transport is
 // left alone.
-func seedSimProbe(ctx context.Context, gw storage.Gateway, actorID string, se SimEndpoint, compID string, endpoints []storage.Endpoint) error {
+func seedSimProbe(ctx context.Context, gw storage.Gateway, actorID string, se SimEndpoint, compID string, endpoints []storage.Endpoint, outpost *string) error {
 	if se.Transport == "" {
 		return fmt.Errorf("devseed: simulated endpoint on %s names neither a driver nor a transport", se.Component)
 	}
@@ -418,9 +418,9 @@ func seedSimProbe(ctx context.Context, gw storage.Gateway, actorID string, se Si
 		return fmt.Errorf("devseed: simulated %s probe on %s: the component has no simulated address", se.Transport, se.Component)
 	}
 	all := scope.Set{All: true}
-	comp, outpost := compID, reachOutpost
+	comp := compID
 	if _, err := gw.CreateEndpoint(ctx, actorID, storage.EndpointSpec{
-		Transport: se.Transport, Label: se.Label, Component: &comp, Outpost: &outpost,
+		Transport: se.Transport, Label: se.Label, Component: &comp, Outpost: outpost,
 		Params: []byte(fmt.Sprintf(`{"target":%q}`, host)), SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all); err != nil {
 		return fmt.Errorf("devseed: create simulated %s probe on %s: %w", se.Transport, se.Component, err)

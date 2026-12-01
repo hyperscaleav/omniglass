@@ -10,6 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/sim/component"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
@@ -73,7 +74,9 @@ func planDevicesOver(cat *spec.Catalog, rows planRows, drivers map[string]string
 // seedPlanEndpoints creates the simulated fleet's endpoints for a plan's
 // components and returns how many it made, and the induced device when
 // opts.InduceUnregistered.
-func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, opts PlanOptions, run *planRun) (int, *Induced, error) {
+// A component in faults (#2932) is impaired as it is wired, and only then, so
+// a presenter who lifts the fault finds it still lifted after a re-run.
+func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, opts PlanOptions, faults map[string]impair.Impairment, run *planRun) (int, *Induced, error) {
 	all := scope.Set{All: true}
 	for _, sec := range simSecrets {
 		if _, err := gw.CreateSecret(ctx, actorID, sec, all, true); err != nil && !isSecretExists(err) {
@@ -109,10 +112,17 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 		in = &inducer{gw: gw, actorID: actorID, tried: map[string]bool{}}
 	}
 	created := 0
+	impaired := map[string]bool{}
 	for _, e := range planned {
 		comp := compIDs[e.Comp]
 		if wired[comp] {
 			continue
+		}
+		if imp, ok := faults[comp]; ok && !impaired[comp] {
+			if _, err := gw.SetSimImpairment(ctx, actorID, comp, imp); err != nil {
+				return 0, nil, fmt.Errorf("devseed: impair %s: %w", rows.Components[e.Comp].Key, err)
+			}
+			impaired[comp] = true
 		}
 		created++
 		outpost := opts.outpostOf(rows.Components[e.Comp].Site)

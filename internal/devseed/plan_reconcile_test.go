@@ -65,7 +65,7 @@ func TestSeedPlanTwiceChangesNothing(t *testing.T) {
 		outposts = append(outposts, scenario.SiteOutpost(s.Name))
 	}
 	planOutposts(t, ctx, gw, outposts...)
-	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost}
+	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost, Kit: true}
 	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestSeedPlanFinishesWhatAnEarlierSeedLeft(t *testing.T) {
 	small.Sites = small.Sites[:1]
 	small.Sites[0].Systems = small.Sites[0].Systems[:3]
 	small.Sites[0].Pushers = nil
-	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost}
+	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost, Kit: true}
 	if _, err := devseed.SeedPlan(ctx, gw, "", small, opts); err != nil {
 		t.Fatal(err)
 	}
