@@ -1,6 +1,8 @@
-# Fix a refused probe (#1110): the auditorium's touch panel answers SNMP, and
-# its snmp-generic endpoint reads its community from a secret holding the one
-# the panel's agent refuses (internal/devseed/fixtures.yaml, sim_endpoints).
+# Fix a refused probe (#1110): the headquarters auditorium's touch panel
+# (hq-auditorium-1-touch-control-1, in the system Hall) answers SNMP, and its
+# snmp-generic endpoint "Panel SNMP" reads its community from a secret holding
+# the one the panel's agent refuses (the training scene's planted faults,
+# internal/lab/scenario/scenes/training.yaml, sim_endpoints).
 # Nothing holds a session on it: the reachability probe meets
 # authorizationError, gates the endpoint at the session rung and sends no more
 # gets, and the console shows the refusal on the endpoint all the same.
@@ -10,7 +12,7 @@
 title: Fix a refused probe
 description: A touch panel's SNMP agent refused the endpoint's community, so the outpost stopped asking. Read why, point the endpoint at the right community, and watch the refusal lift.
 steps:
-  - goto: /systems/auditorium
+  - goto: /systems/hq-auditorium-1
     caption: This location's system. Its touch panel fills the touch-control slot, and an outpost collects it.
   - click: 'button:has([data-label]:text-is("Touch Panel"))'
     caption: Open the touch panel.

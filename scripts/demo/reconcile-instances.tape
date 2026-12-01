@@ -8,13 +8,13 @@
 # once every endpoint agrees (#456, ADR-0456). A property only observed is listed too, with
 # nothing wanted and nothing to drift from (#1297).
 
-Type "# A display of this demo's own in Suite B4, declared to show HDMI 1"
+Type "# A display of this demo's own in the regional office's Lincoln room, declared to show HDMI 1"
 Enter
 Wait
-Type `omniglass component create --name two-path-display --product generic-device --location harbor.pavilion-b.suite-b4 | jq -c '{name, product}'`
+Type `omniglass component create --name two-path-display --product generic-device --location regional-01-main-5-01 | jq -c '{name, product}'`
 Enter
 Wait
-Type `d='harbor.pavilion-b.suite-b4.$comp.two-path-display'`
+Type `d='two-path-display'`
 Enter
 Wait
 Type `omniglass component property update "$d" video-input --value '"hdmi1"' | jq -c '{property: .property_type_name, value}'`

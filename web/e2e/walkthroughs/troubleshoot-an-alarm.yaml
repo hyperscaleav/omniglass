@@ -2,24 +2,22 @@
 # alarm, by its component and when it was raised, and runs the triage-alarm
 # skill the server ships. The lab's server plays a recording
 # (internal/lab/omnibot/default.yaml) that answers a triage run with a triage of
-# the meeting 405 video bar, so the alarm is raised there, off camera, and every
-# run goes the same way.
+# the Hubble meeting room's video bar (hq-mr86-1-video-bar-1), so the alarm is
+# raised there, off camera, and every run goes the same way.
 title: Troubleshoot an alarm
 description: Hand an alarm to omnibot from its row and read where it says the fault is.
 setup:
-  - post: '/components/hq.west.level-4.meeting-405.$comp.videobar-1/alarms'
+  - post: '/components/hq-mr86-1-video-bar-1/alarms'
     body: { severity: high, message: Video feed lost, dedup_key: walkthrough-troubleshoot }
 steps:
   - goto: /explore
-    caption: Explore is the outline of every location in the fleet. Meeting 405 is on the fourth floor of the West Building.
+    caption: Explore is the outline of every location in the fleet. The Hubble meeting room is on floor 11 of the headquarters tower.
   - click: { role: button, name: Expand Headquarters }
     caption: Open the campus.
-  - click: { role: button, name: Expand West Building }
-    caption: Then the building.
-  - click: { role: button, name: Expand Level 4 }
-    caption: Then the floor.
-  - click: { role: treeitem, name: Meeting 405 }
-    caption: Meeting 405 holds one system. Its panel says why it reads as it does.
+  - click: { role: button, name: Expand Hq Tower, exact: true }
+    caption: Then the tower. A floor holding one room reads as one row, the room's system leading it.
+  - click: { role: treeitem, name: Hubble }
+    caption: The Hubble room holds one system. Its panel says why it reads as it does.
   - wait: { text: Video feed lost }
     caption: The video bar has a High alarm. Its row offers omnibot, for a person who may ask it.
   - click: { role: button, name: Troubleshoot Video feed lost with omnibot }

@@ -4,10 +4,10 @@
 # a block of the hour it happened in rather than a sliver of the month. Uptime
 # stays the availability KPI over a fixed 30 days.
 title: Read a room's history over the last hour
-description: Open the Huddle Room's Activity on its 30-day window, pick the last hour on the tab rail, and read the history redrawn over that hour while Uptime keeps its 30 days.
+description: Open the headquarters Huddle 1 room's Activity on its 30-day window, pick the last hour on the tab rail, and read the history redrawn over that hour while Uptime keeps its 30 days.
 steps:
-  - goto: /systems/huddle?tab=activity
-    caption: The Huddle Room's Activity. With no range picked its history reads the last 30 days, and Uptime is the 30-day availability a status page leads with.
+  - goto: /systems/hq-huddle-room-1?tab=activity
+    caption: Huddle 1's Activity. With no range picked its history reads the last 30 days, and Uptime is the 30-day availability a status page leads with.
   - wait: { selector: '[data-testid=time-range-trigger]:has-text("Last 30 days")' }
     caption: The time range on the tab rail now governs Activity's history too.
   - click: '[data-testid=time-range-trigger]'

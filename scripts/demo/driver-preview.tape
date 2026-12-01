@@ -8,7 +8,7 @@
 Type "# A display behind HTTP digest, and a login for it"
 Enter
 Wait
-Type `display='hq.west.lobby.$comp.display-1'`
+Type `display='hq-mr75-2-main-display-1'`
 Enter
 Wait
 Hide

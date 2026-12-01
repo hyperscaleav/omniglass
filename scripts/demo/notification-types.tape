@@ -2,7 +2,7 @@
 #
 # The two official notification types, read-only; an operator's own, whose subject and text the sandbox
 # refuses when it reaches for printf and keeps when it reads the alarm facts; and a preview that
-# renders it against a real alarm on a Kestrel bar in the depot, exactly as a delivery would carry
+# renders it against a real alarm on a Kestrel bar in the Leakey room, exactly as a delivery would carry
 # it, writing nothing (#618, #1319). No uuid is typed.
 
 Type "# The official notification types: one for a raised alarm, one for a cleared one"
@@ -38,10 +38,10 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# A bar in the depot raises an alarm"
+Type "# The Leakey room's video bar raises an alarm"
 Enter
 Wait
-Type `bar='depot.bay-1.$comp.videobar-1'`
+Type `bar='hq-mr75-2-video-bar-1'`
 Enter
 Wait
 Type `omniglass component alarm create "$bar" --severity high --message 'no video on HDMI 1' | jq -c '{component, severity, message}'`

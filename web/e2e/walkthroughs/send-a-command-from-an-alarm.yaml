@@ -1,5 +1,6 @@
-# Send a command from the alarm it concerns (#2466): Boardroom A's display has an
-# alarm, raised off camera. The alarm's row offers Send command, the same form as
+# Send a command from the alarm it concerns (#2466): the headquarters conference
+# room's first display (hq-divisible-conference-1-main-display-1) has an alarm,
+# raised off camera. The alarm's row offers Send command, the same form as
 # the component's Activity tab with the component filled in; its value is a
 # select of what set-power accepts, never free text. Sending the command settles
 # from the display's reply and its toast follows it.
@@ -11,11 +12,11 @@
 title: Send a command from an alarm
 description: A display has an alarm. Send it the power command from the alarm's own row, picking the value from the list the command accepts, and follow it until the display's reply settles it.
 setup:
-  - post: '/components/hq.west.level-2.boardroom-a.$comp.display-1/alarms'
+  - post: '/components/hq-divisible-conference-1-main-display-1/alarms'
     body: { severity: high, message: Display left on after hours, dedup_key: walkthrough-send-command }
 steps:
-  - goto: /locations/boardroom-a
-    caption: Boardroom A's system. Its display has an alarm.
+  - goto: /locations/hq-tower-12-01
+    caption: The headquarters conference room's system. Its first display has an alarm.
   - wait: { text: Display left on after hours }
     caption: The alarm is listed with the controls that act on it.
   - click: { role: button, name: Send command }

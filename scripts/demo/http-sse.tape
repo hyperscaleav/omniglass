@@ -5,10 +5,10 @@
 # landed once, and a wrong password reads rejected with its reason until the secret is fixed in
 # place (#1038).
 
-Type "# The huddle's Kestrel bar, by its dotted address, and the shipped driver's live feed"
+Type "# Huddle 2's Kestrel bar, by its name, and the shipped driver's live feed"
 Enter
 Wait
-Type `bar='hq.west.level-2.huddle.$comp.videobar-1'`
+Type `bar='hq-huddle-room-2-conf-bar-1'`
 Enter
 Wait
 Type `omniglass driver get kestrel-api | jq -c '{stream: .spec.session.stream, listeners: [.spec.listeners[].name]}'`

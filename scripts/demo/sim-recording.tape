@@ -1,6 +1,6 @@
 # The recording service is simulated and collected
 #
-# The dev fleet's recording service now has a simulator profile and a driver of its own: an HTTPS
+# The lab's recording service now has a simulator profile and a driver of its own: an HTTPS
 # JSON API behind an api key, reporting its health and version, the recordings it has in progress,
 # its storage and its queue, with a live feed that names a recording the moment it fails. A service
 # is watched the way a device is (#1363).

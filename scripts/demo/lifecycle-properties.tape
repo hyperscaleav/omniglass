@@ -29,7 +29,7 @@ Wait
 Type "# A new display of that product inherits them, with nothing set on it"
 Enter
 Wait
-Type `c=$(omniglass component create --name lobby-display-1 --product lobby-display --location hq.west | jq -r .name)`
+Type `c=$(omniglass component create --name lobby-display-1 --product lobby-display --location hq-tower | jq -r .name)`
 Enter
 Wait
 Type `omniglass component property list "$c" | jq -c '.properties[] | select(.property_type_name == "end-of-life") | {property_type_name, value, is_set}'`

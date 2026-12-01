@@ -27,8 +27,8 @@ steps:
   - click: '[data-testid=pipeline-hop-ingest]'
     caption: Open the ingest hop. It says what counts as lost there and the keys it is read from, one series per kind, so one rule reads every hop.
     hold: 500
-  - goto: /components/panel-2
-    caption: Touch Panel 2 is simulated, so it can be broken on purpose.
+  - goto: /components/hq-mr86-1-touch-control-1
+    caption: The Hubble room's touch panel is simulated, so it can be broken on purpose.
   - click: { role: button, name: Open simulation }
     caption: Open its simulation.
   - click: { role: tab, name: Impairments }

@@ -49,10 +49,10 @@ Wait
 Type `omniglass action-rule create --name page-ops --on '["raised","cleared"]' --when 'severity_rank >= 40' --targets '["ops-chat"]' | jq -c '{name, on, when, targets}'`
 Enter
 Wait
-Type "# Unplug Touch Panel 2: the official reachability rule raises a High alarm once the down holds 15s"
+Type "# Unplug the Hubble touch panel: the official reachability rule raises a High alarm once the down holds 15s"
 Enter
 Wait
-Type `omniglass component impairment set panel-2 --unplugged | jq -c '{unplugged}'`
+Type `omniglass component impairment set hq-mr86-1-touch-control-1 --unplugged | jq -c '{unplugged}'`
 Enter
 Wait
 
@@ -90,7 +90,7 @@ Wait
 Type `echo down > /tmp/rx-mode`
 Enter
 Wait
-Type `omniglass component impairment set panel-2 | jq -c '{unplugged}'`
+Type `omniglass component impairment set hq-mr86-1-touch-control-1 | jq -c '{unplugged}'`
 Enter
 Wait
 
@@ -166,13 +166,13 @@ Hide
 Type "clear"
 Enter
 Wait
-Type `demo_hush 'alarm=$(omniglass component alarm list panel-2 --include-cleared | jq -r ".alarms[0].id")'`
+Type `demo_hush 'alarm=$(omniglass component alarm list hq-mr86-1-touch-control-1 --include-cleared | jq -r ".alarms[0].id")'`
 Enter
 Wait
 Show
 Type "# The alarm's timeline: the rule's edges, and every message about them"
 Enter
 Wait
-Type `omniglass component alarm timeline panel-2 "$alarm" | jq -c '.entries[] | {kind, what, target, error}'`
+Type `omniglass component alarm timeline hq-mr86-1-touch-control-1 "$alarm" | jq -c '.entries[] | {kind, what, target, error}'`
 Enter
 Wait

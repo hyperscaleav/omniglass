@@ -1,6 +1,6 @@
 # The power conditioner is simulated and collected
 #
-# The dev fleet's rack power conditioner is a Ferrite PDU 4C with a simulator profile and a driver of its own:
+# The lab's rack power conditioner (one in the headquarters conference room) is a Ferrite PDU 4C with a simulator profile and a driver of its own:
 # the mains voltage, the total current and each outlet's state over SNMP (#1368), the outlets a walk of its
 # outlet table, each one an outlet-state instance named by its number (#2891). SNMP and the document
 # stay read only; its http control face is what switches an outlet (#1653).
@@ -8,7 +8,7 @@
 Type "# The rack's power conditioner, collected by its own driver"
 Enter
 Wait
-Type `pdu='hq.west.level-2.boardroom-a.$comp.power-1'`
+Type `pdu='hq-divisible-conference-1-power-1'`
 Enter
 Wait
 Hide

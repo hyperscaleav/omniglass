@@ -1,14 +1,14 @@
 # The Lyra microphones are simulated and collected
 #
-# The dev fleet's Lyra Arc A2 ceiling arrays and HX-1 wireless systems now have simulator profiles and
+# The lab's Lyra Arc A2 ceiling arrays and HX-1 wireless systems now have simulator profiles and
 # drivers of their own: mute and the input level over SNMP on the Lyra arc, and the wireless system's
 # transmitter battery, stored as a ratio. Each microphone carries signals of its class beside its
 # identity and uptime (#894).
 
-Type "# A wireless microphone in the auditorium, collected by its own driver"
+Type "# A wireless microphone in the headquarters hall, collected by its own driver"
 Enter
 Wait
-Type `mic='east.hall.level-1.auditorium.$comp.mic-3'`
+Type `mic='hq-auditorium-1-stage-mic-1'`
 Enter
 Wait
 Hide

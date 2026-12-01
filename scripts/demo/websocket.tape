@@ -5,10 +5,10 @@
 # the outpost minted into it, recovers and subscribes again after a drop, and reads rejected after
 # one refused upgrade until the secret is fixed in place (#1034).
 
-Type "# Boardroom B's Kestrel bar, by its dotted address, and the shipped control-socket driver"
+Type "# The Leakey room's Kestrel bar, by its name, and the shipped control-socket driver"
 Enter
 Wait
-Type `bar='hq.west.level-2.boardroom-b.$comp.videobar-1'`
+Type `bar='hq-mr75-2-video-bar-1'`
 Enter
 Wait
 Type `omniglass driver get kestrel-ws | jq -c '.spec | {transport, upgrade: .session.upgrade, set_volume: .commands[0].request}'`
@@ -30,10 +30,10 @@ Show
 Type "# Attach it on its own secret (the seeded https attach is detached, off screen)"
 Enter
 Wait
-Type `omniglass secret create --name boardroom-ws-login --owner-kind platform --secret-type basic-auth --fields '{"username":"admin","password":"kestrel"}' | jq -c '{name}'`
+Type `omniglass secret create --name leakey-ws-login --owner-kind platform --secret-type basic-auth --fields '{"username":"admin","password":"kestrel"}' | jq -c '{name}'`
 Enter
 Wait
-Type `omniglass endpoint create --component "$bar" --driver kestrel-ws --outpost edge-hq --inputs "{\"host\":\"$addr\",\"port\":\"9443\",\"login\":\"boardroom-ws-login\"}" | jq -c '{name, driver}'`
+Type `omniglass endpoint create --component "$bar" --driver kestrel-ws --outpost edge-hq --inputs "{\"host\":\"$addr\",\"port\":\"9443\",\"login\":\"leakey-ws-login\"}" | jq -c '{name, driver}'`
 Enter
 Wait
 
@@ -127,7 +127,7 @@ Show
 Type "# A wrong password: one upgrade, refused, and the socket reads rejected with its reason"
 Enter
 Wait
-Type `omniglass secret update boardroom-ws-login --fields '{"password":"wrong-password"}' | jq -c '{name}'`
+Type `omniglass secret update leakey-ws-login --fields '{"password":"wrong-password"}' | jq -c '{name}'`
 Enter
 Wait
 Hide
@@ -141,7 +141,7 @@ Wait
 Type "# The secret fixed in place: the socket comes back, and a change lands again"
 Enter
 Wait
-Type `omniglass secret update boardroom-ws-login --fields '{"password":"kestrel"}' | jq -c '{name}'`
+Type `omniglass secret update leakey-ws-login --fields '{"password":"kestrel"}' | jq -c '{name}'`
 Enter
 Wait
 Hide

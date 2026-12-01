@@ -2,7 +2,7 @@
 #
 # The boot seed plants no standard any more: a standard is created from a
 # template in the catalog, into a row the operator owns outright, and nothing
-# points back at the template (#1324). This lab's dev fleet created what its
+# points back at the template (#1324). This lab's world created what its
 # systems conform to; create one more under a name of our own.
 
 Type "# Create a standard of our own from the meeting-room template"
