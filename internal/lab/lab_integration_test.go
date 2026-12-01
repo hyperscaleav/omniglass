@@ -61,10 +61,10 @@ func labTestChoice(t *testing.T, ctx context.Context, eng Engine) ImageChoice {
 	return ImageChoice{Ref: ref, WantVersion: v, Why: "built by make beside this binary", BinaryVersion: v}
 }
 
-// corporateLabConfig is a learner's corporate lab at size systems with its kit
-// (#2932, ADR-2863), as lab run --scenario corporate --systems N --kit brings
+// corporateLabConfig is a learner's corporate lab at size systems with its scene
+// (#2932, ADR-2863), as lab run --scenario corporate --systems N --scene brings
 // it up: an outpost per site and a pusher token each, minted once so a re-run
-// of the config reuses them, and the kit's planted and impaired components.
+// of the config reuses them, and the scene's planted and impaired components.
 func corporateLabConfig(t *testing.T, systems int) Config {
 	t.Helper()
 	m, err := scenario.Shipped("corporate")
@@ -80,7 +80,7 @@ func corporateLabConfig(t *testing.T, systems int) Config {
 		t.Fatal(err)
 	}
 	var cfg Config
-	cfg.Scenario, cfg.Systems, cfg.Kit, cfg.Cadence = "corporate", systems, true, CadenceLab
+	cfg.Scenario, cfg.Systems, cfg.Scene, cfg.Cadence = "corporate", systems, "training", CadenceLab
 	for _, site := range plan.Sites {
 		name := scenario.SiteOutpost(site.Name)
 		token := "lab-it-" + name
@@ -93,14 +93,14 @@ func corporateLabConfig(t *testing.T, systems int) Config {
 			cfg.Pushers = append(cfg.Pushers, Pusher{Name: p.Name, Profile: p.Profile, Outpost: name, Token: tok, TokenHash: tokenHash(tok), TokenPrefix: "labitpsh"})
 		}
 	}
-	faults, err := devseed.KitPlantedFaults(plan)
+	faults, err := devseed.ScenePlantedFaults("training", plan)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range faults {
 		cfg.PlantedFaults = append(cfg.PlantedFaults, f.Label)
 	}
-	if cfg.Faulted, err = devseed.KitFaulted(plan); err != nil {
+	if cfg.Faulted, err = devseed.SceneFaulted("training", plan); err != nil {
 		t.Fatal(err)
 	}
 	cfg.ScaleRun = &ScaleRun{
@@ -136,7 +136,7 @@ func corporateTierGaps() map[devseed.Tier]map[string]devseed.TierGap {
 }
 
 // The learner's lab on a real daemon (#2932): corporate at the learner's 20
-// systems with its kit, kept, the one world the dev fleet's lab becomes. It
+// systems with its scene, kept, the one world the dev fleet's lab becomes. It
 // runs every collection method healthy (#2859 by construction), holds every
 // component and system to its tiers, raises only true alarms, lifts a seeded
 // fault, keeps what a learner adds through a re-run, and --fresh starts over.

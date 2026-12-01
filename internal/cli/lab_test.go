@@ -160,7 +160,8 @@ func TestLabRunScenarioRefusals(t *testing.T) {
 		{[]string{"--scenario", "dev", "--keep"}, `--keep keeps a scale lab scenario's data`},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--keep", "--ephemeral"}, "--keep and --ephemeral"},
 		{[]string{"--scenario", "nope", "--plan"}, "scale lab scenarios: corporate"},
-		{[]string{"--scenario", "dev", "--kit"}, "--kit seeds a scale lab scenario's kit"},
+		{[]string{"--scenario", "dev", "--scene", "training"}, "--scene layers a scene onto a scale lab scenario's world"},
+		{[]string{"--scenario", "corporate", "--systems", "20", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
 		{[]string{"--scenario", "dev", "--induce-unregistered"}, "--induce-unregistered is a scale lab's"},
 		{[]string{"--scenario", "dev", "--sim-clock-offset", "36h"}, "--sim-clock-offset moves a scale lab's calendar"},
 		{[]string{"--scenario", "dev", "--health-history"}, "--health-history seeds a scale scenario's storyline"},
@@ -465,23 +466,23 @@ func TestLabRunPlanTellsTheStorylineAtItsSize(t *testing.T) {
 
 // The scale path takes the dev lab's options (#2932, ADR-2863): a throwaway
 // corporate lab with no outpost plans none and no pusher, takes platform
-// history and single sign-on, and with --kit seeds its kit, waiting on
+// history and single sign-on, and with --scene seeds its scene, waiting on
 // neither its planted faults nor its impaired components.
 func TestLabRunScaleTakesTheDevLabsOptions(t *testing.T) {
 	var got lab.Config
 	err := runLab(context.Background(), io.Discard, "test", labFlags{scenario: "corporate", systems: 20,
-		project: "omniglass-shots", listen: lab.DefaultListen, port: lab.DefaultPort, kit: true,
+		project: "omniglass-shots", listen: lab.DefaultListen, port: lab.DefaultPort, scene: "training",
 		script: labScript{ephemeral: true, noOutpost: true, platformHistory: true, sso: true},
 		start:  func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.NoOutpost || len(got.SiteOutposts) != 0 || len(got.Pushers) != 0 || !got.PlatformHistory || !got.SSO || !got.Kit || !got.Ephemeral {
-		t.Fatalf("run config: no outpost %v, %d site outposts, %d pushers, platform history %v, sso %v, kit %v, ephemeral %v",
-			got.NoOutpost, len(got.SiteOutposts), len(got.Pushers), got.PlatformHistory, got.SSO, got.Kit, got.Ephemeral)
+	if !got.NoOutpost || len(got.SiteOutposts) != 0 || len(got.Pushers) != 0 || !got.PlatformHistory || !got.SSO || got.Scene != "training" || !got.Ephemeral {
+		t.Fatalf("run config: no outpost %v, %d site outposts, %d pushers, platform history %v, sso %v, scene %v, ephemeral %v",
+			got.NoOutpost, len(got.SiteOutposts), len(got.Pushers), got.PlatformHistory, got.SSO, got.Scene, got.Ephemeral)
 	}
 	got = lab.Config{}
-	if err := runLab(context.Background(), io.Discard, "test", labFlags{scenario: "corporate", systems: 20, kit: true,
+	if err := runLab(context.Background(), io.Discard, "test", labFlags{scenario: "corporate", systems: 20, scene: "training",
 		project: lab.DefaultProject, listen: lab.DefaultListen, port: lab.DefaultPort,
 		start: func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }}); err != nil {
 		t.Fatal(err)
@@ -490,6 +491,6 @@ func TestLabRunScaleTakesTheDevLabsOptions(t *testing.T) {
 	slices.Sort(got.Faulted)
 	if strings.Join(got.PlantedFaults, ",") != "Panel SNMP,Panel SSH,Panel console" ||
 		strings.Join(got.Faulted, ",") != "hq-auditorium-1-dsp-1,hq-ds55-1-panel-1" || len(got.SiteOutposts) != 3 {
-		t.Fatalf("a corporate lab with its kit waits on planted %v and faulted %v across %d sites", got.PlantedFaults, got.Faulted, len(got.SiteOutposts))
+		t.Fatalf("a corporate lab with its scene waits on planted %v and faulted %v across %d sites", got.PlantedFaults, got.Faulted, len(got.SiteOutposts))
 	}
 }

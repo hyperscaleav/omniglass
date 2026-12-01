@@ -60,7 +60,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 		project  string
 		systems  int
 		plan     bool
-		kit      bool
+		scene    string
 		keyEnv   string
 		replay   string
 		script   labScript
@@ -98,7 +98,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 			go func() { <-ctx.Done(); stop() }()
 			return runLab(ctx, cmd.OutOrStdout(), version, labFlags{
 				imageDigest: imageDigest, port: port, listen: listen, fresh: fresh, keep: keep, scenario: scenario, image: image, project: project,
-				systems: systems, plan: plan, kit: kit, script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
+				systems: systems, plan: plan, scene: scene, script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
 			})
 		},
 	}
@@ -112,9 +112,9 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// A kept scale lab (#1633): a soak runs for days through restarts, so
 	// its data outlives a stop the way a learner's lab's does.
 	cmd.Flags().BoolVar(&keep, "keep", false, "a scale lab: keep its data when it stops, so the next run with the same scenario, size and --keep picks up where it left off (--fresh starts over)")
-	// The one world's kit (#2932, ADR-2863): a learner's lab carries it, a
+	// The one world's scene (#2932, ADR-2863): a learner's lab carries it, a
 	// lab that measures does not.
-	cmd.Flags().BoolVar(&kit, "kit", false, "a scale lab: seed the scenario's kit beside its plan, the people, rules, faults to find, every collection method and worked telemetry a learner's lab carries")
+	cmd.Flags().StringVar(&scene, "scene", "", "a scale lab: layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); training carries the people, rules, faults to find, every collection method and worked telemetry a learner's lab does")
 	cmd.Flags().BoolVar(&plan, "plan", false, "print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing")
 	cmd.Flags().StringVar(&image, "image", "", "run this omniglass image instead of the one this binary was built with (env OMNIGLASS_LAB_IMAGE); one that is not this binary's own build is warned about")
 	// A live omnibot (#2109): the key stays in the host's env, named here,
@@ -229,15 +229,15 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			return err
 		}
 	}
-	// What the kit breaks on purpose, which the bring-up does not wait on.
+	// What the scene breaks on purpose, which the bring-up does not wait on.
 	var planted, faulted []string
-	if f.kit {
-		faults, err := devseed.KitPlantedFaults(plan)
+	if f.scene != "" {
+		faults, err := devseed.ScenePlantedFaults(f.scene, plan)
 		if err != nil {
 			return err
 		}
 		planted = plantedLabels(faults)
-		if faulted, err = devseed.KitFaulted(plan); err != nil {
+		if faulted, err = devseed.SceneFaulted(f.scene, plan); err != nil {
 			return err
 		}
 	}
@@ -284,7 +284,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Systems: plan.Totals.Systems, SiteOutposts: outposts, Pushers: pushers,
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: !f.keep, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
-			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Kit: f.kit,
+			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene,
 			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay,
 		},
 		Image: choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
@@ -437,8 +437,8 @@ type labFlags struct {
 	fresh, keep                      bool
 	systems                          int
 	plan                             bool
-	// kit seeds a scale lab scenario's kit beside its plan (#2932).
-	kit bool
+	// scene seeds a scale lab scenario's scene beside its plan (#2932).
+	scene string
 	// omnibotKeyEnv names the host env var holding a live model's key.
 	omnibotKeyEnv string
 	// omnibotReplay names the recording omnibot plays with no live model.
@@ -478,8 +478,8 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 	if f.scale.healthHistory {
 		return fmt.Errorf("--health-history seeds a scale scenario's storyline (%s); %q is a seeded fleet", strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
-	if f.kit {
-		return fmt.Errorf("--kit seeds a scale lab scenario's kit (%s); %q is a seeded fleet, which carries its own", strings.Join(labscenario.Names(), ", "), f.scenario)
+	if f.scene != "" {
+		return fmt.Errorf("--scene layers a scene onto a scale lab scenario's world (%s); %q is a seeded fleet, which carries its own", strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
 	if f.keep {
 		return fmt.Errorf("--keep keeps a scale lab scenario's data (%s); %q is a seeded fleet, whose lab keeps its data already",
@@ -617,7 +617,8 @@ func dialDaemon(host string) error {
 
 func newLabSeedCmd() *cobra.Command {
 	var scenario, outpost, user, password, replay string
-	var noOutpost, induce, keep, platformHistory, ssoDemo, healthHistory, kit bool
+	var noOutpost, induce, keep, platformHistory, ssoDemo, healthHistory bool
+	var scene string
 	var systems, reportSeconds int
 	cmd := &cobra.Command{
 		Use:    "seed",
@@ -635,10 +636,10 @@ func newLabSeedCmd() *cobra.Command {
 			if systems > 0 {
 				err = runLabScaleSeed(cmd.Context(), cmd.OutOrStdout(), scenario, systems, user, password, config.Get(lab.SiteOutpostTokenHashesEnv), pushers, scaleSeedFlags{
 					induce: induce, keep: keep, healthHistory: healthHistory, noOutpost: noOutpost, platformHistory: platformHistory, sso: ssoDemo,
-					kit: kit, reportSeconds: reportSeconds,
+					scene: scene, reportSeconds: reportSeconds,
 				})
-			} else if kit {
-				return errors.New("--kit seeds a scale lab scenario's kit: it needs --systems")
+			} else if scene != "" {
+				return errors.New("--scene layers a scene onto a scale lab scenario's world: it needs --systems")
 			} else if induce {
 				return errors.New("--induce-unregistered is a scale lab's: it needs --systems")
 			} else if healthHistory {
@@ -674,7 +675,7 @@ func newLabSeedCmd() *cobra.Command {
 	cmd.Flags().IntVar(&systems, "systems", 0, "seed the scale lab scenario --scenario resolved at this many systems, with an outpost per site")
 	cmd.Flags().BoolVar(&induce, "induce-unregistered", false, "with --systems: make one simulated device answer a property key no driver registers, so its samples are refused (refused-unregistered)")
 	cmd.Flags().BoolVar(&keep, "keep", false, "a kept scale lab: keep the fleet a database already holds and re-enroll its site outposts")
-	cmd.Flags().BoolVar(&kit, "kit", false, "with --systems: seed the scenario's kit beside its plan (#2932)")
+	cmd.Flags().StringVar(&scene, "scene", "", "with --systems: layer this scene onto the scenario's world (#2932)")
 	cmd.Flags().BoolVar(&healthHistory, "health-history", false, "with --systems: seed the scenario's health storyline, 30 days of made-up health and the alarms behind it (#2728)")
 	cmd.Flags().StringVar(&replay, "omnibot-replay", lab.DefaultOmnibotReplay, "the omnibot recording to write for the server to play")
 	cmd.Flags().BoolVar(&ssoDemo, "sso", false, "configure single sign-on against the lab's Dex and link its demo person (#2362)")
@@ -1006,11 +1007,13 @@ type scaleSeedFlags struct {
 	// healthHistory lands the scenario's storyline (#2728).
 	healthHistory bool
 	// The dev lab's options on the one world (#2932): no outpost (the fleet
-	// laid down unwired, its kit's faults as readings), an hour of platform
+	// laid down unwired, its scene's faults as readings), an hour of platform
 	// history, single sign-on against the lab's Dex, the collection report
-	// window, and the scenario's kit.
-	noOutpost, platformHistory, sso, kit bool
-	reportSeconds                        int
+	// window, and the scenario's scene.
+	noOutpost, platformHistory, sso bool
+	// scene names the scene to layer onto the plan, "" for none.
+	scene         string
+	reportSeconds int
 }
 
 // runLabScaleSeed is a scale lab's seed (#1554): the scale lab scenario
@@ -1023,8 +1026,8 @@ type scaleSeedFlags struct {
 // checked to be this plan's, then seeded again, the seed creating only what
 // is missing, so a run stopped part way finishes and a re-run changes
 // nothing; a throwaway lab seeds an empty database only. With noOutpost no
-// outpost is made or enrolled and nothing is wired; with kit the scenario's
-// kit is seeded beside the plan.
+// outpost is made or enrolled and nothing is wired; with scene the scenario's
+// scene is seeded beside the plan.
 func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, systems int, user, password, tokenHashes string, pushers map[string]lab.PusherToken, f scaleSeedFlags) error {
 	m, err := labscenario.Shipped(scenario)
 	if err != nil {
@@ -1115,7 +1118,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		}
 	}
 	seeded, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: !f.noOutpost, OutpostFor: labscenario.SiteOutpost,
-		InduceUnregistered: f.induce && !kept, Kit: f.kit})
+		InduceUnregistered: f.induce && !kept, Scene: f.scene})
 	if err != nil {
 		return err
 	}
@@ -1145,9 +1148,9 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		summary = fmt.Sprintf("kept this scale lab's fleet from its last run and reconciled it with the plan: scenario %s at %d systems, %d sites, %d components",
 			plan.Scenario, plan.Totals.Systems, len(plan.Sites), plan.Totals.Components)
 	}
-	if f.kit {
-		summary += ", with its kit"
-		if n := len(seeded.KitSkipped); n > 0 {
+	if f.scene != "" {
+		summary += ", with the " + f.scene + " scene"
+		if n := len(seeded.SceneSkipped); n > 0 {
 			summary += fmt.Sprintf(" (%d of its items name rooms this size has not)", n)
 		}
 	}

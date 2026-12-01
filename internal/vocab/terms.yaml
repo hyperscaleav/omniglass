@@ -203,6 +203,10 @@ terms:
     plural: lab calendars
     definition: The meetings every simulated room holds, derived from the scenario and a seed rather than stored, so every simulator and the server compute the same one.
     audience: admin
+  - word: scene
+    plural: scenes
+    definition: Content layered onto a scenario's world, such as the training scene's people, rules and planted faults, which a lab asks for by name.
+    audience: admin
   - word: unclaimed source
     plural: unclaimed sources
     definition: A device an outpost heard from that no endpoint claims yet, waiting to be adopted or ignored.

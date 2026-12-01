@@ -53,7 +53,7 @@ func countDiff(a, b map[string]int64) []string {
 }
 
 // The learner's lab re-runs cleanly (#2932, ADR-2863): a plan seeded twice,
-// its kit included, changes nothing the second time, not one row of any
+// its scene included, changes nothing the second time, not one row of any
 // table, so a kept lab's re-run reconciles what exists instead of failing on
 // it or doubling it.
 func TestSeedPlanTwiceChangesNothing(t *testing.T) {
@@ -65,7 +65,7 @@ func TestSeedPlanTwiceChangesNothing(t *testing.T) {
 		outposts = append(outposts, scenario.SiteOutpost(s.Name))
 	}
 	planOutposts(t, ctx, gw, outposts...)
-	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost, Kit: true}
+	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost, Scene: "training"}
 	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestSeedPlanFinishesWhatAnEarlierSeedLeft(t *testing.T) {
 	small.Sites = small.Sites[:1]
 	small.Sites[0].Systems = small.Sites[0].Systems[:3]
 	small.Sites[0].Pushers = nil
-	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost, Kit: true}
+	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost, Scene: "training"}
 	if _, err := devseed.SeedPlan(ctx, gw, "", small, opts); err != nil {
 		t.Fatal(err)
 	}

@@ -1,8 +1,8 @@
 ---
-title: "One simulated world: the scale plan seeds every lab, the dev fleet's kit joins corporate"
+title: "One simulated world: the scale plan seeds every lab, the dev fleet's lessons join corporate as the training scene"
 date: 2026-11-30
 status: Accepted
-summary: "The lab runs one simulated world. The scale path (a scenario manifest resolved at a size, seeded by devseed.SeedPlan with one outpost per site) is the one loader; the hand-seeded dev fleet retires. A learner's lab keeps its data and re-runs cleanly (the plan seeder reconciles what exists), --fresh discards it; perf and scale labs stay throwaway. The dev fleet's people, config, faults, planted credential faults, method zoo, secret cascade and worked telemetry join corporate as a kit assigned by room role, with its products and standards. The retired names dev, large, degraded and storm are removed, not aliased. Overrides #2314's thin cut that kept two loaders."
+summary: "The lab runs one simulated world. The scale path (a scenario manifest resolved at a size, seeded by devseed.SeedPlan with one outpost per site) is the one loader; the hand-seeded dev fleet retires. A learner's lab keeps its data and re-runs cleanly (the plan seeder reconciles what exists), --fresh discards it; perf and scale labs stay throwaway. The dev fleet's people, config, faults, planted credential faults, method zoo, secret cascade and worked telemetry join corporate as the training scene, content layered onto the world and assigned by room role, with its products and standards. The retired names dev, large, degraded and storm are removed, not aliased. Overrides #2314's thin cut that kept two loaders."
 refs: [2863, 2932, 2314, 2859]
 ---
 
@@ -12,18 +12,20 @@ refs: [2863, 2932, 2314, 2859]
   are picked at run. The scale path is the one loader: `labscenario.Resolve` turns a manifest into a
   plan and `devseed.SeedPlan` lays it down, one outpost per site (the topology the scale lab already
   runs). Whatever the hand-seeded dev fleet carried that corporate lacked joins the corporate world,
-  declared beside its manifest as a kit (`internal/lab/scenario/kits/corporate.yaml`) whose every
+  declared as the **training scene** (`internal/lab/scenario/scenes/training.yaml`) whose every
   reference is a room role (an archetype's first site, a standard's k-th system there, a slot's n-th
   component), never a hand-typed component name: the people and their scoped grants, variables, tags,
   files, the product contract line and its property values, the calc and event rules, the
   subscriptions, the device faults and the planted credential faults, the method zoo's endpoints, the
-  three-tier secret cascade and the worked telemetry. The dev fleet's products (polaris-sky-c6,
+  three-tier secret cascade and the worked telemetry. Following #2314's model, the scenario is the
+  world and a scene is content layered onto it: scenes are one set, a lab asks for one by name
+  (`--scene training`), and the same mechanism can later carry `degraded` and `storm`. The dev fleet's products (polaris-sky-c6,
   lyra-gn-12, boreal-edge-98, generic-device) and standards (auditorium, classroom, training-room,
   mr55) join corporate's headquarters, one room of each standard, so every product is placed at the
   learner's size. **The learner's contract:** the default lab keeps its data and a re-run reconciles
   what exists (the plan seeder looks each row up before it creates it, so seeding twice changes
   nothing), `--fresh` discards it; a perf or scale lab stays throwaway and seeds the plan bare, with no
-  kit, so its figures measure the fleet and not a planted fault. **Removal, not aliasing:** the
+  scene, so its figures measure the fleet and not a planted fault. **Removal, not aliasing:** the
   scenario names `dev`, `large`, `degraded` and `storm` (all in v0.1.0) are removed under
   `BREAKING CHANGE:` when the hand-seeded fleet is deleted; `empty` stays. The work lands as four
   stacked PRs: parity (this decision's first), the default flip, the docs re-point, the deletion.

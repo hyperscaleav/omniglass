@@ -52,7 +52,7 @@ type Config struct {
 	// the seed: readiness does not wait for them.
 	PlantedFaults []string
 	// Faulted names the components the seed impairs on purpose (a scenario
-	// kit's faults, #2932): a scale lab's readiness counts each as come up,
+	// scene's faults, #2932): a scale lab's readiness counts each as come up,
 	// since an unplugged one never reads up.
 	Faulted []string
 	// Hold keeps the lab up until ctx ends, then tears it down. Without

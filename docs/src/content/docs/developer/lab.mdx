@@ -12,7 +12,7 @@ import CollectionMethods from '../../../components/CollectionMethods.astro';
 import LabSmokeGap from '../../../components/LabSmokeGap.astro';
 import LabTopology from '../../../components/LabTopology.astro';
 import PerfGateFigures from '../../../components/PerfGateFigures.astro';
-import CorporateKit from '../../../components/CorporateKit.astro';
+import SceneItems from '../../../components/SceneItems.astro';
 
 A **lab** is a working omniglass on your own machine, brought up by one command, to learn on. It
 runs the real server and console, its own Postgres, and an edge outpost that runs the simulator in its
@@ -434,32 +434,33 @@ meeting of the window by room, to lay beside what the console detected. The serv
 wrote into the data volume it shares, so no setting carries it; a lab without a plan has an empty calendar. See
 [reading the calendar back](/architecture/simulation/#reading-the-calendar-back).
 
-### The corporate world's kit
+### Scenes: the training scene
 
-`--kit` seeds a scale lab scenario's **kit** beside its plan: what the dev fleet carried besides its
-rooms, moved onto the one world
-([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-kit-joins-corporate)).
-It is declared beside the manifest, in
-[`internal/lab/scenario/kits/corporate.yaml`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/kits),
-in the dev fleet's own vocabulary, and every place it names is a **room role**, never a component
+A scenario is the world: its sites, rooms and what fills them. A **scene** is content layered onto
+that world, and `--scene <name>` layers one on as the lab seeds its plan
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)).
+Scenes are one set, a file each under
+[`internal/lab/scenario/scenes/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/scenes),
+each naming the scenario it layers onto. One ships, `training`, on `corporate`: what the dev fleet
+carried besides its rooms, moved onto the one world. It is written in the dev fleet's own vocabulary, and every place it names is a **room role**, never a component
 name somebody typed: `<archetype>[/<standard>[#k][/<slot>[#n]]]`, so `hq` is the headquarters' site,
 `hq/auditorium/dsp` the auditorium's DSP and `regional/mr65#2` the second mr65 room of the first
-regional office. A role is resolved against the plan at the size asked for, so the kit holds at any
+regional office. A role is resolved against the plan at the size asked for, so the scene holds at any
 size whose plan has what it names; an item whose room a smaller size lacks is skipped, and the seed's
 line says how many. At the learner's 20 systems the plan has all of it:
 
-<CorporateKit />
+<SceneItems name="training" />
 
-A learner's lab carries the kit; a perf or scale lab leaves it off, so it measures the fleet and not a
-planted fault. With `--kit` the lab waits on neither the planted faults nor the impaired components,
+A learner's lab carries the training scene; a perf or scale lab names none, so it measures the fleet and not a
+planted fault. With a scene the lab waits on neither the planted faults nor the impaired components,
 and with `--no-outpost` (a throwaway scale lab with nothing collecting, for a capture) each fault
-lands as the reading an outpost would have, so its rule still judges it. A kept lab with its kit
+lands as the reading an outpost would have, so its rule still judges it. A kept lab with its scene
 re-runs cleanly: the people, rules and telemetry it holds are found, not created again. The room's
-temperature and occupancy series are not in the kit: the world's rooms derive both from their members
+temperature and occupancy series are not in the scene: the world's rooms derive both from their members
 through the plan's room rules.
 
 ```sh
-omniglass lab run --scenario corporate --systems 20 --kit --keep
+omniglass lab run --scenario corporate --systems 20 --scene training --keep
 ```
 
 To place every product the dev fleet placed, the headquarters holds **one room of each** of the

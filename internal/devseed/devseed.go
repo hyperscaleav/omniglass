@@ -1503,7 +1503,7 @@ func slotLabels(doc Doc, typeLabels map[string]string) map[string]string {
 // variables, tags and their bindings, files and product contract lines: the
 // rows that reference no fleet row but a location (a grant's scope, a tag
 // binding), resolved through locIDs. Idempotent, row by row. The dev fleet and
-// a scenario's kit (#2932) both seed through it.
+// a scenario's scene (#2932) both seed through it.
 func seedPeopleAndConfig(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, locIDs map[string]string) error {
 	all := scope.Set{All: true}
 	// Users next. A user that already exists (ErrUsernameTaken) is left as is,

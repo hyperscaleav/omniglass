@@ -125,7 +125,7 @@ func everyMethodRunsHealthy(t *testing.T, ctx context.Context, gw storage.Gatewa
 		case gapped && gap.Unbuilt:
 			t.Errorf("%s %s is built now: MethodGaps still calls it unbuilt (%s)", methods[n], n, gap.Issue)
 		case !gapped:
-			t.Errorf("%s %s runs on no healthy simulated component in %s: attach it (the dev fleet's fixtures.yaml or the scenario's kit, sim_endpoints), or list it in devseed.MethodGaps with its issue", methods[n], n, lab)
+			t.Errorf("%s %s runs on no healthy simulated component in %s: attach it (the dev fleet's fixtures.yaml or the scenario's scene, sim_endpoints), or list it in devseed.MethodGaps with its issue", methods[n], n, lab)
 		}
 	}
 	for n, gap := range devseed.MethodGaps {

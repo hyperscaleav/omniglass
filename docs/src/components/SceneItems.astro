@@ -1,0 +1,34 @@
+---
+// A scene's items (#2932, ADR-2863), rendered from the generated facts
+// (docs/src/generated/scenes.json, written by make gen via cmd/labgen from
+// internal/lab/scenario/scenes/): each item, the room role it is declared at,
+// and the world's name that role resolves to at the learner's size.
+// Generated, so a moved fault or a new zoo endpoint changes the page.
+//
+// Usage: <SceneItems name="training" />, the scene by its registry name.
+import facts from '../generated/scenes.json';
+
+interface Props {
+  name: string;
+}
+
+const { name } = Astro.props;
+const scene = facts.scenes.find((s) => s.name === name);
+if (!scene || !scene.items.length) {
+  throw new Error(`SceneItems: scenes.json has no scene "${name}" with items; run make gen`);
+}
+---
+
+<table class="scene-items">
+  <thead><tr><th>Kind</th><th>Item</th><th>Role</th><th>At {facts.systems} systems on {scene.scenario}</th></tr></thead>
+  <tbody>
+    {scene.items.map((i) => (
+      <tr>
+        <td>{i.section}</td>
+        <td>{i.item}</td>
+        <td>{i.role ? <code>{i.role}</code> : 'the platform'}</td>
+        <td>{i.at ? <code>{i.at}</code> : ''}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>

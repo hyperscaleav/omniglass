@@ -2,8 +2,10 @@ package scenario
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -11,7 +13,7 @@ import (
 // A Role names a place in a plan by what it is, never by a name a person typed
 // (#2932, ADR-2863): an archetype's first site, a standard's k-th system there
 // (its room, when a location is meant), a slot's n-th component in that system.
-// A scenario's kit (the people, rules, faults and telemetry its world carries
+// A scenario's scene (the people, rules, faults and telemetry its world carries
 // beside its rooms) refers to the world only through roles, so it holds at any
 // size that places what it names, and the names stay the world's own.
 //
@@ -128,12 +130,39 @@ func (p *Plan) Pick(r Role) (Picked, bool) {
 	return Picked{}, false
 }
 
-//go:embed kits/*.yaml
-var shippedKits embed.FS
+// A scene is content layered onto a scenario's world (#2314's model, #2932):
+// the world is the scenario, its rooms and what fills them; a scene adds what
+// happens in it, such as the training scene's people, rules and planted
+// faults. Scenes are one registry, each a file under scenes/ naming the
+// scenario it layers onto, and a lab asks for one by name (--scene). Every
+// place a scene names is a Role.
 
-// ShippedKit is the kit a shipped scenario carries beside its manifest
-// (kits/<name>.yaml), false when it has none.
-func ShippedKit(name string) ([]byte, bool) {
-	b, err := fs.ReadFile(shippedKits, "kits/"+name+".yaml")
-	return b, err == nil
+//go:embed scenes/*.yaml
+var shippedScenes embed.FS
+
+// ErrUnknownScene is a scene name no shipped scene has.
+var ErrUnknownScene = errors.New("scenario: no scene of that name")
+
+// SceneNames lists the shipped scenes, by name.
+func SceneNames() []string {
+	entries, err := fs.ReadDir(shippedScenes, "scenes")
+	if err != nil {
+		panic(err) // the directory is a compile-time constant inside the embed
+	}
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, strings.TrimSuffix(e.Name(), ".yaml"))
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ShippedScene is the shipped scene of that name as written; an unknown name
+// is ErrUnknownScene, naming the scenes that exist.
+func ShippedScene(name string) ([]byte, error) {
+	b, err := fs.ReadFile(shippedScenes, "scenes/"+name+".yaml")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q (known: %s)", ErrUnknownScene, name, strings.Join(SceneNames(), ", "))
+	}
+	return b, nil
 }

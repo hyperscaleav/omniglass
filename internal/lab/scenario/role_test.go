@@ -1,6 +1,10 @@
 package scenario
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 // A role is read back as written, and a malformed one is refused (#2932).
 func TestParseRoleReadsEachPart(t *testing.T) {
@@ -63,5 +67,20 @@ func TestPlanPickFindsWhatARoleNames(t *testing.T) {
 		if got, ok := pick(none); ok {
 			t.Errorf("%s picks %+v at 20 systems, want nothing", none, got)
 		}
+	}
+}
+
+// Scenes are one registry (#2932): each shipped scene by name, an unknown one
+// refused naming the scenes there are.
+func TestScenesAreOneRegistry(t *testing.T) {
+	names := SceneNames()
+	if len(names) == 0 || names[0] != "training" {
+		t.Fatalf("SceneNames() = %v, want training among them", names)
+	}
+	if _, err := ShippedScene("training"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ShippedScene("nope"); !errors.Is(err, ErrUnknownScene) || !strings.Contains(err.Error(), "training") {
+		t.Fatalf("ShippedScene(nope) = %v, want ErrUnknownScene naming training", err)
 	}
 }

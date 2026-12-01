@@ -18,17 +18,23 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
-// A scenario's kit (#2932, ADR-2863) is what its world carries beside its
-// rooms: the people, the configuration, the rules, the faults worth finding,
-// the method zoo and the worked telemetry the dev fleet carried, declared
-// beside the manifest (internal/lab/scenario/kits) in the dev fixture's own
-// vocabulary, every reference to the world a scenario.Role. ResolveKit turns
-// it into a fixture document whose keys are the plan's own names, and
-// SeedPlan seeds it through the dev fleet's own seeding functions.
+// A scene (#2932, ADR-2863, #2314's model) is content layered onto a
+// scenario's world: the world is the rooms and what fills them, a scene what
+// happens in them. The training scene carries the people, the configuration,
+// the rules, the faults worth finding, the method zoo and the worked telemetry
+// the dev fleet carried. Each is declared under internal/lab/scenario/scenes
+// in the dev fixture's own vocabulary, naming the scenario it layers onto,
+// every reference to the world a scenario.Role. ResolveScene turns it into a
+// fixture document whose keys are the plan's own names, and SeedPlan seeds it
+// through the dev fleet's own seeding functions.
 
-// kitDoc is a kit as written: the sections of a fixture document that
-// reference no row but through a role, and the telemetry.
-type kitDoc struct {
+// sceneDoc is a scene as written: the scenario it layers onto, the sections
+// of a fixture document that reference no row but through a role, and the
+// telemetry.
+type sceneDoc struct {
+	Scenario          string            `yaml:"scenario"`
+	Label             string            `yaml:"label"`
+	Description       string            `yaml:"description"`
 	Users             []User            `yaml:"users"`
 	Variables         []Variable        `yaml:"variables"`
 	Tags              []Tag             `yaml:"tags"`
@@ -42,14 +48,14 @@ type kitDoc struct {
 	Subscriptions     []Subscription    `yaml:"subscriptions"`
 	SimSecrets        []SimSecret       `yaml:"sim_secrets"`
 	SimEndpoints      []SimEndpoint     `yaml:"sim_endpoints"`
-	Telemetry         KitTelemetry      `yaml:"telemetry"`
+	Telemetry         SceneTelemetry    `yaml:"telemetry"`
 }
 
-// KitTelemetry is the worked telemetry a kit lands, each owner a role: the
+// SceneTelemetry is the worked telemetry a scene lands, each owner a role: the
 // call events on a video bar, the device logs on a display, the site whose
 // outpost narrates itself, the system whose KPI tiles carry a day of samples,
 // and the breadth across the fleet (seedTelemetryBreadth).
-type KitTelemetry struct {
+type SceneTelemetry struct {
 	Events          string `yaml:"events"`
 	Logs            string `yaml:"logs"`
 	OutpostLogs     string `yaml:"outpost_logs"`
@@ -63,52 +69,64 @@ type KitTelemetry struct {
 	} `yaml:"breadth"`
 }
 
-// Kit is a kit resolved against a plan: a fixture document keyed by the
+// Scene is a scene resolved against a plan: a fixture document keyed by the
 // plan's names (a location's, a system's, a component's), its telemetry's
 // owners by the same names, and every item the plan does not place, skipped.
-type Kit struct {
+type Scene struct {
 	Doc       Doc
-	Telemetry kitTelemetry
+	Telemetry sceneTelemetry
 	// Skipped names each item whose role the plan does not place, with the
 	// role: a size too small for the room it names.
 	Skipped []string
 }
 
-// kitTelemetry is KitTelemetry resolved: owners by plan name, "" for none.
-type kitTelemetry struct {
+// sceneTelemetry is SceneTelemetry resolved: owners by plan name, "" for none.
+type sceneTelemetry struct {
 	Events, Logs, OutpostLogs, StandardMetrics string
 	Breadth                                    breadth
 }
 
-// parseKit reads a kit's YAML, refusing a field it does not know.
-func parseKit(data []byte) (kitDoc, error) {
-	var k kitDoc
+// parseScene reads a scene's YAML, refusing a field it does not know.
+func parseScene(data []byte) (sceneDoc, error) {
+	var k sceneDoc
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&k); err != nil && !errors.Is(err, io.EOF) {
-		return kitDoc{}, fmt.Errorf("devseed: parse the kit: %w", err)
+		return sceneDoc{}, fmt.Errorf("devseed: parse the scene: %w", err)
 	}
 	return k, nil
 }
 
-// ShippedKit is the shipped scenario's kit resolved against p; a scenario
-// with no kit resolves to an empty one.
-func ShippedKit(p *scenario.Plan) (Kit, error) {
-	data, ok := scenario.ShippedKit(p.Scenario)
-	if !ok {
-		return Kit{}, nil
-	}
-	k, err := parseKit(data)
+// shippedSceneDoc reads the shipped scene of that name, refusing one that
+// layers onto another scenario than the plan's.
+func shippedSceneDoc(name, plannedScenario string) (sceneDoc, error) {
+	data, err := scenario.ShippedScene(name)
 	if err != nil {
-		return Kit{}, err
+		return sceneDoc{}, err
 	}
-	return ResolveKit(k, p)
+	k, err := parseScene(data)
+	if err != nil {
+		return sceneDoc{}, fmt.Errorf("devseed: scene %s: %w", name, err)
+	}
+	if k.Scenario != plannedScenario {
+		return sceneDoc{}, fmt.Errorf("devseed: the %s scene layers onto the %s scenario, not %s", name, k.Scenario, plannedScenario)
+	}
+	return k, nil
 }
 
-// KitPlantedFaults is every endpoint the scenario's kit breaks on purpose at
-// the plan's size, by its label: what the lab's readiness does not wait for.
-func KitPlantedFaults(p *scenario.Plan) ([]PlantedFault, error) {
-	k, err := ShippedKit(p)
+// ShippedScene is the shipped scene of that name resolved against p.
+func ShippedScene(name string, p *scenario.Plan) (Scene, error) {
+	k, err := shippedSceneDoc(name, p.Scenario)
+	if err != nil {
+		return Scene{}, err
+	}
+	return ResolveScene(k, p)
+}
+
+// ScenePlantedFaults is every endpoint the scene breaks on purpose at the
+// plan's size, by its label: what the lab's readiness does not wait for.
+func ScenePlantedFaults(name string, p *scenario.Plan) ([]PlantedFault, error) {
+	k, err := ShippedScene(name, p)
 	if err != nil {
 		return nil, err
 	}
@@ -121,11 +139,11 @@ func KitPlantedFaults(p *scenario.Plan) ([]PlantedFault, error) {
 	return out, nil
 }
 
-// ResolveKit resolves a kit's roles against a plan. A malformed role is an
+// ResolveScene resolves a scene's roles against a plan. A malformed role is an
 // error; a role the plan does not place skips its item, named in Skipped. Pure.
-func ResolveKit(k kitDoc, p *scenario.Plan) (Kit, error) {
+func ResolveScene(k sceneDoc, p *scenario.Plan) (Scene, error) {
 	var bad []string
-	out := Kit{}
+	out := Scene{}
 	pick := func(role string) (scenario.Picked, bool) {
 		r, err := scenario.ParseRole(role)
 		if err != nil {
@@ -256,7 +274,7 @@ users:
 		got, ok := pick(role)
 		return got.Site, ok
 	}
-	out.Telemetry = kitTelemetry{
+	out.Telemetry = sceneTelemetry{
 		Events: one("telemetry events", t.Events, component), Logs: one("telemetry logs", t.Logs, component),
 		OutpostLogs: one("telemetry outpost logs", t.OutpostLogs, site), StandardMetrics: one("telemetry standard metrics", t.StandardMetrics, system),
 	}
@@ -272,20 +290,20 @@ users:
 	out.Telemetry.Breadth = b
 	if len(bad) > 0 {
 		sort.Strings(bad)
-		return Kit{}, fmt.Errorf("devseed: the %s kit: %v", p.Scenario, bad)
+		return Scene{}, fmt.Errorf("devseed: the %s scene: %v", p.Scenario, bad)
 	}
 	return out, nil
 }
 
-// kitImpairments maps each fault's component id to the impairment the
+// impairments maps each fault's component id to the impairment the
 // simulator holds for it.
-func (k Kit) impairments(compIDs map[string]string) (map[string]impair.Impairment, error) {
+func (k Scene) impairments(compIDs map[string]string) (map[string]impair.Impairment, error) {
 	return faultImpairments(k.Doc, compIDs)
 }
 
-// seedKitConfig seeds the kit's people and configuration, its rules and its
+// seedSceneConfig seeds the scene's people and configuration, its rules and its
 // property values: what holds with or without a collecting outpost.
-func seedKitConfig(ctx context.Context, gw storage.Gateway, actorID string, k Kit, locIDs, compIDs map[string]string) error {
+func seedSceneConfig(ctx context.Context, gw storage.Gateway, actorID string, k Scene, locIDs, compIDs map[string]string) error {
 	if err := seedPeopleAndConfig(ctx, gw, actorID, k.Doc, locIDs); err != nil {
 		return err
 	}
@@ -301,10 +319,10 @@ func seedKitConfig(ctx context.Context, gw storage.Gateway, actorID string, k Ki
 	return seedSubscriptions(ctx, gw, actorID, k.Doc)
 }
 
-// seedKitTelemetry lands the kit's worked telemetry, each block its own
+// seedSceneTelemetry lands the scene's worked telemetry, each block its own
 // sentinel, so a re-run writes nothing. The outpost's self-logs need its
 // outpost, and the RTT series an endpoint, so with no outpost neither lands.
-func seedKitTelemetry(ctx context.Context, gw storage.Gateway, actorID string, k Kit, compIDs, sysIDs map[string]string, outpost string) error {
+func seedSceneTelemetry(ctx context.Context, gw storage.Gateway, actorID string, k Scene, compIDs, sysIDs map[string]string, outpost string) error {
 	t := k.Telemetry
 	if id, ok := compIDs[t.Events]; ok {
 		if err := seedEvents(ctx, gw, id); err != nil {
@@ -336,10 +354,10 @@ func seedKitTelemetry(ctx context.Context, gw storage.Gateway, actorID string, k
 	return seedBreadthRTT(ctx, gw, compIDs, t.Breadth.RTT)
 }
 
-// KitFaulted names the components the scenario's kit impairs on purpose at
+// SceneFaulted names the components the scene impairs on purpose at
 // the plan's size: what a lab's readiness counts as up once listed.
-func KitFaulted(p *scenario.Plan) ([]string, error) {
-	k, err := ShippedKit(p)
+func SceneFaulted(name string, p *scenario.Plan) ([]string, error) {
+	k, err := ShippedScene(name, p)
 	if err != nil {
 		return nil, err
 	}
@@ -350,50 +368,70 @@ func KitFaulted(p *scenario.Plan) ([]string, error) {
 	return out, nil
 }
 
-// KitFact is one item of a scenario's kit as the lab guide lists it: what it
-// is, the role it is declared at, and what the role resolves to at the
-// learner's size ("" for an item that names no place).
-type KitFact struct {
+// SceneFact is one item of a scene as the lab guide lists it: what it is,
+// the role it is declared at, and what the role resolves to at the learner's
+// size ("" for an item that names no place).
+type SceneFact struct {
 	Section string `json:"section"`
 	Item    string `json:"item"`
 	Role    string `json:"role,omitempty"`
 	At      string `json:"at,omitempty"`
 }
 
-// KitFacts are the corporate kit's items at Systems systems, for the lab
-// guide's generated table (#2932).
-type KitFacts struct {
-	Scenario string    `json:"scenario"`
-	Systems  int       `json:"systems"`
-	Items    []KitFact `json:"items"`
+// SceneFacts is one scene's items at SceneFactsSystems.
+type SceneFacts struct {
+	Name     string      `json:"name"`
+	Label    string      `json:"label"`
+	Scenario string      `json:"scenario"`
+	Items    []SceneFact `json:"items"`
 }
 
-// KitFactsSystems is the size the lab guide's kit table resolves at: the
-// learner's lab.
-const KitFactsSystems = 20
+// ScenesFacts are every shipped scene's items, for the lab guide's generated
+// tables (#2932).
+type ScenesFacts struct {
+	Systems int          `json:"systems"`
+	Scenes  []SceneFacts `json:"scenes"`
+}
 
-// BuildKitFacts lists the corporate kit's items, each at the role it is
-// declared at and what that resolves to at KitFactsSystems.
-func BuildKitFacts() (KitFacts, error) {
-	m, err := scenario.Shipped("corporate")
+// SceneFactsSystems is the size the lab guide's scene tables resolve at: the
+// learner's lab.
+const SceneFactsSystems = 20
+
+// BuildScenesFacts lists every shipped scene's items, in name order.
+func BuildScenesFacts() (ScenesFacts, error) {
+	out := ScenesFacts{Systems: SceneFactsSystems}
+	for _, name := range scenario.SceneNames() {
+		f, err := BuildSceneFacts(name)
+		if err != nil {
+			return ScenesFacts{}, err
+		}
+		out.Scenes = append(out.Scenes, f)
+	}
+	return out, nil
+}
+
+// BuildSceneFacts lists a scene's items, each at the role it is declared at
+// and what that resolves to on its scenario at SceneFactsSystems.
+func BuildSceneFacts(name string) (SceneFacts, error) {
+	raw, err := scenario.ShippedScene(name)
 	if err != nil {
-		return KitFacts{}, err
+		return SceneFacts{}, err
+	}
+	k, err := parseScene(raw)
+	if err != nil {
+		return SceneFacts{}, err
+	}
+	m, err := scenario.Shipped(k.Scenario)
+	if err != nil {
+		return SceneFacts{}, fmt.Errorf("devseed: scene %s: %w", name, err)
 	}
 	cat, err := scenario.ShippedCatalog()
 	if err != nil {
-		return KitFacts{}, err
+		return SceneFacts{}, err
 	}
-	p, err := scenario.Resolve(m, cat, KitFactsSystems)
+	p, err := scenario.Resolve(m, cat, SceneFactsSystems)
 	if err != nil {
-		return KitFacts{}, err
-	}
-	raw, ok := scenario.ShippedKit("corporate")
-	if !ok {
-		return KitFacts{}, errors.New("devseed: corporate ships no kit")
-	}
-	k, err := parseKit(raw)
-	if err != nil {
-		return KitFacts{}, err
+		return SceneFacts{}, err
 	}
 	at := func(role string, comp bool) string {
 		r, err := scenario.ParseRole(role)
@@ -411,9 +449,9 @@ func BuildKitFacts() (KitFacts, error) {
 		}
 		return got.Site
 	}
-	out := KitFacts{Scenario: "corporate", Systems: KitFactsSystems}
+	out := SceneFacts{Name: name, Label: k.Label, Scenario: k.Scenario}
 	add := func(section, item, role string, comp bool) {
-		f := KitFact{Section: section, Item: item, Role: role}
+		f := SceneFact{Section: section, Item: item, Role: role}
 		if role != "" {
 			f.At = at(role, comp)
 		}
@@ -496,9 +534,9 @@ func BuildKitFacts() (KitFacts, error) {
 	return out, nil
 }
 
-// KitFactsJSON is BuildKitFacts rendered as the committed file.
-func KitFactsJSON() ([]byte, error) {
-	f, err := BuildKitFacts()
+// SceneFactsJSON is BuildScenesFacts rendered as the committed file.
+func SceneFactsJSON() ([]byte, error) {
+	f, err := BuildScenesFacts()
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// A component the seed impairs on purpose (a kit's fault, #2932) counts as up
+// A component the seed impairs on purpose (a scene's fault, #2932) counts as up
 // once its site's simulator lists it: an unplugged one never reads up, and a
 // scale lab's bring-up must not wait on it. Its reachability is not read.
 func TestReadSitesCountsAFaultedComponentUp(t *testing.T) {

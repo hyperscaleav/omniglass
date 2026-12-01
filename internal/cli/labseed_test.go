@@ -650,10 +650,10 @@ func TestLabScaleSeedKeptReEnrollsWithoutReseeding(t *testing.T) {
 	}
 }
 
-// A kept learner's lab re-runs cleanly with its kit (#2932, ADR-2863): the
-// second run reconciles what the first seeded and adds nothing, and the kit's
+// A kept learner's lab re-runs cleanly with its scene (#2932, ADR-2863): the
+// second run reconciles what the first seeded and adds nothing, and the scene's
 // people sign in.
-func TestLabScaleSeedKeptWithItsKitReRunsCleanly(t *testing.T) {
+func TestLabScaleSeedKeptWithItsSceneReRunsCleanly(t *testing.T) {
 	ctx := context.Background()
 	dsn := storagetest.NewDSN(t)
 	t.Setenv("OMNIGLASS_DSN", dsn)
@@ -668,8 +668,8 @@ func TestLabScaleSeedKeptWithItsKitReRunsCleanly(t *testing.T) {
 		t.Helper()
 		var out bytes.Buffer
 		if err := runLabScaleSeed(ctx, &out, "corporate", 20, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), tokens,
-			scaleSeedFlags{keep: true, kit: true}); err != nil {
-			t.Fatalf("a kept seed with its kit: %v\n%s", err, out.String())
+			scaleSeedFlags{keep: true, scene: "training"}); err != nil {
+			t.Fatalf("a kept seed with its scene: %v\n%s", err, out.String())
 		}
 		return out.String()
 	}
@@ -693,12 +693,12 @@ func TestLabScaleSeedKeptWithItsKitReRunsCleanly(t *testing.T) {
 		t.Fatalf("a re-run changed the fleet: %d components and %d endpoints, then %d and %d", c1, e1, c2, e2)
 	}
 	if _, err := gw.ResolveUsername(ctx, "viewer-hq"); err != nil {
-		t.Fatalf("the kit's viewer-hq: %v", err)
+		t.Fatalf("the scene's viewer-hq: %v", err)
 	}
 }
 
 // A scale lab takes the dev lab's capture options (#2932): with no outpost it
-// enrolls none and wires nothing, the kit's faults landing as readings; it
+// enrolls none and wires nothing, the scene's faults landing as readings; it
 // sets the report window, lands platform history and configures single
 // sign-on when asked.
 func TestLabScaleSeedTakesTheDevLabsOptions(t *testing.T) {
@@ -708,7 +708,7 @@ func TestLabScaleSeedTakesTheDevLabsOptions(t *testing.T) {
 	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
 	var out bytes.Buffer
 	if err := runLabScaleSeed(ctx, &out, "corporate", 20, lab.LoginUser, lab.LoginPassword, "", nil,
-		scaleSeedFlags{noOutpost: true, kit: true, platformHistory: true, sso: true, reportSeconds: 10}); err != nil {
+		scaleSeedFlags{noOutpost: true, scene: "training", platformHistory: true, sso: true, reportSeconds: 10}); err != nil {
 		t.Fatalf("a scale seed with no outpost: %v\n%s", err, out.String())
 	}
 	if res := lab.ParseSeedResult(out.String()); res.Outpost {

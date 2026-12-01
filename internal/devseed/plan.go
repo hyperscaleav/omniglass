@@ -40,13 +40,14 @@ type PlanOptions struct {
 	// catalog registers (#1698), so its samples are refused: off by default,
 	// and only with Endpoints. See InduceSpec.
 	InduceUnregistered bool
-	// Kit seeds the scenario's kit beside the plan (#2932, ADR-2863): its
-	// people, configuration, rules, faults, method zoo and worked telemetry.
-	// A learner's lab takes it; a perf or scale lab seeds the plan bare, so
-	// its figures measure the fleet and not a planted fault. With Endpoints
-	// a fault is the simulator's impairment, without them the reading an
-	// outpost would have landed.
-	Kit bool
+	// Scene names a scene to seed beside the plan (#2932, ADR-2863), content
+	// layered onto the scenario's world: the training scene's people,
+	// configuration, rules, faults, method zoo and worked telemetry. A
+	// learner's lab asks for it; a perf or scale lab seeds the plan bare, so
+	// its figures measure the fleet and not a planted fault. With Endpoints a
+	// fault is the simulator's impairment, without them the reading an outpost
+	// would have landed. Empty is none.
+	Scene string
 }
 
 // PlanPhase is the time one stage of a seed took.
@@ -71,8 +72,8 @@ type PlanResult struct {
 	Phases   []PlanPhase
 	// Induced is the device InduceUnregistered attached, nil when off.
 	Induced *Induced
-	// KitSkipped names each kit item the plan does not place (Kit.Skipped).
-	KitSkipped []string
+	// SceneSkipped names each scene item the plan does not place (Scene.Skipped).
+	SceneSkipped []string
 }
 
 // locationRow is one location of a plan; Parent is the key of another, empty
@@ -296,26 +297,26 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		return res, err
 	}
 	run.done("services")
-	// The kit's names are the plan's: each component by its world name.
+	// The scene's names are the plan's: each component by its world name.
 	byName := make(map[string]string, len(compIDs))
 	siteOf := map[string]string{}
 	for i, c := range rows.Components {
 		byName[c.Name] = compIDs[i]
 		siteOf[compIDs[i]] = c.Site
 	}
-	var kit Kit
-	if opts.Kit {
-		if kit, err = ShippedKit(p); err != nil {
+	var scene Scene
+	if opts.Scene != "" {
+		if scene, err = ShippedScene(opts.Scene, p); err != nil {
 			return res, err
 		}
-		res.KitSkipped = kit.Skipped
-		// The kit's faults are set once, on the seed that first lays the kit
+		res.SceneSkipped = scene.Skipped
+		// The scene's faults are set once, on the seed that first lays the scene
 		// down (its first event rule is the sentinel), before the rest of the
-		// kit: a lab kept without its kit and run again with it gets them, and
+		// scene: a lab kept without its scene and run again with it gets them, and
 		// a presenter who lifts one finds it still lifted after a re-run.
-		if opts.Endpoints && len(kit.Doc.EventRules) > 0 {
-			if _, err := gw.GetEventRule(ctx, kit.Doc.EventRules[0].Name, scope.Set{All: true}); errors.Is(err, storage.ErrEventRuleNotFound) {
-				faults, err := kit.impairments(byName)
+		if opts.Endpoints && len(scene.Doc.EventRules) > 0 {
+			if _, err := gw.GetEventRule(ctx, scene.Doc.EventRules[0].Name, scope.Set{All: true}); errors.Is(err, storage.ErrEventRuleNotFound) {
+				faults, err := scene.impairments(byName)
 				if err != nil {
 					return res, err
 				}
@@ -325,13 +326,13 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 					}
 				}
 			} else if err != nil {
-				return res, fmt.Errorf("devseed: look up the kit's event rule: %w", err)
+				return res, fmt.Errorf("devseed: look up the scene's event rule: %w", err)
 			}
 		}
-		if err := seedKitConfig(ctx, gw, actorID, kit, locIDs, byName); err != nil {
+		if err := seedSceneConfig(ctx, gw, actorID, scene, locIDs, byName); err != nil {
 			return res, err
 		}
-		run.done("kit")
+		run.done("scene")
 	}
 	if opts.Endpoints {
 		n, induced, err := seedPlanEndpoints(ctx, gw, actorID, rows, compIDs, opts, run)
@@ -342,12 +343,12 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	} else if opts.InduceUnregistered {
 		return res, fmt.Errorf("devseed: an induced refusal needs the simulated fleet's endpoints")
 	}
-	if !opts.Kit {
+	if opts.Scene == "" {
 		return res, nil
 	}
 	outpostOf := func(compID string) *string { return opts.outpostOf(siteOf[compID]) }
-	hq := "" // the outpost whose self-logs the kit lands: its telemetry's site's
-	if site := kit.Telemetry.OutpostLogs; site != "" {
+	hq := "" // the outpost whose self-logs the scene lands: its telemetry's site's
+	if site := scene.Telemetry.OutpostLogs; site != "" {
 		if o := opts.outpostOf(site); o != nil {
 			hq = *o
 		}
@@ -356,22 +357,22 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		// The method zoo and the planted faults, then the secret copies planted
 		// below the platform, after every endpoint (an attach refuses a name
 		// with two copies to choose from, #820).
-		if err := seedSimEndpoints(ctx, gw, actorID, kit.Doc, locIDs, byName, opts.PortOffset, outpostOf); err != nil {
+		if err := seedSimEndpoints(ctx, gw, actorID, scene.Doc, locIDs, byName, opts.PortOffset, outpostOf); err != nil {
 			return res, err
 		}
-		if err := seedSimSecrets(ctx, gw, actorID, kit.Doc, locIDs, byName, true); err != nil {
+		if err := seedSimSecrets(ctx, gw, actorID, scene.Doc, locIDs, byName, true); err != nil {
 			return res, err
 		}
 	} else {
-		if err := seedFaultReadings(ctx, gw, kit.Doc, byName); err != nil {
+		if err := seedFaultReadings(ctx, gw, scene.Doc, byName); err != nil {
 			return res, err
 		}
 		hq = "" // no outpost runs, so none narrates itself
 	}
-	if err := seedKitTelemetry(ctx, gw, actorID, kit, byName, sysIDs, hq); err != nil {
+	if err := seedSceneTelemetry(ctx, gw, actorID, scene, byName, sysIDs, hq); err != nil {
 		return res, err
 	}
-	run.done("kit endpoints and telemetry")
+	run.done("scene endpoints and telemetry")
 	return res, nil
 }
 

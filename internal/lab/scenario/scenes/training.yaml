@@ -1,16 +1,25 @@
-# The corporate world's kit (#2932, ADR-2863): what a learner's lab carries
-# beside its rooms, the people, the configuration, the rules, the faults worth
-# finding and the telemetry worth reading. It is the dev fleet's, moved onto
+# The training scene (#2932, ADR-2863): content layered onto the corporate
+# scenario's world (#2314's model: the scenario is the world, a scene what
+# happens in it). It carries what a learner's lab holds beside its rooms: the
+# people, the configuration, the rules, the faults worth finding, every
+# collection method and the telemetry worth reading, the dev fleet's moved onto
 # the one world. The world owns every name: a reference here is a ROLE, never
 # a component name somebody typed, written <archetype>[/<standard>[#k][/<slot>[#n]]]
 # ("hq" is the headquarters' site, "hq/auditorium/dsp" the auditorium's DSP,
 # "regional/mr65#2" the second mr65 room of the first regional office). A role
-# is resolved against the plan at the size asked for, so the kit holds at any
-# size that places what it names (the learner's 20 places all of it); the lab
-# seeds it with the plan, and a perf or scale lab seeds the plan bare.
+# is resolved against the plan at the size asked for, so the scene holds at any
+# size whose plan has what it names (the learner's 20 has all of it). A lab
+# layers it on with --scene training; a perf or scale lab seeds the plan bare.
 #
 # Each section is spelled as the dev fleet's fixture spells it
 # (internal/devseed/fixtures.yaml), where its why is told at length.
+
+scenario: corporate
+label: Training
+description: >-
+  The learner's lab: people with scoped grants, rules and subscriptions, device
+  faults and planted credential faults to find, every collection method healthy
+  in one room, and worked telemetry.
 
 # The lab's people: all share the password dev. A user limited to a site
 # carries it in its name.

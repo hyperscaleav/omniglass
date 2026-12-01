@@ -392,8 +392,8 @@ func TestPlanPlatformHistory(t *testing.T) {
 // The scale path's parity (#2932, ADR-2863): a scale lab takes what the dev
 // fleet's lab does. With no outpost it runs none and its seed lays the plan
 // down unwired; with --sso its seed configures single sign-on and Dex runs
-// beside it; a walkthrough's cadence sets the report window; --kit seeds the
-// scenario's kit.
+// beside it; a walkthrough's cadence sets the report window; --scene seeds the
+// scenario's scene.
 func TestPlanScaleLabTakesTheDevLabsOptions(t *testing.T) {
 	o := scaleOptions()
 	o.NoOutpost, o.SiteOutposts, o.Pushers = true, nil, nil
@@ -421,15 +421,15 @@ func TestPlanScaleLabTakesTheDevLabsOptions(t *testing.T) {
 		t.Fatalf("a walkthrough scale lab's seed %q, want --report-seconds 10", got)
 	}
 	o = scaleOptions()
-	o.Kit = true
+	o.Scene = "training"
 	if s, err = Plan(o); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(s.Seed.Cmd, "--kit") {
-		t.Fatalf("a scale lab with its kit: seed %v, want --kit", s.Seed.Cmd)
+	if !strings.Contains(strings.Join(s.Seed.Cmd, " "), "--scene training") {
+		t.Fatalf("a scale lab with its scene: seed %v, want --scene", s.Seed.Cmd)
 	}
-	if s, err = Plan(scaleOptions()); err != nil || slices.Contains(s.Seed.Cmd, "--kit") {
-		t.Fatalf("a bare scale lab's seed %v (%v), want no --kit", s.Seed.Cmd, err)
+	if s, err = Plan(scaleOptions()); err != nil || slices.Contains(s.Seed.Cmd, "--scene") {
+		t.Fatalf("a bare scale lab's seed %v (%v), want no --scene", s.Seed.Cmd, err)
 	}
 }
 
@@ -686,10 +686,10 @@ func TestRestartCommandNamesAKeptScaleLabsOwnFlags(t *testing.T) {
 	if got := RestartCommand(o); got != "omniglass lab run --scenario corporate --systems 3000 --project omniglass-scale-it-7 --keep" {
 		t.Errorf("a kept scale lab under its own project: %q", got)
 	}
-	// A kept learner's lab with its kit (#2932) comes back with it.
-	o.Project, o.Kit = ScaleProject, true
-	if got := RestartCommand(o); got != "omniglass lab run --scenario corporate --systems 3000 --kit --keep" {
-		t.Errorf("a kept scale lab with its kit: %q", got)
+	// A kept learner's lab with its scene (#2932) comes back with it.
+	o.Project, o.Scene = ScaleProject, "training"
+	if got := RestartCommand(o); got != "omniglass lab run --scenario corporate --systems 3000 --scene training --keep" {
+		t.Errorf("a kept scale lab with its scene: %q", got)
 	}
 }
 

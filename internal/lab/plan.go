@@ -332,10 +332,11 @@ type Options struct {
 	// each site's outpost with its token's hash.
 	Systems      int
 	SiteOutposts []SiteOutpost
-	// Kit seeds a scale lab scenario's kit beside its plan (#2932, ADR-2863):
-	// the people, rules, faults, method zoo and worked telemetry a learner's
-	// lab carries. A perf or scale lab leaves it off, so it measures the fleet.
-	Kit bool
+	// Scene names a scene to seed beside a scale lab's plan (#2932, ADR-2863):
+	// content layered onto the scenario's world, such as the training scene's
+	// people, rules, faults, method zoo and worked telemetry a learner's lab
+	// carries. A perf or scale lab names none, so it measures the fleet.
+	Scene string
 	// InduceUnregistered makes one simulated device of a scale lab answer a
 	// property key no driver registers (#1698), so the delivery table reads
 	// a property loss caused by refused-unregistered. Off by default; the
@@ -586,8 +587,8 @@ func Plan(o Options) (Spec, error) {
 		return Spec{}, fmt.Errorf("a scale lab with --no-outpost runs no outpost, so it plans none per site")
 	case o.Scale() && !o.NoOutpost && len(o.SiteOutposts) == 0:
 		return Spec{}, fmt.Errorf("a scale lab runs an outpost per site: plan them, or run with --no-outpost")
-	case o.Kit && !o.Scale():
-		return Spec{}, fmt.Errorf("--kit seeds a scale lab scenario's kit: it needs --systems")
+	case o.Scene != "" && !o.Scale():
+		return Spec{}, fmt.Errorf("--scene layers a scene onto a scale lab scenario's world: it needs --systems")
 	}
 	if err := checkPusherOutposts(o); err != nil {
 		return Spec{}, err
@@ -720,8 +721,8 @@ func Plan(o Options) (Spec, error) {
 		if o.SSO {
 			seedCmd = append(seedCmd, "--sso")
 		}
-		if o.Kit {
-			seedCmd = append(seedCmd, "--kit")
+		if o.Scene != "" {
+			seedCmd = append(seedCmd, "--scene", o.Scene)
 		}
 		seedCmd = append(seedCmd, "--omnibot-replay", replay)
 		if !o.Ephemeral {
@@ -1025,8 +1026,8 @@ func RestartCommand(o Options) string {
 	if o.Project != "" && o.Project != ScaleProject {
 		cmd += " --project " + o.Project
 	}
-	if o.Kit {
-		cmd += " --kit"
+	if o.Scene != "" {
+		cmd += " --scene " + o.Scene
 	}
 	if !o.Ephemeral {
 		cmd += " --keep"
