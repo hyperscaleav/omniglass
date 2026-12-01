@@ -333,3 +333,17 @@ func seedKitTelemetry(ctx context.Context, gw storage.Gateway, actorID string, k
 	}
 	return seedBreadthRTT(ctx, gw, compIDs, t.Breadth.RTT)
 }
+
+// KitFaulted names the components the scenario's kit impairs on purpose at
+// the plan's size: what a lab's readiness counts as up once listed.
+func KitFaulted(p *scenario.Plan) ([]string, error) {
+	k, err := ShippedKit(p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(k.Doc.Faults))
+	for _, f := range k.Doc.Faults {
+		out = append(out, f.Component)
+	}
+	return out, nil
+}

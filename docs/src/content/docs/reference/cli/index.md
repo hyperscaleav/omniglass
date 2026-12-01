@@ -3508,6 +3508,7 @@ Docker is the only requirement. Only the console is published, on 127.0.0.1 (--l
 | `--fresh` | bool | `false` | remove the lab's data first and start over from the seed |
 | `--image` | string | (none) | run this omniglass image instead of the one this binary was built with (env OMNIGLASS_LAB_IMAGE); one that is not this binary's own build is warned about |
 | `--keep` | bool | `false` | a scale lab: keep its data when it stops, so the next run with the same scenario, size and --keep picks up where it left off (--fresh starts over) |
+| `--kit` | bool | `false` | a scale lab: seed the scenario's kit beside its plan, the people, rules, faults to find, every collection method and worked telemetry a learner's lab carries |
 | `--listen` | string | `127.0.0.1` | the address the console is published on; anything but loopback exposes the lab, and its well-known login, to your network |
 | `--omnibot-key-env` | string | (none) | run omnibot on a live model (OpenRouter by default) with the key in this environment variable, e.g. OPENROUTER_API_KEY, handed to the server as its env secret lab-omnibot-key; without it, or the shell's own OMNIGLASS_SETTING__ASSISTANT__ and OMNIGLASS_SECRET__ variables, omnibot plays the recording --omnibot-replay names |
 | `--omnibot-replay` | string | (none) | the recording omnibot plays when no live model is configured, by name (corporate-outage, default); default: the one written for the scenario's fleet (corporate-outage for corporate, else default) |

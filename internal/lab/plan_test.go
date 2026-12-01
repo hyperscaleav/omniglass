@@ -377,10 +377,59 @@ func TestPlanPlatformHistory(t *testing.T) {
 	if !slices.Contains(s.Seed.Cmd, "--platform-history") {
 		t.Fatalf("a throwaway lab with platform history: the seed runs %v, want --platform-history", s.Seed.Cmd)
 	}
+	// A throwaway scale lab takes it too (#2932): the one world's captures.
 	sc := scaleOptions()
 	sc.PlatformHistory = true
-	if _, err := Plan(sc); err == nil || !strings.Contains(err.Error(), "--platform-history") {
-		t.Fatalf("a scale lab with platform history: %v, want a refusal naming --platform-history", err)
+	if s, err = Plan(sc); err != nil || !slices.Contains(s.Seed.Cmd, "--platform-history") {
+		t.Fatalf("a throwaway scale lab with platform history: %v %v, want the seed to take it", err, s.Seed.Cmd)
+	}
+	sc.Ephemeral = false
+	if _, err := Plan(sc); err == nil || !strings.Contains(err.Error(), "--ephemeral") {
+		t.Fatalf("a kept scale lab with platform history: %v, want a refusal naming --ephemeral", err)
+	}
+}
+
+// The scale path's parity (#2932, ADR-2863): a scale lab takes what the dev
+// fleet's lab does. With no outpost it runs none and its seed lays the plan
+// down unwired; with --sso its seed configures single sign-on and Dex runs
+// beside it; a walkthrough's cadence sets the report window; --kit seeds the
+// scenario's kit.
+func TestPlanScaleLabTakesTheDevLabsOptions(t *testing.T) {
+	o := scaleOptions()
+	o.NoOutpost, o.SiteOutposts, o.Pushers = true, nil, nil
+	s, err := Plan(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Outposts) != 0 || s.Outpost.Name != "" || !slices.Contains(s.Seed.Cmd, "--no-outpost") || !slices.Contains(s.Seed.Cmd, "--systems") {
+		t.Fatalf("a scale lab with no outpost: outposts %d %q, seed %v", len(s.Outposts), s.Outpost.Name, s.Seed.Cmd)
+	}
+	o = scaleOptions()
+	o.SSO = true
+	if s, err = Plan(o); err != nil {
+		t.Fatal(err)
+	}
+	if s.IdP.Name == "" || !slices.Contains(s.Seed.Cmd, "--sso") {
+		t.Fatalf("a scale lab with --sso: idp %q, seed %v", s.IdP.Name, s.Seed.Cmd)
+	}
+	o = scaleOptions()
+	o.Cadence = CadenceWalkthrough
+	if s, err = Plan(o); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(s.Seed.Cmd, " "); !strings.Contains(got, "--report-seconds 10") {
+		t.Fatalf("a walkthrough scale lab's seed %q, want --report-seconds 10", got)
+	}
+	o = scaleOptions()
+	o.Kit = true
+	if s, err = Plan(o); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(s.Seed.Cmd, "--kit") {
+		t.Fatalf("a scale lab with its kit: seed %v, want --kit", s.Seed.Cmd)
+	}
+	if s, err = Plan(scaleOptions()); err != nil || slices.Contains(s.Seed.Cmd, "--kit") {
+		t.Fatalf("a bare scale lab's seed %v (%v), want no --kit", s.Seed.Cmd, err)
 	}
 }
 
@@ -507,6 +556,7 @@ func TestPlanCadenceProfiles(t *testing.T) {
 func scaleOptions() Options {
 	o := testOptions()
 	o.Project, o.Ephemeral, o.Scenario, o.Systems = "omniglass-scale", true, "corporate", 100
+	o.Cadence = CadenceLab // as lab run gives a scale lab (runLabScenario)
 	o.SiteOutposts = []SiteOutpost{
 		{Name: "edge-hq", Token: "t-hq", TokenHash: "h-hq", Components: 230},
 		{Name: "edge-regional-01", Token: "t-r1", TokenHash: "h-r1", Components: 68},
@@ -636,6 +686,11 @@ func TestRestartCommandNamesAKeptScaleLabsOwnFlags(t *testing.T) {
 	if got := RestartCommand(o); got != "omniglass lab run --scenario corporate --systems 3000 --project omniglass-scale-it-7 --keep" {
 		t.Errorf("a kept scale lab under its own project: %q", got)
 	}
+	// A kept learner's lab with its kit (#2932) comes back with it.
+	o.Project, o.Kit = ScaleProject, true
+	if got := RestartCommand(o); got != "omniglass lab run --scenario corporate --systems 3000 --kit --keep" {
+		t.Errorf("a kept scale lab with its kit: %q", got)
+	}
 }
 
 // A scale lab's Postgres records commit timestamps, which `lab measure` reads
@@ -724,10 +779,16 @@ func TestPlanScaleLabNeedsASize(t *testing.T) {
 	if _, err := Plan(o); err == nil {
 		t.Fatal("a scale lab with no size planned")
 	}
+	// A scale lab runs an outpost per site, or, with --no-outpost, none.
 	o = scaleOptions()
 	o.NoOutpost = true
 	if _, err := Plan(o); err == nil {
-		t.Fatal("a scale lab with no outpost planned")
+		t.Fatal("a scale lab with no outpost and site outposts planned")
+	}
+	o = scaleOptions()
+	o.SiteOutposts = nil
+	if _, err := Plan(o); err == nil {
+		t.Fatal("a scale lab with no site outposts and no --no-outpost planned")
 	}
 }
 
