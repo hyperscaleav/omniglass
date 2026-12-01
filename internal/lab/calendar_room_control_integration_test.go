@@ -60,7 +60,7 @@ func TestIntegrationCorporateRoomControlFollowsTheCalendar(t *testing.T) {
 				continue
 			}
 			found := map[string]string{}
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				for _, slot := range slots {
 					if strings.HasPrefix(d.Name, r.System+"-"+slot+"-") {
 						found[slot] = d.Name

@@ -59,7 +59,7 @@ func TestIntegrationCorporateCameraAndRecorderFollowTheCalendar(t *testing.T) {
 				continue
 			}
 			var cam string
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				switch {
 				case strings.HasPrefix(d.Name, r.System+"-camera-"):
 					cam = d.Name

@@ -96,7 +96,7 @@ func TestIntegrationScriptedProblemsBreakAndRepairRealDevices(t *testing.T) {
 	var codecID, ucc string
 	for _, s := range w.Sites {
 		for _, r := range s.Rooms {
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				if r.System == system && d.Slot == "codec" {
 					codecID = d.ID
 				}

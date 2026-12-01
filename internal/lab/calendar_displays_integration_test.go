@@ -160,7 +160,7 @@ func TestIntegrationCorporateDisplaysFollowTheCalendar(t *testing.T) {
 	find := func(standard, slot string) (system, name string, room calendar.Room) {
 		for _, s := range w.Sites {
 			for _, r := range s.Rooms {
-				for _, d := range r.Devices {
+				for _, d := range r.Components {
 					if r.Standard == standard && strings.HasPrefix(d.Name, r.System+"-"+slot+"-") {
 						return r.System, d.Name, calendar.Room{Site: s.Name, Building: r.Building, Room: r.Name}
 					}
