@@ -8,6 +8,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -84,12 +85,36 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 		return 0, nil, err
 	}
 	run.done("endpoint plan")
+	// A component an earlier seed wired keeps its endpoints (#2932): the plan
+	// hands out the same addresses on every run, so a re-run creates only
+	// the endpoints of components that hold none it dials. A sender's
+	// webhook endpoint is the server's, dialing nothing, and seeded before
+	// these, so it does not count.
+	wired := map[string]bool{}
+	if have, err := gw.ListEndpoints(ctx, all); err != nil {
+		return 0, nil, fmt.Errorf("devseed: list endpoints: %w", err)
+	} else {
+		for _, e := range have {
+			if e.ComponentID != nil && !transport.IsPush(e.Transport) {
+				wired[*e.ComponentID] = true
+			}
+		}
+	}
+	reseed := false // a component the fleet plan wires holds endpoints already
+	for _, e := range planned {
+		reseed = reseed || wired[compIDs[e.Comp]]
+	}
 	var in *inducer
-	if opts.InduceUnregistered {
+	if opts.InduceUnregistered && !reseed {
 		in = &inducer{gw: gw, actorID: actorID, tried: map[string]bool{}}
 	}
+	created := 0
 	for _, e := range planned {
 		comp := compIDs[e.Comp]
+		if wired[comp] {
+			continue
+		}
+		created++
 		outpost := opts.outpostOf(rows.Components[e.Comp].Site)
 		spec := storage.EndpointSpec{Component: &comp, Outpost: outpost, SecretRead: all, SecretBind: all, CanAdmin: true}
 		if e.Driver != "" {
@@ -112,7 +137,7 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 	}
 	run.done("endpoints")
 	if in == nil {
-		return len(planned), nil, nil
+		return created, nil, nil // a re-run induces only if its first seed did
 	}
 	induced, err := in.finish(ctx)
 	if err != nil {
@@ -121,7 +146,7 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 	if induced == nil {
 		return 0, nil, fmt.Errorf("devseed: no planned device's driver has a plain property poll to induce a refusal on")
 	}
-	return len(planned), induced, nil
+	return created, induced, nil
 }
 
 // outpostOf is the outpost a site's endpoints are placed on, nil for none: OutpostFor's
