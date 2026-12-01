@@ -116,6 +116,25 @@ func corporateLabConfig(t *testing.T, systems int) Config {
 	return cfg
 }
 
+// corporateTierGaps are devseed.TierGaps as the corporate world holds them
+// (#2932), until the dev fleet and its gap list retire (#2863's last PR): the
+// account-wide scheduling service is a conduit like the meeting platform, its
+// room values fanning out to the systems (#1515), and the gooseneck carries a
+// collected class signal in the corporate rooms (the check reads one on every
+// placed one), so its collected gap is closed there.
+func corporateTierGaps() map[devseed.Tier]map[string]devseed.TierGap {
+	out := map[devseed.Tier]map[string]devseed.TierGap{}
+	for tier, gaps := range devseed.TierGaps {
+		out[tier] = map[string]devseed.TierGap{}
+		for k, g := range gaps {
+			out[tier][k] = g
+		}
+	}
+	out[devseed.TierCollected]["scheduling-service"] = devseed.TierGap{Issue: "#1515"}
+	delete(out[devseed.TierCollected], "lyra-gn-12")
+	return out
+}
+
 // The learner's lab on a real daemon (#2932): corporate at the learner's 20
 // systems with its kit, kept, the one world the dev fleet's lab becomes. It
 // runs every collection method healthy (#2859 by construction), holds every
@@ -337,7 +356,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 	t.Run("every component and system carries its data, tier by tier", func(t *testing.T) {
 		deadline := time.Now().Add(4 * time.Minute)
 		for {
-			findings, err := labcheck.Check(ctx, client, lab.BaseURL, devseed.TierGaps, cfg(os.Getpid(), self).PlantedFaults)
+			findings, err := labcheck.Check(ctx, client, lab.BaseURL, corporateTierGaps(), cfg(os.Getpid(), self).PlantedFaults)
 			if err == nil && len(findings) == 0 {
 				return
 			}
