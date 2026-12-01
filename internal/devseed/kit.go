@@ -3,10 +3,12 @@ package devseed
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -346,4 +348,163 @@ func KitFaulted(p *scenario.Plan) ([]string, error) {
 		out = append(out, f.Component)
 	}
 	return out, nil
+}
+
+// KitFact is one item of a scenario's kit as the lab guide lists it: what it
+// is, the role it is declared at, and what the role resolves to at the
+// learner's size ("" for an item that names no place).
+type KitFact struct {
+	Section string `json:"section"`
+	Item    string `json:"item"`
+	Role    string `json:"role,omitempty"`
+	At      string `json:"at,omitempty"`
+}
+
+// KitFacts are the corporate kit's items at Systems systems, for the lab
+// guide's generated table (#2932).
+type KitFacts struct {
+	Scenario string    `json:"scenario"`
+	Systems  int       `json:"systems"`
+	Items    []KitFact `json:"items"`
+}
+
+// KitFactsSystems is the size the lab guide's kit table resolves at: the
+// learner's lab.
+const KitFactsSystems = 20
+
+// BuildKitFacts lists the corporate kit's items, each at the role it is
+// declared at and what that resolves to at KitFactsSystems.
+func BuildKitFacts() (KitFacts, error) {
+	m, err := scenario.Shipped("corporate")
+	if err != nil {
+		return KitFacts{}, err
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		return KitFacts{}, err
+	}
+	p, err := scenario.Resolve(m, cat, KitFactsSystems)
+	if err != nil {
+		return KitFacts{}, err
+	}
+	raw, ok := scenario.ShippedKit("corporate")
+	if !ok {
+		return KitFacts{}, errors.New("devseed: corporate ships no kit")
+	}
+	k, err := parseKit(raw)
+	if err != nil {
+		return KitFacts{}, err
+	}
+	at := func(role string, comp bool) string {
+		r, err := scenario.ParseRole(role)
+		if err != nil {
+			return ""
+		}
+		got, ok := p.Pick(r)
+		switch {
+		case !ok:
+			return "(not placed at this size)"
+		case comp:
+			return got.Component
+		case got.System != "":
+			return got.System + " (" + got.Room + ")"
+		}
+		return got.Site
+	}
+	out := KitFacts{Scenario: "corporate", Systems: KitFactsSystems}
+	add := func(section, item, role string, comp bool) {
+		f := KitFact{Section: section, Item: item, Role: role}
+		if role != "" {
+			f.At = at(role, comp)
+		}
+		out.Items = append(out.Items, f)
+	}
+	for _, u := range k.Users {
+		for _, g := range u.Grants {
+			role := ""
+			if g.ScopeKind != "all" {
+				role = g.ScopeRef
+			}
+			add("people", strings.TrimSpace(fmt.Sprintf("%s: %s, %s %s", u.Username, g.Role, g.ScopeKind, g.ScopeOp)), role, false)
+		}
+	}
+	for _, v := range k.Variables {
+		add("config", "variable "+v.Name, "", false)
+	}
+	for _, tg := range k.Tags {
+		add("config", "tag "+tg.Name, "", false)
+	}
+	for _, b := range k.TagBindings {
+		add("config", fmt.Sprintf("tag %s = %s", b.Key, b.Value), b.Location, false)
+	}
+	for _, f := range k.Files {
+		add("config", "file "+f.Name, "", false)
+	}
+	for _, pp := range k.ProductProperties {
+		add("config", fmt.Sprintf("contract line %s on %s", pp.Property, pp.Product), "", false)
+	}
+	for _, pv := range k.PropertyValues {
+		add("config", fmt.Sprintf("property %s = %v", pv.Property, pv.Value), pv.Component, true)
+	}
+	for _, c := range k.CalcRules {
+		add("rules", "calc rule "+c.Name, "", false)
+	}
+	for _, r := range k.EventRules {
+		add("rules", "event rule "+r.Name, "", false)
+	}
+	for _, s := range k.Subscriptions {
+		add("rules", fmt.Sprintf("subscription %s for %s", s.Name, s.User), "", false)
+	}
+	for _, f := range k.Faults {
+		add("faults", f.Why, f.Component, true)
+	}
+	for _, s := range k.SimSecrets {
+		tier := s.OwnerKind
+		if tier == "" {
+			tier = "platform"
+		}
+		add("secrets", fmt.Sprintf("%s (%s)", s.Name, tier), s.Owner, s.OwnerKind == "component")
+	}
+	for _, e := range k.SimEndpoints {
+		what := e.Driver
+		if what == "" {
+			what = e.Transport
+		}
+		section := "method zoo"
+		if e.PlantedFault != "" {
+			section = "planted faults"
+		}
+		add(section, fmt.Sprintf("%s (%s)", e.Label, what), e.Component, true)
+	}
+	t := k.Telemetry
+	add("telemetry", "call events", t.Events, true)
+	add("telemetry", "device logs", t.Logs, true)
+	add("telemetry", "outpost self-logs", t.OutpostLogs, false)
+	for _, r := range t.Breadth.Calls {
+		add("telemetry", "a day of calls", r, true)
+	}
+	for _, r := range t.Breadth.Inputs {
+		add("telemetry", "an input change", r, true)
+	}
+	for _, r := range t.Breadth.Logs {
+		add("telemetry", "link and clock logs", r, true)
+	}
+	for _, r := range t.Breadth.RTT {
+		add("telemetry", "an RTT series", r, true)
+	}
+	add("telemetry", "a healed alarm", t.Breadth.HealedAlarm, true)
+	return out, nil
+}
+
+// KitFactsJSON is BuildKitFacts rendered as the committed file.
+func KitFactsJSON() ([]byte, error) {
+	f, err := BuildKitFacts()
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
 }

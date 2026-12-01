@@ -9,6 +9,9 @@
 // The collection-method table (docs/src/generated/methods.json) comes from
 // internal/devseed's fixture and MethodGaps, for the simulation page and the
 // lab guide to render (#1419).
+// The corporate kit's table (docs/src/generated/kit.json) comes from the kit
+// beside the corporate manifest, each item's role resolved at the learner's
+// size (#2932).
 // The driver cost table (docs/src/generated/drivercost.json) joins the
 // committed driver sweep with the shipped plan, so a driver added since the
 // sweep ran renders as not yet measured.
@@ -30,6 +33,7 @@ const (
 	perfDst   = "docs/src/generated/perfgate.json"
 	methDst   = "docs/src/generated/methods.json"
 	driverDst = "docs/src/generated/drivercost.json"
+	kitDst    = "docs/src/generated/kit.json"
 )
 
 func main() {
@@ -53,6 +57,14 @@ func main() {
 		log.Fatalf("labgen: write %s: %v", perfDst, err)
 	}
 	log.Printf("wrote the perf gate's tables to %s", perfDst)
+	kit, err := devseed.KitFactsJSON()
+	if err != nil {
+		log.Fatalf("labgen: %v", err)
+	}
+	if err := os.WriteFile(kitDst, kit, 0o644); err != nil {
+		log.Fatalf("labgen: write %s: %v", kitDst, err)
+	}
+	log.Printf("wrote the corporate kit's table to %s", kitDst)
 	methods, err := devseed.MethodFactsJSON()
 	if err != nil {
 		log.Fatalf("labgen: %v", err)

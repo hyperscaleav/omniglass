@@ -215,7 +215,17 @@ The catalog defines no fleet. A fleet is one of two things, both built from the 
 - a **scale lab scenario**: a manifest (`internal/lab/scenario/manifests`) naming standards from the
   template catalog, the system type of each, the catalog product filling each slot, and how many sites
   of which shape hold how many systems. The [lab](/developer/lab/#scale-lab-scenarios) seeds the plan
-  it resolves to, and a product the simulator does not serve is refused.
+  it resolves to, and a product the simulator does not serve is refused, unless it is passive (a
+  loudspeaker, an analog microphone), which staffs its slot and is simulated by nothing.
+
+The two are becoming one world
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-kit-joins-corporate)):
+the corporate scenario carries the dev fleet's planted faults, its every-method room, its faults and
+its people as a **kit** declared by room role beside the manifest
+([the corporate world's kit](/developer/lab/#the-corporate-worlds-kit)), and places every product the dev
+fleet placed. Until the default lab moves onto it, the dev fleet below is what `omniglass lab run`
+seeds; `--scenario corporate --systems 20 --kit` brings up the same lessons on the one world, where
+`TestEveryCollectionMethodRunsOnAHealthyCorporateComponent` holds every collection method healthy.
 
 A component's identity is a function of its id wherever it is listed: `fleet.Enrich` fills the hostname,
 serial, MAC and address a family leaves blank, the same id giving the same serial across restarts
@@ -725,7 +735,9 @@ Components that read the calendar:
     system the lab's installer bound its id to, and each component's platform status and firmware to the
     component bound to its id; `ucc-webhook` routes a post by the same ids. A room id or a component id nobody
     bound (`zr-boardroom-b`, `zd-spare-bar`) lands in the conduit's unbound inbox.
-  - A platform with no world (the dev fleet) keeps its own rooms and components, as before.
+  - A platform with no world (the dev fleet) keeps its own fixture rooms and components; on a world, the
+    account's rooms and components are the world's alone, and the fixture's are not listed beside them
+    (#2932). An id a demo invents through the platform's routes is kept either way.
 - **PTZ camera and recording service** (#2775): the Gaze camera reports the people actually in its
   room (nobody in a no-show), frames the group when a meeting starts (tracking on, a tighter shot for
   fewer people) and returns to its home preset when it ends, holding still while the room is empty. The
