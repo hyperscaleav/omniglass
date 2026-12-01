@@ -1,0 +1,238 @@
+# The training scene (#2932, ADR-2863): content layered onto the corporate
+# scenario's world (#2314's model: the scenario is the world, a scene what
+# happens in it). It carries what a learner's lab holds beside its rooms: the
+# people, the configuration, the rules, the faults worth finding, every
+# collection method and the telemetry worth reading, the dev fleet's moved onto
+# the one world. The world owns every name: a reference here is a ROLE, never
+# a component name somebody typed, written <archetype>[/<standard>[#k][/<slot>[#n]]]
+# ("hq" is the headquarters' site, "hq/auditorium/dsp" the auditorium's DSP,
+# "regional/mr65#2" the second mr65 room of the first regional office). A role
+# is resolved against the plan at the size asked for, so the scene holds at any
+# size whose plan has what it names (the learner's 20 has all of it). A lab
+# layers it on with --scene training; a perf or scale lab seeds the plan bare.
+#
+# Each section is spelled as the dev fleet's fixture spells it
+# (internal/devseed/fixtures.yaml), where its why is told at length.
+
+scenario: corporate
+label: Training
+description: >-
+  The learner's lab: people with scoped grants, rules and subscriptions, device
+  faults and planted credential faults to find, every collection method healthy
+  in one room, and worked telemetry.
+
+# The lab's people: all share the password dev. A user limited to a site
+# carries it in its name.
+users:
+  # The everyday driver for demos, all-scoped.
+  - username: operator
+    password: dev
+    label: Operator
+    grants:
+      - { role: operator, scope_kind: all }
+  # Reads everything and may change nothing, so a gated affordance is seen
+  # greyed with its reason.
+  - username: viewer
+    password: dev
+    label: Fleet Viewer
+    grants:
+      - { role: viewer, scope_kind: all }
+  # Reads only the headquarters.
+  - username: viewer-hq
+    password: dev
+    label: HQ Viewer
+    grants:
+      - { role: viewer, scope_kind: location, scope_ref: hq, scope_op: subtree }
+  # Builds out the regional office's rooms but cannot touch its campus root
+  # (subtree_excl_root, on another site than the viewer).
+  - username: tech-regional
+    password: dev
+    label: Regional Field Tech
+    grants:
+      - { role: deploy, scope_kind: location, scope_ref: regional, scope_op: subtree_excl_root }
+
+variables:
+  - { name: poll-interval, value_type: int, value: 60 }
+  - { name: base-url, value_type: string, value: https://api.hyperscaleav.com }
+  - { name: tls-verify, value_type: bool, value: true }
+  - name: retry-policy
+    value_type: json
+    value: { retries: 3, backoff: 1s }
+
+# A governed tag vocabulary; the regional office shadows the platform's
+# environment, so a component there reads staging and one at the
+# headquarters reads prod.
+tags:
+  - { name: environment, platform_value: prod }
+  - { name: category, applies_to: [component] }
+  - { name: asset-id, propagates: false }
+tag_bindings:
+  - { key: environment, location: regional, value: staging }
+
+files:
+  - name: boardroom-recovery-runbook.md
+    content_type: text/markdown
+    content: |
+      # Boardroom Recovery
+      1. Power-cycle the codec
+      2. Verify SIP registration
+      3. Check the DSP presets
+  - name: dsp-preset-export.json
+    content_type: application/json
+    content: '{"preset":"conference","gain":-6,"aec":true}'
+  - name: codec-firmware-2.1.4.txt
+    content_type: text/plain
+    content: "placeholder firmware notes for the Kestrel codec, release 2.1.4"
+  - name: integrator-quote-confidential.txt
+    content_type: text/plain
+    content: "CONFIDENTIAL competitive bid, integrator A"
+    sensitive: true
+
+# An operator-extended product contract, and a huddle display that fills it.
+product_properties:
+  - { product: boreal-edge-55, property: mac-address }
+property_values:
+  - { component: hq/huddle-room/main-display, property: serial-number, value: SN-1183 }
+  - { component: hq/huddle-room/main-display, property: firmware-version, value: 2.1.4 }
+
+calc_rules:
+  - name: room-temperature-mean
+    label: Room temperature mean
+    description: The mean of a component's room-temperature readings.
+    owner_kind: component
+    inputs:
+      - { alias: t, key: room-temperature }
+    reduce: avg(t)
+    output: { name: room-temperature-mean, label: Room temperature mean, unit: degC }
+
+# What is really wrong (#2434): the seed sets each cause and a rule judges it.
+# Beside the simulator the cause is the impairment; with no outpost
+# (--no-outpost), the reading an outpost would have landed.
+faults:
+  - component: hq/auditorium/dsp
+    why: the DSP lost its network link, so it answers on no protocol
+    impairment: { unplugged: true }
+    reading: { key: endpoint-reachable, instance: snmp, value: down, source: reachability }
+  - component: hq/ds55/panel
+    why: the display's link is congested, so every answer takes 400 ms
+    impairment: { latency_ms: 400 }
+    reading: { key: snmp-response-time, instance: snmp, value: 400.6, source: snmp }
+
+event_rules:
+  - name: response-slow
+    label: Response slow
+    description: A device took more than a quarter second to answer its SNMP agent's probe, held for 15 seconds.
+    sample_key: snmp-response-time
+    fire: 'value > 250'
+    fire_sustain: 15s
+    clear: 'value <= 100'
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  - name: display-powered-off
+    label: Display powered off
+    description: A display reports its power off, so its room shows nothing.
+    sample_key: power-state
+    component_types: [display]
+    fire: 'value == "off"'
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+
+subscriptions:
+  - { user: dev, name: fleet-alarms, label: Fleet alarms, on: [raised, cleared], when: "true", channels: [inbox] }
+  - { user: operator, name: fleet-alarms, label: Fleet alarms, on: [raised, cleared], when: "true", channels: [inbox] }
+
+# The credentials the method zoo and the planted faults log in with, and the
+# panel login planted at the two tiers below the platform, so the console's
+# effective-secrets view has a cascade to read: the conference room's copy wins
+# in its room, its touch panel's own copy wins on that panel. No endpoint in
+# that room names sim-panel-login (an outpost refuses a name with two copies
+# cascading onto one component, #820).
+sim_secrets:
+  - name: sim-panel-login
+    label: Simulated panel login (before the rotation)
+    secret_type: basic-auth
+    fields: { username: admin, password: newtron-2025 }
+  - name: sim-panel-login
+    label: Conference room panel login
+    secret_type: basic-auth
+    owner_kind: location
+    owner: hq/divisible-conference
+    fields: { username: admin, password: conference }
+  - name: sim-panel-login
+    label: Conference room touch panel login
+    secret_type: basic-auth
+    owner_kind: component
+    owner: hq/divisible-conference/touch-control
+    fields: { username: touch, password: touch }
+  - name: sim-panel-login-rotated
+    label: Simulated panel login (rotated)
+    secret_type: basic-auth
+    fields: { username: admin, password: newtron }
+  - name: sim-snmp-revoked
+    label: Simulated SNMP community (revoked)
+    secret_type: snmp-community
+    fields: { community: revoked }
+
+sim_endpoints:
+  # The planted credential faults (fix-a-rejected-session,
+  # trust-a-changed-host-key, the gated SNMP probe).
+  - component: hq/mr65/touch-control
+    driver: newtron-nvp-telnet
+    label: Panel console
+    inputs: { login: sim-panel-login }
+    planted_fault: the panel's console password was rotated, and the endpoint still logs in with the old one
+  - component: hq/mr65/touch-control
+    driver: newtron-nvp-tls
+    label: Panel over TLS
+  - component: hq/mr65/touch-control
+    driver: newtron-nvp-udp
+    label: Panel over UDP
+  - component: hq/mr75/touch-control
+    driver: newtron-nvp-ssh
+    label: Panel SSH
+    inputs: { login: sim-panel-login-rotated }
+    host_key: SHA256:twSJOxqCcLND44UmG2UgaA2xfebMGW5hCWNq2eHE16M
+    planted_fault: the panel was reimaged, so its host key no longer matches the pin
+  - component: hq/auditorium/touch-control
+    driver: snmp-generic
+    label: Panel SNMP
+    inputs: { community: sim-snmp-revoked }
+    planted_fault: the endpoint names a community the panel's agent refuses
+  # Every collection method healthy in one room, the conference room: the
+  # healthy twins of the faults above, and the drivers nothing else attaches.
+  - component: hq/divisible-conference/main-display
+    driver: boreal-edge-web
+    label: Display web admin
+    inputs: { login: sim-boreal-login }
+  - component: hq/divisible-conference/touch-control
+    driver: newtron-panel-web
+    label: Panel web
+    inputs: { login: sim-panel-login-rotated }
+  - component: hq/divisible-conference/touch-control
+    driver: newtron-nvp-ssh
+    label: Panel shell
+    inputs: { login: sim-panel-login-rotated }
+  - component: hq/divisible-conference/touch-control
+    driver: newtron-nvp-telnet
+    label: Panel Telnet
+    inputs: { login: sim-panel-login-rotated }
+  - component: hq/divisible-conference/touch-control
+    transport: icmp
+    label: Panel ping
+
+# The worked telemetry (#796): what a fresh lab's panels show before the
+# collection has had time to say it. A room's temperature and occupancy are
+# not here: the world's rooms derive both from their members (the room rules),
+# and a rule's output takes no other writer.
+telemetry:
+  events: hq/divisible-conference/video-bar
+  logs: hq/huddle-room/main-display
+  outpost_logs: hq
+  breadth:
+    calls: [hq/huddle-room/conf-bar, hq/mr65/video-bar, hq/mr75/video-bar, hq/mr55/video-bar, regional/mr65/video-bar]
+    inputs: [hq/mr65/main-display, hq/mr75/main-display, hq/divisible-conference/main-display]
+    logs: [hq/huddle-room/conf-bar, hq/mr65/video-bar, hq/auditorium/dsp]
+    rtt: [hq/huddle-room/conf-bar, hq/mr65/video-bar, hq/mr75/video-bar]
+    healed_alarm: hq/mr65/video-bar

@@ -152,7 +152,7 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 			add(ref.Line, "unknown product %q: the catalog has no product of that name", ref.Name)
 			productsOK = false
 			continue
-		case !cat.Simulated(ref.Name):
+		case !cat.Simulated(ref.Name) && !cat.passive(ref.Name):
 			add(ref.Line, "product %q has no simulator profile, so the lab cannot simulate it", ref.Name)
 			productsOK = false
 		}
@@ -223,10 +223,34 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 		}
 		cs.components = append(cs.components, Count{Name: f.Product, Count: f.Count})
 		cs.slots = append(cs.slots, SlotFill{Slot: f.Slot, Product: f.Product, Count: f.Count, Control: control[f.Slot],
-			Platform: PlatformDeviceType(cat, f.Product), PoweredBy: powered[f.Slot]})
+			Platform: PlatformDeviceType(cat, f.Product), PoweredBy: powered[f.Slot], Passive: cat.passive(f.Product)})
+	}
+	// The members (#2932): one component each, in the room, filling no slot.
+	for _, member := range sortedSlots(s.Members) {
+		ref := s.Members[member]
+		_, ok := cat.Product(ref.Name)
+		switch {
+		case slotDeclared[member]:
+			add(ref.Line, "member %q of standard %q is named like its slot: a member fills no slot, so name it for what it is", member, name)
+			continue
+		case !legalName(member):
+			add(ref.Line, "member name %q of standard %q is not a name (lowercase letters, digits and dashes, at most %d)", member, name, maxNameLen)
+			continue
+		case !ok:
+			add(ref.Line, "unknown product %q: the catalog has no product of that name", ref.Name)
+			continue
+		case !cat.Simulated(ref.Name) && !cat.passive(ref.Name):
+			add(ref.Line, "product %q has no simulator profile, so the lab cannot simulate it", ref.Name)
+			continue
+		}
+		cs.components = append(cs.components, Count{Name: ref.Name, Count: 1})
+		cs.slots = append(cs.slots, SlotFill{Slot: member, Product: ref.Name, Count: 1, Member: true, Platform: PlatformDeviceType(cat, ref.Name), Passive: cat.passive(ref.Name)})
 	}
 	return cs, probs
 }
+
+// passive says whether the catalog calls the product passive (Catalog.Passive).
+func (c Catalog) passive(product string) bool { return c.Passive != nil && c.Passive(product) }
 
 // compileFeeds checks a standard's feeds (#2915) and returns the outlets
 // powering each slot: a feed's source is a slot the standard fills with a
@@ -378,6 +402,22 @@ func checkArchetype(a Archetype, standards, seen map[string]int) []Problem {
 		add(a.Line, "archetype %q places no systems", name)
 	}
 	ratios := map[string]bool{}
+	for _, r := range a.Systems {
+		ratios[r.Standard.Name] = true
+	}
+	once := map[string]bool{}
+	for _, st := range a.OneEach {
+		switch {
+		case standards[st.Name] == 0:
+			add(st.Line, "archetype %q's one_each names unknown standard %q", name, st.Name)
+		case ratios[st.Name]:
+			add(st.Line, "archetype %q places standard %q both by ratio and one_each", name, st.Name)
+		case once[st.Name]:
+			add(st.Line, "archetype %q names standard %q under one_each twice", name, st.Name)
+		}
+		once[st.Name] = true
+	}
+	ratios = map[string]bool{}
 	for _, r := range a.Systems {
 		st := r.Standard
 		switch {

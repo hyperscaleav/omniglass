@@ -47,7 +47,7 @@ func TestResolveNamesRoomsByASiteThemeAndByFunction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	function := regexp.MustCompile(`^(Huddle|Auditorium|Signage)( [0-9]+)?$`)
+	function := regexp.MustCompile(`^(Huddle|Auditorium|Signage|Hall|Training Room|Classroom|Focus Room)( [0-9]+)?$`)
 	for si, sp := range p.Sites {
 		seen := map[string]bool{}
 		themed := map[string]bool{}

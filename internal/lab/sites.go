@@ -36,7 +36,9 @@ const reachConcurrency = 16
 // readSites reads every site's outpost simulator, and the reachability of each
 // running component not already up; up latches the components seen up, so a
 // poll reads only what is still coming up.
-func readSites(ctx context.Context, c *http.Client, base string, outposts []SiteOutpost, planted map[string]bool, up map[string]bool) ([]SiteState, error) {
+// A component in faulted (by name) is impaired on purpose and counts as up
+// once its simulator runs it.
+func readSites(ctx context.Context, c *http.Client, base string, outposts []SiteOutpost, planted, faulted map[string]bool, up map[string]bool) ([]SiteState, error) {
 	type device struct {
 		ComponentID string `json:"component_id"`
 		Component   string `json:"component"`
@@ -57,7 +59,11 @@ func readSites(ctx context.Context, c *http.Client, base string, outposts []Site
 		sims[i] = sim.Devices
 		states[i] = SiteState{Outpost: n.Name, Connected: sim.Connected, Want: n.Components, Listed: len(sim.Devices)}
 		for _, d := range sim.Devices {
-			if !up[d.ComponentID] && d.Status == "running" && sim.Connected {
+			switch {
+			case up[d.ComponentID] || !sim.Connected:
+			case faulted[d.Component]:
+				up[d.ComponentID] = true
+			case d.Status == "running":
 				check = append(check, d.ComponentID)
 			}
 		}
@@ -159,6 +165,10 @@ func (r *Runner) waitSites(ctx context.Context, lab *Lab, c *http.Client, cfg Co
 		planted[l] = true
 	}
 	up := map[string]bool{}
+	faulted := map[string]bool{}
+	for _, c := range cfg.Faulted {
+		faulted[c] = true
+	}
 	last := make([]SiteState, len(cfg.SiteOutposts))
 	for i, n := range cfg.SiteOutposts {
 		last[i] = SiteState{Outpost: n.Name, Want: n.Components}
@@ -171,7 +181,7 @@ func (r *Runner) waitSites(ctx context.Context, lab *Lab, c *http.Client, cfg Co
 				return false, r.stopped(ctx, n.Name, id, st)
 			}
 		}
-		states, err := readSites(ctx, c, lab.BaseURL, cfg.SiteOutposts, planted, up)
+		states, err := readSites(ctx, c, lab.BaseURL, cfg.SiteOutposts, planted, faulted, up)
 		if err != nil {
 			return false, nil
 		}

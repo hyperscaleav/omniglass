@@ -178,8 +178,10 @@ func TestTheUCCPlatformsRoomsFollowTheLabCalendar(t *testing.T) {
 				t.Fatalf("at %s %s reads a next booking %+v the calendar does not hold", at.Format("15:04:05"), sys, r.Next)
 			}
 		}
-		if z := got["zr-huddle-north"]; z.Status != "in-meeting" || z.Meeting != "m-1001" || z.Participants != 3 {
-			t.Fatalf("at %s a room the world does not name reads %+v, want its own state kept", at.Format("15:04"), z)
+		// The account's rooms are the world's (#2932): the dev fleet's
+		// fixture rooms are not listed beside them.
+		if z, ok := got["zr-huddle-north"]; ok {
+			t.Fatalf("at %s the dev fleet's fixture room is listed beside the world's: %+v", at.Format("15:04"), z)
 		}
 	}
 	if inCall == 0 || noShow == 0 || walkIn == 0 || booked == 0 {

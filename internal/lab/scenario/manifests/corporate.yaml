@@ -95,6 +95,61 @@ standards:
     products:
       panel: boreal-edge-55
       player: boreal-cast-m1
+  # The rooms the headquarters holds one of each (#2932, ADR-2863): the
+  # teaching spaces and the small meeting room the dev fleet carried, so the
+  # one world places every product the catalog simulates.
+  - name: auditorium
+    system_type: auditorium
+    room_name: Hall
+    products:
+      projection: boreal-beam-340
+      confidence-display: boreal-edge-98
+      stage-mic: lyra-hx-1
+      podium-mic: lyra-gn-12
+      dsp: polaris-dsp-16
+      amplifier: polaris-amp-4100
+      speakers: polaris-sky-c6
+      video-switcher: meridian-mx-84
+      control-system: newtron-core-3
+      touch-control: newtron-panel-7
+      camera: kestrel-gaze-p2
+    # An unclassified box in the hall, a member of its system filling no
+    # slot, so the generic SNMP driver keeps a simulated device.
+    members:
+      unclassified: generic-device
+  - name: training-room
+    system_type: training
+    room_name: Training Room
+    products:
+      front-display: boreal-edge-86
+      ceiling-mic: lyra-arc-a2
+      presenter-mic: lyra-hx-1
+      podium-mic: lyra-gn-12
+      dsp: polaris-dsp-16
+      amplifier: polaris-amp-4100
+      speakers: polaris-sky-c6
+      video-switcher: meridian-mx-84
+      display-endpoint: meridian-xl-1
+      control-system: newtron-core-3
+      touch-control: newtron-panel-7
+      scheduling-panel: newtron-slate-5
+      people-counter: tessellate-census-c1
+      camera: kestrel-gaze-p2
+  - name: classroom
+    system_type: class
+    room_name: Classroom
+    products:
+      class-display: boreal-edge-65
+      instructor-mic: lyra-hx-1
+      touch-control: newtron-panel-7
+  - name: mr55
+    system_type: meeting
+    room_name: Focus Room
+    products:
+      video-bar: kestrel-vroom
+      main-display: boreal-edge-55
+      touch-control: newtron-panel-7
+      scheduling-panel: newtron-slate-5
 
 archetypes:
   - name: hq
@@ -105,6 +160,10 @@ archetypes:
     buildings:
       - { name: tower, floors: 30 }
       - { name: annex, floors: 10 }
+    # One room of each, first on the headquarters' floors, each taken from
+    # the largest share above (#2932): every product is placed from the
+    # learner's 20 systems up, and the rooms above keep their places.
+    one_each: [auditorium, training-room, classroom, mr55]
     systems:
       huddle-room: 30
       mr65: 20
@@ -199,6 +258,9 @@ health_history:
       health: degraded
       days_ago: 9
       minutes: 18
+    # The room the credential capture fixes is the headquarters' 59th mr65,
+    # which a plan places from 335 systems: a smaller lab (the learner's 20)
+    # tells the boardroom's stretches alone (#2932).
     - system: hq-mr65-59
       component: hq-mr65-59-video-bar-1
       rule: reachability-lost
@@ -208,6 +270,7 @@ health_history:
       health: degraded
       days_ago: 16
       minutes: 25
+      from_systems: 335
 
 # What every room acts out on the simulator's clock (#2757): its meetings, as
 # knobs per standard. The lab calendar is derived from these and a seed, never
@@ -266,6 +329,47 @@ calendar:
       walk_in_rate: 0.02
       hours: { start: 8, end: 18 }
       recording_rate: 0.5
+
+    auditorium:
+      booking_rate: 0.35
+      slot_mix: { 30: 1, 60: 4 }
+      no_show_rate: 0.05
+      ended_early_rate: 0.10
+      ended_late_rate: 0.20
+      attendance: { min: 20, max: 120 }
+      walk_in_rate: 0.01
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.6
+    training-room:
+      booking_rate: 0.55
+      slot_mix: { 30: 1, 60: 5 }
+      no_show_rate: 0.05
+      ended_early_rate: 0.10
+      ended_late_rate: 0.10
+      attendance: { min: 6, max: 24 }
+      walk_in_rate: 0.02
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.4
+    classroom:
+      booking_rate: 0.50
+      slot_mix: { 30: 1, 60: 4 }
+      no_show_rate: 0.05
+      ended_early_rate: 0.12
+      ended_late_rate: 0.08
+      attendance: { min: 4, max: 20 }
+      walk_in_rate: 0.03
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.1
+    mr55:
+      booking_rate: 0.35
+      slot_mix: { 15: 2, 30: 5, 60: 2 }
+      no_show_rate: 0.12
+      ended_early_rate: 0.18
+      ended_late_rate: 0.08
+      attendance: { min: 2, max: 6 }
+      walk_in_rate: 0.10
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.1
 
   # What goes wrong on a schedule (#2769): recurring problems, scripted and not
   # drawn. Each says when (a cadence, a UTC time and a duration; spread starts

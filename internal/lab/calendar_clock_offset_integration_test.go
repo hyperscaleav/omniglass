@@ -70,7 +70,7 @@ func TestIntegrationCorporateRoomIsMidMeetingOnAClockOffset(t *testing.T) {
 				continue
 			}
 			found := map[string]string{}
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				for _, slot := range slots {
 					if strings.HasPrefix(d.Name, r.System+"-"+slot+"-") {
 						found[slot] = d.Name
@@ -97,7 +97,7 @@ func TestIntegrationCorporateRoomIsMidMeetingOnAClockOffset(t *testing.T) {
 			if r.Standard != "huddle-room" {
 				continue
 			}
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				if strings.HasPrefix(d.Name, r.System+"-conf-bar-") {
 					huddles = append(huddles, huddle{r.System, calendar.Room{Site: s.Name, Building: r.Building, Room: r.Name}})
 					break

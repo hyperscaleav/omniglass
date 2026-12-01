@@ -527,134 +527,8 @@ func runDoc(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, op
 		locIDs[l.Key] = created.ID
 	}
 
-	// Users next. A user that already exists (ErrUsernameTaken) is left as is,
-	// grants included: those were created alongside the user on the first run, so a
-	// re-run neither re-creates the user nor duplicates its grants. A user and its
-	// grants are not one transaction (the Gateway has no cross-entity write), so an
-	// infra fault between them could leave a user under-granted, and a re-run would
-	// skip it. That is an accepted limit of dev-only fixture data: reset with
-	// `omniglass lab run --fresh`.
-	for _, u := range doc.Users {
-		hash, err := auth.HashPassword(u.Password)
-		if err != nil {
-			return fmt.Errorf("devseed: hash password for %q: %w", u.Username, err)
-		}
-		pr, err := gw.CreatePerson(ctx, actorID, storage.PersonSpec{
-			Username:     u.Username,
-			Label:        u.Label,
-			PasswordHash: hash,
-		}, all)
-		if errors.Is(err, storage.ErrUsernameTaken) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("devseed: create user %q: %w", u.Username, err)
-		}
-		for _, g := range u.Grants {
-			spec := storage.GrantSpec{Role: g.Role, ScopeKind: g.ScopeKind, ScopeOp: g.ScopeOp}
-			if g.ScopeKind != "all" {
-				id, ok := locIDs[g.ScopeRef]
-				if !ok {
-					return fmt.Errorf("devseed: user %q grant references unknown location key %q", u.Username, g.ScopeRef)
-				}
-				spec.ScopeID = id
-			}
-			if _, err := gw.CreateGrant(ctx, actorID, pr.ID, spec, all); err != nil {
-				return fmt.Errorf("devseed: grant %s to %q: %w", g.Role, u.Username, err)
-			}
-		}
-	}
-
-	// Platform variables: a couple of example macros so the Variables directory
-	// comes up populated. A variable that already exists (ErrVariableExists) is
-	// left as is, so a re-run adds nothing.
-	for _, v := range doc.Variables {
-		raw, err := json.Marshal(v.Value)
-		if err != nil {
-			return fmt.Errorf("devseed: encode variable %q: %w", v.Name, err)
-		}
-		_, err = gw.CreateVariable(ctx, actorID, storage.VariableSpec{
-			Name: v.Name, ValueType: v.ValueType, OwnerKind: "platform", Value: raw,
-		}, all)
-		if errors.Is(err, storage.ErrVariableExists) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("devseed: create variable %q: %w", v.Name, err)
-		}
-	}
-
-	// Tag keys, then their example bindings, so the Tags vocabulary and the
-	// effective-tags cascade come up populated. A key that already exists
-	// (ErrTagExists) is left as is; a binding is an upsert, so a re-run is a no-op.
-	for _, tg := range doc.Tags {
-		propagates := true
-		if tg.Propagates != nil {
-			propagates = *tg.Propagates
-		}
-		_, err := gw.CreateTag(ctx, actorID, storage.TagSpec{
-			Name: tg.Name, AppliesTo: tg.AppliesTo, Propagates: propagates,
-		}, all)
-		if err != nil && !errors.Is(err, storage.ErrTagExists) {
-			return fmt.Errorf("devseed: create tag %q: %w", tg.Name, err)
-		}
-		if tg.PlatformValue != "" {
-			if _, err := gw.SetTagBinding(ctx, actorID, tg.Name, "platform", nil, tg.PlatformValue, all, all); err != nil {
-				return fmt.Errorf("devseed: set platform tag %q: %w", tg.Name, err)
-			}
-		}
-	}
-	for _, b := range doc.TagBindings {
-		loc, ok := locIDs[b.Location]
-		if !ok {
-			return fmt.Errorf("devseed: tag %q binds at unknown location key %q", b.Key, b.Location)
-		}
-		if _, err := gw.SetTagBinding(ctx, actorID, b.Key, "location", &loc, b.Value, all, all); err != nil {
-			return fmt.Errorf("devseed: bind tag %q at %q: %w", b.Key, b.Location, err)
-		}
-	}
-
-	// Files: a few example handles so the Files directory comes up populated.
-	// A file handle has no natural unique key (the id is a uuid; the name is not
-	// unique), so a plain re-create would duplicate rows; skip a fixture whose
-	// name is already present to keep the seed idempotent. canAdmin is true here
-	// (the seed runs at system scope) so a sensitive fixture can be created.
-	existingFiles, err := gw.ListFiles(ctx, true)
-	if err != nil {
-		return fmt.Errorf("devseed: list files: %w", err)
-	}
-	haveFile := make(map[string]bool, len(existingFiles))
-	for _, f := range existingFiles {
-		haveFile[f.Name] = true
-	}
-	for _, f := range doc.Files {
-		if haveFile[f.Name] {
-			continue
-		}
-		if _, err := gw.CreateFile(ctx, actorID, storage.FileSpec{
-			Name: f.Name, ContentType: f.ContentType, Data: []byte(f.Content), Sensitive: f.Sensitive,
-		}, true); err != nil {
-			return fmt.Errorf("devseed: create file %q: %w", f.Name, err)
-		}
-	}
-	// Product contract lines: an extra property the dev fleet declares on a catalog
-	// product, so the contract editor comes up with an operator-added line beside the
-	// boot-seed ones. The product and the property catalog must already be seeded (the
-	// boot seed runs first). A default is encoded to jsonb like a variable; an omitted
-	// default stays nil. The upsert is keyed on (product, property), so a re-run
-	// rewrites the same row rather than adding one.
-	for _, pp := range doc.ProductProperties {
-		spec := storage.ProductPropertySpec{PropertyTypeName: pp.Property, Required: pp.Required}
-		if pp.Default != nil {
-			raw, err := json.Marshal(pp.Default)
-			if err != nil {
-				return fmt.Errorf("devseed: encode contract default %s/%s: %w", pp.Product, pp.Property, err)
-			}
-			spec.DefaultValue = raw
-		}
-		if err := gw.UpsertProductProperty(ctx, pp.Product, spec); err != nil {
-			return fmt.Errorf("devseed: declare contract %s/%s: %w", pp.Product, pp.Property, err)
-		}
+	if err := seedPeopleAndConfig(ctx, gw, actorID, doc, locIDs); err != nil {
+		return err
 	}
 
 	// Components: an example device placed in the fleet, so the Components directory
@@ -850,22 +724,8 @@ func runDoc(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, op
 		}
 	}
 
-	// Property values: an override a component declares over its product's contract
-	// (last, since both the component and the contract line must exist first), so the
-	// effective-properties panel teaches direct-vs-inherited. The value is encoded to
-	// jsonb like a variable. The set is idempotent, so a re-run changes nothing.
-	for _, pv := range doc.PropertyValues {
-		raw, err := json.Marshal(pv.Value)
-		if err != nil {
-			return fmt.Errorf("devseed: encode property value %s/%s: %w", pv.Component, pv.Property, err)
-		}
-		compID, ok := compIDs[pv.Component]
-		if !ok {
-			return fmt.Errorf("devseed: property value references unknown component key %q", pv.Component)
-		}
-		if _, err := gw.SetProperty(ctx, actorID, "component", compID, pv.Property, "", raw, all, all); err != nil {
-			return fmt.Errorf("devseed: set property value %s/%s: %w", pv.Component, pv.Property, err)
-		}
+	if err := seedPropertyValues(ctx, gw, actorID, doc, compIDs); err != nil {
+		return err
 	}
 	// A worked reachability check on a component, so the console's Reachability panel
 	// renders a real verdict + availability strip instead of an empty "unknown".
@@ -893,19 +753,19 @@ func runDoc(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, op
 	}
 	// The edge outpost's own self-logs, so the outpost blade's Self-logs panel comes up
 	// populated: the outpost narrating itself (ADR-0066), owner-bound to the outpost.
-	if err := seedOutpostLogs(ctx, gw); err != nil {
+	if err := seedOutpostLogs(ctx, gw, reachOutpost); err != nil {
 		return err
 	}
 	// Samples on the huddle system for the metric contract its standard
 	// declares (#790): the system zoom's KPI tiles render only what the
 	// standard declares, and a tile reads its latest sample.
-	if err := seedStandardMetrics(ctx, gw, sysIDs); err != nil {
+	if err := seedStandardMetrics(ctx, gw, sysIDs, kpiSystem); err != nil {
 		return err
 	}
 	// The telemetry breadth (#796): events, logs, series, and alarm history
 	// across the fleet, so the workspace views have something real to say on
 	// more rooms than the two worked examples.
-	if err := seedTelemetryBreadth(ctx, gw, actorID, compIDs, sysIDs); err != nil {
+	if err := seedTelemetryBreadth(ctx, gw, actorID, compIDs, sysIDs, devBreadth()); err != nil {
 		return err
 	}
 	// Last: the simulated fleet, addresses and endpoints on the dev outpost for
@@ -950,7 +810,7 @@ func runDoc(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, op
 	if err := seedSimFleet(ctx, gw, actorID, opts.SimPortOffset, only, faults); err != nil {
 		return err
 	}
-	if err := seedSimEndpoints(ctx, gw, actorID, base, locIDs, compIDs, opts.SimPortOffset); err != nil {
+	if err := seedSimEndpoints(ctx, gw, actorID, base, locIDs, compIDs, opts.SimPortOffset, devOutpost); err != nil {
 		return err
 	}
 	if err := seedSimSecrets(ctx, gw, actorID, base, locIDs, compIDs, true); err != nil {
@@ -975,7 +835,7 @@ func runDoc(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, op
 	}
 	// The breadth RTT series, after the endpoints they are the outpost's account
 	// of.
-	return seedBreadthRTT(ctx, gw, compIDs)
+	return seedBreadthRTT(ctx, gw, compIDs, devBreadth().RTT)
 }
 
 // kpiSystem carries the sampled KPI values: the huddle room, the fleet's
@@ -991,10 +851,10 @@ const kpiSystem = "huddle-north"
 // conforming system's zoom carries the tiles); the samples are append-only,
 // so the sampled series is the sentinel: present means this ran, and a
 // re-run writes nothing.
-func seedStandardMetrics(ctx context.Context, gw storage.Gateway, sysIDs map[string]string) error {
-	sysID, ok := sysIDs[kpiSystem]
+func seedStandardMetrics(ctx context.Context, gw storage.Gateway, sysIDs map[string]string, kpi string) error {
+	sysID, ok := sysIDs[kpi]
 	if !ok {
-		return fmt.Errorf("devseed: the KPI fixture system %q is not in the fleet", kpiSystem)
+		return fmt.Errorf("devseed: the KPI fixture system %q is not in the fleet", kpi)
 	}
 	all := scope.Set{All: true}
 	eff, err := gw.EffectiveMetrics(ctx, "system", sysID, all)
@@ -1110,11 +970,11 @@ var exampleOutpostLogs = []struct {
 	{message: "worklist pulled", source: "outpost", severity: "info", facility: "collection", attrs: []byte(`{"tasks":2}`), minsAgo: 3},
 }
 
-// seedOutpostLogs installs the edge outpost's example self-logs idempotently, guarded on
+// seedOutpostLogs installs an edge outpost's example self-logs idempotently, guarded on
 // the outpost already carrying lines (ListOutpostLogs from the epoch, limit 1) the same
 // way seedLogs guards, since outpost_log has an auto id and no natural unique key.
-func seedOutpostLogs(ctx context.Context, gw storage.Gateway) error {
-	existing, err := gw.ListOutpostLogs(ctx, reachOutpost, 0, 1)
+func seedOutpostLogs(ctx context.Context, gw storage.Gateway, outpost string) error {
+	existing, err := gw.ListOutpostLogs(ctx, outpost, 0, 1)
 	if err != nil {
 		return fmt.Errorf("devseed: check outpost logs: %w", err)
 	}
@@ -1125,7 +985,7 @@ func seedOutpostLogs(ctx context.Context, gw storage.Gateway) error {
 	lines := make([]storage.OutpostLogWrite, 0, len(exampleOutpostLogs))
 	for _, l := range exampleOutpostLogs {
 		lines = append(lines, storage.OutpostLogWrite{
-			Outpost:    reachOutpost,
+			Outpost:    outpost,
 			Source:     l.source,
 			Severity:   l.severity,
 			Facility:   l.facility,
@@ -1395,9 +1255,9 @@ func seedEvents(ctx context.Context, gw storage.Gateway, componentID string) err
 // each its endpoint, lands under that endpoint as the outpost would, and skips a
 // component with none. Sentinel: a component whose endpoint already carries
 // the series is left alone.
-func seedBreadthRTT(ctx context.Context, gw storage.Gateway, compIDs map[string]string) error {
+func seedBreadthRTT(ctx context.Context, gw storage.Gateway, compIDs map[string]string, keys []string) error {
 	now := time.Now().UTC()
-	for i, key := range []string{"huddle-bar", "wl3-c1a", "briefing-bar"} {
+	for i, key := range keys {
 		id, ok := compIDs[key]
 		if !ok {
 			continue
@@ -1439,10 +1299,13 @@ func seedBreadthRTT(ctx context.Context, gw storage.Gateway, compIDs map[string]
 // history surfaces show a healed
 // alarm beside the standing ones. Sentinel: the breadth marker event on
 // the first breadth bar; present means the whole block ran.
-func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID string, compIDs, sysIDs map[string]string) error {
-	first, ok := compIDs["huddle-bar"]
+func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID string, compIDs, sysIDs map[string]string, b breadth) error {
+	if len(b.Calls) == 0 {
+		return nil
+	}
+	first, ok := compIDs[b.Calls[0]]
 	if !ok {
-		return fmt.Errorf("devseed: the breadth fixture component %q is not in the fleet", "huddle-bar")
+		return fmt.Errorf("devseed: the breadth fixture component %q is not in the fleet", b.Calls[0])
 	}
 	existing, err := gw.ListComponentEvents(ctx, first, 0, 200, storage.EventFilter{})
 	if err != nil {
@@ -1458,7 +1321,7 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 	// Calls on the bars: a working day per room, offsets varied by index so
 	// no two rooms tell the identical story.
 	var events []storage.EventWrite
-	for i, key := range []string{"huddle-bar", "briefing-bar", "ann-c1a", "wl3-c1a", "pava-c1a"} {
+	for i, key := range b.Calls {
 		id, ok := compIDs[key]
 		if !ok {
 			continue
@@ -1470,7 +1333,7 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 		)
 	}
 	// Input changes and a firmware update on displays.
-	for i, key := range []string{"hl2-c3d", "wl3-c1d", "panel-a"} {
+	for i, key := range b.Inputs {
 		id, ok := compIDs[key]
 		if !ok {
 			continue
@@ -1483,7 +1346,7 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 
 	// Log lines on a few devices beside the huddle display's worked set.
 	var lines []storage.LogLineWrite
-	for i, key := range []string{"huddle-bar", "wl3-c1a", "aud-dsp"} {
+	for i, key := range b.Logs {
 		id, ok := compIDs[key]
 		if !ok {
 			continue
@@ -1508,16 +1371,8 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 		keys = append(keys, k)
 	}
 	sortStrings(keys)
-	fx, err := Fixtures()
-	if err != nil {
-		return err
-	}
-	stdOf := map[string]string{}
-	for _, sy := range fx.Systems {
-		stdOf[sy.Key] = sy.Standard
-	}
 	for i, k := range keys {
-		if k == kpiSystem || !roomStds[stdOf[k]] {
+		if !b.RoomSeries || k == b.KPI || !roomStds[b.StandardOf[k]] {
 			continue
 		}
 		id := sysIDs[k]
@@ -1536,7 +1391,7 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 	// A healed alarm: raised and cleared in the same seed, so the history
 	// surfaces show a cleared row beside the standing alarms. Honest about
 	// its age (the record cannot be backdated through the write path).
-	if hl, ok := compIDs["wl3-c1a"]; ok {
+	if hl, ok := compIDs[b.HealedAlarm]; ok {
 		a, err := gw.RaiseAlarm(ctx, actorID, hl, storage.AlarmSpec{Severity: "warning", Message: "Packet loss above threshold on the media port", DedupKey: "media-loss"})
 		if err != nil {
 			return fmt.Errorf("devseed: breadth raise: %w", err)
@@ -1546,6 +1401,43 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 		}
 	}
 	return nil
+}
+
+// breadth is the fleet-wide example telemetry's owners (#796), by the keys
+// compIDs and sysIDs resolve: the bars that carry a day of calls, the
+// displays that change input, the devices that log, the endpoints that carry
+// an RTT series, the component whose healed alarm the history shows, the KPI
+// system (which keeps its own worked series) and each system's standard.
+type breadth struct {
+	Calls, Inputs, Logs, RTT []string
+	HealedAlarm, KPI         string
+	StandardOf               map[string]string
+	// RoomSeries lands the room-temperature and occupancy-count series on
+	// each system: the dev fleet's, whose rooms have no rule that writes
+	// them. A plan's rooms derive both from their members (roomRules), and a
+	// rule's output takes no other writer.
+	RoomSeries bool
+}
+
+// devBreadth is the dev fleet's breadth, by fixture key.
+func devBreadth() breadth {
+	b := breadth{
+		Calls: []string{"huddle-bar", "briefing-bar", "ann-c1a", "wl3-c1a", "pava-c1a"}, Inputs: []string{"hl2-c3d", "wl3-c1d", "panel-a"},
+		Logs: []string{"huddle-bar", "wl3-c1a", "aud-dsp"}, RTT: []string{"huddle-bar", "wl3-c1a", "briefing-bar"},
+		HealedAlarm: "wl3-c1a", KPI: kpiSystem, StandardOf: map[string]string{}, RoomSeries: true,
+	}
+	if fx, err := Fixtures(); err == nil {
+		for _, sy := range fx.Systems {
+			b.StandardOf[sy.Key] = sy.Standard
+		}
+	}
+	return b
+}
+
+// devOutpost places a dev fleet endpoint on the dev outpost.
+func devOutpost(string) *string {
+	o := reachOutpost
+	return &o
 }
 
 // sortStrings is sort.Strings without dragging the import to one call site.
@@ -1605,4 +1497,185 @@ func slotLabels(doc Doc, typeLabels map[string]string) map[string]string {
 		}
 	}
 	return out
+}
+
+// seedPeopleAndConfig seeds a document's people and their grants, its platform
+// variables, tags and their bindings, files and product contract lines: the
+// rows that reference no fleet row but a location (a grant's scope, a tag
+// binding), resolved through locIDs. Idempotent, row by row. The dev fleet and
+// a scenario's scene (#2932) both seed through it.
+func seedPeopleAndConfig(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, locIDs map[string]string) error {
+	all := scope.Set{All: true}
+	// Users next. A user that already exists (ErrUsernameTaken) is left as is,
+	// grants included: those were created alongside the user on the first run, so a
+	// re-run neither re-creates the user nor duplicates its grants. A user and its
+	// grants are not one transaction (the Gateway has no cross-entity write), so an
+	// infra fault between them could leave a user under-granted, and a re-run would
+	// skip it. That is an accepted limit of dev-only fixture data: reset with
+	// `omniglass lab run --fresh`.
+	for _, u := range doc.Users {
+		hash, err := auth.HashPassword(u.Password)
+		if err != nil {
+			return fmt.Errorf("devseed: hash password for %q: %w", u.Username, err)
+		}
+		pr, err := gw.CreatePerson(ctx, actorID, storage.PersonSpec{
+			Username:     u.Username,
+			Label:        u.Label,
+			PasswordHash: hash,
+		}, all)
+		if errors.Is(err, storage.ErrUsernameTaken) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("devseed: create user %q: %w", u.Username, err)
+		}
+		for _, g := range u.Grants {
+			spec := storage.GrantSpec{Role: g.Role, ScopeKind: g.ScopeKind, ScopeOp: g.ScopeOp}
+			if g.ScopeKind != "all" {
+				id, ok := locIDs[g.ScopeRef]
+				if !ok {
+					return fmt.Errorf("devseed: user %q grant references unknown location key %q", u.Username, g.ScopeRef)
+				}
+				spec.ScopeID = id
+			}
+			if _, err := gw.CreateGrant(ctx, actorID, pr.ID, spec, all); err != nil {
+				return fmt.Errorf("devseed: grant %s to %q: %w", g.Role, u.Username, err)
+			}
+		}
+	}
+
+	// Platform variables: a couple of example macros so the Variables directory
+	// comes up populated. A variable that already exists (ErrVariableExists) is
+	// left as is, so a re-run adds nothing.
+	for _, v := range doc.Variables {
+		raw, err := json.Marshal(v.Value)
+		if err != nil {
+			return fmt.Errorf("devseed: encode variable %q: %w", v.Name, err)
+		}
+		_, err = gw.CreateVariable(ctx, actorID, storage.VariableSpec{
+			Name: v.Name, ValueType: v.ValueType, OwnerKind: "platform", Value: raw,
+		}, all)
+		if errors.Is(err, storage.ErrVariableExists) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("devseed: create variable %q: %w", v.Name, err)
+		}
+	}
+
+	// Tag keys, then their example bindings, so the Tags vocabulary and the
+	// effective-tags cascade come up populated. A key that already exists
+	// (ErrTagExists) is left as is; a binding is an upsert, so a re-run is a no-op.
+	for _, tg := range doc.Tags {
+		propagates := true
+		if tg.Propagates != nil {
+			propagates = *tg.Propagates
+		}
+		_, err := gw.CreateTag(ctx, actorID, storage.TagSpec{
+			Name: tg.Name, AppliesTo: tg.AppliesTo, Propagates: propagates,
+		}, all)
+		if err != nil && !errors.Is(err, storage.ErrTagExists) {
+			return fmt.Errorf("devseed: create tag %q: %w", tg.Name, err)
+		}
+		if tg.PlatformValue != "" {
+			if err := bindTagOnce(ctx, gw, actorID, tg.Name, "platform", nil, tg.PlatformValue); err != nil {
+				return fmt.Errorf("devseed: set platform tag %q: %w", tg.Name, err)
+			}
+		}
+	}
+	for _, b := range doc.TagBindings {
+		loc, ok := locIDs[b.Location]
+		if !ok {
+			return fmt.Errorf("devseed: tag %q binds at unknown location key %q", b.Key, b.Location)
+		}
+		if err := bindTagOnce(ctx, gw, actorID, b.Key, "location", &loc, b.Value); err != nil {
+			return fmt.Errorf("devseed: bind tag %q at %q: %w", b.Key, b.Location, err)
+		}
+	}
+
+	// Files: a few example handles so the Files directory comes up populated.
+	// A file handle has no natural unique key (the id is a uuid; the name is not
+	// unique), so a plain re-create would duplicate rows; skip a fixture whose
+	// name is already present to keep the seed idempotent. canAdmin is true here
+	// (the seed runs at system scope) so a sensitive fixture can be created.
+	existingFiles, err := gw.ListFiles(ctx, true)
+	if err != nil {
+		return fmt.Errorf("devseed: list files: %w", err)
+	}
+	haveFile := make(map[string]bool, len(existingFiles))
+	for _, f := range existingFiles {
+		haveFile[f.Name] = true
+	}
+	for _, f := range doc.Files {
+		if haveFile[f.Name] {
+			continue
+		}
+		if _, err := gw.CreateFile(ctx, actorID, storage.FileSpec{
+			Name: f.Name, ContentType: f.ContentType, Data: []byte(f.Content), Sensitive: f.Sensitive,
+		}, true); err != nil {
+			return fmt.Errorf("devseed: create file %q: %w", f.Name, err)
+		}
+	}
+	// Product contract lines: an extra property the dev fleet declares on a catalog
+	// product, so the contract editor comes up with an operator-added line beside the
+	// boot-seed ones. The product and the property catalog must already be seeded (the
+	// boot seed runs first). A default is encoded to jsonb like a variable; an omitted
+	// default stays nil. The upsert is keyed on (product, property), so a re-run
+	// rewrites the same row rather than adding one.
+	for _, pp := range doc.ProductProperties {
+		spec := storage.ProductPropertySpec{PropertyTypeName: pp.Property, Required: pp.Required}
+		if pp.Default != nil {
+			raw, err := json.Marshal(pp.Default)
+			if err != nil {
+				return fmt.Errorf("devseed: encode contract default %s/%s: %w", pp.Product, pp.Property, err)
+			}
+			spec.DefaultValue = raw
+		}
+		if err := gw.UpsertProductProperty(ctx, pp.Product, spec); err != nil {
+			return fmt.Errorf("devseed: declare contract %s/%s: %w", pp.Product, pp.Property, err)
+		}
+	}
+	return nil
+}
+
+// seedPropertyValues sets each property value a document declares on its
+// component, resolved through compIDs. The set is idempotent.
+func seedPropertyValues(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, compIDs map[string]string) error {
+	all := scope.Set{All: true}
+	// Property values: an override a component declares over its product's contract
+	// (last, since both the component and the contract line must exist first), so the
+	// effective-properties panel teaches direct-vs-inherited. The value is encoded to
+	// jsonb like a variable. The set is idempotent, so a re-run changes nothing.
+	for _, pv := range doc.PropertyValues {
+		raw, err := json.Marshal(pv.Value)
+		if err != nil {
+			return fmt.Errorf("devseed: encode property value %s/%s: %w", pv.Component, pv.Property, err)
+		}
+		compID, ok := compIDs[pv.Component]
+		if !ok {
+			return fmt.Errorf("devseed: property value references unknown component key %q", pv.Component)
+		}
+		if _, err := gw.SetProperty(ctx, actorID, "component", compID, pv.Property, "", raw, all, all); err != nil {
+			return fmt.Errorf("devseed: set property value %s/%s: %w", pv.Component, pv.Property, err)
+		}
+	}
+	return nil
+}
+
+// bindTagOnce binds a tag on an owner that holds no binding of the key yet: a
+// re-seed writes nothing (#2932), and a value an operator set since stands.
+func bindTagOnce(ctx context.Context, gw storage.Gateway, actorID, key, ownerKind string, ownerName *string, value string) error {
+	all := scope.Set{All: true}
+	have, err := gw.ListEntityTags(ctx, ownerKind, ownerName, all)
+	if err != nil {
+		return err
+	}
+	for _, b := range have {
+		same := ownerName == nil || (b.OwnerID != nil && *b.OwnerID == *ownerName) || b.OwnerName == *ownerName
+		if b.Key == key && b.OwnerKind == ownerKind && same {
+			return nil
+		}
+	}
+	_, err = gw.SetTagBinding(ctx, actorID, key, ownerKind, ownerName, value, all, all)
+	return err
 }

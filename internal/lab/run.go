@@ -51,6 +51,10 @@ type Config struct {
 	// breaks on purpose (things for a learner to find and fix), read from
 	// the seed: readiness does not wait for them.
 	PlantedFaults []string
+	// Faulted names the components the seed impairs on purpose (a scenario
+	// scene's faults, #2932): a scale lab's readiness counts each as come up,
+	// since an unplugged one never reads up.
+	Faulted []string
 	// Hold keeps the lab up until ctx ends, then tears it down. Without
 	// it, Run returns once the lab is ready and leaves it running (the
 	// integration test's way in); TearDown removes it.
@@ -412,6 +416,10 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 	lab.client = client
 	r.step("sign in", fmt.Sprintf("the login %s / %s works", LoginUser, LoginPassword))
 
+	if cfg.ScaleRun != nil && cfg.NoOutpost {
+		r.step("outposts", "none runs (--no-outpost): the fleet holds still, with nothing collecting from it")
+		return lab, nil
+	}
 	if cfg.ScaleRun != nil {
 		*stage = "starting the sites' outposts"
 		for _, n := range run.Outposts {

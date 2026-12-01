@@ -156,7 +156,7 @@ func TestIntegrationCorporateWorldReachesDevices(t *testing.T) {
 	var bars []bar
 	for _, s := range w.Sites {
 		for _, r := range s.Rooms {
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				if d.Product == "kestrel-vroom" || d.Product == "kestrel-relay-c1" {
 					bars = append(bars, bar{r.System, d.Product, calendar.Room{Site: s.Name, Building: r.Building, Room: r.Name}})
 				}

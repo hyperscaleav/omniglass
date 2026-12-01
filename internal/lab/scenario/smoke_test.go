@@ -27,6 +27,9 @@ func missingProducts(m *scenario.Manifest, p *scenario.Plan) []string {
 		for _, ref := range st.Products {
 			named[ref.Name] = true
 		}
+		for _, ref := range st.Members {
+			named[ref.Name] = true
+		}
 	}
 	var missing []string
 	for name := range named {

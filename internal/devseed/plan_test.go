@@ -42,6 +42,9 @@ func TestSeedPlanLandsThePlannedRows(t *testing.T) {
 			wantRoom[s.Name] = s.Room
 			for _, fill := range s.Slots {
 				wantComponents += fill.Count
+				if fill.Member {
+					continue // a member fills no slot (#2932)
+				}
 				wantSlots += fill.Count
 				wantStaffing[slotKey{s.Name, fill.Slot, fill.Product}] = fill.Count
 			}

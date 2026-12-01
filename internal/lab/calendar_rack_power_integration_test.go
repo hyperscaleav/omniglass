@@ -51,7 +51,7 @@ func TestIntegrationCorporateRackPowerFollowsTheCalendar(t *testing.T) {
 	var room calendar.Room
 	for _, s := range w.Sites {
 		for _, r := range s.Rooms {
-			for _, d := range r.Devices {
+			for _, d := range r.Components {
 				if system == "" && r.Standard == "divisible-conference" && strings.HasPrefix(d.Name, r.System+"-power-") {
 					system, pdu = r.System, d.Name
 					room = calendar.Room{Site: s.Name, Building: r.Building, Room: r.Name}

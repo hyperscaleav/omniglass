@@ -332,6 +332,11 @@ type Options struct {
 	// each site's outpost with its token's hash.
 	Systems      int
 	SiteOutposts []SiteOutpost
+	// Scene names a scene to seed beside a scale lab's plan (#2932, ADR-2863):
+	// content layered onto the scenario's world, such as the training scene's
+	// people, rules, faults, method zoo and worked telemetry a learner's lab
+	// carries. A perf or scale lab names none, so it measures the fleet.
+	Scene string
 	// InduceUnregistered makes one simulated device of a scale lab answer a
 	// property key no driver registers (#1698), so the delivery table reads
 	// a property loss caused by refused-unregistered. Off by default; the
@@ -409,7 +414,7 @@ func postgresCmd(buffersMiB int64) []string {
 }
 
 // Scale reports whether the options make a scale lab.
-func (o Options) Scale() bool { return len(o.SiteOutposts) > 0 }
+func (o Options) Scale() bool { return o.Systems > 0 || len(o.SiteOutposts) > 0 }
 
 // Mount is a named volume mounted into a container.
 type Mount struct {
@@ -575,8 +580,15 @@ func Plan(o Options) (Spec, error) {
 	if err != nil {
 		return Spec{}, err
 	}
-	if o.Scale() && (o.NoOutpost || o.Systems <= 0) {
-		return Spec{}, fmt.Errorf("a scale lab runs an outpost per site at a size: it needs --systems and cannot run with --no-outpost")
+	switch {
+	case o.Scale() && o.Systems <= 0:
+		return Spec{}, fmt.Errorf("a scale lab runs at a size: it needs --systems")
+	case o.Scale() && o.NoOutpost && len(o.SiteOutposts) > 0:
+		return Spec{}, fmt.Errorf("a scale lab with --no-outpost runs no outpost, so it plans none per site")
+	case o.Scale() && !o.NoOutpost && len(o.SiteOutposts) == 0:
+		return Spec{}, fmt.Errorf("a scale lab runs an outpost per site: plan them, or run with --no-outpost")
+	case o.Scene != "" && !o.Scale():
+		return Spec{}, fmt.Errorf("--scene layers a scene onto a scale lab scenario's world: it needs --systems")
 	}
 	if err := checkPusherOutposts(o); err != nil {
 		return Spec{}, err
@@ -589,12 +601,6 @@ func Plan(o Options) (Spec, error) {
 	}
 	if o.HealthHistory && !o.Ephemeral {
 		return Spec{}, fmt.Errorf("--health-history seeds made-up health history for a capture, so it needs a throwaway (--ephemeral) lab: a lab you keep reads its own")
-	}
-	if o.PlatformHistory && o.Scale() {
-		return Spec{}, fmt.Errorf("a scale lab's platform figures are its measurement, so it cannot take --platform-history")
-	}
-	if o.SSO && o.Scale() {
-		return Spec{}, fmt.Errorf("--sso is a seeded fleet's: a scale lab runs no identity provider")
 	}
 	for _, e := range o.ServerEnv {
 		if name, _, _ := strings.Cut(e, "="); !strings.HasPrefix(name, settings.EnvPrefix) && !strings.HasPrefix(name, secret.EnvPrefix) {
@@ -702,6 +708,21 @@ func Plan(o Options) (Spec, error) {
 		}
 		if o.HealthHistory {
 			seedCmd = append(seedCmd, "--health-history")
+		}
+		// The dev lab's options, on the one world (#2932).
+		if o.NoOutpost {
+			seedCmd = append(seedCmd, "--no-outpost")
+		} else if cadence.ReportSeconds > 0 {
+			seedCmd = append(seedCmd, "--report-seconds", strconv.Itoa(cadence.ReportSeconds))
+		}
+		if o.PlatformHistory {
+			seedCmd = append(seedCmd, "--platform-history")
+		}
+		if o.SSO {
+			seedCmd = append(seedCmd, "--sso")
+		}
+		if o.Scene != "" {
+			seedCmd = append(seedCmd, "--scene", o.Scene)
 		}
 		seedCmd = append(seedCmd, "--omnibot-replay", replay)
 		if !o.Ephemeral {
@@ -816,7 +837,10 @@ func Plan(o Options) (Spec, error) {
 		}
 		services = append(services, &spec.IdP)
 	}
-	if o.Scale() {
+	switch {
+	case o.Scale() && o.NoOutpost:
+		// A scale lab with no outpost runs none (#2932): its fleet holds still.
+	case o.Scale():
 		// One outpost per site, each its own container with its own loopback,
 		// where its simulator serves that site's components.
 		spec.Outposts = make([]Service, len(o.SiteOutposts))
@@ -826,7 +850,7 @@ func Plan(o Options) (Spec, error) {
 				n.Name, n.Components))
 			services = append(services, &spec.Outposts[i])
 		}
-	} else {
+	default:
 		spec.Outpost = outpostService("outpost", OutpostName, o.OutpostToken, 0,
 			"The edge outpost "+OutpostName+" with the simulator in its own process: the simulated components "+
 				"sit on its loopback, and it collects from them for real. NET_ADMIN, for the impairments, "+
@@ -1001,6 +1025,9 @@ func RestartCommand(o Options) string {
 	}
 	if o.Project != "" && o.Project != ScaleProject {
 		cmd += " --project " + o.Project
+	}
+	if o.Scene != "" {
+		cmd += " --scene " + o.Scene
 	}
 	if !o.Ephemeral {
 		cmd += " --keep"

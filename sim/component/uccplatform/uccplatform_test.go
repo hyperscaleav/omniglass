@@ -216,8 +216,12 @@ func TestTheCalendarTickReadsRoomsAndAnnouncesBoundaries(t *testing.T) {
 		"r1": {Booked: true, State: "booked", Now: &behave.Booking{Organizer: "Quinn", SlotStart: 100, SlotEnd: 200}, Next: &behave.Booking{Organizer: "Gray", SlotStart: 300}},
 	}}
 	f := subscribed(t)
+	call(t, f, "POST /api/rooms", `{"id": "hq-added"}`)
 	f.RoomsRead = w
 	runCalendar(f)
+	if f.Read("status.rooms.hq-added.state") != "idle" {
+		t.Errorf("a room a route added lost its state: %v", f.Read("status.rooms.hq-added"))
+	}
 	if len(f.Posts) != 0 {
 		t.Fatalf("a room just learned was announced: %s", f.Posts[0].Body)
 	}
@@ -230,8 +234,10 @@ func TestTheCalendarTickReadsRoomsAndAnnouncesBoundaries(t *testing.T) {
 	if b, _ := json.Marshal(f.Read("status.rooms.sys-a.booking")); string(b) != `{"end":200,"start":100,"topic":"Meeting hosted by Quinn"}` {
 		t.Errorf("booking = %s", b)
 	}
-	if f.Read("status.rooms.zr-boardroom-b.state") != "in-call" {
-		t.Errorf("a room the world does not place lost its state: %v", f.Read("status.rooms.zr-boardroom-b"))
+	// The rooms come from the world (#2932): the dev fleet's fixture rooms are
+	// gone once a world places any, and a room a route added is kept.
+	if f.Read("status.rooms.zr-boardroom-b") != nil || f.Read("status.rooms.zr-huddle-north") != nil {
+		t.Errorf("a fixture room outlived the world's rooms: %v", f.Read("status.rooms"))
 	}
 	// The meeting ends: the tick announces it, once.
 	w.meeting = map[string]calendar.Entry{}
@@ -310,6 +316,7 @@ func (listing) Listed() []spec.ListedComponent {
 
 func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
+	call(t, f, "POST /api/devices/status", `{"device": "hq-reported", "room": "sys-a", "status": "offline"}`)
 	f.RoomsRead = listing{}
 	res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "3"}})
 	var doc struct {
@@ -319,13 +326,15 @@ func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 		} `json:"devices"`
 		Next string `json:"next_page_token"`
 	}
-	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 3 || doc.Next != "zd-annex-codec" {
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 3 || doc.Next != "" {
 		t.Fatalf("devices = %+v (%v) from %s", doc, err, res.Body)
 	}
+	// The world's components and one a route reported, never the dev fleet's
+	// fixture components once a world lists any (#2932).
 	for i, want := range []struct {
 		id, status string
 		seen       int64
-	}{{"dev-a", "online", f.Clock.Unix()}, {"dev-b", "offline", 1234}, {"zd-annex-codec", "offline", f.Clock.Unix()}} {
+	}{{"dev-a", "online", f.Clock.Unix()}, {"dev-b", "offline", 1234}, {"hq-reported", "offline", f.Clock.Unix()}} {
 		if g := doc.Components[i]; g.ID != want.id || g.Status != want.status || g.LastSeen != want.seen {
 			t.Errorf("device %d = %+v, want %+v", i, g, want)
 		}

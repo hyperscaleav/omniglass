@@ -389,17 +389,17 @@ func TestLabScaleSeedEnrollsEverySiteOutpost(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword,
-		lab.FormatSiteOutpostTokenHashes(outposts[1:]), pushers, false, false, false); err == nil || !strings.Contains(err.Error(), outposts[0].Name) {
+		lab.FormatSiteOutpostTokenHashes(outposts[1:]), pushers, scaleSeedFlags{induce: false, keep: false, healthHistory: false}); err == nil || !strings.Contains(err.Error(), outposts[0].Name) {
 		t.Fatalf("a missing site hash: %v, want a refusal naming %s", err, outposts[0].Name)
 	}
 	short, _ := lab.ParsePusherTokens(lab.FormatPusherTokens(minted[1:]))
 	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword,
-		lab.FormatSiteOutpostTokenHashes(outposts), short, false, false, false); err == nil || !strings.Contains(err.Error(), minted[0].Name) {
+		lab.FormatSiteOutpostTokenHashes(outposts), short, scaleSeedFlags{induce: false, keep: false, healthHistory: false}); err == nil || !strings.Contains(err.Error(), minted[0].Name) {
 		t.Fatalf("a missing pusher token: %v, want a refusal naming %s", err, minted[0].Name)
 	}
 
 	var out bytes.Buffer
-	if err := runLabScaleSeed(ctx, &out, "corporate", 3, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), pushers, false, false, false); err != nil {
+	if err := runLabScaleSeed(ctx, &out, "corporate", 3, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), pushers, scaleSeedFlags{induce: false, keep: false, healthHistory: false}); err != nil {
 		t.Fatalf("lab seed --systems 3: %v", err)
 	}
 	// The meeting platform is one account-wide component (#2790), so the plan
@@ -523,7 +523,7 @@ func TestLabScaleSeedEnrollsEverySiteOutpost(t *testing.T) {
 		t.Errorf("%d addresses for %d components and platforms", len(addresses), want)
 	}
 	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword,
-		lab.FormatSiteOutpostTokenHashes(outposts), pushers, false, false, false); err == nil || !strings.Contains(err.Error(), "holds data") {
+		lab.FormatSiteOutpostTokenHashes(outposts), pushers, scaleSeedFlags{induce: false, keep: false, healthHistory: false}); err == nil || !strings.Contains(err.Error(), "holds data") {
 		t.Fatalf("a second seed: %v, want a refusal of a database holding data", err)
 	}
 }
@@ -558,7 +558,7 @@ func TestLabScaleSeedKeptReEnrollsWithoutReseeding(t *testing.T) {
 	}
 	firstTokens, firstHashes := mint()
 	firstPushers, firstPusherTokens := scalePusherTokens(t, plan)
-	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword, firstHashes, firstPusherTokens, false, true, false); err != nil {
+	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword, firstHashes, firstPusherTokens, scaleSeedFlags{induce: false, keep: true, healthHistory: false}); err != nil {
 		t.Fatalf("the first seed, kept: %v", err)
 	}
 	gw, err := storage.NewPG(ctx, dsn)
@@ -584,7 +584,7 @@ func TestLabScaleSeedKeptReEnrollsWithoutReseeding(t *testing.T) {
 	secondTokens, secondHashes := mint()
 	secondPushers, secondPusherTokens := scalePusherTokens(t, plan)
 	var out bytes.Buffer
-	if err := runLabScaleSeed(ctx, &out, "corporate", 3, lab.LoginUser, lab.LoginPassword, secondHashes, secondPusherTokens, false, true, false); err != nil {
+	if err := runLabScaleSeed(ctx, &out, "corporate", 3, lab.LoginUser, lab.LoginPassword, secondHashes, secondPusherTokens, scaleSeedFlags{induce: false, keep: true, healthHistory: false}); err != nil {
 		t.Fatalf("the second seed, kept: %v", err)
 	}
 	res := lab.ParseSeedResult(out.String())
@@ -616,7 +616,7 @@ func TestLabScaleSeedKeptReEnrollsWithoutReseeding(t *testing.T) {
 		}
 	}
 
-	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword, secondHashes, secondPusherTokens, false, false, false); err == nil ||
+	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword, secondHashes, secondPusherTokens, scaleSeedFlags{induce: false, keep: false, healthHistory: false}); err == nil ||
 		!strings.Contains(err.Error(), "holds data") || !strings.Contains(err.Error(), "--fresh") {
 		// The kept volumes outlive a throwaway run, so starting it again
 		// throwaway never clears them: the refusal names --fresh.
@@ -629,21 +629,122 @@ func TestLabScaleSeedKeptReEnrollsWithoutReseeding(t *testing.T) {
 	}
 	_, otherPushers := scalePusherTokens(t, other)
 	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 20, lab.LoginUser, lab.LoginPassword,
-		lab.FormatSiteOutpostTokenHashes(otherOutposts), otherPushers, false, true, false); err == nil || !strings.Contains(err.Error(), "--fresh") {
+		lab.FormatSiteOutpostTokenHashes(otherOutposts), otherPushers, scaleSeedFlags{induce: false, keep: true, healthHistory: false}); err == nil || !strings.Contains(err.Error(), "--fresh") {
 		t.Fatalf("a kept seed at another size: %v, want a refusal naming --fresh", err)
 	}
 	// A first run stopped after the fleet was seeded and before its outposts
-	// were placed leaves an outpost at no site: not this plan's fleet.
+	// were placed leaves an outpost at no site: a kept run reconciles it
+	// (#2932), placing the outpost at its site and seeding nothing twice.
 	unplaced, nowhere := labscenario.SiteOutpost(plan.Sites[0].Name), ""
 	if _, err := gw.UpdateOutpost(ctx, "", unplaced, storage.OutpostPatch{LocationName: &nowhere}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword, secondHashes, secondPusherTokens, false, true, false); err == nil ||
-		!strings.Contains(err.Error(), "--fresh") || !strings.Contains(err.Error(), unplaced) {
-		t.Fatalf("a kept seed with %s at no site: %v, want a refusal naming the outpost and --fresh", unplaced, err)
+	if err := runLabScaleSeed(ctx, &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword, secondHashes, secondPusherTokens, scaleSeedFlags{keep: true}); err != nil {
+		t.Fatalf("a kept seed with %s at no site: %v, want it reconciled", unplaced, err)
+	}
+	if n, err := gw.GetOutpost(ctx, unplaced, all); err != nil || n.LocationName == nil || *n.LocationName != plan.Sites[0].Name {
+		t.Fatalf("after the reconcile %s sits at %v (%v), want %s", unplaced, n, err, plan.Sites[0].Name)
 	}
 	if c, n := counts(); c != components || n != outposts {
-		t.Fatalf("after the refusals: %d components and %d outposts, want %d and %d", c, n, components, outposts)
+		t.Fatalf("after the refusal and the reconcile: %d components and %d outposts, want %d and %d", c, n, components, outposts)
+	}
+}
+
+// A kept learner's lab re-runs cleanly with its scene (#2932, ADR-2863): the
+// second run reconciles what the first seeded and adds nothing, and the scene's
+// people sign in.
+func TestLabScaleSeedKeptWithItsSceneReRunsCleanly(t *testing.T) {
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	t.Setenv("OMNIGLASS_DSN", dsn)
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	plan := corporateScalePlan(t, 20)
+	var outposts []lab.SiteOutpost
+	for i, site := range plan.Sites {
+		outposts = append(outposts, lab.SiteOutpost{Name: labscenario.SiteOutpost(site.Name), TokenHash: fmt.Sprintf("%02d", i)})
+	}
+	_, tokens := scalePusherTokens(t, plan)
+	run := func() string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runLabScaleSeed(ctx, &out, "corporate", 20, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), tokens,
+			scaleSeedFlags{keep: true, scene: "training"}); err != nil {
+			t.Fatalf("a kept seed with its scene: %v\n%s", err, out.String())
+		}
+		return out.String()
+	}
+	run()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	all := scope.Set{All: true}
+	count := func() (int, int) {
+		cs, _ := gw.ListComponents(ctx, all)
+		es, _ := gw.ListEndpoints(ctx, all)
+		return len(cs), len(es)
+	}
+	c1, e1 := count()
+	if out := run(); !strings.Contains(out, "kept") {
+		t.Errorf("the second run's report %q does not say it kept the fleet", out)
+	}
+	if c2, e2 := count(); c2 != c1 || e2 != e1 {
+		t.Fatalf("a re-run changed the fleet: %d components and %d endpoints, then %d and %d", c1, e1, c2, e2)
+	}
+	if _, err := gw.ResolveUsername(ctx, "viewer-hq"); err != nil {
+		t.Fatalf("the scene's viewer-hq: %v", err)
+	}
+}
+
+// A scale lab takes the dev lab's capture options (#2932): with no outpost it
+// enrolls none and wires nothing, the scene's faults landing as readings; it
+// sets the report window, lands platform history and configures single
+// sign-on when asked.
+func TestLabScaleSeedTakesTheDevLabsOptions(t *testing.T) {
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	t.Setenv("OMNIGLASS_DSN", dsn)
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	var out bytes.Buffer
+	if err := runLabScaleSeed(ctx, &out, "corporate", 20, lab.LoginUser, lab.LoginPassword, "", nil,
+		scaleSeedFlags{noOutpost: true, scene: "training", platformHistory: true, sso: true, reportSeconds: 10}); err != nil {
+		t.Fatalf("a scale seed with no outpost: %v\n%s", err, out.String())
+	}
+	if res := lab.ParseSeedResult(out.String()); res.Outpost {
+		t.Fatalf("seed result %+v, want no outpost present", res)
+	}
+	gw, _, err := openLabDB(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	all := scope.Set{All: true}
+	if ns, _ := gw.ListOutposts(ctx, all); len(ns) != 0 {
+		t.Errorf("a lab with no outpost holds %d outposts", len(ns))
+	}
+	if es, _ := gw.ListEndpoints(ctx, all); len(es) > 1 {
+		t.Errorf("a lab with no outpost holds %d endpoints, want at most the meeting platform's webhook", len(es))
+	}
+	dsp, err := gw.GetComponent(ctx, "hq-auditorium-1-dsp-1", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gw.ListPropertySeries(ctx, "component", dsp.ID, "endpoint-reachable", 0, 1); err != nil || len(got) != 1 {
+		t.Errorf("the DSP's fault reading: %v %v", got, err)
+	}
+	if s, err := gw.CollectionSettings(ctx); err != nil || s.ReportSeconds != 10 {
+		t.Errorf("collection.report_seconds = %+v %v, want 10", s, err)
+	}
+	if p, err := gw.SSOProvider(ctx, storage.SSOProviderDefault); err != nil || p == nil || p.Issuer != lab.DexIssuer {
+		t.Errorf("single sign-on: %+v %v, want the lab's Dex", p, err)
+	}
+	server, err := gw.EnsureServerComponent(ctx, lab.ServerName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gw.ListMetricSeries(ctx, "component", server, devseed.PlatformHistoryKeys()[0], 0, 10); err != nil || len(got) == 0 {
+		t.Errorf("platform history: %d samples (%v), want an hour's", len(got), err)
 	}
 }
 
@@ -708,7 +809,7 @@ func TestLabScaleSeedInducesAnUnregisteredKeyWhenAsked(t *testing.T) {
 		outposts = append(outposts, lab.SiteOutpost{Name: labscenario.SiteOutpost(site.Name), TokenHash: hex.EncodeToString(hash)})
 	}
 	var out bytes.Buffer
-	if err := runLabScaleSeed(ctx, &out, "corporate", 3, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), pushers, true, false, false); err != nil {
+	if err := runLabScaleSeed(ctx, &out, "corporate", 3, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), pushers, scaleSeedFlags{induce: true, keep: false, healthHistory: false}); err != nil {
 		t.Fatalf("lab seed --systems 3 --induce-unregistered: %v", err)
 	}
 	res := lab.ParseSeedResult(out.String())
@@ -799,7 +900,7 @@ func TestLabSeedDropsTheStoredLabKey(t *testing.T) {
 // before the database is touched (#2728): a small corporate lab has no
 // headquarters boardroom for the storyline to land on.
 func TestLabScaleSeedRefusesAStorylineItsPlanCannotHold(t *testing.T) {
-	err := runLabScaleSeed(context.Background(), &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword, "", nil, false, false, true)
+	err := runLabScaleSeed(context.Background(), &bytes.Buffer{}, "corporate", 3, lab.LoginUser, lab.LoginPassword, "", nil, scaleSeedFlags{induce: false, keep: false, healthHistory: true})
 	if err == nil || !strings.Contains(err.Error(), "hq-mr86-1") {
 		t.Fatalf("a 3-system lab with --health-history: %v, want a refusal naming the storyline's missing rooms", err)
 	}

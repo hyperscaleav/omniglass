@@ -1,6 +1,7 @@
 package devseed_test
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
@@ -28,8 +30,6 @@ func TestEveryCollectionMethodRunsOnAHealthyLabComponent(t *testing.T) {
 		t.Skip("needs Postgres")
 	}
 	ctx, _, gw := seededFleet(t)
-	all := scope.Set{All: true}
-	cat := shipped.Catalog(t)
 	dev, err := devseed.LookupScenario("dev")
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +38,15 @@ func TestEveryCollectionMethodRunsOnAHealthyLabComponent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	everyMethodRunsHealthy(t, ctx, gw, faults, "the dev lab")
+}
+
+// everyMethodRunsHealthy holds a seeded fleet to every built collection
+// method running on a healthy simulated component, planted faults aside.
+func everyMethodRunsHealthy(t *testing.T, ctx context.Context, gw storage.Gateway, faults []devseed.PlantedFault, lab string) {
+	t.Helper()
+	all := scope.Set{All: true}
+	cat := shipped.Catalog(t)
 	planted := map[string]bool{}
 	for _, f := range faults {
 		planted[f.Label] = true
@@ -116,7 +125,7 @@ func TestEveryCollectionMethodRunsOnAHealthyLabComponent(t *testing.T) {
 		case gapped && gap.Unbuilt:
 			t.Errorf("%s %s is built now: MethodGaps still calls it unbuilt (%s)", methods[n], n, gap.Issue)
 		case !gapped:
-			t.Errorf("%s %s runs on no healthy simulated lab component: attach it in the dev fleet (fixtures.yaml sim_endpoints), or list it in devseed.MethodGaps with its issue", methods[n], n)
+			t.Errorf("%s %s runs on no healthy simulated component in %s: attach it (the dev fleet's fixtures.yaml or the scenario's scene, sim_endpoints), or list it in devseed.MethodGaps with its issue", methods[n], n, lab)
 		}
 	}
 	for n, gap := range devseed.MethodGaps {
@@ -124,7 +133,7 @@ func TestEveryCollectionMethodRunsOnAHealthyLabComponent(t *testing.T) {
 			t.Errorf("MethodGaps lists %s (%s), which is no driver or transport: delete its line", n, gap.Issue)
 		}
 	}
-	t.Logf("%d of %d collection methods run healthy in the dev lab; %d listed as gaps", exercised, len(methods), len(devseed.MethodGaps))
+	t.Logf("%d of %d collection methods run healthy in %s; %d listed as gaps", exercised, len(methods), lab, len(devseed.MethodGaps))
 }
 
 // readsCollectedValues reports a driver that reads values off the device: a

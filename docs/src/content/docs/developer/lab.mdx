@@ -12,6 +12,7 @@ import CollectionMethods from '../../../components/CollectionMethods.astro';
 import LabSmokeGap from '../../../components/LabSmokeGap.astro';
 import LabTopology from '../../../components/LabTopology.astro';
 import PerfGateFigures from '../../../components/PerfGateFigures.astro';
+import SceneItems from '../../../components/SceneItems.astro';
 
 A **lab** is a working omniglass on your own machine, brought up by one command, to learn on. It
 runs the real server and console, its own Postgres, and an edge outpost that runs the simulator in its
@@ -322,8 +323,8 @@ a minute for each server key platform health draws except the stream positions a
 push, bus request, telemetry ack and slow query windows (a capture's lab writes none of those live, so they are left to the
 server), so a screenshot of the page shows full sparklines rather than the few minutes a fresh lab
 has measured. Sizes end the hour on what the
-database measures, so the live line carries on from the seeded one. It needs `--ephemeral`, and a scale lab
-refuses it, so a lab you learn from or measure only ever shows what its own server measured.
+database measures, so the live line carries on from the seeded one. It needs `--ephemeral`, so a lab you learn from or measure only ever shows what its own server
+measured; a throwaway scale lab takes it as the dev fleet's does (#2932).
 `--health-history` is its scale lab counterpart, for the marketing captures: it seeds the scenario's
 health storyline (the `health_history` block of its manifest), so every system reads healthy for
 the 30 days before the lab started and the showcase rooms carry the stretches the storyline names,
@@ -333,10 +334,13 @@ each with the alarm that explained it, raised and cleared at the time. Every row
 It needs a throwaway scale lab (a kept one refuses it, as a seeded fleet's lab does), so the perf
 labs, which never pass it, measure a fleet with no made-up past. The seed checks the storyline against
 the fleet before it lands anything: a room, component or endpoint the lab does not have is refused.
+A stretch on a room only a larger lab has carries the size it is told from (`from_systems`), so the
+storyline holds at every size: `--plan --health-history` says how many of its stretches a size tells,
+and from which size each other one is.
 `--sso` runs an identity provider (Dex) beside the lab and configures single sign-on against it,
 with a demo person linked to their identity there, for the walkthrough that signs in through it.
 The provider's address is on the lab network, which a script's browser joins and yours does not,
-so it too needs `--ephemeral`, and a scale lab refuses it. The
+so it too needs `--ephemeral`; a throwaway scale lab takes it as the dev fleet's does (#2932). The
 [demos guide](/contributing/demos/) says how the repo uses them.
 
 **Which image runs.** A binary built by `make` runs the image the same `make` built, by the tag keyed
@@ -413,9 +417,12 @@ A scale lab is its own Docker project, `omniglass-scale`, so it runs beside your
 it is throwaway: Ctrl-C removes every container, network and volume it started. With `--keep` it
 keeps its two volumes instead, the way the learning lab does, and the stop line names the command
 that picks it up again: the same scenario, size and `--keep` (and its `--project`, when not
-`omniglass-scale`). The next run re-attaches the volumes, keeps the fleet it seeded rather than
-seeding again, and enrolls each site's outpost afresh; a kept lab started at another scenario or size,
-or without `--keep`, is refused, naming `--fresh` to start over. Add `--plan` to
+`omniglass-scale`). The next run re-attaches the volumes, keeps the fleet it seeded and reconciles it with the plan
+(the seed looks each row up by its world name before it creates it, so a run stopped part way
+finishes and a re-run of a lab you have not touched changes nothing; a property value, contract line
+or identity binding the seed writes is set back to the seed's if you changed it, while what you added
+stays), and enrolls each site's outpost afresh; a kept lab started
+at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. Add `--plan` to
 print what a size would build without starting anything: three tables (each archetype's sites,
 floors per site, systems of each standard and totals; each site's systems and components; the
 components of each product) and the [preflight](#how-big-a-lab-your-machine-can-run). Without
@@ -426,6 +433,42 @@ A scale lab's server serves the calendar its simulators act out: `omniglass lab 
 meeting of the window by room, to lay beside what the console detected. The server reads the world file the seed
 wrote into the data volume it shares, so no setting carries it; a lab without a plan has an empty calendar. See
 [reading the calendar back](/architecture/simulation/#reading-the-calendar-back).
+
+### Scenes: the training scene
+
+A scenario is the world: its sites, rooms and what fills them. A **scene** is content layered onto
+that world, and `--scene <name>` layers one on as the lab seeds its plan
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)).
+Scenes are one set, a file each under
+[`internal/lab/scenario/scenes/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/scenes),
+each naming the scenario it layers onto. One ships, `training`, on `corporate`: what the dev fleet
+carried besides its rooms, moved onto the one world. It is written in the dev fleet's own vocabulary, and every place it names is a **room role**, never a component
+name somebody typed: `<archetype>[/<standard>[#k][/<slot>[#n]]]`, so `hq` is the headquarters' site,
+`hq/auditorium/dsp` the auditorium's DSP and `regional/mr65#2` the second mr65 room of the first
+regional office. A role is resolved against the plan at the size asked for, so the scene holds at any
+size whose plan has what it names; an item whose room a smaller size lacks is skipped, and the seed's
+line says how many. At the learner's 20 systems the plan has all of it:
+
+<SceneItems name="training" />
+
+A learner's lab carries the training scene; a perf or scale lab names none, so it measures the fleet and not a
+planted fault. With a scene the lab waits on neither the planted faults nor the impaired components,
+and with `--no-outpost` (a throwaway scale lab with nothing collecting, for a capture) each fault
+lands as the reading an outpost would have, so its rule still judges it. A kept lab with its scene
+re-runs cleanly: the people, rules and telemetry it holds are found, not created again. The room's
+temperature and occupancy series are not in the scene: the world's rooms derive both from their members
+through the plan's room rules.
+
+```sh
+omniglass lab run --scenario corporate --systems 20 --scene training --keep
+```
+
+To place every product the dev fleet placed, the headquarters holds **one room of each** of the
+auditorium, the training room, the classroom and the 55-inch meeting room (`one_each` in the manifest),
+first on its floors, each taken from its largest share so the other rooms keep their floors and rooms. A passive
+product (the auditorium's loudspeakers and gooseneck microphone) staffs its slot and is simulated by
+nothing, and the unclassified generic device sits in the auditorium as a **member** of its system,
+filling no slot (`members`), as it did in the dev fleet.
 
 ### Which fleet each level measures
 
@@ -465,14 +508,14 @@ measured with `docker stats` at 20 and 100 systems and kept in `lab.MeasuredCost
 - **a simulated component**, its simulator's share and the collection from it: about 0.9 MiB and a
   thousandth of a core.
 
-So `corporate` at 1,000 systems (18 sites, 3,136 components) needs about 3.6 GiB and 3.4 cores, and at
-3,000 (30 sites, 9,190 components) about 9.3 GiB and 9.5 cores, before Postgres's shared buffers (below).
+So `corporate` at 1,000 systems (18 sites, 3,164 simulated components) needs about 3.6 GiB and 3.4 cores, and at
+3,000 (30 sites, 9,218 simulated components) about 9.3 GiB and 9.6 cores, before Postgres's shared buffers (below).
 CPU, not memory, is what runs out first on most machines: the reference WSL setup of 12 GB on a
 12-core host fits 3,000 systems with little to spare. `--plan` ends with the decision for this machine:
 
 ```text
-Preflight: about 9.3 GiB of memory and 9.5 cores (the server and Postgres, an outpost for each of 30 sites, 9190 simulated components).
-Postgres's shared buffers, sized to this host and fleet, come to 331 MiB: about 9.6 GiB in all.
+Preflight: about 9.3 GiB of memory and 9.6 cores (the server and Postgres, an outpost for each of 30 sites, 9218 simulated components).
+Postgres's shared buffers, sized to this host and fleet, come to 284 MiB: about 9.6 GiB in all.
 This Docker host can spare 9.6 GiB and 9.6 cores (80% of its 12.0 GiB and 12 cores).
 Decision: fits.
 ```
@@ -480,8 +523,8 @@ Decision: fits.
 A size that does not fit exits non-zero before it creates a container, saying why and what does:
 
 ```text
-error: A scale lab of 1000 systems (18 sites, 3136 simulated components) needs about 3.6 GiB of memory and 3.4 cores; this Docker host has 2.0 GiB and 12 cores, of which the lab plans to use at most 80%.
-  To fix it: run --systems 412, the largest that fits, or give Docker more memory or CPUs.
+error: A scale lab of 1000 systems (18 sites, 3164 simulated components) needs about 3.6 GiB of memory and 3.4 cores; this Docker host has 2.0 GiB and 12 cores, of which the lab plans to use at most 80%.
+  To fix it: run --systems 406, the largest that fits, or give Docker more memory or CPUs.
 ```
 
 Both were forced with the hidden `--host-memory`, which plans against a memory limit of your
@@ -1306,12 +1349,15 @@ standards:
       scheduling-panel: newtron-slate-5
     control: [main-display]     # optional: slots whose devices also get their second face
     room_name: Huddle           # optional: its rooms are named for what they are, "Huddle 3" (#2757)
+    members:                    # optional: components in the room filling no slot, name -> product (#2932)
+      unclassified: generic-device
 archetypes:
   - name: hq
     label: Headquarters
     headquarters: true          # placed exactly once, under its own name
     typical_systems: 250        # how many systems a site of this kind typically has
     room_names: [scientists]    # the naming theme a site's rooms take, one theme a site (#2757)
+    one_each: [auditorium]      # optional: one room of each, first, from the largest share (#2932)
     buildings:
       - { name: tower, floors: 30 }
     systems:                    # standard -> ratio, in tie-break order

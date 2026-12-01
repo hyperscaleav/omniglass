@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labcheck"
 )
 
@@ -60,6 +61,85 @@ func labTestChoice(t *testing.T, ctx context.Context, eng Engine) ImageChoice {
 	return ImageChoice{Ref: ref, WantVersion: v, Why: "built by make beside this binary", BinaryVersion: v}
 }
 
+// corporateLabConfig is a learner's corporate lab at size systems with its scene
+// (#2932, ADR-2863), as lab run --scenario corporate --systems N --scene brings
+// it up: an outpost per site and a pusher token each, minted once so a re-run
+// of the config reuses them, and the scene's planted and impaired components.
+func corporateLabConfig(t *testing.T, systems int) Config {
+	t.Helper()
+	m, err := scenario.Shipped("corporate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := scenario.Resolve(m, cat, systems)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg Config
+	cfg.Scenario, cfg.Systems, cfg.Scene, cfg.Cadence = "corporate", systems, "training", CadenceLab
+	for _, site := range plan.Sites {
+		name := scenario.SiteOutpost(site.Name)
+		token := "lab-it-" + name
+		cfg.SiteOutposts = append(cfg.SiteOutposts, SiteOutpost{Name: name, Token: token, TokenHash: tokenHash(token), Components: site.Simulated()})
+		for _, p := range site.Pushers {
+			if p.IsComponent() {
+				continue
+			}
+			tok := "lab-it-push-" + p.Name
+			cfg.Pushers = append(cfg.Pushers, Pusher{Name: p.Name, Profile: p.Profile, Outpost: name, Token: tok, TokenHash: tokenHash(tok), TokenPrefix: "labitpsh"})
+		}
+	}
+	faults, err := devseed.ScenePlantedFaults("training", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range faults {
+		cfg.PlantedFaults = append(cfg.PlantedFaults, f.Label)
+	}
+	if cfg.Faulted, err = devseed.SceneFaulted("training", plan); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ScaleRun = &ScaleRun{
+		Shape: func(n int) (int, int, error) {
+			p, err := scenario.Resolve(m, cat, n)
+			if err != nil {
+				return 0, 0, err
+			}
+			return len(p.Sites), p.Totals.Components - p.Totals.Passive, nil
+		},
+		MinSystems: scenario.MinSystems(m), MaxSystems: scenario.MaxSystems, Cost: MeasuredCost, Timeout: 20 * time.Minute,
+	}
+	return cfg
+}
+
+// corporateTierGaps are devseed.TierGaps as the corporate world holds them
+// (#2932), until the dev fleet and its gap list retire (#2863's last PR): the
+// account-wide scheduling service is a conduit like the meeting platform, its
+// room values fanning out to the systems (#1515), and the gooseneck carries a
+// collected class signal in the corporate rooms (the check reads one on every
+// placed one), so its collected gap is closed there.
+func corporateTierGaps() map[devseed.Tier]map[string]devseed.TierGap {
+	out := map[devseed.Tier]map[string]devseed.TierGap{}
+	for tier, gaps := range devseed.TierGaps {
+		out[tier] = map[string]devseed.TierGap{}
+		for k, g := range gaps {
+			out[tier][k] = g
+		}
+	}
+	out[devseed.TierCollected]["scheduling-service"] = devseed.TierGap{Issue: "#1515"}
+	delete(out[devseed.TierCollected], "lyra-gn-12")
+	return out
+}
+
+// The learner's lab on a real daemon (#2932): corporate at the learner's 20
+// systems with its scene, kept, the one world the dev fleet's lab becomes. It
+// runs every collection method healthy (#2859 by construction), holds every
+// component and system to its tiers, raises only true alarms, lifts a seeded
+// fault, keeps what a learner adds through a re-run, and --fresh starts over.
 func TestIntegrationLabOnARealDaemon(t *testing.T) {
 	if os.Getenv("OMNIGLASS_LAB_TEST") != "1" {
 		t.Skip("the lab's integration test runs through make test-lab (it needs the image make builds)")
@@ -93,16 +173,12 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 		return Owner{Host: host, PID: pid, PIDNS: CurrentPIDNS(), Start: start}
 	}
 	self := CurrentOwner(host).Start
+	base := corporateLabConfig(t, 20)
 	cfg := func(pid int, start string) Config {
-		return Config{
-			Options: Options{Project: project, Listen: DefaultListen, Port: 0, Image: choice.Ref, Scenario: DefaultScenario,
-				OutpostToken: "lab-it-outpost-token", OutpostTokenHash: tokenHash("lab-it-outpost-token"),
-				Pushers: []Pusher{{Name: "sim-booking-service", Profile: "booking-service", Outpost: OutpostName,
-					Token: "lab-it-push-token", TokenHash: tokenHash("lab-it-push-token"), TokenPrefix: "labitpsh"}},
-				Owner: owner(pid, start)},
-			Image:         choice,
-			PlantedFaults: []string{"Panel SNMP", "Panel SSH", "Panel console"},
-		}
+		c := base
+		c.Project, c.Listen, c.Port, c.Options.Image, c.Owner = project, DefaultListen, 0, choice.Ref, owner(pid, start)
+		c.Image = choice
+		return c
 	}
 	up := func(c Config) (*Lab, string) {
 		t.Helper()
@@ -125,7 +201,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("compose sees one project of db, server and outpost", func(t *testing.T) {
+	t.Run("compose sees one project of db, server and an outpost per site", func(t *testing.T) {
 		if _, err := exec.LookPath("docker"); err != nil {
 			t.Skip("no docker CLI to ask compose")
 		}
@@ -134,7 +210,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 			t.Fatalf("docker compose ps: %v\n%s", err, out)
 		}
 		got := strings.Fields(string(out))
-		for _, want := range []string{"db", "server", "outpost"} {
+		for _, want := range []string{"db", "server", OutpostName} {
 			if !strings.Contains(" "+strings.Join(got, " ")+" ", " "+want+" ") {
 				t.Errorf("docker compose -p %s ps lists %v, want %s among them", project, got, want)
 			}
@@ -151,7 +227,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 
 	t.Run("one published port, on loopback, and NET_ADMIN on the outpost alone", func(t *testing.T) {
 		published := 0
-		for _, svc := range []string{"db", "server", "outpost"} {
+		for _, svc := range []string{"db", "server", OutpostName} {
 			st, err := eng.Inspect(ctx, lab.ID(svc))
 			if err != nil {
 				t.Fatal(err)
@@ -163,7 +239,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 				}
 			}
 			hasNetAdmin := strings.Contains(strings.Join(st.CapAdd, ","), "NET_ADMIN")
-			if hasNetAdmin != (svc == "outpost") {
+			if hasNetAdmin != (svc == OutpostName) {
 				t.Errorf("%s caps %v: NET_ADMIN belongs to the outpost alone", svc, st.CapAdd)
 			}
 		}
@@ -175,7 +251,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 	// #1892: Docker enforces the outpost's caps, and the outpost reads them from
 	// its cgroup to size its lane pool to the one figure a capped outpost gets.
 	t.Run("the outpost runs capped and sizes its lanes to the cap", func(t *testing.T) {
-		logs, err := eng.Logs(ctx, lab.ID("outpost"), 0)
+		logs, err := eng.Logs(ctx, lab.ID(OutpostName), 0)
 		if err != nil {
 			t.Fatalf("outpost logs: %v\n%s", err, logs)
 		}
@@ -186,7 +262,8 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 				break
 			}
 		}
-		for _, want := range []string{"workers=23", "cpu.max=1,", "memory.max=512MiB"} {
+		hq := base.SiteOutposts[0]
+		for _, want := range []string{"cpu.max=1,", fmt.Sprintf("memory.max=%dMiB", OutpostMemoryLimit(hq.Components)>>20)} {
 			if !strings.Contains(line, want) {
 				t.Errorf("outpost lane log %q lacks %s", line, want)
 			}
@@ -279,7 +356,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 	t.Run("every component and system carries its data, tier by tier", func(t *testing.T) {
 		deadline := time.Now().Add(4 * time.Minute)
 		for {
-			findings, err := labcheck.Check(ctx, client, lab.BaseURL, devseed.TierGaps, cfg(os.Getpid(), self).PlantedFaults)
+			findings, err := labcheck.Check(ctx, client, lab.BaseURL, corporateTierGaps(), cfg(os.Getpid(), self).PlantedFaults)
 			if err == nil && len(findings) == 0 {
 				return
 			}

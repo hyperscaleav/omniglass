@@ -95,11 +95,16 @@ func TestPlanSSO(t *testing.T) {
 	if d.Labels[LabelComposeService] != DexService || d.Labels[LabelLabEphemeral] != "true" || d.Labels[LabelComposeHash] == "" {
 		t.Fatalf("Dex's labels %v, want the lab's", d.Labels)
 	}
-	// A scale lab's seed configures no single sign-on, so it runs no provider.
+	// A throwaway scale lab runs one too (#2932), and a kept one is refused
+	// as a kept dev lab is.
 	sc := scaleOptions()
 	sc.SSO = true
+	if ss, err := Plan(sc); err != nil || ss.IdP.Name != DexService {
+		t.Fatalf("a throwaway scale lab with an identity provider: %v, idp %q", err, ss.IdP.Name)
+	}
+	sc.Ephemeral = false
 	if _, err := Plan(sc); err == nil || !strings.Contains(err.Error(), "--sso") {
-		t.Fatalf("a scale lab with an identity provider: %v, want a refusal naming --sso", err)
+		t.Fatalf("a kept scale lab with an identity provider: %v, want a refusal naming --sso", err)
 	}
 	// The image pin is not the omniglass image's: WithImage leaves it.
 	if s.WithImage("sha256:abc").IdP.Image != DexImage {

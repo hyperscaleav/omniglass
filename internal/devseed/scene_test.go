@@ -1,0 +1,268 @@
+package devseed_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/devseed"
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/impair"
+)
+
+// The corporate scene (#2932) holds whole at the learner's size: every role it
+// names is one the plan at 20 systems places, so nothing is skipped, and every
+// reference it makes is a world name, never one somebody typed.
+func TestTrainingSceneResolvesWholeAtTheLearnersSize(t *testing.T) {
+	t.Parallel()
+	p := corporatePlan(t, 20)
+	k, err := devseed.ShippedScene("training", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(k.Skipped) > 0 {
+		t.Fatalf("at 20 systems the scene skips %v", k.Skipped)
+	}
+	comps := map[string]bool{}
+	for _, s := range p.Sites {
+		for _, sys := range s.Systems {
+			for _, f := range sys.Slots {
+				for n := 1; n <= f.Count; n++ {
+					comps[scenario.ComponentName(sys.Name, f.Slot, n)] = true
+				}
+			}
+		}
+	}
+	for _, e := range k.Doc.SimEndpoints {
+		if !comps[e.Component] {
+			t.Errorf("endpoint %s resolves to %q, no component of the plan", e.Label, e.Component)
+		}
+	}
+	for _, f := range k.Doc.Faults {
+		if !comps[f.Component] {
+			t.Errorf("a fault resolves to %q, no component of the plan", f.Component)
+		}
+	}
+	faults, err := devseed.ScenePlantedFaults("training", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var labels []string
+	for _, f := range faults {
+		labels = append(labels, f.Label)
+	}
+	slices.Sort(labels)
+	if got := strings.Join(labels, ","); got != "Panel SNMP,Panel SSH,Panel console" {
+		t.Errorf("the planted faults are %s, want the dev fleet's three", got)
+	}
+	// Below the size that places the auditorium the scene skips what it names
+	// there, and says so.
+	small, err := devseed.ShippedScene("training", corporatePlan(t, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(small.Skipped) == 0 {
+		t.Error("at 3 systems the scene skips nothing, though the plan places no auditorium")
+	}
+}
+
+// seedTrainingScene seeds corporate at 20 with its scene, as a learner's lab does:
+// an outpost per site, the simulated fleet's endpoints, the scene.
+func seedTrainingScene(t *testing.T, endpoints bool) (context.Context, storage.Gateway, *scenario.Plan) {
+	t.Helper()
+	ctx, gw, _ := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	opts := devseed.PlanOptions{Endpoints: endpoints, Scene: "training"}
+	if endpoints {
+		var outposts []string
+		for _, s := range p.Sites {
+			outposts = append(outposts, scenario.SiteOutpost(s.Name))
+		}
+		planOutposts(t, ctx, gw, outposts...)
+		opts.OutpostFor = scenario.SiteOutpost
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, gw, p
+}
+
+// The corporate lab at 20 runs every built collection method on a healthy
+// simulated component (#2859, #2932), as the dev lab does: the twin of
+// TestEveryCollectionMethodRunsOnAHealthyLabComponent on the one world.
+func TestEveryCollectionMethodRunsOnAHealthyCorporateComponent(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, p := seedTrainingScene(t, true)
+	faults, err := devseed.ScenePlantedFaults("training", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	everyMethodRunsHealthy(t, ctx, gw, faults, "the corporate lab at 20")
+}
+
+// The corporate scene lands the dev fleet's inventory on the world by role
+// (#2932): the people and their scoped grants, the config, the rules, the
+// subscriptions, the faults as impairments, the planted faults and the
+// three-tier secret cascade.
+func TestTrainingSceneLandsTheInventory(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, _ := seedTrainingScene(t, true)
+	all := scope.Set{All: true}
+	for _, u := range []string{"operator", "viewer", "viewer-hq", "tech-regional"} {
+		if _, err := gw.ResolveUsername(ctx, u); err != nil {
+			t.Errorf("user %s: %v", u, err)
+		}
+	}
+	vars, err := gw.ListVariables(ctx, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, v := range vars {
+		have[v.Name] = true
+	}
+	for _, name := range []string{"poll-interval", "base-url", "tls-verify", "retry-policy"} {
+		if !have[name] {
+			t.Errorf("no variable %s", name)
+		}
+	}
+	for _, name := range []string{"response-slow", "display-powered-off"} {
+		if _, err := gw.GetEventRule(ctx, name, all); err != nil {
+			t.Errorf("event rule %s: %v", name, err)
+		}
+	}
+	if _, err := gw.GetCalcRule(ctx, "room-temperature-mean"); err != nil {
+		t.Errorf("calc rule: %v", err)
+	}
+	op, err := gw.ResolveUsername(ctx, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.GetPersonalRule(ctx, op, "fleet-alarms"); err != nil {
+		t.Errorf("the operator's subscription: %v", err)
+	}
+	for _, c := range []string{"hq-auditorium-1-dsp-1", "hq-ds55-1-panel-1"} {
+		comp, err := gw.GetComponent(ctx, c, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		imp, err := gw.GetSimImpairment(ctx, comp.ID)
+		if err != nil || (!imp.Unplugged && imp.LatencyMs == 0) {
+			t.Errorf("%s is not impaired: %+v %v", c, imp, err)
+		}
+	}
+	secrets, err := gw.ListSecrets(ctx, all, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tiers := map[string]bool{}
+	for _, s := range secrets {
+		if s.Name == "sim-panel-login" {
+			tiers[s.OwnerKind] = true
+		}
+	}
+	if !tiers["platform"] || !tiers["location"] || !tiers["component"] {
+		t.Errorf("sim-panel-login is planted at %v, want the platform, a location and a component", tiers)
+	}
+	eps, err := gw.ListEndpoints(ctx, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]bool{}
+	for _, e := range eps {
+		labels[e.Label] = true
+	}
+	for _, l := range []string{"Panel console", "Panel SSH", "Panel SNMP", "Panel ping", "Panel web", "Display web admin"} {
+		if !labels[l] {
+			t.Errorf("no endpoint %q", l)
+		}
+	}
+}
+
+// With no outpost (#2932, the docs' captures) a scene's fault lands as the
+// reading an outpost would have, through the ingest, so its rule still judges
+// it; nothing is impaired and no endpoint is made.
+func TestTrainingSceneWithNoOutpostLandsFaultsAsReadings(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, _ := seedTrainingScene(t, false)
+	all := scope.Set{All: true}
+	dsp, err := gw.GetComponent(ctx, "hq-auditorium-1-dsp-1", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := gw.ListPropertySeries(ctx, "component", dsp.ID, "endpoint-reachable", 0, 1)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("the DSP's fault reading: %v %v", got, err)
+	}
+	eps, err := gw.ListEndpoints(ctx, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range eps {
+		if e.ComponentID != nil && *e.ComponentID == dsp.ID {
+			t.Errorf("the DSP holds endpoint %s with no outpost to run it", e.Name)
+		}
+	}
+}
+
+// A lab seeded without its scene and seeded again with it (a kept lab first run
+// bare, #2932) gets the scene's faults, though its components were wired by the
+// first seed; a third seed sets nothing again, so a lifted fault stays lifted.
+func TestSceneFaultsLandOnALabWiredBeforeIt(t *testing.T) {
+	t.Parallel()
+	ctx, gw, _ := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	var outposts []string
+	for _, s := range p.Sites {
+		outposts = append(outposts, scenario.SiteOutpost(s.Name))
+	}
+	planOutposts(t, ctx, gw, outposts...)
+	opts := devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	opts.Scene = "training"
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	dsp, err := gw.GetComponent(ctx, "hq-auditorium-1-dsp-1", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imp, err := gw.GetSimImpairment(ctx, dsp.ID); err != nil || !imp.Unplugged {
+		t.Fatalf("the DSP after the scene landed on a wired lab: %+v %v, want it unplugged", imp, err)
+	}
+	if _, err := gw.SetSimImpairment(ctx, "", dsp.ID, impair.Impairment{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, opts); err != nil {
+		t.Fatal(err)
+	}
+	if imp, err := gw.GetSimImpairment(ctx, dsp.ID); err != nil || imp.Unplugged {
+		t.Fatalf("a lifted fault after a re-seed: %+v %v, want it still lifted", imp, err)
+	}
+}
+
+// A scene layers onto the scenario it names (#2932): asked of another
+// scenario's plan, it is refused.
+func TestASceneRefusesAnotherScenariosPlan(t *testing.T) {
+	t.Parallel()
+	p := corporatePlan(t, 20)
+	p.Scenario = "elsewhere"
+	if _, err := devseed.ShippedScene("training", p); err == nil || !strings.Contains(err.Error(), "layers onto the corporate scenario") {
+		t.Fatalf("the training scene on another scenario: %v, want a refusal", err)
+	}
+}

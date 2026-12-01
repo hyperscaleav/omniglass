@@ -215,7 +215,17 @@ The catalog defines no fleet. A fleet is one of two things, both built from the 
 - a **scale lab scenario**: a manifest (`internal/lab/scenario/manifests`) naming standards from the
   template catalog, the system type of each, the catalog product filling each slot, and how many sites
   of which shape hold how many systems. The [lab](/developer/lab/#scale-lab-scenarios) seeds the plan
-  it resolves to, and a product the simulator does not serve is refused.
+  it resolves to, and a product the simulator does not serve is refused, unless it is passive (a
+  loudspeaker, an analog microphone), which staffs its slot and is simulated by nothing.
+
+The two are becoming one world
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+the corporate scenario carries the dev fleet's planted faults, its every-method room, its faults and
+its people as the **training scene**, content layered onto the world and declared by room role
+([scenes](/developer/lab/#scenes-the-training-scene)), and places every product the dev
+fleet placed. Until the default lab moves onto it, the dev fleet below is what `omniglass lab run`
+seeds; `--scenario corporate --systems 20 --scene training` brings up the same lessons on the one world, where
+`TestEveryCollectionMethodRunsOnAHealthyCorporateComponent` holds every collection method healthy.
 
 A component's identity is a function of its id wherever it is listed: `fleet.Enrich` fills the hostname,
 serial, MAC and address a family leaves blank, the same id giving the same serial across restarts
@@ -724,8 +734,14 @@ Components that read the calendar:
     (`request.paginate`, [paged lists](/admin/drivers/#paged-lists)) and fans each room's call state and headcount to the
     system the lab's installer bound its id to, and each component's platform status and firmware to the
     component bound to its id; `ucc-webhook` routes a post by the same ids. A room id or a component id nobody
-    bound (`zr-boardroom-b`, `zd-spare-bar`) lands in the conduit's unbound inbox.
-  - A platform with no world (the dev fleet) keeps its own rooms and components, as before.
+    bound lands in the conduit's unbound inbox. On a corporate lab the seed binds every room and every
+    listed device in the world, so the inbox starts empty; a room a demo adds through the simulated
+    platform's own add-a-room route, or a meeting started in a room the account has not seen, is one
+    nobody bound, and lands there.
+  - A platform with no world (the dev fleet) keeps its own fixture rooms and components, two of them
+    deliberately unbound; on a world, the account's rooms and components are the world's alone, and the
+    fixture's are not listed beside them (#2932). An id a demo invents through the platform's routes is
+    kept either way.
 - **PTZ camera and recording service** (#2775): the Gaze camera reports the people actually in its
   room (nobody in a no-show), frames the group when a meeting starts (tracking on, a tighter shot for
   fewer people) and returns to its home preset when it ends, holding still while the room is empty. The

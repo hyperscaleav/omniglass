@@ -33,8 +33,9 @@
 // call exactly when its meeting has somebody in it, a booked meeting nobody came to
 // leaves the room available but still booked, and the platform posts
 // room.meeting.started and room.meeting.ended at each boundary. A room or a component the
-// world does not name (the dev fixture's, an id a demo invents) keeps the state its
-// routes gave it.
+// world does not name (an id a demo invents) keeps the state its routes gave it. The
+// dev fleet's fixture rooms and components are the account only where no world places
+// any (#2932): on a world, the account's rooms are read from it, not hard-coded.
 //
 // The family replaced the ucc-platform YAML profile; its wire matched the profile's before the
 // profile was deleted (#2826); the driver contract test now holds it.
@@ -80,8 +81,8 @@ const (
 func roomPath(id, field string) string      { return pathRooms + "." + id + "." + field }
 func componentPath(id, field string) string { return pathComponents + "." + id + "." + field }
 
-// The rooms on the account. The dev seed binds the first four ids to the lab's
-// conference systems; zr-boardroom-b is a room the platform knows and nobody bound,
+// The rooms on the account when no world places any (the dev fleet's, which has
+// none). The dev seed binds the first four ids to the lab's conference systems; zr-boardroom-b is a room the platform knows and nobody bound,
 // so its values land in the conduit's unbound inbox until an operator binds it.
 func seedRooms() map[string]any {
 	room := func(name, state, meeting string, participants int) map[string]any {
@@ -94,6 +95,20 @@ func seedRooms() map[string]any {
 		"zr-auditorium-av": room("Auditorium", "idle", "", 0),
 		"zr-boardroom-b":   room("Boardroom B", "in-call", "m-1002", 2),
 	}
+}
+
+// fixtureRoom says whether id is one of the dev fleet's fixture rooms
+// (seedRooms): the account's rooms when no world places any, dropped once one
+// does (#2932), so a lab on a world lists the world's rooms alone.
+func fixtureRoom(id string) bool {
+	_, ok := seedRooms()[id]
+	return ok
+}
+
+// fixtureComponent is fixtureRoom for the fixture components (seedComponents).
+func fixtureComponent(id string) bool {
+	_, ok := seedComponents()[id]
+	return ok
 }
 
 // Components the platform lists that no room of the world places: zd-spare-bar is one

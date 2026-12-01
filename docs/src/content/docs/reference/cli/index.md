@@ -3514,6 +3514,7 @@ Docker is the only requirement. Only the console is published, on 127.0.0.1 (--l
 | `--plan` | bool | `false` | print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing |
 | `--port` | int | `8080` | the console's port on this machine; 0 lets Docker pick a free one, printed when the lab is ready |
 | `--scenario` | string | `dev` | the fleet the lab seeds on its first run (the seed-dev command lists them), or a scale lab scenario (corporate) sized by --systems |
+| `--scene` | string | (none) | a scale lab: layer this scene onto the scenario's world (training); training carries the people, rules, faults to find, every collection method and worked telemetry a learner's lab does |
 | `--systems` | int | `0` | how many systems a scale lab scenario resolves to |
 
 ### `omniglass lab soak`
