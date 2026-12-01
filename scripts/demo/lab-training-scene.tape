@@ -40,7 +40,7 @@ Wait
 Type "# The scene's people, each scoped by role: viewer-hq to the headquarters, tech-regional to a regional office"
 Enter
 Wait
-Type `omniglass user list | jq -c '.users[] | select(.person.username | test("^(operator|viewer|viewer-hq|tech-regional)$")) | {user: .person.username, grants: [.grants[] | {role, scope_kind, scope_op}]}'`
+Type `omniglass user list | jq -c '.users[] | select(.person.username // "" | test("^(operator|viewer|viewer-hq|tech-regional)$")) | {user: .person.username, grants: [.grants[]? | {role, scope_kind, scope_op}]}'`
 Enter
 Wait
 Type "# The planted credential faults, on panels the world named"
