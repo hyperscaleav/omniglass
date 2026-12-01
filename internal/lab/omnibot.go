@@ -18,8 +18,9 @@ import (
 // server, from the console or a demo, works with no live provider: the seed
 // writes the recording into the data volume, and the server is pointed at it.
 // A lab ships several recordings, one per use, by name (#2298): default
-// reads the dev fleet's meeting 405, and corporate-outage triages the outage
-// a marketing capture stages on the corporate fleet.
+// reads the Hubble room's video bar of the default world with its training
+// scene (the learner's lab and the recorders', #2933), and corporate-outage
+// triages the outage a marketing capture stages on the bare corporate world.
 
 //go:embed omnibot/*.yaml
 var omnibotRecordings embed.FS
@@ -28,15 +29,19 @@ var omnibotRecordings embed.FS
 // another.
 const DefaultOmnibotReplay = "default"
 
-// scenarioOmnibotReplay is the recording written for a scenario's own fleet,
+// scenarioOmnibotReplay is the recording written for a scenario's bare world,
 // which a lab of that scenario plays unless the run names another, so its
-// calls resolve against components the fleet has. A scenario not listed plays
-// DefaultOmnibotReplay, written for the dev fleet.
+// calls resolve against components the world has. A lab carrying a scene,
+// or of a scenario not listed, plays DefaultOmnibotReplay, written for the
+// default world with its training scene.
 var scenarioOmnibotReplay = map[string]string{"corporate": "corporate-outage"}
 
-// OmnibotReplayFor is the recording a lab of scenario plays when the run
-// names none.
-func OmnibotReplayFor(scenario string) string {
+// OmnibotReplayFor is the recording a lab of scenario, with scene layered on
+// ("" for none), plays when the run names none.
+func OmnibotReplayFor(scenario, scene string) string {
+	if scene != "" {
+		return DefaultOmnibotReplay
+	}
 	if name, ok := scenarioOmnibotReplay[scenario]; ok {
 		return name
 	}

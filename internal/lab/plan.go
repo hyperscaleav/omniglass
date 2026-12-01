@@ -708,7 +708,7 @@ func Plan(o Options) (Spec, error) {
 	}
 	replay := o.OmnibotReplay
 	if replay == "" {
-		replay = OmnibotReplayFor(o.Scenario)
+		replay = OmnibotReplayFor(o.Scenario, o.Scene)
 	}
 	seedCmd = append(seedCmd, "--omnibot-replay", replay)
 	pusherTokens := PusherTokensEnv + "=" + FormatPusherTokens(o.Pushers)

@@ -38,6 +38,23 @@ func TestLabServerPlaysTheOmnibotRecording(t *testing.T) {
 	}
 }
 
+// A lab carrying a scene plays the default recording (#2933), which is written
+// for the training scene's world, so the learner's lab and the recorders' lab
+// answer its prompts; the bare corporate world a capture stages its outage on
+// keeps corporate-outage.
+func TestALabWithASceneWritesTheDefaultRecording(t *testing.T) {
+	t.Parallel()
+	o := scaleOptions()
+	o.Scene = DefaultScene
+	s, err := Plan(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Seed.Cmd[slices.Index(s.Seed.Cmd, "--omnibot-replay")+1]; got != DefaultOmnibotReplay {
+		t.Errorf("a corporate lab with the %s scene plays %q, want %q", DefaultScene, got, DefaultOmnibotReplay)
+	}
+}
+
 // The seed is told which recording to write: the default one, or the one the
 // run names (#2298), on a seeded and a scale lab alike.
 func TestLabSeedWritesTheNamedRecording(t *testing.T) {
@@ -117,7 +134,7 @@ func TestOmnibotReplayTriagesTheTriageSkill(t *testing.T) {
 	if !ok {
 		t.Fatal("no triage-alarm skill")
 	}
-	prompt, err := sk.Prompt(map[string]string{"component": "hq.west.level-4.meeting-405.$comp.videobar-1"})
+	prompt, err := sk.Prompt(map[string]string{"component": "hq-mr86-1-video-bar-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

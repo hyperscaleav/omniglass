@@ -393,7 +393,7 @@ describe("the omnibot panel", () => {
   });
 
   describe("when the server plays a recording (#2443)", () => {
-    const prompts = ["Tag the meeting 405 video bar with its asset id", "What is wrong with the meeting 405 video bar?"];
+    const prompts = ["Tag the Hubble video bar with its asset id", "What is wrong with the Hubble video bar?"];
     const unmatchedRefusal = () =>
       json(
         { type: "urn:omniglass:omnibot-replay-unmatched", title: "Unrecorded question", status: 422, detail: "This lab plays a recording; connect a model to ask your own question" },
