@@ -237,6 +237,39 @@ func TestSeriesReadsOnTheWire(t *testing.T) {
 // max, and the raw body is untouched when no resolution is asked for.
 func TestBucketedSeriesReadsOnTheWire(t *testing.T) {
 	t.Parallel()
+	bucketedSeriesReadsOnTheWire(t, 0)
+}
+
+// The same read when the clock crosses an hour boundary between the inserts and
+// the read (#2883): the server cuts its window from its own now at read time, so
+// a window that ends one hour later than the hour the samples were written
+// against slides every bucket one place. The assertions find a bucket by its
+// start time, so the window's end moving changes nothing.
+func TestBucketedSeriesReadsAfterTheHourRolls(t *testing.T) {
+	t.Parallel()
+	bucketedSeriesReadsOnTheWire(t, time.Hour)
+}
+
+// bucketAt is the index of the bucket starting at want. A bucket is identified
+// by its start, never by its distance from the end of the window, which moves
+// with the clock.
+func bucketAt(t *testing.T, starts []time.Time, want time.Time) int {
+	t.Helper()
+	for i, ts := range starts {
+		if ts.Equal(want) {
+			return i
+		}
+	}
+	t.Fatalf("no bucket starts at %s among %d buckets", want, len(starts))
+	return -1
+}
+
+// bucketedSeriesReadsOnTheWire writes its samples against the hour that began
+// lag before the current one and reads them back at the real now: lag 0 is the
+// ordinary run, a lag of one hour is the run whose read lands just after the
+// hour rolled.
+func bucketedSeriesReadsOnTheWire(t *testing.T, lag time.Duration) {
+	t.Helper()
 	dsn := seededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
@@ -253,7 +286,7 @@ func TestBucketedSeriesReadsOnTheWire(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bucket-probe"}, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
-	hour := time.Now().UTC().Truncate(time.Hour)
+	hour := time.Now().UTC().Truncate(time.Hour).Add(-lag)
 	if err := insertMetrics(ctx, gw, []storage.MetricSampleWrite{
 		{OwnerKind: "component", OwnerID: "bucket-probe", Key: "icmp-rtt-avg", Instance: "icmp", Value: 5, Source: "t", TS: hour.Add(-2*time.Hour + time.Minute)},
 		{OwnerKind: "component", OwnerID: "bucket-probe", Key: "icmp-rtt-avg", Instance: "icmp", Value: 480, Source: "t", TS: hour.Add(-2*time.Hour + 2*time.Minute)},
@@ -295,11 +328,16 @@ func TestBucketedSeriesReadsOnTheWire(t *testing.T) {
 	if !got.CoveredFrom.Equal(got.Buckets[0].TS) {
 		t.Fatalf("covered_from = %s, want the window's first bucket %s: the trends reach past the hot window", got.CoveredFrom, got.Buckets[0].TS)
 	}
-	spike := got.Buckets[719-2]
+	metricStarts := make([]time.Time, len(got.Buckets))
+	for i, b := range got.Buckets {
+		metricStarts[i] = b.TS
+	}
+	sampleHour := hour.Add(-2 * time.Hour)
+	spike := got.Buckets[bucketAt(t, metricStarts, sampleHour)]
 	if spike.Count != 3 || spike.Max == nil || *spike.Max != 480 || spike.Min == nil || *spike.Min != 5 {
 		t.Fatalf("spike bucket = %+v, want 3 samples, min 5, max 480", spike)
 	}
-	if empty := got.Buckets[719-1]; empty.Count != 0 || empty.Max != nil || empty.Avg != nil || empty.Last != nil {
+	if empty := got.Buckets[bucketAt(t, metricStarts, sampleHour.Add(time.Hour))]; empty.Count != 0 || empty.Max != nil || empty.Avg != nil || empty.Last != nil {
 		t.Fatalf("empty bucket = %+v, want count 0 and null aggregates", empty)
 	}
 	for _, k := range []string{`"carried_in"`, `"held"`} {
@@ -314,16 +352,24 @@ func TestBucketedSeriesReadsOnTheWire(t *testing.T) {
 	var prop struct {
 		CarriedIn *string `json:"carried_in"`
 		Buckets   []struct {
-			Count int     `json:"count"`
-			Last  *string `json:"last"`
-			Held  *string `json:"held"`
+			TS    time.Time `json:"ts"`
+			Count int       `json:"count"`
+			Last  *string   `json:"last"`
+			Held  *string   `json:"held"`
 		} `json:"buckets"`
 	}
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/components/bucket-probe/properties/firmware-version/samples?hours=24&resolution=3600", nil, http.StatusOK), &prop); err != nil {
 		t.Fatalf("read property buckets: %v", err)
 	}
-	if len(prop.Buckets) != 24 || prop.Buckets[21].Count != 1 || prop.Buckets[21].Last == nil || *prop.Buckets[21].Last != "2.1.4" {
-		t.Fatalf("property buckets = %+v, want 24 with the change in the third from last", prop.Buckets)
+	if len(prop.Buckets) != 24 {
+		t.Fatalf("property buckets = %+v, want 24", prop.Buckets)
+	}
+	propStarts := make([]time.Time, len(prop.Buckets))
+	for i, b := range prop.Buckets {
+		propStarts[i] = b.TS
+	}
+	if change := prop.Buckets[bucketAt(t, propStarts, sampleHour)]; change.Count != 1 || change.Last == nil || *change.Last != "2.1.4" {
+		t.Fatalf("change bucket = %+v, want the one 2.1.4 row in the bucket starting %s", change, sampleHour)
 	}
 	// The value in force when the window opens (#1488): the 2.0.0 from before it
 	// is carried in and held to the change, whose bucket and the ones after hold
@@ -409,14 +455,19 @@ func TestBucketedSeriesReadsOnTheWire(t *testing.T) {
 	var one struct {
 		Instance string `json:"instance"`
 		Buckets  []struct {
-			Count int      `json:"count"`
-			Max   *float64 `json:"max"`
+			TS    time.Time `json:"ts"`
+			Count int       `json:"count"`
+			Max   *float64  `json:"max"`
 		} `json:"buckets"`
 	}
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/components/bucket-probe/metrics/wire-level/samples?hours=24&resolution=3600&instance=a", nil, http.StatusOK), &one); err != nil {
 		t.Fatalf("read one instance: %v", err)
 	}
-	if b := one.Buckets[23-2]; one.Instance != "a" || b.Count != 3 || b.Max == nil || *b.Max != 480 {
+	oneStarts := make([]time.Time, len(one.Buckets))
+	for i, b := range one.Buckets {
+		oneStarts[i] = b.TS
+	}
+	if b := one.Buckets[bucketAt(t, oneStarts, sampleHour)]; one.Instance != "a" || b.Count != 3 || b.Max == nil || *b.Max != 480 {
 		t.Fatalf("instance a read = instance %q bucket %+v, want a's 3 samples with max 480, not b's 900", one.Instance, b)
 	}
 }
