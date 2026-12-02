@@ -5125,6 +5125,8 @@ export type ListComponentsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   components: ComponentBody[] | null;
+  /** Pass as page_token for the next page; absent on the last page */
+  next_page_token?: string;
   /** How many components matched the filters, before limit capped the page. With no filter, how many the caller may read. */
   total: number;
 };
@@ -10240,16 +10242,13 @@ export type ListComponentsParams = {
   /** Only components of a product classified under exactly this component type (name or uuid) */
   component_type?: string;
   /**
-   * The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by stepping offset.
+   * The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.
    * @minimum 1
    * @maximum 1000
    */
   limit?: number;
-  /**
-   * How many matching rows to skip, in name order, before the page starts
-   * @minimum 0
-   */
-  offset?: number;
+  /** The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between */
+  page_token?: string;
 };
 
 export type ListComponentAlarmsParams = {
@@ -13720,7 +13719,7 @@ export const getListComponentsUrl = (params?: ListComponentsParams,) => {
 }
 
 /**
- * Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and offset step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
+ * Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
  * @summary List components in scope
  */
 export const listComponents = async (params?: ListComponentsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentsResponse> => {

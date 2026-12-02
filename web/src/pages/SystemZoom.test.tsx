@@ -1423,7 +1423,7 @@ describe("the lab's system page load", () => {
         const req = input instanceof Request ? input : new Request(String(input));
         const u = new URL(req.url);
         const path = u.pathname.replace(/^\/api\/v1/, "");
-        const query = u.search.replace(/instance=[^&]*/, "instance={instance}").replace(/^\?limit=\d+&offset=\d+$/, "");
+        const query = u.search.replace(/instance=[^&]*/, "instance={instance}").replace(/^\?limit=\d+$/, "");
         // The page's live stream is its one held connection, not a read
         // the lab's load times.
         if (path === "/views:watch") return new Promise<Response>(() => {});

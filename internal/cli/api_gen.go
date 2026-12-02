@@ -2802,11 +2802,11 @@ func generatedCommands() []*cobra.Command {
 				var qDriver string
 				var qComponentType string
 				var qLimit int
-				var qOffset int
+				var qPageToken string
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List components in scope",
-					Long:    "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and offset step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
+					Long:    "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
 					Example: "  omniglass component list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -2824,8 +2824,8 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("limit") {
 							q.Set("limit", fmt.Sprintf("%v", qLimit))
 						}
-						if cmd.Flags().Changed("offset") {
-							q.Set("offset", fmt.Sprintf("%v", qOffset))
+						if cmd.Flags().Changed("page-token") {
+							q.Set("page_token", fmt.Sprintf("%v", qPageToken))
 						}
 						if enc := q.Encode(); enc != "" {
 							path += "?" + enc
@@ -2836,8 +2836,8 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&qProduct, "product", "", "Only components of this product (name or uuid)")
 				cmd.Flags().StringVar(&qDriver, "driver", "", "Only components of a product this driver serves (name or uuid)")
 				cmd.Flags().StringVar(&qComponentType, "component-type", "", "Only components of a product classified under exactly this component type (name or uuid)")
-				cmd.Flags().IntVar(&qLimit, "limit", 0, "The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by stepping offset.")
-				cmd.Flags().IntVar(&qOffset, "offset", 0, "How many matching rows to skip, in name order, before the page starts")
+				cmd.Flags().IntVar(&qLimit, "limit", 0, "The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.")
+				cmd.Flags().StringVar(&qPageToken, "page-token", "", "The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between")
 				return cmd
 			}()
 			return cmd

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -46,8 +47,9 @@ func toComponentBody(c *storage.Component) componentBody {
 
 type listComponentsOutput struct {
 	Body struct {
-		Components []componentBody `json:"components"`
-		Total      int             `json:"total" doc:"How many components matched the filters, before limit capped the page. With no filter, how many the caller may read."`
+		Components    []componentBody `json:"components"`
+		Total         int             `json:"total" doc:"How many components matched the filters, before limit capped the page. With no filter, how many the caller may read."`
+		NextPageToken string          `json:"next_page_token,omitempty" doc:"Pass as page_token for the next page; absent on the last page"`
 	}
 }
 
@@ -59,8 +61,8 @@ type listComponentsInput struct {
 	Product       string `query:"product" doc:"Only components of this product (name or uuid)"`
 	Driver        string `query:"driver" doc:"Only components of a product this driver serves (name or uuid)"`
 	ComponentType string `query:"component_type" doc:"Only components of a product classified under exactly this component type (name or uuid)"`
-	Limit         int    `query:"limit" minimum:"1" maximum:"1000" default:"1000" doc:"The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by stepping offset."`
-	Offset        int    `query:"offset" minimum:"0" default:"0" doc:"How many matching rows to skip, in name order, before the page starts"`
+	Limit         int    `query:"limit" minimum:"1" maximum:"1000" default:"1000" doc:"The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back."`
+	PageToken     string `query:"page_token" doc:"The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between"`
 }
 
 // productIDsMatching resolves the catalog filters of a fleet list to the set of
@@ -229,7 +231,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/components",
 		Summary:     "List components in scope",
-		Description: "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and offset step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
+		Description: "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
 	}, "component", "read"), func(ctx context.Context, in *listComponentsInput) (*listComponentsOutput, error) {
 		comps, err := gw.ListComponents(ctx, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -247,8 +249,10 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			comps = kept
 		}
 		total := len(comps)
-		from, to := pageWindow(total, in.Offset, in.Limit)
-		comps = comps[from:to]
+		comps, nextToken, err := pageAfter(comps, func(c storage.Component) string { return c.ID }, in.PageToken, in.Limit)
+		if err != nil {
+			return nil, huma.Error400BadRequest("page_token names no component in this list any more; start again without it")
+		}
 		ids := make([]string, len(comps))
 		for i := range comps {
 			ids[i] = comps[i].ID
@@ -263,6 +267,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		}
 		out := &listComponentsOutput{}
 		out.Body.Total = total
+		out.Body.NextPageToken = nextToken
 		out.Body.Components = make([]componentBody, 0, len(comps))
 		for i := range comps {
 			b := toComponentBody(&comps[i])
@@ -533,11 +538,37 @@ func mapComponentErr(err error) error {
 // a time, with total saying how many pages there are.
 const componentsDefaultPage = 1000
 
-// pageWindow is the half-open [from, to) slice of n rows that a page starting at
-// offset and holding at most limit rows covers; an offset past the end is an
-// empty window at the end.
-func pageWindow(n, offset, limit int) (from, to int) {
-	from = min(max(offset, 0), n)
-	to = min(from+max(limit, 0), n)
-	return from, to
+// errStalePageToken is a page_token that names a row the list no longer holds
+// (it was deleted, or the token is not one this list handed out).
+var errStalePageToken = errors.New("page token names no row of this list")
+
+// pageAfter is the page of at most limit rows that follows the row the token
+// names (the first page when the token is empty), and the token for the page
+// after it ("" on the last). A token is the id of the last row of the page
+// before it, so a row created or removed between two reads neither repeats nor
+// skips a row the way an offset would.
+func pageAfter[T any](rows []T, id func(T) string, token string, limit int) (page []T, next string, err error) {
+	from := 0
+	if token != "" {
+		raw, derr := base64.RawURLEncoding.DecodeString(token)
+		if derr != nil {
+			return nil, "", errStalePageToken
+		}
+		from = -1
+		for i := range rows {
+			if id(rows[i]) == string(raw) {
+				from = i + 1
+				break
+			}
+		}
+		if from < 0 {
+			return nil, "", errStalePageToken
+		}
+	}
+	to := min(from+max(limit, 0), len(rows))
+	page = rows[from:to]
+	if to < len(rows) && len(page) > 0 {
+		next = base64.RawURLEncoding.EncodeToString([]byte(id(page[len(page)-1])))
+	}
+	return page, next, nil
 }

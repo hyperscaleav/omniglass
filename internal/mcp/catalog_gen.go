@@ -127,14 +127,14 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-components",
 		Title:       "List components in scope",
-		Description: "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and offset step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
+		Description: "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
 		Method:      "GET",
 		Path:        "/components",
 		Permission:  "component:read",
-		QueryParams: []string{"product", "driver", "component_type", "limit", "offset"},
+		QueryParams: []string{"product", "driver", "component_type", "limit", "page_token"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"component_type\":{\"description\":\"Only components of a product classified under exactly this component type (name or uuid)\",\"type\":\"string\"},\"driver\":{\"description\":\"Only components of a product this driver serves (name or uuid)\",\"type\":\"string\"},\"limit\":{\"default\":1000,\"description\":\"The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by stepping offset.\",\"format\":\"int64\",\"maximum\":1000,\"minimum\":1,\"type\":\"integer\"},\"offset\":{\"default\":0,\"description\":\"How many matching rows to skip, in name order, before the page starts\",\"format\":\"int64\",\"minimum\":0,\"type\":\"integer\"},\"product\":{\"description\":\"Only components of this product (name or uuid)\",\"type\":\"string\"}},\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"component_type\":{\"description\":\"Only components of a product classified under exactly this component type (name or uuid)\",\"type\":\"string\"},\"driver\":{\"description\":\"Only components of a product this driver serves (name or uuid)\",\"type\":\"string\"},\"limit\":{\"default\":1000,\"description\":\"The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.\",\"format\":\"int64\",\"maximum\":1000,\"minimum\":1,\"type\":\"integer\"},\"page_token\":{\"description\":\"The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between\",\"type\":\"string\"},\"product\":{\"description\":\"Only components of this product (name or uuid)\",\"type\":\"string\"}},\"type\":\"object\"}",
 	},
 	{
 		Name:        "create-component",

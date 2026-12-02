@@ -5,22 +5,38 @@ import { COMPONENTS_PAGE, listComponents } from "./components";
 afterEach(() => vi.restoreAllMocks());
 
 const row = (n: number) => ({ id: `id-${n}`, name: `c-${n}`, system_count: 0 });
+type Query = { limit: number; page_token?: string };
+const call = (init: unknown) => (init as { params: { query: Query } }).params.query;
 
 describe("listComponents", () => {
-  it("steps offset until every row the API counts has been read (#2942)", async () => {
-    const total = COMPONENTS_PAGE + 5;
-    const get = vi.spyOn(api, "GET").mockImplementation((async (_p: string, init: { params: { query: { limit: number; offset: number } } }) => {
-      const { limit, offset } = init.params.query;
-      const rows = Array.from({ length: Math.min(limit, total - offset) }, (_, i) => row(offset + i));
-      return { data: { components: rows, total } };
+  it("follows next_page_token until the last page (#2942)", async () => {
+    const get = vi.spyOn(api, "GET").mockImplementation((async (_p: string, init: unknown) => {
+      const q = call(init);
+      if (!q.page_token) return { data: { components: [row(1), row(2)], total: 3, next_page_token: "t1" } };
+      return { data: { components: [row(3)], total: 3 } };
     }) as never);
     const all = await listComponents();
-    expect(all).toHaveLength(total);
-    expect(new Set(all.map((c) => c.id)).size).toBe(total);
+    expect(all.map((c) => c.id)).toEqual(["id-1", "id-2", "id-3"]);
     expect(get).toHaveBeenCalledTimes(2);
+    expect(call(get.mock.calls[0][1]).limit).toBe(COMPONENTS_PAGE);
+    expect(call(get.mock.calls[1][1]).page_token).toBe("t1");
   });
-  it("stops on an empty page even when the total claims more", async () => {
-    vi.spyOn(api, "GET").mockResolvedValue({ data: { components: [], total: 9 } } as never);
-    expect(await listComponents()).toEqual([]);
+  it("starts over when a page token goes stale mid-read", async () => {
+    let run = 0;
+    vi.spyOn(api, "GET").mockImplementation((async (_p: string, init: unknown) => {
+      const q = call(init);
+      if (!q.page_token) {
+        run++;
+        return { data: { components: [row(run)], total: 2, next_page_token: `t${run}` } };
+      }
+      if (run === 1) return { error: { status: 400 }, response: { status: 400 } };
+      return { data: { components: [row(9)], total: 2 } };
+    }) as never);
+    const all = await listComponents();
+    expect(all.map((c) => c.id)).toEqual(["id-2", "id-9"]);
+  });
+  it("gives up on a refusal that is not a stale token", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({ error: { status: 500 }, response: { status: 500 } } as never);
+    await expect(listComponents()).rejects.toMatchObject({ status: 500 });
   });
 });

@@ -1,28 +1,31 @@
 # The component list pages by default
 #
 # GET /components used to answer with every component the caller may read. It
-# now answers one page, at most 1000 rows, and takes an offset to step to the
-# rest, with total counting every match, so a fleet of thousands is read a page
-# at a time (#2942). Here a page of two, the total beside it, and the next page
-# continuing with no row repeated.
+# now answers one page, at most 1000 rows, with a next_page_token to pass back
+# as page_token for the rest and total counting every match, so a fleet of
+# thousands is read a page at a time (#2942). Here a page of two, the total
+# beside it, and the next page continuing with no row repeated.
 
 Type "# The first page of two, and how many components there are in all"
 Enter
 Wait
-Type `omniglass component list --limit 2 | jq -c '{shown: (.components | length), more_than_shown: (.total > 2)}'`
+Type `omniglass component list --limit 2 | jq -c '{shown: (.components | length), more_than_shown: (.total > 2), has_next: (.next_page_token != null)}'`
 Enter
 Wait
 
-Type "# The next page starts where that one stopped: no name appears on both"
+Type "# The next page starts where that one stopped: no component appears on both"
 Enter
 Wait
-Type `a=$(omniglass component list --limit 2 | jq -r '.components[].path')`
+Type `first=$(omniglass component list --limit 2)`
 Enter
 Wait
-Type `b=$(omniglass component list --limit 2 --offset 2 | jq -r '.components[].path')`
+Type `next=$(echo "$first" | jq -r .next_page_token)`
 Enter
 Wait
-Type `comm -12 <(echo "$a" | sort) <(echo "$b" | sort) | wc -l`
+Type `second=$(omniglass component list --limit 2 --page-token "$next")`
+Enter
+Wait
+Type `jq -n --argjson a "$first" --argjson b "$second" '[$a.components[].path, $b.components[].path] | length == (unique | length)'`
 Enter
 Wait
 

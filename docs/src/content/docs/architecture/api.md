@@ -97,8 +97,8 @@ Rows without a name stay uuid-only: an alarm, an audit row, a grant, a session o
 
 Every list runs through the scoped gateway, so it never returns a row outside the caller's visible
 set, and any count is over visible rows only. Lists take their own typed filters today (a severity, a
-location subtree, `include_cleared`). The two that can grow without bound page: `GET /alarms` with an
-opaque `page_token` and `next_page_token`, and `GET /audit-log` backward with `before` and `limit`.
+location subtree, `include_cleared`). Those that can grow without bound page: `GET /alarms` with an
+opaque `page_token` and `next_page_token`, and `GET /audit-log` backward with `before` and `limit`, and `GET /components` by `limit` with the same opaque `page_token` and `next_page_token`.
 
 :::design[The AIP list parameters and the read mask, tracked in #522 and #1011]
 Every list takes `filter`, `order_by`, `page_size` and `page_token`, and every read takes a `fields`
