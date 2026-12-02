@@ -21,13 +21,13 @@ Wait
 Type "# A parent that exists, but outside what tech-regional can read"
 Enter
 Wait
-Type `omniglass location create --name probe --location-type floor --parent hq.hq-tower 2>/dev/null | jq -c '{status, detail}' || true`
+Type `omniglass location create --name probe --location-type floor --parent hq.hq-tower 2>&1 >/dev/null | sed '/^error:/d' | jq -c '{status, detail}' || true`
 Enter
 Wait
 Type "# A parent that exists nowhere: the same answer, so nothing is disclosed"
 Enter
 Wait
-Type `omniglass location create --name probe --location-type floor --parent hq.nowhere 2>/dev/null | jq -c '{status, detail}' || true`
+Type `omniglass location create --name probe --location-type floor --parent hq.nowhere 2>&1 >/dev/null | sed '/^error:/d' | jq -c '{status, detail}' || true`
 Enter
 Wait
 Type "# Inside the grant, the create is served"

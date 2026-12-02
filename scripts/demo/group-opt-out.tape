@@ -34,7 +34,7 @@ Wait
 Type "# Opting out is refused until an admin allows it on the rule"
 Enter
 Wait
-Type `OMNIGLASS_TOKEN=$kim omniglass action-rule optOut review-warnings 2>/dev/null | jq -r .detail || true`
+Type `OMNIGLASS_TOKEN=$kim omniglass action-rule optOut review-warnings 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
 Enter
 Wait
 Type `omniglass action-rule update review-warnings --opt-out-allowed=true | jq -c '{name, opt_out_allowed}'`

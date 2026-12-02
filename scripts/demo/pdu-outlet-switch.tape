@@ -44,10 +44,10 @@ Show
 Type "# An outlet is required and has to exist on a four outlet PDU"
 Enter
 Wait
-Type `omniglass component command issue "$p" --command-type set-outlet --params '{"state": "off"}' 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass component command issue "$p" --command-type set-outlet --params '{"state": "off"}' 2>&1 >/dev/null | sed '/^error:/d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
-Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 5, "state": "off"}' 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 5, "state": "off"}' 2>&1 >/dev/null | sed '/^error:/d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 
@@ -72,7 +72,7 @@ Wait
 Type "# A run now is held, nothing is sent, and the 409 names the set-outlet"
 Enter
 Wait
-Type `omniglass endpoint poll run "$a/snmp" status 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass endpoint poll run "$a/snmp" status 2>&1 >/dev/null | sed '/^error:/d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 

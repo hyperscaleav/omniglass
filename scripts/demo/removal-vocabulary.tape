@@ -47,6 +47,6 @@ Wait
 Type "# :purge removes a soft-deleted user permanently"
 Enter
 Wait
-Type `omniglass user delete dana && omniglass user purge dana && (omniglass user get dana 2>/dev/null | jq -r .detail || true)`
+Type `omniglass user delete dana && omniglass user purge dana && (omniglass user get dana 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true)`
 Enter
 Wait

@@ -21,6 +21,6 @@ Wait
 Type "# A product no simulator profile simulates is refused, naming why"
 Enter
 Wait
-Type `omniglass simulation plan-component edge-hq --product generic-app 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass simulation plan-component edge-hq --product generic-app 2>&1 >/dev/null | sed '/^error:/d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait

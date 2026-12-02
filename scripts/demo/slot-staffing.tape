@@ -60,7 +60,7 @@ Wait
 Type "# A slot name means one slot in a room: the room cannot redeclare its standard's"
 Enter
 Wait
-Type `omniglass system slot update staff-room table-mic --label "Second mic" 2>/dev/null | jq -r .detail || true`
+Type `omniglass system slot update staff-room table-mic --label "Second mic" 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
 Enter
 Wait
 
@@ -98,7 +98,7 @@ Wait
 Type "# but staffing writes onto the component too, and that one is outside its scope"
 Enter
 Wait
-Type `OMNIGLASS_TOKEN=$tech omniglass system slot assignment update staff-room table-mic staff-other-bar 2>/dev/null | jq -r .detail || true`
+Type `OMNIGLASS_TOKEN=$tech omniglass system slot assignment update staff-room table-mic staff-other-bar 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
 Enter
 Wait
 Type `omniglass component membership list staff-other-bar | jq -c '[.memberships[].system]'`
