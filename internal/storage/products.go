@@ -446,7 +446,18 @@ func (p *PG) CreateProduct(ctx context.Context, actorID string, m Product) (*Pro
 // Official rows are read-only (ErrTypeOfficial); an unknown id is
 // ErrTypeNotFound; an unknown reference is ErrProductRefNotFound; an
 // out-of-set kind is ErrProductInvalidKind.
+//
+// A type change re-judges its components' event rules and marks their calc
+// rules, which can cross a calc tick's locks (calc_eval.go's lock order), so
+// the write is retried whole on a deadlock abort (retryDeadlock).
 func (p *PG) UpdateProduct(ctx context.Context, actorID, id string, patch ProductPatch) (*Product, error) {
+	return retryDeadlock(ctx, func() (*Product, error) {
+		return p.updateProductOnce(ctx, actorID, id, patch)
+	})
+}
+
+// updateProductOnce is one attempt at UpdateProduct's transaction.
+func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch ProductPatch) (*Product, error) {
 	if patch.Kind != nil && !validProductKind(*patch.Kind) {
 		return nil, ErrProductInvalidKind
 	}
@@ -546,18 +557,23 @@ func (p *PG) UpdateProduct(ctx context.Context, actorID, id string, patch Produc
 	// A reclassification moves every component of the product into or out of
 	// the rules that select by type, as a component's product change does.
 	// Each event rule a component came into judges its newest sample now, and
-	// each it left ends its conditions there (#1920), ahead of the calc marks
-	// to keep a sample write's lock order (the event rule rows, then the
-	// marks). The calc rules are marked, and the serve settles each (#1015).
+	// each it left ends its conditions there (#1920). The calc rules are
+	// marked, and the serve settles each (#1015). The three steps keep the
+	// lock order a sample write takes: the event rule rows, then the calc
+	// marks, then the series and health locks the judging takes.
 	if componentTypeID != nil && *componentTypeID != priorTypeID {
 		lineage, err := readProductLineage(ctx, tx, m.ID)
 		if err != nil {
 			return nil, err
 		}
-		if err := p.reselectProductRules(ctx, tx, actorID, m.ID, priorLineage, lineage); err != nil {
+		rs, err := lockReselect(ctx, tx, priorLineage, lineage)
+		if err != nil {
 			return nil, err
 		}
 		if err := markProductCalcRules(ctx, tx, m.ID); err != nil {
+			return nil, err
+		}
+		if err := p.applyProductReselect(ctx, tx, actorID, rs, m.ID); err != nil {
 			return nil, err
 		}
 	}

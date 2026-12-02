@@ -609,7 +609,18 @@ func (p *PG) componentIsDescendant(ctx context.Context, q querier, targetID, can
 // Placement (a relocate or a reparent) is NOT here (#627 Task 13): it is its
 // own act, MoveComponent, gated by component:move. See that function's doc
 // comment.
+//
+// A product change re-judges the component's event rules and marks its calc
+// rules, which can cross a calc tick's locks (calc_eval.go's lock order), so
+// the write is retried whole on a deadlock abort (retryDeadlock).
 func (p *PG) UpdateComponent(ctx context.Context, actorID, name string, patch ComponentPatch, read, action scope.Set) (*Component, error) {
+	return retryDeadlock(ctx, func() (*Component, error) {
+		return p.updateComponentOnce(ctx, actorID, name, patch, read, action)
+	})
+}
+
+// updateComponentOnce is one attempt at UpdateComponent's transaction.
+func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patch ComponentPatch, read, action scope.Set) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update component: %w", err)
@@ -762,20 +773,24 @@ func (p *PG) UpdateComponent(ctx context.Context, actorID, name string, patch Co
 	// It does move which event rules select it (#941): a rule it came into
 	// judges its newest sample now, and one it left ends its conditions here,
 	// so neither waits on a sample a transition-only input may never send.
-	// This runs before the calc marks below, keeping the lock order a sample
-	// write takes (the event rule rows, then the marks).
-	// And it moves which component calc rules select it (#1015).
+	// And it moves which component calc rules select it (#1015). The three
+	// steps keep the lock order a sample write takes: the event rule rows,
+	// then the calc marks, then the series and health locks the judging takes.
 	if before.ProductID == nil || after.ProductID == nil || *before.ProductID != *after.ProductID {
+		var rs ruleReselect
 		if patch.ProductName != nil {
 			selectionAfter, err := readComponentSelection(ctx, tx, after.ID)
 			if err != nil {
 				return nil, err
 			}
-			if err := p.reselectComponentRules(ctx, tx, actorID, selectionBefore, selectionAfter); err != nil {
+			if rs, err = lockReselect(ctx, tx, selectionBefore.lineage, selectionAfter.lineage); err != nil {
 				return nil, err
 			}
 		}
 		if err := p.markComponentCalcRules(ctx, tx, after.ID); err != nil {
+			return nil, err
+		}
+		if err := p.applyReselect(ctx, tx, actorID, rs, after.ID); err != nil {
 			return nil, err
 		}
 	}

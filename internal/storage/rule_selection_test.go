@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -332,6 +333,87 @@ func TestUpdateComponentRetypeWaitsForAnIngest(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the retype never finished after the ingest committed")
+	}
+	if n := openRuleAlarms(t, f, "on-bars"); n != 0 {
+		t.Errorf("bar-1 left on-bars, which still holds %d alarms on it", n)
+	}
+}
+
+// A retype marks the component's calc rules before it judges any event rule,
+// keeping a sample write's lock order (rule rows, then calc marks, then the
+// series and health locks the judging takes). An ingest holding bar-1's calc
+// mark is about to take bar-1's health lock for an alarm of its own; a retype
+// that had already cleared on-bars there (taking that health lock) and only
+// then waited on the mark would deadlock with it.
+func TestUpdateComponentRetypeMarksBeforeItJudges(t *testing.T) {
+	t.Parallel()
+	f := newReselectRig(t)
+	ctx := context.Background()
+	if _, err := f.gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: "avg-temp", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "bar-mean", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
+		OutputKey: "avg-temp"}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.InsertMetricSamples(ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component",
+		OwnerID: "bar-1", Key: "room-temperature", Value: 21, Source: "test", TS: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	var compID string
+	if err := f.conn.QueryRow(ctx, `select id::text from component where name = 'bar-1'`).Scan(&compID); err != nil {
+		t.Fatal(err)
+	}
+	ingest, err := f.conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ingest.Rollback(ctx) }()
+	if _, err := ingest.Exec(ctx, `insert into calc_pending (rule_id, owner_kind, component_id)
+		select r.id, 'component', $1::uuid from calc_rule r where r.name = 'bar-mean'
+		on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`, compID); err != nil {
+		t.Fatal(err)
+	}
+	p := storagetest.MintProduct(t, ctx, f.gw, "interactive-display")
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.gw.UpdateComponent(ctx, "", "bar-1", storage.ComponentPatch{ProductName: &p.Name}, f.all, f.all)
+		done <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := ingest.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database()
+			and wait_event_type = 'Lock' and pid <> pg_backend_pid()`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the retype never waited on the calc mark the ingest holds")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var free bool
+	if err := ingest.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtextextended($1, 0))`,
+		storage.ExportHealthLockKey("component", compID)).Scan(&free); err != nil {
+		t.Fatal(err)
+	}
+	if !free {
+		t.Error("the retype held bar-1's health lock while it waited on a calc mark: an ingest wanting that lock next would deadlock with it")
+	}
+	if err := ingest.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the retype never finished after the ingest let go")
 	}
 	if n := openRuleAlarms(t, f, "on-bars"); n != 0 {
 		t.Errorf("bar-1 left on-bars, which still holds %d alarms on it", n)

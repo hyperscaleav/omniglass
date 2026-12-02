@@ -10,10 +10,14 @@ retyped into a rule's selection while down raised nothing, and one retyped out o
 The two writes that move a component between types now call the reselect step from #2475 in their own
 transaction. `UpdateComponent` reads the component's selection before and after a product edit (#941).
 `UpdateProduct` reads the product's type lineage before and after a type edit and re-judges every
-component of the product against rules read and locked once (`reselectProductRules`, #1920).
+component of the product against rules read and locked once (`applyProductReselect`, #1920).
 
-Both run the step before the calc marks, keeping the lock order a sample write takes (the event rule rows,
-then the marks). The step returns before taking any rule lock when the lineage did not move (a swap
-between two products of one type). Tests (testcontainers): `TestUpdateComponentRetypeJudgesRules`,
-`TestUpdateProductRetypeJudgesRules`, and `TestUpdateComponentRetypeWaitsForAnIngest`, which holds a rule
-as an ingest does and shows the retype waits for it without deadlocking on the component row.
+The step now runs in two phases (`lockReselect`, then `applyReselect`) so both writes keep the lock order
+a sample write takes: they lock the candidate event rules, then mark the calc rules, then judge, which
+takes the series and health locks. The step locks nothing when the lineage did not move (a swap between
+two products of one type). A calc tick can still hold a mark while it waits on a rule the retype holds,
+the crossing the calc lock order already names, so both writes retry whole on a deadlock abort
+(`retryDeadlock`, as a sample write does). Tests (testcontainers): `TestUpdateComponentRetypeJudgesRules`,
+`TestUpdateProductRetypeJudgesRules`, `TestUpdateComponentRetypeWaitsForAnIngest` (a rule held as an
+ingest holds it), and `TestUpdateComponentRetypeMarksBeforeItJudges` (a calc mark held, with the
+component's health lock still free); `TestRetryDeadlock` (unit).

@@ -144,40 +144,70 @@ func reselectCandidates(ctx context.Context, tx pgx.Tx, names []string) ([]Event
 // Nothing is published: the step's writes are the evaluator's own, so a lab
 // run with no bus sees them.
 //
-// A write that leaves the lineage as it was (a swap between two products of
-// one type) selects the component by every rule as before, so it returns at
-// once, taking no rule lock.
+// It runs in two phases a caller can split: lockReselect reads and locks the
+// candidate rules, and ruleReselect.apply judges. A write that also marks calc
+// rules (a retype does) marks between the two, keeping the lock order a sample
+// write takes: the event rule rows, then the calc marks, then the series and
+// health locks the judging takes (calc_eval.go).
 func (p *PG) reselectComponentRules(ctx context.Context, tx pgx.Tx, actorID string, before, after componentSelection) error {
 	if before.componentID != after.componentID {
 		return fmt.Errorf("storage: reselect rules across two components (%s, %s)", before.componentID, after.componentID)
 	}
-	if slices.Equal(before.lineage, after.lineage) {
-		return nil
-	}
-	candidates, err := reselectCandidates(ctx, tx, reselectNames(before, after))
-	if err != nil || len(candidates) == 0 {
+	rs, err := lockReselect(ctx, tx, before.lineage, after.lineage)
+	if err != nil {
 		return err
+	}
+	return p.applyReselect(ctx, tx, actorID, rs, after.componentID)
+}
+
+// ruleReselect is a reselect's first phase: the lineages either side of a
+// type move and the candidate rules, read and held FOR UPDATE.
+type ruleReselect struct {
+	before, after []string
+	candidates    []EventRule
+}
+
+// lockReselect reads and locks the candidate rules of a move from one type
+// lineage to another (reselectCandidates). A move that leaves the lineage as
+// it was (a swap between two products of one type) selects every component
+// by every rule as before, so it locks nothing and leaves nothing to apply.
+func lockReselect(ctx context.Context, tx pgx.Tx, before, after []string) (ruleReselect, error) {
+	rs := ruleReselect{before: before, after: after}
+	if slices.Equal(before, after) {
+		return rs, nil
+	}
+	var err error
+	rs.candidates, err = reselectCandidates(ctx, tx, reselectNames(componentSelection{lineage: before}, componentSelection{lineage: after}))
+	return rs, err
+}
+
+// applyReselect is a reselect's second phase on each of componentIDs, in the
+// order given, at one now.
+func (p *PG) applyReselect(ctx context.Context, tx pgx.Tx, actorID string, rs ruleReselect, componentIDs ...string) error {
+	if len(rs.candidates) == 0 {
+		return nil
 	}
 	now, err := dbNow(ctx, tx)
 	if err != nil {
 		return err
 	}
-	return p.reselectAmong(ctx, tx, actorID, candidates, before, after, now)
+	for _, id := range componentIDs {
+		if err := p.reselectAmong(ctx, tx, actorID, rs.candidates,
+			componentSelection{componentID: id, lineage: rs.before}, componentSelection{componentID: id, lineage: rs.after}, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// reselectProductRules re-judges the event rules of every component of a
-// product whose type moved (#1920), inside the write's transaction: the
-// component step (reselectComponentRules) for each, in id order, with the
-// candidate rules read and locked once, since every component of the product
-// shares the lineage before and the lineage after. A component a rule lists
-// by id stays selected by it on both sides, as for one component.
-func (p *PG) reselectProductRules(ctx context.Context, tx pgx.Tx, actorID, productID string, before, after []string) error {
-	if slices.Equal(before, after) {
+// applyProductReselect applies a reselect to every component of a product
+// whose type moved (#1920), in id order: every component of the product
+// shares the lineage before and the lineage after, so the candidates were
+// read and locked once. A component a rule lists by id stays selected by it
+// on both sides, as for one component.
+func (p *PG) applyProductReselect(ctx context.Context, tx pgx.Tx, actorID string, rs ruleReselect, productID string) error {
+	if len(rs.candidates) == 0 {
 		return nil
-	}
-	candidates, err := reselectCandidates(ctx, tx, reselectNames(componentSelection{lineage: before}, componentSelection{lineage: after}))
-	if err != nil || len(candidates) == 0 {
-		return err
 	}
 	rows, err := tx.Query(ctx, `select id::text from component where product_id = $1::uuid order by id`, productID)
 	if err != nil {
@@ -187,17 +217,7 @@ func (p *PG) reselectProductRules(ctx context.Context, tx pgx.Tx, actorID, produ
 	if err != nil {
 		return fmt.Errorf("storage: components of product %s: %w", productID, err)
 	}
-	now, err := dbNow(ctx, tx)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := p.reselectAmong(ctx, tx, actorID, candidates,
-			componentSelection{componentID: id, lineage: before}, componentSelection{componentID: id, lineage: after}, now); err != nil {
-			return err
-		}
-	}
-	return nil
+	return p.applyReselect(ctx, tx, actorID, rs, ids...)
 }
 
 // reselectAmong is the component step on rules already read and locked
