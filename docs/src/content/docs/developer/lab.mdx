@@ -1054,6 +1054,14 @@ run counts the same whole rounds:
 
 <PerfGateFigures part="sizes" />
 
+The gate also pins the simulated clock: every lab it brings up reads 10:05 UTC at bring-up
+(`lab run --sim-clock-offset`, computed from the real clock then), inside the corporate rooms' office
+hours (08:00 to 18:00 UTC) and clear of a half-hour boundary. Properties are written only on change,
+so without the pin a run's property rows moved with the hour it ran in: a run after 18:00 UTC wrote
+almost none. A baseline records its pin in its inputs, and a check brings its labs up on the
+baseline's. `omniglass lab measure --systems` pins the same way (`--sim-clock`, empty for real time);
+a lab already running keeps the clock it started with.
+
 Each figure is in one of three classes. **Exact** figures must be 0 whatever the baseline holds: a lost
 request, a redelivery, a dropped sample or a lost telemetry item is a bug, not a cost. **Host-independent** figures are counts
 (rows, bytes, samples), which gate on any host. **Host-dependent** figures are times and container
@@ -1110,7 +1118,7 @@ it for a sample, and the run reaches this gate and names it rather than failing 
 Before any figure, the runs themselves must be clean, or the soak verdict is **invalid** and the check exits
 nonzero with the reason: the runs measured another size, window or warm-up than the baseline's, this
 build places a different device set than the baseline's (the plan digest moved, so regenerate the
-baseline) or a run recorded no device set at all (a series from before the gate), an outpost restarted or its simulator's served fleet changed inside the window, or a device carried an impairment. A gated lab is never
+baseline) or a run recorded no device set at all (a series from before the gate), the runs' simulated clock was pinned to another instant than the baseline's (a series from before the pin reads unpinned, so regenerate the baseline to pin it), an outpost restarted or its simulator's served fleet changed inside the window, or a device carried an impairment. A gated lab is never
 impaired, so an impaired gap can only mean a fault left on.
 
 **Regenerating a baseline** is a reviewed act. `make perf-baseline SIZE=...` writes each figure's median,

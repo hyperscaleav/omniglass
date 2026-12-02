@@ -126,14 +126,15 @@ func (o labPerfOpts) baselinePath() string {
 }
 
 // scaleConfig is one run's measurement: a throwaway lab of the inputs'
-// fleet, with the retention probe and the system page load off, since
+// fleet, its simulated clock pinned to the inputs' instant of the lab day
+// (#2874), with the retention probe and the system page load off, since
 // neither is gated and the probe restarts the server.
 func (o labPerfOpts) scaleConfig(in labfootprint.PerfInputs, binary, dockerHost string) labfootprint.ScaleConfig {
 	return labfootprint.ScaleConfig{
 		Binary: binary, Image: o.image, DockerHost: dockerHost,
 		Scenario: in.Scenario, Systems: in.Systems, ReadyTimeout: defaultScaleTimeout,
 		Warmup: time.Duration(in.WarmupS) * time.Second, Window: time.Duration(in.WindowS) * time.Second,
-		FleetReads: in.FleetReads, SettleTimeout: o.settleWait,
+		FleetReads: in.FleetReads, SettleTimeout: o.settleWait, SimClock: in.SimClock,
 	}
 }
 

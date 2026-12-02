@@ -577,6 +577,11 @@ type ScaleReport struct {
 	// only on the baseline's host, and a run only with the baseline's plan.
 	Host       *Fingerprint `json:"host,omitempty"`
 	PlanDigest string       `json:"plan_digest,omitempty"`
+	// SimClock is the UTC time of day the lab's simulated clock was pinned to
+	// at bring-up (#2874), empty for a lab on real time or one this run did
+	// not bring up. A gated figure that moves with the lab day (property rows)
+	// compares only with a run of the same pin.
+	SimClock string `json:"sim_clock,omitempty"`
 }
 
 // SummarizeScale turns a run into its report. The containers list the server
