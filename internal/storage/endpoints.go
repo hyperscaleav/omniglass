@@ -1192,6 +1192,9 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 	if err := notifyWorklistChanged(ctx, tx, before.ID); err != nil {
 		return err
 	}
+	if err := recordDeletedEndpointInstances(ctx, tx, before.ID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `delete from endpoint where id = $1`, before.ID); err != nil {
 		return mapEndpointWriteErr(err)
 	}
