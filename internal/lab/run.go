@@ -878,8 +878,7 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	}
 	r.say("")
 	if cfg.ScaleRun == nil || cfg.Learner {
-		r.say("Where to go next: the guided walkthroughs, each recorded on this same lab,")
-		r.say("so every screen matches yours:")
+		r.say("Where to go next: the guided walkthroughs:")
 		r.say("  %s", WalkthroughsURL)
 		r.say("")
 	}
