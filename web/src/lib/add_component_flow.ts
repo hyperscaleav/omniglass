@@ -160,6 +160,27 @@ export function simChoice(plan: SimPlan): SimChoice | null {
   return { outpost: plan.outpost, address: plan.address, driver: ep.driver as string, inputs: { ...(ep.inputs ?? {}) } };
 }
 
+// simOutpostFor: the outpost a new simulated device is planned on, the
+// connected one nearest above the component's place (a lab runs one per site,
+// #2933, and only the simulator beside the site's outpost serves a device
+// placed there); with no place, or no outpost above it, the first connected.
+export function simOutpostFor(
+  sim: { outpost: string; connected?: boolean }[],
+  outposts: { name: string; location?: string }[],
+  locations: { id: string; name: string; parent_id?: string }[],
+  location: string,
+): string {
+  const connected = sim.filter((o) => o.connected).map((o) => o.outpost);
+  const byId = new Map(locations.map((l) => [l.id, l]));
+  const seen = new Set<string>();
+  for (let at = byId.get(location); at && !seen.has(at.id); at = at.parent_id ? byId.get(at.parent_id) : undefined) {
+    seen.add(at.id);
+    const here = outposts.find((o) => o.location === at!.name && connected.includes(o.name));
+    if (here) return here.name;
+  }
+  return connected[0] ?? "";
+}
+
 const filled = (v: string | undefined) => (v ?? "").trim() !== "";
 
 // stepReady: whether the operator may go on from a step.
