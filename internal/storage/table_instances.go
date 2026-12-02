@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/jackc/pgx/v5"
 )
 
 // A table row's lifecycle (#2887, ADR-2877 point 4). recordTableReads keeps
@@ -362,8 +363,71 @@ func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit in
 	if err != nil {
 		return 0, fmt.Errorf("storage: prune ended instances: %w", err)
 	}
+	n := tag.RowsAffected()
+	if left := int64(limit) - n; left > 0 {
+		m, err := pruneDeletedEndpointInstances(ctx, tx, before, int(left))
+		if err != nil {
+			return 0, err
+		}
+		n += m
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("storage: commit prune ended instances: %w", err)
+	}
+	return n, nil
+}
+
+// recordDeletedEndpointInstances notes, before an endpoint's delete cascades
+// its table rows away, each instance the endpoint read (#2903): the series it
+// wrote are the component's observed series at the instance with the
+// endpoint's name as source, and retention finds them here once the rows that
+// would have ended are gone. An instance's end is the latest its rows ended,
+// or now for one still held by any of them. An endpoint with no component
+// read none.
+func recordDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, endpointID string) error {
+	if _, err := tx.Exec(ctx, `insert into deleted_endpoint_instance (component_id, instance, source, ended_at)
+		select e.component, ti.instance, e.name, max(coalesce(ti.ended_at, now()))
+		from table_instance ti join endpoint e on e.id = ti.endpoint_id
+		where e.id = $1::uuid and e.component is not null
+		group by e.component, ti.instance, e.name
+		on conflict (component_id, instance, source) do update set ended_at = excluded.ended_at`, endpointID); err != nil {
+		return fmt.Errorf("storage: record the deleted endpoint's instances: %w", err)
+	}
+	return nil
+}
+
+// pruneDeletedEndpointInstances is PruneEndedInstances' other half (#2903):
+// the instances a deleted endpoint read, ended at its delete, go the way an
+// ended instance does, once the raw samples of their series are gone and the
+// end is before the cutoff, with their observed properties and series.
+// An endpoint of the component under the same name has taken the series up
+// again, so its predecessor's record is dropped and the series left alone.
+// Returns the instances dropped.
+func pruneDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, before time.Time, limit int) (int64, error) {
+	if _, err := tx.Exec(ctx, `delete from deleted_endpoint_instance d using endpoint e
+		where e.component = d.component_id and e.name = d.source`); err != nil {
+		return 0, fmt.Errorf("storage: prune deleted endpoint instances: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `with gone as (
+			select d.component_id, d.instance, d.source
+			from deleted_endpoint_instance d
+			where d.ended_at < $1
+			  and not exists (select 1 from metric_series s where s.owner_id = d.component_id and s.instance = d.instance
+				and s.source = d.source and s.provenance = 'observed'
+				and exists (`+metricNewestRawSQL("s.id")+`))
+			order by d.ended_at
+			limit $2
+			for update of d skip locked),
+		props as (
+			delete from property x using gone g
+			where x.component_id = g.component_id and x.instance = g.instance and x.source = g.source and x.provenance = 'observed'),
+		series as (
+			delete from metric_series s using gone g
+			where s.owner_id = g.component_id and s.instance = g.instance and s.source = g.source and s.provenance = 'observed')
+		delete from deleted_endpoint_instance d using gone g
+		where d.component_id = g.component_id and d.instance = g.instance and d.source = g.source`, before, limit)
+	if err != nil {
+		return 0, fmt.Errorf("storage: prune deleted endpoint instances: %w", err)
 	}
 	return tag.RowsAffected(), nil
 }

@@ -61,7 +61,9 @@ var Subsystems = []Cluster{
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.
-		"table_read", "table_instance",
+		// deleted_endpoint_instance keeps the instances a deleted endpoint
+		// read until retention drops their series (#2903).
+		"table_read", "table_instance", "deleted_endpoint_instance",
 	}},
 	{Name: "config", Tables: []string{
 		"setting_binding", "variable",

@@ -468,6 +468,12 @@ telemetry: {
 }
 
 collection: {
+  deleted_endpoint_instance: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+    instance: text {constraint: primary_key}
+    source: text {constraint: primary_key}
+  }
   identity_binding: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -656,6 +662,7 @@ catalog.standard_metric.standard_id -> catalog.standard.id
 catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
+collection.deleted_endpoint_instance.component_id -> fleet.component.id
 collection.identity_binding.component_id -> fleet.component.id
 collection.identity_binding.conduit_id -> fleet.component.id
 collection.identity_binding.property_type_id -> telemetry.property_type.id
