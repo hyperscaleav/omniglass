@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,15 +173,23 @@ func TestTheCorporateScenarioScriptsProblemsOnItsRoles(t *testing.T) {
 	}
 	cal := w.Calendar()
 	day := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC) // a Thursday
-	var dead int
+	// A room's calendar is the room's, whatever systems it holds (a sign
+	// shares the conference room, #2934): the problem lands in rooms that hold
+	// a conference system, and on the wireless mic's role there.
+	held := map[calendar.Room][]string{}
 	for _, s := range w.Sites {
 		for _, r := range s.Rooms {
-			for _, e := range cal.Entries(calendar.Room{Site: s.Name, Building: r.Building, Room: r.Name}, day, day.AddDate(0, 0, 1), calendar.ProblemKinds) {
-				if caltest.P(e).Name == "weekly-dead-mic-battery" {
-					dead++
-					if r.Standard != "divisible-conference" {
-						t.Errorf("the dead battery landed in a %s room", r.Standard)
-					}
+			room := calendar.Room{Site: s.Name, Building: r.Building, Room: r.Name}
+			held[room] = append(held[room], r.Standard)
+		}
+	}
+	var dead int
+	for room, standards := range held {
+		for _, e := range cal.Entries(room, day, day.AddDate(0, 0, 1), calendar.ProblemKinds) {
+			if caltest.P(e).Name == "weekly-dead-mic-battery" {
+				dead++
+				if !slices.Contains(standards, "divisible-conference") {
+					t.Errorf("the dead battery landed in a room holding %v", standards)
 				}
 			}
 		}

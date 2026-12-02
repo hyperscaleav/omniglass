@@ -10,8 +10,9 @@ import (
 // headquarters after scientists, an office after the peaks or rivers near it)
 // and each room takes one word of it, and the rooms that are known by what they
 // are (a huddle room, an auditorium) are named for it and numbered. The name is
-// the room system's label and the address (the location, "Hq Tower 12 01") is
-// where it is: a real building has both, and the console shows both.
+// the room system's label, and the room's own label too (#2934); the address
+// (the location's name, hq-tower-12-01) is where it is: a real building has
+// both.
 //
 // The word lists live here and nowhere else: a manifest names a theme per
 // archetype (room_names) and a function per standard (room_name), and the plan

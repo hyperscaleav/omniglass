@@ -147,6 +147,30 @@ describe("expander names", () => {
     expect(names).toEqual(["Expand Service Depot in North Campus", "Expand Service Depot in South Campus"]);
     expect(new Set(names).size).toBe(2);
   });
+
+  it("tells same-named places apart by the places a fold joined above them (#2934)", async () => {
+    // Two sites of one building each, both called Main: each folds into one
+    // row, and its expander names the site it stands under.
+    const folded = {
+      locations: [
+        loc("r1", "Regional Office 01", "campus"),
+        loc("b1", "Branch Office 01", "campus"),
+        loc("rm", "Main", "building", "r1"),
+        loc("bm", "Main", "building", "b1"),
+        loc("rf", "Floor 1", "floor", "rm"),
+        loc("bf", "Floor 1", "floor", "bm"),
+        loc("rr", "Huddle 1", "room", "rf"),
+        loc("br", "Huddle 1", "room", "bf"),
+        loc("rf2", "Floor 2", "floor", "rm"),
+        loc("bf2", "Floor 2", "floor", "bm"),
+      ],
+      systems: [],
+    } as unknown as FleetView;
+    mount("/web/explore", owner, folded, false, []);
+    await screen.findByRole("tree");
+    const names = rows().filter((r) => labelOf(r) === "Main").map((r) => within(r).getByRole("button", { name: /^Expand/ }).getAttribute("aria-label"));
+    expect(names).toEqual(["Expand Main in Branch Office 01", "Expand Main in Regional Office 01"]);
+  });
 });
 
 // A room is its name and its address (#2757): the location row reads the address,

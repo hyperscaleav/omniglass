@@ -2,7 +2,7 @@
 # octet short collects nothing; the host is corrected on the endpoint itself,
 # checked against the driver's inputs, and samples arrive with no re-attach.
 # Its setup locations signage-spare-display (a Boreal Edge 55 in the
-# headquarters signage room, hq-tower-13-01, SNMP on 127.60.9.9) with no
+# headquarters conference room, hq-tower-12-01, SNMP on 127.60.9.9) with no
 # endpoint, off camera. It is its own component, not
 # set-up-monitoring's, which attaches SNMP to its component too (#1404). The edit moves the endpoint's connection fingerprint, so the outpost's
 # poll runs at its next 2s check-in rather than waiting out the backoff the
@@ -11,7 +11,7 @@ title: Fix an endpoint in place
 description: Attach the SNMP driver with its host typed one octet short, then correct the host on the endpoint itself and watch samples arrive, with no re-attach.
 setup:
   - post: /components
-    body: { name: signage-spare-display, label: Signage Spare Display, product: boreal-edge-55, location: hq-tower-13-01 }
+    body: { name: signage-spare-display, label: Signage Spare Display, product: boreal-edge-55, location: hq-tower-12-01 }
 steps:
   - goto: /components/signage-spare-display?tab=configure
     caption: A spare display in the signage room, with no endpoint yet.

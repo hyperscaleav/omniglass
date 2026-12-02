@@ -9,7 +9,7 @@ title: Triage the alarm queue
 description: Filter the fleet's alarm queue to the worst severities, acknowledge one alarm, snooze another and hand a third to omnibot, from the rows.
 setup:
   - post: /components
-    body: { name: queue-demo-display, label: Queue demo display, product: boreal-edge-55, location: hq-tower-13-01 }
+    body: { name: queue-demo-display, label: Queue demo display, product: boreal-edge-55, location: hq-tower-12-01 }
   - post: /components/queue-demo-display/alarms
     body: { severity: disaster, message: Queue demo panel dark, dedup_key: walkthrough-queue-dark }
   - post: /components/queue-demo-display/alarms

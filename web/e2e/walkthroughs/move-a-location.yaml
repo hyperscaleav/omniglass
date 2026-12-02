@@ -6,11 +6,11 @@ description: Open a room's Configure, pick its new parent from the location tree
 steps:
   - goto: /explore
     caption: Explore is the outline of every location in the fleet, with what each one holds.
-  - click: { role: button, name: Expand Branch 01 Main, exact: true }
-    caption: Open the branch office's building. Branch 01 Main 2 01 is a room on its second floor.
-  - click: { role: treeitem, name: Branch 01 Main 2 01 }
+  - click: { role: button, name: Expand Main in Branch Office 01, exact: true }
+    caption: Open the branch office's building. Mille Lacs is a room on its second floor.
+  - click: { role: treeitem, name: Mille Lacs }
     caption: The room holds one system, so opening the location opens that system.
-  - wait: { role: dialog, name: Branch 01 Main 2 01 }
+  - wait: { role: dialog, name: Mille Lacs }
     caption: The system's panel names the place it sits in.
   - click: { role: button, name: Expand, exact: true }
     caption: Expand the panel to the system's full view.
@@ -20,14 +20,14 @@ steps:
     caption: Edit the location. Moving it is its own permission, location:move.
   - click: '[data-testid="configure-face-location"] >> role=button[name=/^Parent/]'
     caption: The parent is picked from the location tree, the same picker every location field uses.
-  - wait: { role: option, name: Hq Annex 9 }
+  - wait: { selector: '[role=option]:has(.tree-path[data-path="Headquarters / Annex"]:text-is("Floor 9"))' }
     caption: Each place sits under its parent. Rooms are muted, since a room cannot hold a room, but they keep the tree readable.
     hold: 1500
-  - click: { role: option, name: Hq Annex 9 }
+  - click: '[role=option]:has(.tree-path[data-path="Headquarters / Annex"]:text-is("Floor 9"))'
     caption: Choose a floor of the headquarters annex.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Save"s]'
     caption: Save. The move re-scopes who can see the room and what it holds.
-  - wait: { selector: '[data-testid="breadcrumb"]:has-text("Hq Annex 9")' }
-    caption: Saved. The room's parent now reads Hq Annex 9, and its breadcrumb moved with it.
+  - wait: { selector: '[data-testid="breadcrumb"]:has-text("Annex")' }
+    caption: Saved. The room's parent now reads Floor 9 of the annex, and its breadcrumb moved with it.
     hold: 1500
     poster: true

@@ -138,7 +138,14 @@ type Standard struct {
 	// is. The dev fleet's unclassified generic device sat in its auditorium
 	// this way, and joins the corporate world so.
 	Members map[string]Ref `yaml:"members"`
-	Line    int            `yaml:"-"`
+	// SharesRoomWith names the standard whose room a system of this one is
+	// bound in (#2934): the k-th system of it at a site sits in the room of
+	// that site's k-th system of the named standard, and takes a room of its
+	// own when the site has fewer. A room booking sign at a conference room's
+	// door is the case: two systems, one room. The named standard is placed
+	// before this one wherever both are, so no other system's room moves.
+	SharesRoomWith Ref `yaml:"shares_room_with"`
+	Line           int `yaml:"-"`
 }
 
 // Feed is one outlet of a standard's power source and what is plugged into
@@ -241,7 +248,7 @@ func (rs *Ratios) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML decodes a standard and keeps its line.
 func (s *Standard) UnmarshalYAML(n *yaml.Node) error {
 	type plain Standard
-	if err := decodeKnown(n, (*plain)(s), "name", "system_type", "products", "control", "room_name", "feeds", "members"); err != nil {
+	if err := decodeKnown(n, (*plain)(s), "name", "system_type", "products", "control", "room_name", "feeds", "members", "shares_room_with"); err != nil {
 		return err
 	}
 	s.Line = n.Line

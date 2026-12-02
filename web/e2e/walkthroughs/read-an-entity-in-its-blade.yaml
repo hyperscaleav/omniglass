@@ -14,7 +14,7 @@ steps:
     caption: Explore is the outline of every location in the fleet. The Hubble meeting room is on floor 11 of the headquarters tower.
   - click: { role: button, name: Expand Headquarters }
     caption: Open the campus.
-  - click: { role: button, name: Expand Hq Tower }
+  - click: { role: button, name: Expand Tower }
     caption: Then the tower. A floor holding one room reads as one row, the room's system leading it.
   - click: { role: treeitem, name: Hubble }
     caption: The Hubble room holds one system. Its blade is the system's detail page, reflowed into the side panel.

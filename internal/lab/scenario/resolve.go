@@ -3,6 +3,7 @@ package scenario
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // MaxSystems bounds the size knob: headroom over the scale lab's largest
@@ -101,11 +102,30 @@ func (p *Plan) Simulated() int {
 	return n
 }
 
-// BuildingPlan is one building and its floor count.
+// BuildingPlan is one building and its floor count. Its Label is what the
+// site calls it, the manifest's building name in words ("Tower", "Annex"),
+// never the address its Name spells (#2934).
 type BuildingPlan struct {
 	Name   string
+	Label  string
 	Floors int
 }
+
+// placeLabel is a manifest name in words, each hyphenated word capitalized:
+// "tower" reads "Tower", "north-wing" "North Wing".
+func placeLabel(name string) string {
+	words := strings.Split(name, "-")
+	for i, w := range words {
+		if w != "" {
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// FloorLabel is what a site calls its n-th floor (#2934): "Floor 12", the
+// building it sits in being the place above it.
+func FloorLabel(n int) string { return fmt.Sprintf("Floor %d", n) }
 
 // SlotFill is one slot of a planned system and the product staffing it: Count
 // components of Product fill Slot. A slot's fill is how a seeded system comes
@@ -360,14 +380,16 @@ func siteLabel(a *Archetype, k int) string {
 // places each one. Systems are placed in the archetype's standard order, then
 // by index: system j lands on floor j mod F of the site's F floors (buildings
 // in order, floors bottom up) in that floor's room j/F+1, so every floor
-// fills evenly.
+// fills evenly. A system of a standard that shares its room (#2934) takes no
+// room of its own while the standard it names has one left to share: the k-th
+// sits in that standard's k-th system's room.
 func resolveSite(scenario, name, label string, a *Archetype, ordinal, n int, c *compiled) SitePlan {
 	sp := SitePlan{Name: name, Label: label, Archetype: a.Name.Name}
 	type floor struct{ building, name string }
 	var floors []floor
 	for _, b := range a.Buildings {
 		building := name + "-" + b.Name.Name
-		sp.Buildings = append(sp.Buildings, BuildingPlan{Name: building, Floors: b.Floors})
+		sp.Buildings = append(sp.Buildings, BuildingPlan{Name: building, Label: placeLabel(b.Name.Name), Floors: b.Floors})
 		for f := 1; f <= b.Floors; f++ {
 			floors = append(floors, floor{building: building, name: fmt.Sprintf("%s-%d", building, f)})
 		}
@@ -408,23 +430,34 @@ func resolveSite(scenario, name, label string, a *Archetype, ordinal, n int, c *
 	}
 	namer := newRoomNamer(scenario, name, theme)
 
+	// rooms is each standard's systems' places, in order, for a standard
+	// that shares one (#2934).
+	type place struct{ building, floor, room string }
+	rooms := map[string][]place{}
 	j := 0
 	for _, o := range order {
 		cs := c.standards[o.standard]
 		for k := 1; k <= o.count; k++ {
-			fl := floors[j%len(floors)]
+			var at place
+			if shared := rooms[cs.sharesRoomWith]; cs.sharesRoomWith != "" && k <= len(shared) {
+				at = shared[k-1]
+			} else {
+				fl := floors[j%len(floors)]
+				at = place{fl.building, fl.name, fmt.Sprintf("%s-%02d", fl.name, j/len(floors)+1)}
+				j++
+			}
+			rooms[cs.name] = append(rooms[cs.name], at)
 			sp.Systems = append(sp.Systems, SystemPlan{
 				Name:       fmt.Sprintf("%s-%s-%d", name, cs.name, k),
 				Label:      roomLabel(namer, cs, k, o.count),
 				Standard:   cs.name,
 				SystemType: cs.systemType,
-				Building:   fl.building,
-				Floor:      fl.name,
-				Room:       fmt.Sprintf("%s-%02d", fl.name, j/len(floors)+1),
+				Building:   at.building,
+				Floor:      at.floor,
+				Room:       at.room,
 				Components: cs.components,
 				Slots:      cs.slots,
 			})
-			j++
 		}
 	}
 	return sp

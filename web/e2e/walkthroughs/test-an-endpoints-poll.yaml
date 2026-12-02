@@ -1,4 +1,4 @@
-# Test an endpoint's poll (#2427): a display in the headquarters signage room answers SNMP on
+# Test an endpoint's poll (#2427): a display in the headquarters conference room answers SNMP on
 # 127.60.9.9. Its endpoint is attached with the SNMP driver, and the console
 # ends the attach with proof: Test runs the poll now through the outpost and
 # shows each sample it read, instead of waiting for the next cycle. Its
@@ -7,7 +7,7 @@ title: Test an endpoint's poll
 description: Attach a driver to a display, then run its poll now and read what the outpost collected, without waiting for the next cycle.
 setup:
   - post: /components
-    body: { name: signage-poll-display, label: Signage Poll Display, product: boreal-edge-55, location: hq-tower-13-01 }
+    body: { name: signage-poll-display, label: Signage Poll Display, product: boreal-edge-55, location: hq-tower-12-01 }
 steps:
   - goto: /components/signage-poll-display?tab=configure
     caption: A display in the signage room, with no endpoint yet.

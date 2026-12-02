@@ -176,23 +176,23 @@ shots:
       - click: { role: button, name: need attention }
         hold: 500
       # 3. The rooms that need attention.
-      - wait: { selector: 'ul[role=list][aria-label=Matches] li:has(:text-is("Hq Annex 1 05"))' }
+      - wait: { selector: 'ul[role=list][aria-label=Matches] li:has(:text-is("Sagan"))' }
         focus: 'ul[role=list][aria-label=Matches]'
-        expect: ["Hq Annex 1 05"]
+        expect: ["Sagan"]
         zoom: 1.6
         hold: 1300
       # 4. Close on the boardroom's name, pan along its row to the red outage
       # mark at its end, then back to the name and click.
-      - hover: 'ul[role=list][aria-label=Matches] li:has(:text-is("Hq Annex 1 05")) :text-is("Hq Annex 1 05")'
+      - hover: 'ul[role=list][aria-label=Matches] li:has(:text-is("Sagan")) :text-is("Sagan")'
         focus: here
-        expect: ["Hq Annex 1 05"]
+        expect: ["Sagan"]
         zoom: 2.6
         hold: 900
-      - hover: 'ul[role=list][aria-label=Matches] li:has(:text-is("Hq Annex 1 05")) [data-testid=health]'
+      - hover: 'ul[role=list][aria-label=Matches] li:has(:text-is("Sagan")) [data-testid=health]'
         focus: here
         zoom: 2.6
         hold: 1000
-      - click: 'ul[role=list][aria-label=Matches] li:has(:text-is("Hq Annex 1 05")) :text-is("Hq Annex 1 05")'
+      - click: 'ul[role=list][aria-label=Matches] li:has(:text-is("Sagan")) :text-is("Sagan")'
         hold: 400
       # 5. The drawer opens; its Activity tab, clicked close: Uptime and the
       # last hour's bar with the outage still running.
@@ -320,14 +320,14 @@ shots:
       # the floor so the chain above it and the rooms below sit mid-frame.
       - click: '[role=treeitem][aria-level="1"]:has(:text-is("Headquarters")) svg >> nth=0'
         hold: 300
-      - click: '[role=treeitem][aria-level="2"]:has(:text-is("Hq Annex")) svg >> nth=0'
+      - click: '[role=treeitem][aria-level="2"]:has(:text-is("Annex")) svg >> nth=0'
         hold: 300
-      - click: '[role=treeitem][aria-level="3"]:has(:text-is("Hq Annex 1")) svg >> nth=0'
-        focus: '[role=treeitem][aria-level="3"] :text-is("Hq Annex 1")'
-        expect: ["Headquarters", "Hq Annex 1", "Hq Annex 1 03"]
+      - click: '[role=treeitem][aria-level="3"]:has(:text-is("Floor 1")) svg >> nth=0'
+        focus: '[role=treeitem][aria-level="3"] :text-is("Floor 1")'
+        expect: ["Headquarters", "Annex", "Floor 1", "Boltzmann"]
         zoom: 1.5
         hold: 1100
-      - click: '[role=treeitem][aria-level="4"]:has(:text-is("Hq Annex 1 03"))'
+      - click: '[role=treeitem][aria-level="4"]:has(:text-is("Boltzmann"))'
         focus: out
       - click: 'aside[data-blade] button[aria-label=Expand]'
       # Beat 2: the room's system, its components as a table.
@@ -375,12 +375,12 @@ shots:
         hold: 1000
       # 3. One site opens: a regional office, its building, its floors. A site
       # of one building is one row in the outline ("Regional Office 04 /
-      # Regional 04 Main"), so its floors open beneath it.
+      # Main"), so its floors open beneath it.
       - click: '[role=treeitem][aria-level="1"]:has(:text-is("Regional Office 04")) svg >> nth=0'
         hold: 300
-      - wait: { selector: '[role=treeitem][aria-level="2"]:has(:text-is("Regional 04 Main 1"))' }
-        focus: '[role=treeitem][aria-level="1"]:has(:text-is("Regional 04 Main"))'
-        expect: ["Regional 04 Main"]
+      - wait: { selector: '[role=treeitem][aria-level="2"]:has(:text-is("Floor 1"))' }
+        focus: '[role=treeitem][aria-level="1"]:has(:text-is("Regional Office 04"))'
+        expect: ["Regional Office 04", "Main"]
         zoom: 1.6
         hold: 1400
       # 4. Outposts at each site: one per campus, each up (alphabetical, so the

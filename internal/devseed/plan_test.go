@@ -202,6 +202,64 @@ func sortedCounts(m map[string]int) []string {
 	return out
 }
 
+// Every place reads as the site calls it (#2934), generated from the plan and
+// never the address its name spells: a building by its manifest name in words
+// ("Tower", not "Hq Tower"), a floor by its number ("Floor 12"), and a room by
+// what its company names it, the label of the system it holds ("Auditorium",
+// not "Hq Tower 12 01"). A room holding two systems reads as the first the
+// plan places there. Names stay the addresses they were.
+func TestSeedPlanLabelsEveryPlaceAsTheSiteCallsIt(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, site := range p.Sites {
+		want[site.Name] = site.Label
+		for _, b := range site.Buildings {
+			want[b.Name] = b.Label
+			for f := 1; f <= b.Floors; f++ {
+				want[fmt.Sprintf("%s-%d", b.Name, f)] = scenario.FloorLabel(f)
+			}
+		}
+		for _, s := range site.Systems {
+			if _, ok := want[s.Room]; !ok {
+				want[s.Room] = s.Label
+			}
+		}
+	}
+	got := map[string]string{}
+	rows, err := conn.Query(ctx, `select name, coalesce(label, '') from location`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name, label string
+		if err := rows.Scan(&name, &label); err != nil {
+			t.Fatal(err)
+		}
+		got[name] = label
+	}
+	rows.Close()
+	for name, label := range want {
+		if got[name] != label {
+			t.Errorf("location %s reads %q, want %q", name, got[name], label)
+		}
+	}
+	// The worked examples the docs and the walkthroughs read.
+	for name, label := range map[string]string{
+		"hq": "Headquarters", "hq-tower": "Tower", "hq-annex": "Annex", "hq-tower-12": "Floor 12",
+		"hq-tower-12-01": "Auditorium", "hq-tower-1-01": "Hall", "hq-tower-2-01": "Training Room",
+		"regional-01-main": "Main", "branch-01-main-2": "Floor 2",
+	} {
+		if got[name] != label {
+			t.Errorf("location %s reads %q, want %q", name, got[name], label)
+		}
+	}
+}
+
 // The same plan seeded into two fresh databases mints the same component
 // names and the same endpoint addresses, so a scale lab run is repeatable.
 func TestSeedPlanIsDeterministic(t *testing.T) {

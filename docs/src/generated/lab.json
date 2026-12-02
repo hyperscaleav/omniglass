@@ -168,7 +168,7 @@
       "description": "Clear an alarm from its component, then read it in the alarm page's Cleared filter with when it cleared and how long it was raised, and open its history.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'History demo display' --location hq-tower-13-01 --name history-demo-display --product boreal-edge-55",
+        "omniglass component create --label 'History demo display' --location hq-tower-12-01 --name history-demo-display --product boreal-edge-55",
         "omniglass component alarm create history-demo-display --dedup-key walkthrough-history-input --message 'History demo input lost' --severity high"
       ]
     },
@@ -213,7 +213,7 @@
       "description": "Attach the SNMP driver with its host typed one octet short, then correct the host on the endpoint itself and watch samples arrive, with no re-attach.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Signage Spare Display' --location hq-tower-13-01 --name signage-spare-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Spare Display' --location hq-tower-12-01 --name signage-spare-display --product boreal-edge-55"
       ]
     },
     {
@@ -264,7 +264,7 @@
       "description": "Open a spare microphone's Configure, press Move to, choose another room, and watch the breadcrumb follow the device without leaving its page.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Spare Mic' --location hq-tower-13-01 --name spare-mic --product lyra-arc-a2"
+        "omniglass component create --label 'Spare Mic' --location hq-tower-12-01 --name spare-mic --product lyra-arc-a2"
       ]
     },
     {
@@ -399,7 +399,7 @@
       "description": "Attach the SNMP driver and add a reachability probe to a component, both collected by an edge outpost, and watch reachability and samples arrive.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Signage Confidence Display' --location hq-tower-13-01 --name signage-confidence-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Confidence Display' --location hq-tower-12-01 --name signage-confidence-display --product boreal-edge-55"
       ]
     },
     {
@@ -442,7 +442,7 @@
       "description": "Attach a driver to a display, then run its poll now and read what the outpost collected, without waiting for the next cycle.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Signage Poll Display' --location hq-tower-13-01 --name signage-poll-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Poll Display' --location hq-tower-12-01 --name signage-poll-display --product boreal-edge-55"
       ]
     },
     {
@@ -451,7 +451,7 @@
       "description": "Filter the fleet's alarm queue to the worst severities, acknowledge one alarm, snooze another and hand a third to omnibot, from the rows.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Queue demo display' --location hq-tower-13-01 --name queue-demo-display --product boreal-edge-55",
+        "omniglass component create --label 'Queue demo display' --location hq-tower-12-01 --name queue-demo-display --product boreal-edge-55",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-dark --message 'Queue demo panel dark' --severity disaster",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-fan --message 'Queue demo fan failing' --severity high",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-input --message 'Queue demo input lost' --severity high"

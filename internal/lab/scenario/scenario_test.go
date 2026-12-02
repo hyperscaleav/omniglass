@@ -326,7 +326,7 @@ func TestResolveKeepsEachSystemsSlotFills(t *testing.T) {
 	}
 }
 
-func TestResolvePlacesEverySystemInAUniqueRoom(t *testing.T) {
+func TestResolvePlacesEverySystemInARoomOfItsOwnButASharer(t *testing.T) {
 	m, cat := corporate(t)
 	p, err := Resolve(m, cat, 3000)
 	if err != nil {
@@ -334,14 +334,22 @@ func TestResolvePlacesEverySystemInAUniqueRoom(t *testing.T) {
 	}
 	// A name and an address are unique across the plan; a label (the room's name,
 	// as a company gives it) is unique within its site, as two buildings may
-	// each have a "Huddle 1" (#2757).
-	names, rooms := map[string]bool{}, map[string]bool{}
+	// each have a "Huddle 1" (#2757). A room holds a second system only as a
+	// standard shares it (#2934): a sign at a conference room's door.
+	names, rooms := map[string]bool{}, map[string]string{}
+	shares := map[string]string{}
+	for _, st := range m.Standards {
+		shares[st.Name.Name] = st.SharesRoomWith.Name
+	}
 	for _, s := range p.allSystems() {
-		for what, seen := range map[string]map[string]bool{s.Name: names, s.Room: rooms} {
-			if seen[what] {
-				t.Fatalf("%q is planned twice", what)
-			}
-			seen[what] = true
+		if names[s.Name] {
+			t.Fatalf("%q is planned twice", s.Name)
+		}
+		names[s.Name] = true
+		if first, ok := rooms[s.Room]; ok && shares[s.Standard] != first {
+			t.Fatalf("room %q holds a %s and a %s, which does not share it", s.Room, first, s.Standard)
+		} else if !ok {
+			rooms[s.Room] = s.Standard
 		}
 		if !strings.HasPrefix(s.Room, s.Floor+"-") || !strings.HasPrefix(s.Floor, s.Building+"-") {
 			t.Fatalf("system %s sits in room %s, floor %s, building %s: not one path", s.Name, s.Room, s.Floor, s.Building)

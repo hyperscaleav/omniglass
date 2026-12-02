@@ -42,9 +42,13 @@ const CHEV = 16;
 const INDENT_VARS = "[--og-indent:22px] @max-[28rem]:[--og-indent:12px]";
 
 // The expander's accessible name. Same-named places under different parents get
-// the parent path appended; the visible row text is unchanged.
+// the parent path appended, the places a fold joined above the row's own
+// included (two sites' buildings both called Main, #2934); the visible row text
+// is unchanged.
 export const expanderName = (open: boolean, label: string, within: string) =>
   `${open ? "Collapse" : "Expand"} ${label}${within ? ` in ${within}` : ""}`;
+const expanderWithin = (within: string, chain: LocationNode["chain"]) =>
+  [within, ...chain.slice(0, -1).map((c) => c.label)].filter(Boolean).join(" / ");
 
 export type Row =
   | { kind: "location"; key: string; depth: number; node: LocationNode; parent: string | null; within: string }
@@ -278,7 +282,7 @@ export default function Outline(props: {
                     type="button"
                     tabindex={-1}
                     class="grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-base-content/50 hover:text-base-content"
-                    aria-label={expanderName(isOpen(), node()!.chain[node()!.chain.length - 1].label, (r() as { within: string }).within)}
+                    aria-label={expanderName(isOpen(), node()!.chain[node()!.chain.length - 1].label, expanderWithin((r() as { within: string }).within, node()!.chain))}
                     onClick={(e) => { e.stopPropagation(); if (r().kind === "location") props.onToggle(node()!, e.altKey); }}
                   >
                     <span class="transition-transform" classList={{ "rotate-90": isOpen() }}><ChevronRight size={12} /></span>

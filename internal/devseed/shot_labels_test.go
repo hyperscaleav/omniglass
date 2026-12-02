@@ -72,7 +72,8 @@ var slugBreak = regexp.MustCompile(`[^a-z0-9]+`)
 
 // scopeTokens is every name in a text a room, system or component could be
 // found by: its words (outside prose lines) as they are written and run
-// together with hyphens, so "Hq Annex 1 03" reads as hq-annex-1-03.
+// together with hyphens, so "Hq Annex 1 03" (a name spelled out) reads as
+// hq-annex-1-03.
 func scopeTokens(text string) map[string]bool {
 	out := map[string]bool{}
 	for _, line := range strings.Split(text, "\n") {
