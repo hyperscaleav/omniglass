@@ -435,7 +435,7 @@ func TestOwnerScopedReadsResolveAmbiguousNameWithinScope(t *testing.T) {
 		t.Fatalf("loc-shared outside loc-zone-a: %v", err)
 	}
 	readLocZoneA := scope.Set{IDs: []string{locZoneA.ID}}
-	if _, err := gw.LocationHealth(ctx, "loc-shared", storage.HealthRange{}, readLocZoneA); err != nil {
+	if _, err := gw.LocationHealth(ctx, "loc-shared", storage.HealthRange{}, readLocZoneA, scope.Set{}); err != nil {
 		t.Errorf("LocationHealth(loc-shared) scoped to loc-zone-a = %v, want ok", err)
 	}
 }

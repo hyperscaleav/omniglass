@@ -1173,7 +1173,11 @@ type Gateway interface {
 	// its current verdict, in one statement. The read a LIST paints its health
 	// column from, where SystemHealth is the read one system's panel opens (#653).
 	SystemHealths(ctx context.Context, read scope.Set) ([]SystemHealthEntry, error)
-	LocationHealth(ctx context.Context, locationName string, rng HealthRange, read scope.Set) (*HealthReport, error)
+	// LocationHealth is a location's own health over every system beneath it,
+	// with the systems sysRead admits as the drill-down: a system the caller
+	// may not list or open is never named (#2487). A location outside read is
+	// ErrLocationNotFound.
+	LocationHealth(ctx context.Context, locationName string, rng HealthRange, read, sysRead scope.Set) (*HealthReport, error)
 	// ComponentHealthReport is a component's own current verdict beside its
 	// recorded transitions inside rng, in the report shape a system's read
 	// serves (no slots, no systems: a component's health is its own alarms).
