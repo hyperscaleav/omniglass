@@ -192,7 +192,7 @@ type simObservationOutput struct {
 
 type addSimComponentInput struct {
 	Outpost string `path:"outpost" doc:"The outpost whose simulator serves the new component"`
-	Body struct {
+	Body    struct {
 		Name     string  `json:"name" minLength:"1" doc:"The new component's name"`
 		Product  string  `json:"product" minLength:"1" doc:"A product a simulator profile simulates"`
 		Location *string `json:"location,omitempty" required:"false" doc:"Where the component sits, by name or dotted path"`
