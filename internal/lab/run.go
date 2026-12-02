@@ -417,7 +417,7 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 	r.step("sign in", fmt.Sprintf("the login %s / %s works", LoginUser, LoginPassword))
 
 	if cfg.ScaleRun != nil && cfg.NoOutpost {
-		r.step("outposts", "none runs (--no-outpost): the fleet holds still, with nothing collecting from it")
+		r.step("outposts", "none runs (--no-outpost): the fleet holds still, with nothing collecting from it, and the first site's outpost, enrolled, reads silent")
 		return lab, nil
 	}
 	if cfg.ScaleRun != nil {
