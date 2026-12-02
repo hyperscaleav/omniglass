@@ -128,6 +128,18 @@ func inScopeTree(ctx context.Context, q querier, tbl scopeTable, targetID string
 	return ok, nil
 }
 
+// rootPlaceable reports whether create could admit a root system or component
+// at all, before any reference resolves: an all scope places anywhere, and
+// otherwise only a location named under a location grant could (#1498), which
+// placeAdmits then decides once that location has resolved. A false answer
+// refuses the root without resolving anything, so nothing the body names is
+// looked up for a create that no grant admits. The create and its :renderLabel
+// draft both ask this pair, so the draft admits exactly the roots the create
+// does (#3006).
+func rootPlaceable(create scope.Set, locationNamed bool) bool {
+	return create.All || (locationNamed && len(create.LocationIDs) > 0)
+}
+
 // placeAdmits reports whether a root system or component created at
 // locationID is inside create: an all scope places anywhere, and otherwise the
 // location must sit at or under one of the set's cross-tier location roots
