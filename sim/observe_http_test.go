@@ -71,8 +71,8 @@ func TestObservedHTTPRefusedRequest(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 	c := observedEventually(t, dev, "http", func(c ObservationCounters) bool { return c.Settled() == 1 && c.InFlight == 0 })
-	if c.Refused != 1 || c.Answered != 0 || c.Received != 1 {
-		t.Fatalf("one refused request = %+v", c)
+	if c.Challenged != 1 || c.Refused != 0 || c.Answered != 0 || c.Received != 1 {
+		t.Fatalf("one credential-free request, challenged = %+v", c)
 	}
 }
 

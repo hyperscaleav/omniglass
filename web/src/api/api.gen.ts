@@ -3988,6 +3988,7 @@ export type SimFaceOverlap = {
 export type SimProtocolObservation = {
   accepted?: number;
   answered?: number;
+  challenged?: number;
   dropped?: number;
   error?: number;
   in_flight?: number;

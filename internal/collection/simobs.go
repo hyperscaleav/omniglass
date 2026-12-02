@@ -68,6 +68,7 @@ type SimProtocolObservation struct {
 	InFlight        int64  `json:"in_flight,omitempty"`
 	Answered        int64  `json:"answered,omitempty"`
 	Refused         int64  `json:"refused,omitempty"`
+	Challenged      int64  `json:"challenged,omitempty"`
 	Error           int64  `json:"error,omitempty"`
 	Dropped         int64  `json:"dropped,omitempty"`
 	Withheld        int64  `json:"withheld,omitempty"`
@@ -88,7 +89,7 @@ type SimProtocolObservation struct {
 
 // Settled is the requests that reached an outcome.
 func (p SimProtocolObservation) Settled() int64 {
-	return p.Answered + p.Refused + p.Error + p.Dropped + p.Withheld
+	return p.Answered + p.Refused + p.Error + p.Dropped + p.Withheld + p.Challenged
 }
 
 // SimFaceOverlap is one face that saw two requests in flight at once, on

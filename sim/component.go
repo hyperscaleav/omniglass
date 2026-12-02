@@ -625,6 +625,9 @@ type statusRecorder struct {
 	bodyTrim bool // true once a Write was truncated
 	writeErr bool // a write to the client failed: it went before the answer
 	streamed bool // the request opened the event stream
+	// challenged: a 401 or 403 the auth gate wrote to a request carrying none
+	// of the credential the face reads (#2867).
+	challenged bool
 }
 
 // Flush passes a stream's flush through to the connection (#1038).
@@ -905,6 +908,9 @@ func httpOutcome(r *http.Request, rec *statusRecorder) Outcome {
 	if rec.writeErr || r.Context().Err() != nil {
 		return OutcomeDropped
 	}
+	if rec.challenged && (rec.status == http.StatusUnauthorized || rec.status == http.StatusForbidden) {
+		return OutcomeChallenged
+	}
 	return outcomeForStatus(rec.status)
 }
 
@@ -991,8 +997,10 @@ func (d *Component) serveHTTP(w http.ResponseWriter, r *http.Request, face *face
 	}
 	if !d.checkHTTPAuth(rec, r) {
 		d.httpRefusals.Add(1)
-		if r.Header.Get("Authorization") != "" {
+		if d.carriesCredential(r) {
 			d.httpCredentialRefusals.Add(1)
+		} else {
+			rec.challenged = true
 		}
 		return
 	}

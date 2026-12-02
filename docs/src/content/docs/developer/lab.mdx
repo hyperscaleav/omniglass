@@ -762,8 +762,11 @@ that clock bounds fall inside the reads. Per protocol it prints:
   **poll targets** the window should have drawn on that protocol at least twice (each enabled poll
   task's endpoint, at the interval its outpost actually runs it: a driver poll at its function's
   schedule, a reachability probe at the outpost's probe interval), the connections accepted, and each
-  outcome. Many http requests read `refused`, which is not a loss: a digest-authenticated device
-  answers each first request 401 before the one that carries the credentials, as real gear does.
+  outcome. Many http requests read `challenged`, which is not a loss: a gated device answers the
+  outpost's credential-free reachability probe, and each digest exchange's first request, 401, as real
+  gear does. `refused` is the other 401 or 403: the request carried the credential the face reads
+  (an `Authorization` header, the named header or the query key) and the device turned it down, so
+  a credential regression moves `refused` and leaves `challenged` alone.
 - **service time**: the simulators' own time to answer, p50, p95 and p99, merged over the outposts.
 - **overlap-ratio**: the share of requests that found their face already serving one. An outpost sends a
   face one request at a time, so anything above zero is a finding; the five worst faces since each
