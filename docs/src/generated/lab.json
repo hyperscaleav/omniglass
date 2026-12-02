@@ -4,7 +4,7 @@
     {
       "name": "db",
       "image": "postgres:18",
-      "command": "postgres -c track_commit_timestamp=on -c shared_buffers=1024MB -c max_wal_size=8GB -c checkpoint_timeout=15min -c wal_compression=lz4 -c track_io_timing=on -c track_wal_io_timing=on",
+      "command": "postgres -c track_commit_timestamp=on -c shared_buffers=(sized to this host) -c max_wal_size=8GB -c checkpoint_timeout=15min -c wal_compression=lz4 -c track_io_timing=on -c track_wal_io_timing=on",
       "user": "the image's (postgres)",
       "caps": [],
       "sysctls": [],

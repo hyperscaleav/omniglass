@@ -174,6 +174,24 @@ func learnerOptions() (Options, error) {
 	return o, nil
 }
 
+// hostSized is how the topology table shows a setting the lab sizes to the
+// host it runs on, which a generated page cannot know.
+const hostSized = "(sized to this host)"
+
+// hostSizedCommand is a container's command as the topology table shows it:
+// Postgres's shared_buffers, which a run sizes to its host's memory (#1930),
+// reads hostSized rather than the size for a host not read. Pure.
+func hostSizedCommand(cmd []string) string {
+	out := make([]string, len(cmd))
+	for i, w := range cmd {
+		if strings.HasPrefix(w, "shared_buffers=") {
+			w = "shared_buffers=" + hostSized
+		}
+		out[i] = w
+	}
+	return strings.Join(out, " ")
+}
+
 // FactsJSON renders the facts for the default lab, reading the walkthrough
 // manifests from walkthroughs (the web/e2e/walkthroughs directory).
 func FactsJSON(walkthroughs fs.FS) ([]byte, error) {
@@ -190,7 +208,7 @@ func FactsJSON(walkthroughs fs.FS) ([]byte, error) {
 	}
 	f := Facts{Published: fmt.Sprintf("%s:%d", DefaultListen, DefaultPort)}
 	for _, s := range spec.Services() {
-		row := FactService{Name: s.Name, Image: s.Image, Command: strings.Join(s.Cmd, " "),
+		row := FactService{Name: s.Name, Image: s.Image, Command: hostSizedCommand(s.Cmd),
 			User: s.User, Caps: append([]string{}, s.CapAdd...), RunsOnce: s.OneOff, Role: s.Role,
 			Limits: FormatLimits(s.CPUs, s.MemoryBytes)}
 		if row.User == "" {

@@ -228,10 +228,10 @@ The data lives in two named volumes, kept across runs and removed by `--fresh`:
 <LabTopology part="volumes" />
 
 Only the console is published, on `127.0.0.1` (`127.0.0.1:8080` by default). The database, the
-server's bus and the outpost publish nothing; the outpost reaches the server across the lab network.
-`NET_ADMIN`, root and the ping sysctl are held by the `outpost` container alone, for the simulator's
-impairments and truthful ping, and they reach only that container's own network namespace, never
-your machine's. The `server` and `db` containers carry no added capability.
+server's bus and the outposts publish nothing; each outpost reaches the server across the lab network.
+`NET_ADMIN`, root and the ping sysctl are held by the outpost containers alone (one per site,
+`edge-<site>`), for the simulator's impairments and truthful ping, and each reaches only its own
+container's network namespace, never your machine's. The `server` and `db` containers carry no added capability.
 
 How often the outpost checks in, pulls its worklist and probes is its **cadence profile**. Your lab
 runs at `lab`: it checks in often and pulls its worklist every few seconds (`--worklist-every`),

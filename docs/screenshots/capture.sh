@@ -72,8 +72,8 @@ lab_up --no-outpost --platform-history
 
 # The lab's standing alarms, raised by rules after the seed: the training
 # scene's two device faults (#2434, internal/lab/scenario/scenes/training.yaml:
-# the headquarters auditorium's DSP unplugged, so reachability-lost, and its
-# signage panel's congested link, so response-slow), each once its rule's
+# the headquarters auditorium's DSP unplugged, so reachability-lost, and the
+# signage system's display on a congested link, so response-slow), each once its rule's
 # sustain has passed. Wait until both rules hold no pending streak and each has
 # its alarm open, before any write of the capture's own, so every capture
 # starts from the same settled fleet: no shot lands before an alarm, no age

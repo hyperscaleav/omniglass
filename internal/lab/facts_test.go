@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 )
 
@@ -82,6 +83,16 @@ func TestLabFactsAreTheLearnersLab(t *testing.T) {
 	}
 	if _, ok := rows["outpost"]; ok {
 		t.Error("the topology still lists the dev fleet's one outpost")
+	}
+	// A run sizes Postgres's buffers to its host (#1930), so the table says
+	// so rather than printing the size for a host not read.
+	if db := rows["db"].Command; !strings.Contains(db, "shared_buffers="+hostSized) {
+		t.Errorf("the db row %q does not say its buffers are sized to the host", db)
+	}
+	// The scene and method tables resolve at the learner's size too: the
+	// lab's default and the docs' scene size are one number.
+	if devseed.SceneFactsSystems != DefaultSystems {
+		t.Errorf("the docs read scenes at %d systems, the learner's lab runs %d", devseed.SceneFactsSystems, DefaultSystems)
 	}
 }
 
