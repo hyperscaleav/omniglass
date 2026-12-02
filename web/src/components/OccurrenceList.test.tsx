@@ -74,6 +74,21 @@ describe("OccurrenceList events", () => {
     expect(queryByTestId("occurrence-detail")).toBeNull();
   });
 
+  it("keeps an opened row open when a refetch lands fresh objects, even with a newer event on top (#2936)", async () => {
+    const qc = client();
+    qc.setQueryData([...EVENTS_KEY(events.component)], events);
+    const { getAllByTestId, queryByTestId, getByText } = mountList(qc, () => <OccurrenceList kind="events" scope={{ type: "component", name: events.component }} hint={EVENT_HINT} />);
+    fireEvent.click(within(getAllByTestId("occurrence-row")[1]).getByRole("button", { name: /meeting\.ended/ }));
+    expect(queryByTestId("occurrence-detail")).toBeTruthy();
+    // The poll answers: the same events as new objects, one newer event first.
+    const newer = { ts: new Date(Date.now() + 1000).toISOString(), key: "call-ended", event_type_id: "0192a5f0-3333-7000-8000-0000000000a3", origin: "caught" as const, message: "call ended", provenance: "observed" as const, source: "xapi" };
+    qc.setQueryData([...EVENTS_KEY(events.component)], { component: events.component, events: [newer, ...events.events.map((e) => ({ ...e }))] });
+    await waitFor(() => expect(getByText("call ended")).toBeTruthy());
+    expect(getAllByTestId("occurrence-row")).toHaveLength(3);
+    expect(queryByTestId("occurrence-detail")).toBeTruthy();
+    expect(within(getAllByTestId("occurrence-row")[2]).queryByTestId("occurrence-detail")).toBeTruthy();
+  });
+
   it("shows the empty state when a component has no events", () => {
     expect(mountEvents({ component: "c2", events: [] }).getByText(/no events in the last 24 hours/i)).toBeTruthy();
   });
