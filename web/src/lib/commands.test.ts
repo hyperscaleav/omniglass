@@ -81,6 +81,17 @@ describe("phaseHint", () => {
     expect(phaseHint(command({ phase: "delivered", settle_mode: "observation" }))).toMatch(/next observation of volume/);
     expect(phaseHint(command({ phase: "awaiting-observation" }))).toMatch(/reads 42/);
   });
+  it("words a delivered fire-and-forget command as waiting on its node's report, never an observation", () => {
+    const hint = phaseHint(command({ phase: "delivered", settle_mode: "none", target_kind: undefined, target: undefined }));
+    expect(hint).toMatch(/report/);
+    expect(hint).not.toMatch(/observation/);
+  });
+  it("names the delivery window, not the settle window, when a fire-and-forget command times out", () => {
+    const hint = phaseHint(command({ status: "timed-out", phase: "timed-out", settle_mode: "none", reason: "delivered to outpost edge-hq, which sent no report" }));
+    expect(hint).toMatch(/delivery window/);
+    expect(hint).not.toMatch(/settle window/);
+    expect(hint).toMatch(/sent no report/);
+  });
   it("carries the reason once terminal", () => {
     expect(phaseHint(command({ status: "timed-out", phase: "timed-out", reason: "queued for outpost edge-dark" }))).toMatch(/edge-dark/);
   });
@@ -133,9 +144,14 @@ describe("commandSteps", () => {
     const steps = commandSteps(command({ status: "timed-out", phase: "timed-out", settled_at: "2026-10-25T10:00:20Z" }));
     expect(steps[3]).toMatchObject({ label: "Timed out", reached: true, at: "2026-10-25T10:00:20Z" });
   });
-  it("skips the wire for a command no endpoint carries, or one that settled at its issue", () => {
+  it("skips the wire for a command no endpoint carries", () => {
     expect(commandSteps(command({ endpoint: undefined })).map((s) => s.key)).toEqual(["issued", "terminal"]);
-    expect(commandSteps(command({ status: "settled", phase: "settled", settled_by: "issue" })).map((s) => s.key)).toEqual(["issued", "terminal"]);
+  });
+  it("walks a delivered fire-and-forget command through issued, delivered, carried out and its outcome", () => {
+    const steps = commandSteps(command({ settle_mode: "none", phase: "delivered", delivered_at: "2026-10-25T10:00:01Z" }));
+    expect(steps.map((s) => s.key)).toEqual(["issued", "delivered", "executed", "terminal"]);
+    expect(steps[2].label).toBe("Carried out");
+    expect(commandSteps(command({ settle_mode: "reply" }))[2].label).toBe("Answered");
   });
 });
 
@@ -155,6 +171,11 @@ describe("windowWords", () => {
     expect(windowWords(command(), at)).toBe("window closes in 10s");
     expect(windowWords(command(), at + 20_000)).toBe("window closed, judging");
     expect(windowWords(command({ status: "settled" }), at)).toBe("");
+  });
+  it("calls a fire-and-forget command's window its delivery window", () => {
+    const at = new Date("2026-10-25T10:00:05Z").getTime();
+    expect(windowWords(command({ settle_mode: "none" }), at)).toBe("delivery window closes in 10s");
+    expect(windowWords(command({ settle_mode: "none" }), at + 20_000)).toBe("delivery window closed, judging");
   });
 });
 
