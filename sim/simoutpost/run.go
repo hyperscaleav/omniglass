@@ -227,16 +227,15 @@ func Run(ctx context.Context, cfg Config) error {
 		for _, s := range skips {
 			log.Debug("not simulating", "component", s.Name, "reason", s.Reason)
 		}
-		if err := engine.Sync(snaps); err != nil {
-			log.Warn("some devices did not start", "error", err)
-		}
 		wants := map[string]sim.Want{}
 		for _, d := range components {
 			if d.Impairment != nil {
 				wants[d.ComponentID] = sim.Want{Impairment: impair.Impairment(*d.Impairment)}
 			}
 		}
-		arb.Set(operatorSource, wants)
+		if err := serveFleet(engine, arb, snaps, wants); err != nil {
+			log.Warn("some devices did not start", "error", err)
+		}
 		settle()
 		if st := impairs.status(); st.Error != "" {
 			log.Warn("impairments did not apply", "error", st.Error)
@@ -410,4 +409,15 @@ func profileIDFor(cat *spec.Catalog) func(product string) (string, bool) {
 		}
 		return r.Definition.ID(), true
 	}
+}
+
+// serveFleet makes the engine serve snaps under the operator's stored wants. The
+// network those wants resolve to goes in before the engine starts a component's
+// listeners, so the outpost's first probe after a restart already meets a
+// standing impairment and never reads the component healthy once (#2469). Pins and
+// the derived wants settle after, on the live components.
+func serveFleet(engine *sim.Engine, arb *sim.Arbiter, snaps []sim.ComponentSnapshot, operator map[string]sim.Want) error {
+	arb.Set(operatorSource, operator)
+	arb.Admit(snaps)
+	return engine.Sync(snaps)
 }
