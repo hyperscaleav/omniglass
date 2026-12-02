@@ -80,7 +80,13 @@ type ScaleConfig struct {
 	// SettleTimeout bounds the delivery read's wait for the window's batches
 	// to land (#1641).
 	SettleTimeout time.Duration
-	Out, LabLog   io.Writer
+	// SimClock, when set with Binary, is the UTC time of day ("10:05") the
+	// brought-up lab's simulated clock reads at bring-up (#2874): the offset
+	// is computed from the real clock then, passed to `lab run`, and named on
+	// the report. SimClockOffset is that offset, set by MeasureScale.
+	SimClock       string
+	SimClockOffset time.Duration
+	Out, LabLog    io.Writer
 }
 
 // scaleLab is the running scale lab's containers, found by their compose
@@ -123,6 +129,9 @@ func MeasureScale(ctx context.Context, cfg ScaleConfig) (rep ScaleReport, err er
 		http: &http.Client{Timeout: 2 * time.Minute},
 	}
 	if cfg.Binary != "" {
+		if cfg.SimClockOffset, err = lab.PerfClockOffset(cfg.SimClock, time.Now()); err != nil {
+			return ScaleReport{}, err
+		}
 		stop, err := h.bringUpScale(ctx, cfg)
 		if err != nil {
 			return ScaleReport{}, err
@@ -133,7 +142,12 @@ func MeasureScale(ctx context.Context, cfg ScaleConfig) (rep ScaleReport, err er
 			}
 		}()
 	}
-	return h.measureScale(ctx, cfg)
+	rep, err = h.measureScale(ctx, cfg)
+	if cfg.Binary != "" {
+		// Only a lab this run brought up has a clock this run pinned.
+		rep.SimClock = cfg.SimClock
+	}
+	return rep, err
 }
 
 // scaleRunArgs is the `lab run` a scale bring-up execs: the scenario at its
@@ -148,6 +162,9 @@ func scaleRunArgs(cfg ScaleConfig, ready string, pid int) []string {
 	}
 	if cfg.InduceUnregistered {
 		args = append(args, "--induce-unregistered")
+	}
+	if cfg.SimClockOffset != 0 {
+		args = append(args, "--sim-clock-offset", cfg.SimClockOffset.String())
 	}
 	return args
 }

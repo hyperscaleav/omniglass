@@ -46,7 +46,7 @@ var scenarios = []Scenario{
 	{Name: "empty", Summary: "nothing beyond the boot seed: a fresh install's first run", Empty: true},
 	{
 		Name:    "degraded",
-		Summary: "the example fleet with an open alarm on one in every " + strconv.Itoa(DegradedEvery) + " components",
+		Summary: "the example fleet with an open alarm on one in every " + strconv.Itoa(DegradedEvery) + " components (beside the simulator, only on components it does not serve)",
 		expand: func(d Doc) Doc {
 			return Degrade(d, DegradedEvery, shippedProductTypes(), seed.ShippedComponentTypeParents())
 		},
@@ -369,6 +369,29 @@ func Degrade(base Doc, n int, productTypes, typeParents map[string]string) Doc {
 			DedupKey: "degraded-" + tmpl.DedupKey,
 		})
 		k++
+	}
+	return out
+}
+
+// WithoutSimulatedAlarms returns doc without the hand-raised alarms on a
+// component the simulator serves, which collects healthy beside it, so an alarm
+// there has no rule behind it and contradicts the component (#2468). A component
+// is simulated when it is one of the example fleet's own (base) and its product
+// has a simulator profile; a scenario's replica copies are never simulated, so
+// their alarms stand and the storm keeps its floor. Pure.
+func WithoutSimulatedAlarms(doc, base Doc, hasProfile func(product string) bool) Doc {
+	simulated := map[string]bool{}
+	for _, c := range base.Components {
+		if hasProfile(c.Product) {
+			simulated[c.Key] = true
+		}
+	}
+	out := doc
+	out.Alarms = nil
+	for _, a := range doc.Alarms {
+		if !simulated[a.Component] {
+			out.Alarms = append(out.Alarms, a)
+		}
 	}
 	return out
 }

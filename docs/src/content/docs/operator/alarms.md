@@ -275,7 +275,7 @@ over the page's time range (the last 30 days unless you pick another). It is not
 was written at the moment the fleet changed, by the write that changed it. That is what makes "it broke
 Friday at 18:40 and came back Monday at 09:15" answerable on Tuesday.
 
-From the CLI: `omniglass system health list <name>` and `omniglass location health list <name>`.
+From the CLI: `omniglass system health get <name>` and `omniglass location health get <name>`.
 
 ## The whole loop, end to end
 

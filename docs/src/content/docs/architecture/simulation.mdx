@@ -357,8 +357,11 @@ tallies sending:
 
 - a **connection**, counted where a TCP face accepts it, with a gauge of those open;
 - a **request** (an http request, an SNMP datagram, an ssh exec, a line, a datagram, a frame),
-  settled with exactly one outcome: `answered`, `refused` (401 or 403, a wrong community or
-  password), `error`, `dropped` (the client hung up first) or `withheld` (the simulator's own planted
+  settled with exactly one outcome: `answered`, `refused` (a credential the device turned down: a
+  401 or 403 to a request that carried the face's credential, or a wrong community), `challenged` (a
+  401 or 403 to a request that carried none of it, the outpost's credential-free probe or a digest's
+  first request, and a digest's stale nonce, so expected challenges never hide a credential
+  regression), `error`, `dropped` (the client hung up first) or `withheld` (the simulator's own planted
   loss, so a fault never reads as loss of the path);
 - a **stream** (an event stream, a websocket upgrade), counted once as opened, never a request in
   flight.

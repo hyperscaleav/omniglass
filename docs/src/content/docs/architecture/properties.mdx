@@ -136,11 +136,14 @@ point 10, #2891).
 - **Missing since T** after the first complete read without it, T that read's arrival, its last
   observed time the read before. Its own series stays readable, its last value kept. A read that
   failed, faulted or was capped changes no row: it marks the table stale until the next complete
-  read, since not seeing the switch is not port 7 being gone.
+  read, since not seeing the switch is not port 7 being gone. So does a read its endpoint's gate
+  holds (an unreachable endpoint attempts no read, so no failure lands): the table reads stale
+  from when the gate closed, derived from the published gate, and its rows stay live.
 - **Ended** when its table's expiry passes after it was last observed (the poll's `expiry`, 7 days
   when it declares none), when an operator ends it early, or when its driver stops reading the table.
   A sweep ends expired rows each minute, stamping the expiry's own instant. Deleting the endpoint
-  removes its tables and their rows.
+  removes its tables and their rows, and ends the instances it read at the delete: their series age
+  out as an ended instance's do, once the lanes' windows have taken their samples.
 
 A row that returns, missing or ended, is live again on the series it had, its history continuous.
 A static instance is never missing. **An operator ends an instance early** with a soft delete,

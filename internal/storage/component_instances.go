@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/rejection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
@@ -398,7 +399,25 @@ func (p *PG) componentTables(ctx context.Context, arc string) ([]readTable, erro
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	// A read its endpoint's gate holds is never attempted, so it leaves no
+	// failed read to mark its table (#2908): the gate the outpost published
+	// says the table is stale.
+	refs := make([]endpointRef, len(out))
+	for i, t := range out {
+		refs[i] = endpointRef{arc, t.Endpoint}
+	}
+	gates, err := latestRejections(ctx, p.pool, refs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].StaleSince = gateStaleSince(out[i].StaleSince, out[i].ReadAt, gates[i])
+	}
+	return out, nil
 }
 
 // reduceKeyInstances reduces a key's classified perspectives to its
@@ -520,3 +539,27 @@ func leadingRun(s string) string {
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// gateStaleSince is a table's staleness as its endpoint's gate leaves it
+// (#2908). A read its gate holds is never attempted, so no failed read lands
+// to set the table's own stale_since; the gate the outpost published
+// (published, the endpoint-rejection value) says the table has not been read
+// since it closed. A table is stale from the earlier of its stored failure
+// and its gate's earliest reason (unreachable, disrupted, upstream: each
+// holds every poll of the endpoint), never from before readAt, the complete
+// read that confirmed its rows. A refusal names no instant and holds a
+// rung, so it is not read here. Pure.
+func gateStaleSince(stored *time.Time, readAt time.Time, published string) *time.Time {
+	_, _, reasons := rejection.ParseSet(published)
+	since := stored
+	for _, r := range reasons {
+		at := r.Since
+		if at.Before(readAt) {
+			at = readAt
+		}
+		if since == nil || at.Before(*since) {
+			since = &at
+		}
+	}
+	return since
+}

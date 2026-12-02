@@ -191,8 +191,8 @@ type simObservationOutput struct {
 }
 
 type addSimComponentInput struct {
-	Name string `path:"name" doc:"The outpost whose simulator serves the new component"`
-	Body struct {
+	Outpost string `path:"outpost" doc:"The outpost whose simulator serves the new component"`
+	Body    struct {
 		Name     string  `json:"name" minLength:"1" doc:"The new component's name"`
 		Product  string  `json:"product" minLength:"1" doc:"A product a simulator profile simulates"`
 		Location *string `json:"location,omitempty" required:"false" doc:"Where the component sits, by name or dotted path"`
@@ -209,7 +209,7 @@ type addSimComponentOutput struct {
 }
 
 type planSimComponentInput struct {
-	Name    string `path:"name" doc:"The outpost whose simulator would serve the component"`
+	Outpost string `path:"outpost" doc:"The outpost whose simulator would serve the component"`
 	Product string `query:"product" required:"true" minLength:"1" doc:"A product a simulator profile simulates"`
 }
 
@@ -597,7 +597,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
 		OperationID:   "add-outpost-simulation-component",
 		Method:        http.MethodPost,
-		Path:          "/outposts/{name}/simulation/components",
+		Path:          "/outposts/{outpost}/simulation/components",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Add a simulated component",
 		Description:   "Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.",
@@ -605,7 +605,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if !a.allows(ctx, "component", "create") || !a.allows(ctx, "endpoint", "create") {
 			return nil, huma.Error403Forbidden("adding a simulated component also needs component:create and endpoint:create")
 		}
-		st, err := simOutpostConnected(ctx, a, gw, status, in.Name)
+		st, err := simOutpostConnected(ctx, a, gw, status, in.Outpost)
 		if err != nil {
 			return nil, err
 		}
@@ -648,7 +648,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 				undo()
 				return err
 			}
-			outpost, id := in.Name, c.ID
+			outpost, id := in.Outpost, c.ID
 			for _, spec := range simEndpointSpecs(plan.Endpoints) {
 				spec.Component, spec.Outpost, spec.SecretRead, spec.SecretBind, spec.CanAdmin = &id, &outpost, use.Read, use.Bind, use.CanAdmin
 				ep, err := gw.CreateEndpoint(ctx, actorID(ctx), spec, a.scopeFor(ctx, "endpoint", "create"))
@@ -664,18 +664,18 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return nil, err
 		}
 		out := &addSimComponentOutput{}
-		out.Body.Component, out.Body.Outpost, out.Body.Address, out.Body.Endpoints = c.Name, in.Name, plan.Address, len(plan.Endpoints)
+		out.Body.Component, out.Body.Outpost, out.Body.Address, out.Body.Endpoints = c.Name, in.Outpost, plan.Address, len(plan.Endpoints)
 		return out, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "plan-outpost-simulation-component",
 		Method:      http.MethodGet,
-		Path:        "/outposts/{name}/simulation/components:plan",
+		Path:        "/outposts/{outpost}/simulation/components:plan",
 		Summary:     "Plan a simulated component",
 		Description: "Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409.",
 	}, "simulation", "read"), func(ctx context.Context, in *planSimComponentInput) (*planSimComponentOutput, error) {
-		st, err := simOutpostConnected(ctx, a, gw, status, in.Name)
+		st, err := simOutpostConnected(ctx, a, gw, status, in.Outpost)
 		if err != nil {
 			return nil, err
 		}
@@ -692,7 +692,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return nil, err
 		}
 		out := &planSimComponentOutput{}
-		out.Body.Outpost, out.Body.Product, out.Body.Address = in.Name, in.Product, plan.Address
+		out.Body.Outpost, out.Body.Product, out.Body.Address = in.Outpost, in.Product, plan.Address
 		out.Body.Endpoints = make([]simPlannedEndpointBody, 0, len(plan.Endpoints))
 		for _, e := range plan.Endpoints {
 			out.Body.Endpoints = append(out.Body.Endpoints, simPlannedEndpointBody{Driver: e.Driver, Inputs: e.Inputs, Transport: e.Transport, Target: e.Target})

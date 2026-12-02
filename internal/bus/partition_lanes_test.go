@@ -3,6 +3,7 @@ package bus_test
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -258,6 +259,26 @@ func TestABatchsReceiptNamesItsOutpostsOwnSubject(t *testing.T) {
 			got = append(got, id)
 		}
 		t.Errorf("no receipt keyed %q; the store holds %v", want, got)
+	}
+}
+
+// TestStoppedLanesTakeNoBatchAfterTheStopReturns: when the stop returns, no
+// lane's pull loop still holds its subscription, so a batch published next
+// waits in the stream. The client library ends a loop on its own goroutine
+// after Stop returns, and a batch the stream delivered in that gap landed
+// after the stop (the bug behind a merge-queue flake of
+// TestFewerPartitionsDrainWhatMoreLeftBehind, #2947). One P keeps the loops'
+// goroutines from running before the check, which makes the gap certain.
+func TestStoppedLanesTakeNoBatchAfterTheStopReturns(t *testing.T) {
+	l := newLaneOutposts(t)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(), IngestPartitions: 4}, l.f.gw)
+	if err != nil {
+		t.Fatalf("start the bus: %v", err)
+	}
+	defer srv.Shutdown()
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	if live := srv.StopTelemetryLanesCountingLive(); live != 0 {
+		t.Fatalf("%d lanes still held their subscription after the stop returned, want 0", live)
 	}
 }
 

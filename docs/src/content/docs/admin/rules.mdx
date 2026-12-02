@@ -185,7 +185,10 @@ sits.
   the generic pair; a pair the catalog already models (`call-started` / `call-ended`) says what
   happened instead.
 - **Watches component types** and **Watches components**: the components it selects. A type
-  includes every type beneath it. Leave both empty to watch every component. Components are found by
+  includes every type beneath it. Leave both empty to watch every component. A component that comes
+  under a watched type later (its product changed, or its product's type did) is judged on its latest
+  value at once, so one already down raises without waiting for a new reading; one that leaves the
+  type has the rule's alarm on it cleared. Components are found by
   typing too, and each option shows where the component sits (its location and system), since a
   fleet repeats labels: forty panels can all be `Display 1`.
 - **Instance**: shown when the rule watches exactly one component that has several values of the key

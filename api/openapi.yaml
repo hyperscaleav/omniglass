@@ -6282,7 +6282,7 @@ components:
           format: date-time
           type: string
         stale_since:
-          description: "Since when the table's reads have failed (a timeout, a refusal, a cap): its rows are as the read at read_at left them, none made missing by the failure; absent while its reads complete"
+          description: "Since when the table's reads have failed (a timeout, a refusal, a cap) or its endpoint's gate has held them (unreachable, disrupted, upstream: no read is attempted), the earlier of the two: its rows are as the read at read_at left them, none made missing; absent while its reads complete and its gate is open"
           format: date-time
           type: string
       required:
@@ -6856,6 +6856,9 @@ components:
           type:
             - array
             - "null"
+        next_page_token:
+          description: Pass as page_token for the next page; absent on the last page
+          type: string
         total:
           description: How many components matched the filters, before limit capped the page. With no filter, how many the caller may read.
           format: int64
@@ -10880,6 +10883,9 @@ components:
     ReachReadingBody:
       additionalProperties: false
       properties:
+        reason:
+          description: "Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason"
+          type: string
         ts:
           description: "When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"
           format: date-time
@@ -12088,6 +12094,13 @@ components:
         location:
           description: "A system's address: the label (the name when it has none) of the location it sits at, when the caller may read that location. A company names its rooms (the system's label) and addresses them (the location), and the console shows both"
           type: string
+        location_labels:
+          description: "A component's location chain as the words a person reads, outermost first, one for each segment of location_path: a location's label (its name when it has none) where the caller may read it, its name where the caller may not"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         location_path:
           description: The locations it sits under, outermost first, joined with ' / '. Empty for a component that has no location of its own and is in a system; its system field says where it is
           type: string
@@ -12096,6 +12109,12 @@ components:
           type: string
         system:
           description: A component's primary system, when it has one
+          type: string
+        system_label:
+          description: "A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system"
+          type: string
+        system_location:
+          description: The label (the name when it has none) of the location a component's primary system sits at, when the caller may read both the system and that location
           type: string
       required:
         - id
@@ -13104,6 +13123,9 @@ components:
           format: int64
           type: integer
         answered:
+          format: int64
+          type: integer
+        challenged:
           format: int64
           type: integer
         dropped:
@@ -18359,7 +18381,7 @@ paths:
       x-omniglass-permission: component_type:update
   /components:
     get:
-      description: Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and limit caps the page while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
+      description: "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read."
       operationId: list-components
       parameters:
         - description: Only components of this product (name or uuid)
@@ -18383,15 +18405,24 @@ paths:
           schema:
             description: Only components of a product classified under exactly this component type (name or uuid)
             type: string
-        - description: Cap the page at this many rows; 0 or absent is no cap. total still counts every match.
+        - description: The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.
           explode: false
           in: query
           name: limit
           schema:
-            description: Cap the page at this many rows; 0 or absent is no cap. total still counts every match.
+            default: 1000
+            description: The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.
             format: int64
-            minimum: 0
+            maximum: 1000
+            minimum: 1
             type: integer
+        - description: "The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between"
+          explode: false
+          in: query
+          name: page_token
+          schema:
+            description: "The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between"
+            type: string
       responses:
         "200":
           content:
@@ -23278,76 +23309,6 @@ paths:
           description: Error
       summary: Get an outpost's simulator
       x-omniglass-permission: outpost:read
-  /outposts/{name}/simulation/components:
-    post:
-      description: "Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422."
-      operationId: add-outpost-simulation-component
-      parameters:
-        - description: The outpost whose simulator serves the new component
-          in: path
-          name: name
-          required: true
-          schema:
-            description: The outpost whose simulator serves the new component
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AddSimComponentInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AddSimComponentOutputBody"
-          description: Created
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Add a simulated component
-      x-omniglass-conditional-permission: secret:bind
-      x-omniglass-permission: simulation:update
-  /outposts/{name}/simulation/components:plan:
-    get:
-      description: "Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409."
-      operationId: plan-outpost-simulation-component
-      parameters:
-        - description: The outpost whose simulator would serve the component
-          in: path
-          name: name
-          required: true
-          schema:
-            description: The outpost whose simulator would serve the component
-            type: string
-        - description: A product a simulator profile simulates
-          explode: false
-          in: query
-          name: product
-          required: true
-          schema:
-            description: A product a simulator profile simulates
-            minLength: 1
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PlanSimComponentOutputBody"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Plan a simulated component
-      x-omniglass-permission: simulation:read
   /outposts/{name}/simulation/observation:
     get:
       description: "What the simulated endpoints beside an outpost saw arrive and how each request settled, and what the outpost tallied sending, read in that order: the simulator, then the outpost, then the simulator again, so a request in transit between reads is never a false gap. A scale lab reconciles the three. Totals are per protocol with a capped sample of device ids, bounded at any fleet size, and count since each process started. Gated by simulation:read, and only for a caller whose component read scope is all, since the totals span every component the outpost simulates. An outpost that does not exist is a 404; no simulator answering, or the outpost not answering, a 503."
@@ -23375,40 +23336,6 @@ paths:
           description: Error
       summary: Get an outpost's endpoint observation
       x-omniglass-permission: simulation:read
-  /outposts/{name}/simulation/systems:
-    post:
-      description: "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422."
-      operationId: add-outpost-simulation-system
-      parameters:
-        - description: The outpost whose simulator serves the system's components
-          in: path
-          name: name
-          required: true
-          schema:
-            description: The outpost whose simulator serves the system's components
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AddSimSystemInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AddSimSystemOutputBody"
-          description: Created
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Add a simulated system
-      x-omniglass-conditional-permission: secret:bind
-      x-omniglass-permission: simulation:update
   /outposts/{name}:enroll:
     post:
       description: Mints (or re-mints) the outpost's enrollment token and returns it once. The token is stored only as a hash; it is never logged. Gated by outpost:enroll.
@@ -23526,6 +23453,110 @@ paths:
           description: Error
       summary: Set a tag value on a outpost
       x-omniglass-permission: outpost:update
+  /outposts/{outpost}/simulation/components:
+    post:
+      description: "Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422."
+      operationId: add-outpost-simulation-component
+      parameters:
+        - description: The outpost whose simulator serves the new component
+          in: path
+          name: outpost
+          required: true
+          schema:
+            description: The outpost whose simulator serves the new component
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddSimComponentInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddSimComponentOutputBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a simulated component
+      x-omniglass-conditional-permission: secret:bind
+      x-omniglass-permission: simulation:update
+  /outposts/{outpost}/simulation/components:plan:
+    get:
+      description: "Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409."
+      operationId: plan-outpost-simulation-component
+      parameters:
+        - description: The outpost whose simulator would serve the component
+          in: path
+          name: outpost
+          required: true
+          schema:
+            description: The outpost whose simulator would serve the component
+            type: string
+        - description: A product a simulator profile simulates
+          explode: false
+          in: query
+          name: product
+          required: true
+          schema:
+            description: A product a simulator profile simulates
+            minLength: 1
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanSimComponentOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Plan a simulated component
+      x-omniglass-permission: simulation:read
+  /outposts/{outpost}/simulation/systems:
+    post:
+      description: "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422."
+      operationId: add-outpost-simulation-system
+      parameters:
+        - description: The outpost whose simulator serves the system's components
+          in: path
+          name: outpost
+          required: true
+          schema:
+            description: The outpost whose simulator serves the system's components
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddSimSystemInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddSimSystemOutputBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a simulated system
+      x-omniglass-conditional-permission: secret:bind
+      x-omniglass-permission: simulation:update
   /outposts:claim:
     post:
       description: "The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401."
@@ -24130,7 +24161,7 @@ paths:
       x-omniglass-permission: role:read:admin
   /search:
     get:
-      description: The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
+      description: The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
       operationId: search
       parameters:
         - description: The text to find, matched case-insensitively anywhere in a name or label

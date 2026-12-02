@@ -332,6 +332,14 @@ var nameOverride = map[string]([]string){
 	"receive-webhook": {"webhook", "receive"},
 	// An outpost has one simulator: a singular read, not a list.
 	"get-outpost-simulation": {"outpost", "simulation"},
+	// A health read is one report, not a list. The generator calls a GET on a
+	// last segment that is no parameter a list, which made the per-item reads
+	// `health list <name>` and left the bulk read of every system as the bare
+	// `system health`. A collection lists and an item gets (#2324).
+	"list-system-health":   {"system", "health", "list"},
+	"get-system-health":    {"system", "health", "get"},
+	"get-location-health":  {"location", "health", "get"},
+	"get-component-health": {"component", "health", "get"},
 	// A component has one impairment: read and set, not list and update.
 	"get-component-impairment": {"component", "impairment", "get"},
 	"set-component-impairment": {"component", "impairment", "set"},

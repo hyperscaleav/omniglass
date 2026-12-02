@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo } from "solid-js";
+import { For, Show, createEffect, createMemo } from "solid-js";
 import { useLocation, useNavigate, useParams } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
@@ -13,6 +13,7 @@ import { COMPONENTS_KEY, listComponents, type Component as FleetComponent } from
 import { componentSystemsKey, componentSystems } from "../lib/members";
 import { membershipRows } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
+import { FleetLink } from "../components/EntityLink";
 import { locationPath } from "../lib/detail";
 import { describeError } from "../lib/format";
 
@@ -69,6 +70,13 @@ export default function ComponentLeaf() {
   });
 
   const ambiguous = () => !!(view.data && components.data) && !component() && (components.data ?? []).filter((x) => x.name === id()).length > 1;
+  // The components an ambiguous name could mean, each with the location it sits
+  // at in that location's own words (its chain of labels), not the slug.
+  const candidates = createMemo(() =>
+    (components.data ?? [])
+      .filter((x) => x.name === id())
+      .map((x) => ({ ...x, location: view.data ? locationPath(view.data, x.location_id).map((c) => c.label).join(" / ") : undefined })),
+  );
   const missing = () => !!(view.data && components.data) && !component() && !ambiguous();
   const failure = () => view.error ?? components.error;
 
@@ -81,6 +89,11 @@ export default function ComponentLeaf() {
         noun="component"
         missing={missing()}
         ambiguous={ambiguous()}
+        candidates={
+          <ul data-testid="ambiguous-candidates" class="flex flex-col gap-1 rounded-box border border-base-300 px-3 py-2 text-sm">
+            <For each={candidates()}>{(c) => <li><FleetLink kind="component" row={c} /></li>}</For>
+          </ul>
+        }
         pending={view.isPending || components.isPending}
         error={failure() ? describeError(failure()) : null}
         retrying={view.isFetching || components.isFetching}

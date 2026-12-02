@@ -933,6 +933,35 @@
    }
   },
   "collection": {
+   "deleted_endpoint_instance": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "identity_binding": {
     "columns": [
      {
@@ -1844,6 +1873,26 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "seeded_scenario",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "seeded_systems",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "seeded_scene",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "seeded_plan_digest",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [

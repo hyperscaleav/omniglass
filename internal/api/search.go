@@ -24,12 +24,15 @@ import (
 // permission.
 
 type searchEntityBody struct {
-	ID           string `json:"id" doc:"The entity's uuid, the address its page opens at"`
-	Name         string `json:"name" doc:"The entity's name; many components share one, the location_path tells them apart"`
-	Label        string `json:"label,omitempty" doc:"The entity's display label, when it has one"`
-	LocationPath string `json:"location_path,omitempty" doc:"The locations it sits under, outermost first, joined with ' / '. Empty for a component that has no location of its own and is in a system; its system field says where it is"`
-	System       string `json:"system,omitempty" doc:"A component's primary system, when it has one"`
-	Location     string `json:"location,omitempty" doc:"A system's address: the label (the name when it has none) of the location it sits at, when the caller may read that location. A company names its rooms (the system's label) and addresses them (the location), and the console shows both"`
+	ID             string   `json:"id" doc:"The entity's uuid, the address its page opens at"`
+	Name           string   `json:"name" doc:"The entity's name; many components share one, the location_path tells them apart"`
+	Label          string   `json:"label,omitempty" doc:"The entity's display label, when it has one"`
+	LocationPath   string   `json:"location_path,omitempty" doc:"The locations it sits under, outermost first, joined with ' / '. Empty for a component that has no location of its own and is in a system; its system field says where it is"`
+	System         string   `json:"system,omitempty" doc:"A component's primary system, when it has one"`
+	LocationLabels []string `json:"location_labels,omitempty" doc:"A component's location chain as the words a person reads, outermost first, one for each segment of location_path: a location's label (its name when it has none) where the caller may read it, its name where the caller may not"`
+	SystemLabel    string   `json:"system_label,omitempty" doc:"A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system"`
+	SystemLocation string   `json:"system_location,omitempty" doc:"The label (the name when it has none) of the location a component's primary system sits at, when the caller may read both the system and that location"`
+	Location       string   `json:"location,omitempty" doc:"A system's address: the label (the name when it has none) of the location it sits at, when the caller may read that location. A company names its rooms (the system's label) and addresses them (the location), and the console shows both"`
 }
 
 type searchCatalogBody struct {
@@ -114,7 +117,7 @@ func registerSearchRoutes(api huma.API, a *authenticator, gw storage.Gateway, lo
 		Method:      http.MethodGet,
 		Path:        "/search",
 		Summary:     "Find locations, systems, components and catalog entries by name",
-		Description: "The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.",
+		Description: "The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.",
 	}, "location", "read"), "component", "read"), func(ctx context.Context, in *searchInput) (*searchOutput, error) {
 		if strings.TrimSpace(in.Q) == "" {
 			return nil, huma.Error422UnprocessableEntity("q must name something to find")
@@ -150,6 +153,10 @@ func registerSearchRoutes(api huma.API, a *authenticator, gw storage.Gateway, lo
 			b := searchEntityBody{ID: c.ID, Name: c.Name, Label: c.Label, LocationPath: locationPathOf(c.PathSegments, false)}
 			if c.PrimarySystem != nil {
 				b.System = *c.PrimarySystem
+			}
+			b.LocationLabels = found.ComponentPlaces[c.ID]
+			if sys, ok := found.ComponentSystems[c.ID]; ok {
+				b.SystemLabel, b.SystemLocation = sys.Label, sys.Location
 			}
 			out.Body.Components = append(out.Body.Components, b)
 		}

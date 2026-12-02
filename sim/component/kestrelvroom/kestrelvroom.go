@@ -146,10 +146,10 @@ func stateFor(r Row) map[string]any {
 			// temperature (C), fan (rpm) and memory in use (a fraction) are
 			// drifted by media_stats.
 			"device": map[string]any{"power": "on", "boot_epoch": 0, "cpu_load": 14, "temperature": 44.0, "fan_rpm": 2400, "memory_used": 0.42},
-			// The course datapoints. The sign-in is templated per room, a
+			// The course datapoints. The sign-in is templated per room (a room name carries its parents already, so only {room}), a
 			// shared definition must not bake one room's account onto every
 			// bar; the touch controller is the panel in this room.
-			"app":          map[string]any{"mode": "ucc", "ucc_signin": "room-{site}-{building}-{room}@shinra.lan"},
+			"app":          map[string]any{"mode": "ucc", "ucc_signin": "room-{room}@shinra.lan"},
 			"peripherals":  map[string]any{"touch_pair": "{room-component:newtron-panel-7}"},
 			"presentation": map[string]any{"local_active": false},
 			"logs":         map[string]any{"recent": vroomLogs},

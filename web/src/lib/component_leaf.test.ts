@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, membershipRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
+import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDrivers, membershipRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
 import type { FleetView } from "./fleet";
 import type { Outpost } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
@@ -26,6 +26,14 @@ describe("collectionState: silence over a datagram transport (#2296)", () => {
   it("a silent snmp or udp rung reads no answer, not down", () => {
     expect(collectionState(down("snmp"), outpost(5), now).kind).toBe("no-answer");
     expect(collectionState(down("udp"), outpost(5), now).kind).toBe("no-answer");
+  });
+  it("a refused datagram port reads port closed, a timeout still reads no answer (#2567)", () => {
+    const refused = (transport: string, reason?: string): ReachEndpoint =>
+      ({ ...down(transport), responsive: { value: "down", ts: iso(10), reason } }) as unknown as ReachEndpoint;
+    expect(collectionState(refused("snmp", "refused"), outpost(5), now).kind).toBe("port-closed");
+    expect(collectionState(refused("udp", "refused"), outpost(5), now).kind).toBe("port-closed");
+    expect(collectionState(refused("udp", "timeout"), outpost(5), now).kind).toBe("no-answer");
+    expect(collectionState(refused("snmp"), outpost(5), now).kind).toBe("no-answer");
   });
   it("a timed-out tcp connect still reads down", () => {
     expect(collectionState(down("tcp"), outpost(5), now).kind).toBe("down");
@@ -381,5 +389,21 @@ describe("the leaf's dispatch facts (#786)", () => {
     } as never;
     expect(dotHealth(v, uuidFor("cl-dv-c9"))).toBe("outage");
     expect(dotHealth(v, "cX")).toBeNull();
+  });
+});
+
+describe("runningDrivers (#2901)", () => {
+  const eps = [
+    { component_id: "a", driver: "web" },
+    { component_id: "a", driver: "snmp" },
+    { component_id: "a", driver: "web" },
+    { component_id: "a" },
+    { component_id: "b", driver: "other" },
+  ];
+  it("lists the component's endpoint drivers once each, in order", () => {
+    expect(runningDrivers(eps, "a")).toEqual(["web", "snmp"]);
+  });
+  it("is empty when the component has no driver endpoint", () => {
+    expect(runningDrivers(eps, "z")).toEqual([]);
   });
 });

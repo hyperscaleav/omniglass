@@ -43,6 +43,7 @@ func observationWire(outpost string, snap sim.ObservationSnapshot, impaired int)
 			p.InFlight += c.InFlight
 			p.Answered += c.Answered
 			p.Refused += c.Refused
+			p.Challenged += c.Challenged
 			p.Error += c.Error
 			p.Dropped += c.Dropped
 			p.Withheld += c.Withheld

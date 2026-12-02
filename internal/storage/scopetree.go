@@ -245,7 +245,7 @@ func subtractRoots(a, b []string) []string {
 // arm here.
 func scopedListSQL(tbl scopeTable, cols string, read scope.Set) string {
 	if read.All {
-		return `select ` + cols + ` from ` + string(tbl) + ` order by name`
+		return `select ` + cols + ` from ` + string(tbl) + ` order by name, id`
 	}
 	placed, placedArm := "", ""
 	if len(placedRoots(tbl, read)) > 0 {
@@ -260,7 +260,7 @@ func scopedListSQL(tbl scopeTable, cols string, read scope.Set) string {
 		) cycle id set is_cycle using path` + placed + `
 		select ` + cols + ` from ` + string(tbl) + `
 		where id in (select id from sub) or id = any($2::uuid[])` + placedArm + `
-		order by name`
+		order by name, id`
 }
 
 // scopedListArgs is the bind values scopedListSQL's rooted form takes for read

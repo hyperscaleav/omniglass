@@ -19,28 +19,35 @@ screenshots:
     # The blade renders one region no clock can pin: the header's since line's age
     # counts from the capture's own seed-to-shoot latency.
     #
-    # The mask DECLARES its box (`width`): painted at the since span's
-    # top-left, as tall as the span and 184px wide, whatever the line reads.
-    # A mask on the span alone is the size of its text, and the text moves
-    # with the clock (`fmtTime` prints a short absolute, "Nov 23, 01:56 PM", whose
-    # width follows the month name and the day's digits; the age reads 9s or
-    # 17s; the Time component's relative "4m ago" counts the same way), so the
-    # box repainted a pixel narrower or wider on
-    # an unchanged blade (#1081). The row around it holds still but also holds
-    # the health, the one region on the page a baseline must keep gating. The
-    # widest line a capture renders ("since May 28, 12:59 AM · 59m") is 164px
-    # in the console's face; a line wider than 184px fails the capture by name.
+    # The mask DECLARES its box (`width`) and PINS it (`pin`): the baseline shoots
+    # the since span at exactly 240px wide and paints that box over it, whatever
+    # the line reads. A mask on the span alone is the size of its text, and the
+    # text moves with the clock (`fmtTime` prints a short absolute, "Nov 23, 01:56
+    # PM", whose width follows the month name and the day's digits, and AM is wider
+    # than PM; the age reads 9s, 12m or 3h 5m; the Time component's relative "4m
+    # ago" counts the same way), so the box repainted a pixel narrower or wider on
+    # an unchanged blade (#1081). A declared box alone left the tag pill, which
+    # follows the since line, half under the box and half live, and a wider line
+    # moved it by a pixel (#2827); pinned, the pill is laid out from the same x on
+    # every capture and stays live. The row around it holds still but also holds
+    # the health, the one region on the page a baseline must keep gating. A line
+    # reads 168px wide at an age of minutes in the console's face, and the widest
+    # a capture can print ("since May 28, 12:59 AM · 23h 59m", five characters
+    # more) is about 200px; a line wider than 240px fails the capture by name.
     mask:
       - selector: "[data-testid=since-line]"
-        width: 184
+        width: 240
+        pin: true
   - id: entity-edit-face
     path: /web/locations/hq?edit=1
     alt: "An ?edit=1 deep link lands a location's view on its Configure tab, already editing."
     # The location header's since line ages with the capture on every tab
-    # (#2423); the form below renders from the seed deterministically.
+    # (#2423), pinned at 240px as the blade's is (#2827); the form below renders
+    # from the seed deterministically.
     mask:
       - selector: "[data-testid=since-line]"
-        width: 184
+        width: 240
+        pin: true
 ---
 
 Once you have [found an entity](/operator/fleet/), you open it, read it, and change
@@ -55,6 +62,9 @@ its [detail view](/operator/fleet/#one-view-per-system), an identity entity its 
 shareable and bookmarkable. A row opened on a list page (any catalog page, users, roles,
 secrets, variables, outposts, files, alarms) is addressed too: its drawer puts
 `?open=<the row's name or id>` in the URL, so you can [link a colleague to it](#link-a-colleague-to-an-open-drawer).
+A component's page can also be addressed by its name. A name is unique only within where the component
+sits, so when more than one component answers to the name typed, the page says so and lists them, each by
+its label with the location it sits at, each linking to its own page.
 Rows are keyboard-operable: Tab to a row and press
 Enter to open it.
 

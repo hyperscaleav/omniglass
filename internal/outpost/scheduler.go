@@ -590,6 +590,13 @@ func (d *dispatcher) finished(id string) {
 	d.kick()
 }
 
+// armWatch arms a delivered command's settle watch (#2891). Its window runs
+// from now on this outpost's own clock (#2912): the server sends the time that
+// is left, never a timestamp whose comparison with this clock would mix two.
+func (d *dispatcher) armWatch(w collection.SettleWatch) {
+	d.watch(w.TaskID, time.Duration(w.EveryMs)*time.Millisecond, d.cfg.clock().Add(time.Duration(w.ForMs)*time.Millisecond))
+}
+
 // watch reads a task at every until until (#2891): a delivered command's
 // settle watch on the poll that emits its target. A watch already on the task
 // is shared: the later until and the faster interval hold. The task is due at

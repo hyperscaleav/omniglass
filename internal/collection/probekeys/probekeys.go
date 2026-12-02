@@ -28,6 +28,13 @@ const (
 	EndpointReachable     = "endpoint-reachable"
 	EndpointResponsive    = "endpoint-responsive"
 	EndpointAuthenticated = "endpoint-authenticated"
+	// EndpointResponsiveReason is why a datagram endpoint's transport rung reads
+	// as it does (#2567): the reason the rung's probe classified (responded,
+	// timeout, refused). The verdict carries up or down alone, so this is how
+	// the console tells a port that answered ICMP port-unreachable (refused,
+	// "port closed") from silence (timeout, "no answer"). Written beside
+	// endpoint-responsive by the udp and snmp request rungs, on change.
+	EndpointResponsiveReason = "endpoint-responsive-reason"
 	// SessionState is a held session's state per endpoint (#816), written
 	// by the outpost's session machine on each transition.
 	SessionState = "session-state"
@@ -151,7 +158,7 @@ const (
 // a verdict or a timing, plant or lift a gate, or read a rejected session up.
 var outpostOnly = []string{
 	TCPOpen, TCPConnectTime, ICMPReachable, ICMPRTTAvg, HTTPResponseTime, SSHHandshakeTime, TelnetResponseTime,
-	EndpointReachable, EndpointResponsive, EndpointAuthenticated, SessionState, SessionReason, SSHHostKey, EndpointRejection, EndpointRejectionReason,
+	EndpointReachable, EndpointResponsive, EndpointResponsiveReason, EndpointAuthenticated, SessionState, SessionReason, SSHHostKey, EndpointRejection, EndpointRejectionReason,
 	TLSHandshakeTime, TLSCertificate, TLSCertificateExpiry, TLSCertificateDaysLeft, UDPResponseTime, SNMPResponseTime,
 	CollectionFailed, PollDuration, PollCPUTime, PollFailureCount, PollHeldCount, PollDueCount, PollSkippedCount, PushMessageCount, PushUnclaimedCount,
 	HoldExpiryCount,

@@ -43,13 +43,14 @@ const (
 // session pill, ladder and refusal notice read them (#1059). Each is the
 // probekeys declaration the outpost emits from, ruled outpost-only there (#1080).
 const (
-	verdictKey         = probekeys.EndpointReachable
-	responsiveKey      = probekeys.EndpointResponsive
-	authKey            = probekeys.EndpointAuthenticated
-	sessionStateKey    = probekeys.SessionState
-	sessionReasonKey   = probekeys.SessionReason
-	rejectionKey       = probekeys.EndpointRejection
-	rejectionReasonKey = probekeys.EndpointRejectionReason
+	verdictKey          = probekeys.EndpointReachable
+	responsiveKey       = probekeys.EndpointResponsive
+	responsiveReasonKey = probekeys.EndpointResponsiveReason
+	authKey             = probekeys.EndpointAuthenticated
+	sessionStateKey     = probekeys.SessionState
+	sessionReasonKey    = probekeys.SessionReason
+	rejectionKey        = probekeys.EndpointRejection
+	rejectionReasonKey  = probekeys.EndpointRejectionReason
 )
 
 // reachLayer describes one probe layer the panel gates on: its state property
@@ -70,6 +71,8 @@ var reachLayers = []reachLayer{
 type reachReadingBody struct {
 	Value string    `json:"value" doc:"The latest stored reachability value (up/down)"`
 	TS    time.Time `json:"ts" doc:"When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"`
+	// Reason is set on the responsive reading of a udp or snmp endpoint.
+	Reason string `json:"reason,omitempty" doc:"Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason"`
 }
 
 type reachLayerBody struct {
@@ -277,6 +280,15 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 	}
 	if responsive != nil {
 		row.Responsive = &reachReadingBody{Value: responsive.Value, TS: responsive.TS}
+		if datagramTransport(it.Transport) {
+			why, err := gw.LatestProperty(ctx, comp, responsiveReasonKey, it.Name)
+			if err != nil {
+				return row, err
+			}
+			if why != nil {
+				row.Responsive.Reason = capReason(why.Value)
+			}
+		}
 	}
 	authed, err := gw.LatestProperty(ctx, comp, authKey, it.Name)
 	if err != nil {
@@ -555,3 +567,7 @@ func portString(raw json.RawMessage) string {
 	}
 	return ""
 }
+
+// datagramTransport is a transport whose request rung is a datagram exchange,
+// where the outpost stores why the rung read down (#2567).
+func datagramTransport(t string) bool { return t == "udp" || t == "snmp" }

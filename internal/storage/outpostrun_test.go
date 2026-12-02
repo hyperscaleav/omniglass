@@ -197,6 +197,15 @@ func TestPlanEndpointRun(t *testing.T) {
 	if _, err := gw.PlanEndpointRun(ctx, "", comp+"/"+ep.Name, "nope", all, all); !errors.Is(err, storage.ErrNoSuchPoll) || !strings.Contains(err.Error(), "identity") {
 		t.Errorf("an unknown poll = %v, want ErrNoSuchPoll naming identity", err)
 	}
+	// The endpoint's reachability probe is a poll-mode task with no function;
+	// it is not a poll an operator can run, so the answer neither lists it as
+	// a blank name nor lets a blank name match it.
+	for _, name := range []string{"nope", ""} {
+		_, err := gw.PlanEndpointRun(ctx, "", comp+"/"+ep.Name, name, all, all)
+		if !errors.Is(err, storage.ErrNoSuchPoll) || !strings.HasSuffix(err.Error(), "its polls are identity") {
+			t.Errorf("poll %q = %v, want ErrNoSuchPoll ending %q", name, err, "its polls are identity")
+		}
+	}
 	if _, err := gw.PlanEndpointRun(ctx, "", comp+"/"+ep.Name, "identity", scope.Set{}, scope.Set{}); err == nil {
 		t.Error("an out-of-scope endpoint resolved")
 	}

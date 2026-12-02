@@ -8,8 +8,9 @@ import { LEAF_POLL_MS } from "./component_leaf";
 // client, plus the pure derivations the commands panel renders. A COMMAND is
 // what a component was told: the issue records it, an outpost takes it from its
 // queue and actuates it over an endpoint, the component answers, and the
-// command settles from that reply or from the next observation of what it set,
-// or fails, or times out when its settle window closes on no evidence. Every
+// command settles from that reply or from the next observation of what it set
+// (a fire-and-forget one, from its outpost's execution report), or fails, or times
+// out when its window closes on no evidence. Every
 // field read here is the API's (status, phase, the evidence and the reason);
 // the words and the steps are derived from them, never invented.
 
@@ -157,6 +158,7 @@ export function phaseHint(c: Command, wait?: string): string {
     case "queued":
       return `Waiting in the queue for ${outpost} to take it.`;
     case "delivered":
+      if (c.settle_mode === "none") return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its report of carrying it out settles it, or fails it if it could not.`;
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its reply decides nothing here: the next observation of ${target} does.`;
     case "awaiting-reply":
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} sent it to the component; the component's reply settles it.`;
@@ -170,13 +172,13 @@ export function phaseHint(c: Command, wait?: string): string {
     case "failed":
       return "It did not take effect: " + (c.reason ?? "its evidence contradicted what it set.");
     case "timed-out":
+      if (c.settle_mode === "none") return "Its delivery window closed with no report from its outpost: " + (c.reason ?? "nothing reported.");
       return "Its settle window closed with no evidence either way: " + (c.reason ?? "nothing answered.");
   }
 }
 
 // One step of a command's arc, as the detail renders it: reached steps carry
-// their time, a step the command skips (no endpoint carries it, or it set
-// nothing so it settled at its issue) is left out. A note says what the time
+// their time, a step the command skips (no endpoint carries it) is left out. A note says what the time
 // alone hides: the delivered step is anchored on the first delivery, so the
 // arc reads in time order, and a redelivered command notes how many times an
 // outpost took it and when the last came.
@@ -193,7 +195,7 @@ export function deliveryNote(c: Pick<Command, "delivery_count" | "delivered_at" 
 
 export function commandSteps(c: Command): CommandStep[] {
   const steps: CommandStep[] = [{ key: "issued", label: "Issued", at: c.issued_at, reached: true }];
-  const carried = !!c.endpoint && c.settled_by !== "issue";
+  const carried = !!c.endpoint;
   if (carried) {
     steps.push({ key: "delivered", label: c.outpost ? `Delivered to ${c.outpost}` : "Delivered", at: c.first_delivered_at ?? c.delivered_at, reached: !!c.delivered_at, note: deliveryNote(c) });
     // A report can land after the command settled (a timeout, then the outpost's
@@ -202,7 +204,7 @@ export function commandSteps(c: Command): CommandStep[] {
     const late = !!c.executed_at && !!c.settled_at && !inFlight(c) && new Date(c.executed_at) > new Date(c.settled_at);
     steps.push({
       key: "executed",
-      label: "Answered",
+      label: c.settle_mode === "none" ? "Carried out" : "Answered",
       at: late ? c.settled_at : c.executed_at,
       reached: !!c.executed_at,
       note: late ? `reported ${offsetWords(c.issued_at, c.executed_at!)}, after it settled` : undefined,
@@ -231,12 +233,14 @@ export function offsetWords(from: string, to: string): string {
   return `+${m}m ${Math.round(s - m * 60)}s`;
 }
 
-// The settle window, in words, for an in-flight command: how long it has left
-// to settle, or that it has closed and the next sweep will judge it.
-export function windowWords(c: Pick<Command, "deadline" | "status">, now: number = Date.now()): string {
+// The window, in words, for an in-flight command: how long it has left to
+// settle, or that it has closed and the next sweep will judge it. A
+// fire-and-forget command's window is its delivery window.
+export function windowWords(c: Pick<Command, "deadline" | "status" | "settle_mode">, now: number = Date.now()): string {
   if (!inFlight(c)) return "";
   const left = Math.round((new Date(c.deadline).getTime() - now) / 1000);
-  return left > 0 ? `window closes in ${left}s` : "window closed, judging";
+  const window = c.settle_mode === "none" ? "delivery window" : "window";
+  return left > 0 ? `${window} closes in ${left}s` : `${window} closed, judging`;
 }
 
 // The command types an operator can issue to a component: the ones a driver

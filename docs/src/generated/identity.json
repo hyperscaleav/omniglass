@@ -123,6 +123,12 @@
       "labelled": false
     },
     {
+      "table": "deleted_endpoint_instance",
+      "shape": "id only",
+      "reason": "an instance a deleted endpoint read (#2903), keyed by its component, instance and source until retention drops its series; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "driver",
       "shape": "key-bearing",
       "labelled": true

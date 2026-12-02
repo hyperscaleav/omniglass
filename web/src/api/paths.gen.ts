@@ -2084,26 +2084,6 @@ export interface paths {
       error: og.getOutpostSimulationResponseError["data"];
     };
   };
-  "/outposts/{name}/simulation/components": {
-    post: {
-      path: { "name": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.addOutpostSimulationComponent>[1]>;
-      bodyRequired: true;
-      data: og.addOutpostSimulationComponentResponseSuccess["data"];
-      error: og.addOutpostSimulationComponentResponseError["data"];
-    };
-  };
-  "/outposts/{name}/simulation/components:plan": {
-    get: {
-      path: { "name": string };
-      query: NonNullable<Parameters<typeof og.planOutpostSimulationComponent>[1]>;
-      body: never;
-      bodyRequired: false;
-      data: og.planOutpostSimulationComponentResponseSuccess["data"];
-      error: og.planOutpostSimulationComponentResponseError["data"];
-    };
-  };
   "/outposts/{name}/simulation/observation": {
     get: {
       path: { "name": string };
@@ -2112,16 +2092,6 @@ export interface paths {
       bodyRequired: false;
       data: og.getOutpostSimulationObservationResponseSuccess["data"];
       error: og.getOutpostSimulationObservationResponseError["data"];
-    };
-  };
-  "/outposts/{name}/simulation/systems": {
-    post: {
-      path: { "name": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.addOutpostSimulationSystem>[1]>;
-      bodyRequired: true;
-      data: og.addOutpostSimulationSystemResponseSuccess["data"];
-      error: og.addOutpostSimulationSystemResponseError["data"];
     };
   };
   "/outposts/{name}:enroll": {
@@ -2162,6 +2132,36 @@ export interface paths {
       bodyRequired: true;
       data: og.setOutpostTagResponseSuccess["data"];
       error: og.setOutpostTagResponseError["data"];
+    };
+  };
+  "/outposts/{outpost}/simulation/components": {
+    post: {
+      path: { "outpost": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.addOutpostSimulationComponent>[1]>;
+      bodyRequired: true;
+      data: og.addOutpostSimulationComponentResponseSuccess["data"];
+      error: og.addOutpostSimulationComponentResponseError["data"];
+    };
+  };
+  "/outposts/{outpost}/simulation/components:plan": {
+    get: {
+      path: { "outpost": string };
+      query: NonNullable<Parameters<typeof og.planOutpostSimulationComponent>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.planOutpostSimulationComponentResponseSuccess["data"];
+      error: og.planOutpostSimulationComponentResponseError["data"];
+    };
+  };
+  "/outposts/{outpost}/simulation/systems": {
+    post: {
+      path: { "outpost": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.addOutpostSimulationSystem>[1]>;
+      bodyRequired: true;
+      data: og.addOutpostSimulationSystemResponseSuccess["data"];
+      error: og.addOutpostSimulationSystemResponseError["data"];
     };
   };
   "/outposts:claim": {

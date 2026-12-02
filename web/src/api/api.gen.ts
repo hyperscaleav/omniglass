@@ -3988,6 +3988,7 @@ export type SimFaceOverlap = {
 export type SimProtocolObservation = {
   accepted?: number;
   answered?: number;
+  challenged?: number;
   dropped?: number;
   error?: number;
   in_flight?: number;
@@ -4828,7 +4829,7 @@ export type InstanceTableBody = {
   poll: string;
   /** When the table's latest complete read arrived; a row it saw is live */
   read_at: string;
-  /** Since when the table's reads have failed (a timeout, a refusal, a cap): its rows are as the read at read_at left them, none made missing by the failure; absent while its reads complete */
+  /** Since when the table's reads have failed (a timeout, a refusal, a cap) or its endpoint's gate has held them (unreachable, disrupted, upstream: no read is attempted), the earlier of the two: its rows are as the read at read_at left them, none made missing; absent while its reads complete and its gate is open */
   stale_since?: string;
 };
 
@@ -5125,6 +5126,8 @@ export type ListComponentsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   components: ComponentBody[] | null;
+  /** Pass as page_token for the next page; absent on the last page */
+  next_page_token?: string;
   /** How many components matched the filters, before limit capped the page. With no filter, how many the caller may read. */
   total: number;
 };
@@ -7886,6 +7889,8 @@ export const ReachEndpointBodyPending = {
 } as const;
 
 export type ReachReadingBody = {
+  /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason */
+  reason?: string;
   /** When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
   ts: string;
   /** The latest stored reachability value (up/down) */
@@ -8769,12 +8774,21 @@ export type SearchEntityBody = {
   label?: string;
   /** A system's address: the label (the name when it has none) of the location it sits at, when the caller may read that location. A company names its rooms (the system's label) and addresses them (the location), and the console shows both */
   location?: string;
+  /**
+     * A component's location chain as the words a person reads, outermost first, one for each segment of location_path: a location's label (its name when it has none) where the caller may read it, its name where the caller may not
+     * @nullable
+     */
+  location_labels?: string[] | null;
   /** The locations it sits under, outermost first, joined with ' / '. Empty for a component that has no location of its own and is in a system; its system field says where it is */
   location_path?: string;
   /** The entity's name; many components share one, the location_path tells them apart */
   name: string;
   /** A component's primary system, when it has one */
   system?: string;
+  /** A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system */
+  system_label?: string;
+  /** The label (the name when it has none) of the location a component's primary system sits at, when the caller may read both the system and that location */
+  system_location?: string;
 };
 
 export type SearchOutputBody = {
@@ -10240,10 +10254,13 @@ export type ListComponentsParams = {
   /** Only components of a product classified under exactly this component type (name or uuid) */
   component_type?: string;
   /**
-   * Cap the page at this many rows; 0 or absent is no cap. total still counts every match.
-   * @minimum 0
+   * The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.
+   * @minimum 1
+   * @maximum 1000
    */
   limit?: number;
+  /** The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between */
+  page_token?: string;
 };
 
 export type ListComponentAlarmsParams = {
@@ -13714,7 +13731,7 @@ export const getListComponentsUrl = (params?: ListComponentsParams,) => {
 }
 
 /**
- * Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and limit caps the page while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
+ * Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
  * @summary List components in scope
  */
 export const listComponents = async (params?: ListComponentsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentsResponse> => {
@@ -20787,104 +20804,6 @@ export const getOutpostSimulation = async (name: string, options?: Parameters<ty
 
 
 
-export type addOutpostSimulationComponentResponse201 = {
-  data: AddSimComponentOutputBody
-  status: 201
-}
-
-export type addOutpostSimulationComponentResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type addOutpostSimulationComponentResponseSuccess = (addOutpostSimulationComponentResponse201) & {
-  headers: Headers;
-};
-export type addOutpostSimulationComponentResponseError = (addOutpostSimulationComponentResponseDefault) & {
-  headers: Headers;
-};
-
-export type addOutpostSimulationComponentResponse = (addOutpostSimulationComponentResponseSuccess | addOutpostSimulationComponentResponseError)
-
-export const getAddOutpostSimulationComponentUrl = (name: string,) => {
-
-
-
-
-  return `/outposts/${name}/simulation/components`
-}
-
-/**
- * Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.
- * @summary Add a simulated component
- */
-export const addOutpostSimulationComponent = async (name: string,
-    addSimComponentInputBody: NonReadonly<AddSimComponentInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationComponentResponse> => {
-
-  return ogFetch<addOutpostSimulationComponentResponse>(getAddOutpostSimulationComponentUrl(name),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimComponentInputBody)
-  }
-);}
-
-
-
-export type planOutpostSimulationComponentResponse200 = {
-  data: PlanSimComponentOutputBody
-  status: 200
-}
-
-export type planOutpostSimulationComponentResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type planOutpostSimulationComponentResponseSuccess = (planOutpostSimulationComponentResponse200) & {
-  headers: Headers;
-};
-export type planOutpostSimulationComponentResponseError = (planOutpostSimulationComponentResponseDefault) & {
-  headers: Headers;
-};
-
-export type planOutpostSimulationComponentResponse = (planOutpostSimulationComponentResponseSuccess | planOutpostSimulationComponentResponseError)
-
-export const getPlanOutpostSimulationComponentUrl = (name: string,
-    params: PlanOutpostSimulationComponentParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/outposts/${name}/simulation/components:plan?${stringifiedParams}` : `/outposts/${name}/simulation/components:plan`
-}
-
-/**
- * Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409.
- * @summary Plan a simulated component
- */
-export const planOutpostSimulationComponent = async (name: string,
-    params: PlanOutpostSimulationComponentParams, options?: Parameters<typeof ogFetch>[1]): Promise<planOutpostSimulationComponentResponse> => {
-
-  return ogFetch<planOutpostSimulationComponentResponse>(getPlanOutpostSimulationComponentUrl(name,params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
 export type getOutpostSimulationObservationResponse200 = {
   data: EndpointObservation
   status: 200
@@ -20924,51 +20843,6 @@ export const getOutpostSimulationObservation = async (name: string, options?: Pa
     method: 'GET'
 
 
-  }
-);}
-
-
-
-export type addOutpostSimulationSystemResponse201 = {
-  data: AddSimSystemOutputBody
-  status: 201
-}
-
-export type addOutpostSimulationSystemResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type addOutpostSimulationSystemResponseSuccess = (addOutpostSimulationSystemResponse201) & {
-  headers: Headers;
-};
-export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponseDefault) & {
-  headers: Headers;
-};
-
-export type addOutpostSimulationSystemResponse = (addOutpostSimulationSystemResponseSuccess | addOutpostSimulationSystemResponseError)
-
-export const getAddOutpostSimulationSystemUrl = (name: string,) => {
-
-
-
-
-  return `/outposts/${name}/simulation/systems`
-}
-
-/**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
- * @summary Add a simulated system
- */
-export const addOutpostSimulationSystem = async (name: string,
-    addSimSystemInputBody: NonReadonly<AddSimSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationSystemResponse> => {
-
-  return ogFetch<addOutpostSimulationSystemResponse>(getAddOutpostSimulationSystemUrl(name),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimSystemInputBody)
   }
 );}
 
@@ -21147,6 +21021,149 @@ export const setOutpostTag = async (name: string,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(entitySetTagInputBody)
+  }
+);}
+
+
+
+export type addOutpostSimulationComponentResponse201 = {
+  data: AddSimComponentOutputBody
+  status: 201
+}
+
+export type addOutpostSimulationComponentResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type addOutpostSimulationComponentResponseSuccess = (addOutpostSimulationComponentResponse201) & {
+  headers: Headers;
+};
+export type addOutpostSimulationComponentResponseError = (addOutpostSimulationComponentResponseDefault) & {
+  headers: Headers;
+};
+
+export type addOutpostSimulationComponentResponse = (addOutpostSimulationComponentResponseSuccess | addOutpostSimulationComponentResponseError)
+
+export const getAddOutpostSimulationComponentUrl = (outpost: string,) => {
+
+
+
+
+  return `/outposts/${outpost}/simulation/components`
+}
+
+/**
+ * Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.
+ * @summary Add a simulated component
+ */
+export const addOutpostSimulationComponent = async (outpost: string,
+    addSimComponentInputBody: NonReadonly<AddSimComponentInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationComponentResponse> => {
+
+  return ogFetch<addOutpostSimulationComponentResponse>(getAddOutpostSimulationComponentUrl(outpost),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addSimComponentInputBody)
+  }
+);}
+
+
+
+export type planOutpostSimulationComponentResponse200 = {
+  data: PlanSimComponentOutputBody
+  status: 200
+}
+
+export type planOutpostSimulationComponentResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type planOutpostSimulationComponentResponseSuccess = (planOutpostSimulationComponentResponse200) & {
+  headers: Headers;
+};
+export type planOutpostSimulationComponentResponseError = (planOutpostSimulationComponentResponseDefault) & {
+  headers: Headers;
+};
+
+export type planOutpostSimulationComponentResponse = (planOutpostSimulationComponentResponseSuccess | planOutpostSimulationComponentResponseError)
+
+export const getPlanOutpostSimulationComponentUrl = (outpost: string,
+    params: PlanOutpostSimulationComponentParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/outposts/${outpost}/simulation/components:plan?${stringifiedParams}` : `/outposts/${outpost}/simulation/components:plan`
+}
+
+/**
+ * Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409.
+ * @summary Plan a simulated component
+ */
+export const planOutpostSimulationComponent = async (outpost: string,
+    params: PlanOutpostSimulationComponentParams, options?: Parameters<typeof ogFetch>[1]): Promise<planOutpostSimulationComponentResponse> => {
+
+  return ogFetch<planOutpostSimulationComponentResponse>(getPlanOutpostSimulationComponentUrl(outpost,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type addOutpostSimulationSystemResponse201 = {
+  data: AddSimSystemOutputBody
+  status: 201
+}
+
+export type addOutpostSimulationSystemResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type addOutpostSimulationSystemResponseSuccess = (addOutpostSimulationSystemResponse201) & {
+  headers: Headers;
+};
+export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponseDefault) & {
+  headers: Headers;
+};
+
+export type addOutpostSimulationSystemResponse = (addOutpostSimulationSystemResponseSuccess | addOutpostSimulationSystemResponseError)
+
+export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
+
+
+
+
+  return `/outposts/${outpost}/simulation/systems`
+}
+
+/**
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
+ * @summary Add a simulated system
+ */
+export const addOutpostSimulationSystem = async (outpost: string,
+    addSimSystemInputBody: NonReadonly<AddSimSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationSystemResponse> => {
+
+  return ogFetch<addOutpostSimulationSystemResponse>(getAddOutpostSimulationSystemUrl(outpost),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addSimSystemInputBody)
   }
 );}
 
@@ -22098,7 +22115,7 @@ export const getSearchUrl = (params?: SearchParams,) => {
 }
 
 /**
- * The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
+ * The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
  * @summary Find locations, systems, components and catalog entries by name
  */
 export const search = async (params?: SearchParams, options?: Parameters<typeof ogFetch>[1]): Promise<searchResponse> => {

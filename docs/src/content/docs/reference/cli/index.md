@@ -1740,12 +1740,12 @@ omniglass component get <name>
 
 Commands for the health resource
 
-#### `omniglass component health list`
+#### `omniglass component health get`
 
 Read a component's health
 
 ```
-omniglass component health list <name> [flags]
+omniglass component health get <name> [flags]
 ```
 
 The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
@@ -1761,7 +1761,7 @@ Arguments:
 Example:
 
 ```sh
-omniglass component health list 'hq.west.level-2.boardroom-a.$comp.videobar-1'
+omniglass component health get 'hq.west.level-2.boardroom-a.$comp.videobar-1'
 ```
 
 ### `omniglass component identity-binding`
@@ -1939,13 +1939,14 @@ List components in scope
 omniglass component list [flags]
 ```
 
-Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and limit caps the page while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
+Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--component-type` | string | (none) | Only components of a product classified under exactly this component type (name or uuid) |
 | `--driver` | string | (none) | Only components of a product this driver serves (name or uuid) |
-| `--limit` | int | `0` | Cap the page at this many rows; 0 or absent is no cap. total still counts every match. |
+| `--limit` | int | `0` | The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back. |
+| `--page-token` | string | (none) | The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between |
 | `--product` | string | (none) | Only components of this product (name or uuid) |
 
 Example:
@@ -3408,6 +3409,7 @@ The retention probe plants a backlog of aged property rows and restarts the serv
 | `--samples` | int | `0` | stop after this many samples; 0 samples until interrupted |
 | `--scenario` | string | `corporate` | the scale scenario a --systems lab runs |
 | `--settle-timeout` | duration | `5m0s` | how long the delivery read waits for every outpost's and the push lane's batches from the window to land before naming a boot unsettled; at the platform's 60s report window the settle can take four of them: a batch proving the window lands within one, the server reads the stream's last sequence after it within two more, and the ack floor passes that within one more |
+| `--sim-clock` | string | `10:05` | a one-shot --systems lab (not --every, which samples a lab already running): pin its simulated clock to this UTC time of day at bring-up (10:05 is inside the corporate rooms' office hours), so every measure reads the same hour of the lab day; empty is real time. A lab already running keeps the clock it was started with |
 | `--systems` | int | `0` | bring up a throwaway scale lab of this many systems, measure it and remove it; 0 measures the one already running |
 | `--warmup` | duration | `2m0s` | how long the lab runs before the window starts (once, before the first sample) |
 | `--window` | duration | `5m0s` | the window the rates, growth and usage are read over |
@@ -3678,12 +3680,12 @@ omniglass location get <name>
 
 Commands for the health resource
 
-#### `omniglass location health list`
+#### `omniglass location health get`
 
 Read a location's health
 
 ```
-omniglass location health list <name> [flags]
+omniglass location health get <name> [flags]
 ```
 
 The location's current health, worst-wins over every system placed anywhere beneath it, with those systems and their health as the drill-down (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
@@ -3699,7 +3701,7 @@ Arguments:
 Example:
 
 ```sh
-omniglass location health list <name>
+omniglass location health get <name>
 ```
 
 ### `omniglass location list`
@@ -5547,7 +5549,7 @@ Find locations, systems, components and catalog entries by name
 omniglass search list [flags]
 ```
 
-The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
+The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -5720,7 +5722,7 @@ Populate a fresh dev database with an example fleet so a dev stack comes up with
 By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20 systems with the training scene, its simulated endpoints on an outpost per site. --scenario picks a scale lab scenario (corporate, sized by --systems) or a seeded fleet:
   dev       the example fleet a lab comes up with
   empty     nothing beyond the boot seed: a fresh install's first run
-  degraded  the example fleet with an open alarm on one in every 3 components
+  degraded  the example fleet with an open alarm on one in every 3 components (beside the simulator, only on components it does not serve)
   storm     the large fleet with an open alarm on one in every 3 components: an alarm storm of 150 or more, for the alarm queue's scale checks
   large     the example fleet plus its self-contained rooms copied 6 times under each of 5 replica sites (only the example fleet is simulated)
 
@@ -6058,7 +6060,7 @@ Commands for the simulation resource
 Add a simulated component
 
 ```
-omniglass simulation add-component <name> [flags]
+omniglass simulation add-component <outpost> [flags]
 ```
 
 Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.
@@ -6072,7 +6074,7 @@ Creates a component of a simulated product, at the lowest free address in the si
 Example:
 
 ```sh
-omniglass simulation add-component <name> --name name --product product
+omniglass simulation add-component <outpost> --name name --product product
 ```
 
 ### `omniglass simulation add-system`
@@ -6080,7 +6082,7 @@ omniglass simulation add-component <name> --name name --product product
 Add a simulated system
 
 ```
-omniglass simulation add-system <name> [flags]
+omniglass simulation add-system <outpost> [flags]
 ```
 
 Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
@@ -6095,7 +6097,7 @@ Creates a system built to a standard, with a simulated component for each staffe
 Example:
 
 ```sh
-omniglass simulation add-system <name> --standard standard --system-type system_type
+omniglass simulation add-system <outpost> --standard standard --system-type system_type
 ```
 
 ### `omniglass simulation get`
@@ -6119,7 +6121,7 @@ omniglass simulation get
 Plan a simulated component
 
 ```
-omniglass simulation plan-component <name> [flags]
+omniglass simulation plan-component <outpost> [flags]
 ```
 
 Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409.
@@ -6131,7 +6133,7 @@ Previews what adding a simulated component of a product would create (see add-ou
 Example:
 
 ```sh
-omniglass simulation plan-component <name>
+omniglass simulation plan-component <outpost>
 ```
 
 ### `omniglass simulation plan-system`
@@ -6679,26 +6681,14 @@ omniglass system get <name>
 
 ### `omniglass system health`
 
-Read every system's health
+Commands for the health resource
 
-```
-omniglass system health
-```
-
-The current health for every system in the caller's read scope, in one call: the bulk counterpart of the per-system health read, carrying the one fact a list's health column renders and none of the explanation. A console painting a page of systems reads this once instead of resolving every slot, occupant, alarm and transition per row. A system that has never been recomputed reads healthy. Gated by system:read; an empty scope is an empty list, not a 403.
-
-Example:
-
-```sh
-omniglass system health
-```
-
-#### `omniglass system health list`
+#### `omniglass system health get`
 
 Read a system's health
 
 ```
-omniglass system health list <name> [flags]
+omniglass system health get <name> [flags]
 ```
 
 The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
@@ -6714,7 +6704,23 @@ Arguments:
 Example:
 
 ```sh
-omniglass system health list <name>
+omniglass system health get <name>
+```
+
+#### `omniglass system health list`
+
+Read every system's health
+
+```
+omniglass system health list
+```
+
+The current health for every system in the caller's read scope, in one call: the bulk counterpart of the per-system health read, carrying the one fact a list's health column renders and none of the explanation. A console painting a page of systems reads this once instead of resolving every slot, occupant, alarm and transition per row. A system that has never been recomputed reads healthy. Gated by system:read; an empty scope is an empty list, not a 403.
+
+Example:
+
+```sh
+omniglass system health list
 ```
 
 ### `omniglass system list`

@@ -14,7 +14,7 @@ import type { Outpost } from "./outposts";
 import { outpostStatus } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
 import { STALENESS_WINDOW_MS, endpointWord, lastSeenAt } from "./reachability";
-import { pollsHeld, silentDatagram } from "./session";
+import { pollsHeld, portClosedDatagram, silentDatagram } from "./session";
 import { entityLabel } from "./entities";
 import { isLifecycleDate, isLifecycleMetric } from "./lifecycle";
 
@@ -41,7 +41,7 @@ export type CollectionState = {
   // (#1110, lib/session's pollsHeld).
   // listening: a push endpoint (#1024), which the server hosts and a sender
   // posts to; silence is never read as down, so it has no other state.
-  kind: "collecting" | "component-or-path" | "outpost-offline" | "no-outpost" | "down" | "no-answer" | "rejected" | "session-down" | "unknown" | "listening";
+  kind: "collecting" | "component-or-path" | "outpost-offline" | "no-outpost" | "down" | "no-answer" | "port-closed" | "rejected" | "session-down" | "unknown" | "listening";
   outpost?: string;
 };
 
@@ -62,6 +62,7 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   if (now - new Date(last).getTime() > STALENESS_WINDOW_MS) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "component-or-path", outpost: iface.outpost };
   if (iface.session?.state === "rejected" || pollsHeld(iface)) return { kind: "rejected", outpost: iface.outpost };
   if (iface.session?.state === "down") return { kind: "session-down", outpost: iface.outpost };
+  if (endpointWord(iface, now) === "down" && portClosedDatagram(iface)) return { kind: "port-closed", outpost: iface.outpost };
   if (endpointWord(iface, now) === "down" && silentDatagram(iface)) return { kind: "no-answer", outpost: iface.outpost };
   if (endpointWord(iface, now) === "down") return { kind: "down", outpost: iface.outpost };
   return { kind: "collecting", outpost: iface.outpost };
@@ -119,6 +120,14 @@ export function membershipRows(members: Member[], view: FleetView): MembershipRo
 // sourceRule and sourceRuleId name the calc rule whose calculated value the
 // row is, when one is (#999, #1018).
 export type IdentityRow = { name: string; label: string; value: unknown; sourceRule?: string; sourceRuleId?: string };
+
+// runningDrivers names the drivers a component's endpoints were attached with
+// (#2901), each once, in the order its endpoints list them. The product's
+// driver is only the suggestion an attach starts from; this is what runs.
+export function runningDrivers(endpoints: { component_id?: string; driver?: string }[], componentId: string): string[] {
+  const names = endpoints.filter((e) => e.component_id === componentId && !!e.driver).map((e) => e.driver!);
+  return [...new Set(names)];
+}
 
 // identityRows keeps every property that resolves to a value (an explicit
 // set, a calc rule's value, or the contract default), and otherwise what the

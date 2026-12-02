@@ -52,7 +52,9 @@ func Ratios(b OutpostBracket) []GapRatio {
 
 	s1a, s2b, s2 := b.Start.SimAfter, b.End.SimBefore, b.End.SimAfter
 	put(GapConnectNotAccepted, "", outpostConnections(b))
-	replied := func(o collection.SimProtocolObservation) int64 { return o.Answered + o.Refused + o.Error }
+	replied := func(o collection.SimProtocolObservation) int64 {
+		return o.Answered + o.Refused + o.Challenged + o.Error
+	}
 	for _, n2 := range b.End.Outpost.Transports {
 		p := n2.Transport
 		n1 := tallyRow(b.Start.Outpost, p)

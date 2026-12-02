@@ -36,6 +36,7 @@ type EndpointProtocol struct {
 	Received      int64  `json:"received"`
 	Answered      int64  `json:"answered"`
 	Refused       int64  `json:"refused"`
+	Challenged    int64  `json:"challenged"`
 	Error         int64  `json:"error"`
 	Dropped       int64  `json:"dropped"`
 	Withheld      int64  `json:"withheld"`
@@ -129,6 +130,7 @@ func SummarizeEndpoints(brackets []OutpostBracket) EndpointReport {
 				ep.Received += p2.Received - p1.Received
 				ep.Answered += p2.Answered - p1.Answered
 				ep.Refused += p2.Refused - p1.Refused
+				ep.Challenged += p2.Challenged - p1.Challenged
 				ep.Error += p2.Error - p1.Error
 				ep.Dropped += p2.Dropped - p1.Dropped
 				ep.Withheld += p2.Withheld - p1.Withheld

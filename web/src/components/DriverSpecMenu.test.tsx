@@ -51,6 +51,38 @@ describe("DriverSpecMenu", () => {
     expect(screen.getAllByText("video-input").length).toBe(2);
   });
 
+  // A log emit carries no name since ADR-2877 (#2904): its chip reads by what
+  // it is, never empty.
+  it("names a nameless log emit by its kind", () => {
+    render(() => (
+      <DriverSpecMenu
+        spec={{
+          version: 1,
+          transport: "tcp",
+          listeners: [{ name: "logs", match: { prefix: "LOG " }, emits: [{ log: { facility: { value: "panel" } }, message: { extract: { regex: "^LOG (.+)$" } } }] }],
+        }}
+      />
+    ));
+    const chip = screen.getByTestId("emit-chip");
+    expect(chip.textContent?.trim()).toBe("log line");
+  });
+
+  // A websocket listener matches a field or an event, not a prefix or regex
+  // (#2904): the line says what it claims and never prints a missing field.
+  it("words a websocket listener without printing undefined", () => {
+    const { container } = render(() => (
+      <DriverSpecMenu
+        spec={{
+          version: 1,
+          transport: "websocket",
+          listeners: [{ name: "changes", match: { field: { path: "path", equals: "status.audio.volume" } }, emits: [{ name: "volume" }] }],
+        }}
+      />
+    ));
+    expect(container.textContent).not.toContain("undefined");
+    expect(screen.getByText('claims frames whose path equals "status.audio.volume"')).toBeTruthy();
+  });
+
   it("omits a family the spec does not declare", () => {
     render(() => (
       <DriverSpecMenu

@@ -124,6 +124,42 @@ func (d *Component) checkHTTPAuth(w http.ResponseWriter, r *http.Request) bool {
 	return d.checkStaticAuth(w, r, d.HTTPAuth)
 }
 
+// carriesCredential reports whether r carried any of the credential the face's
+// auth mode reads (#2867): Authorization for basic, bearer, token and digest;
+// the named header for header mode; the key for query mode; the session cookie
+// for a form face. A request that carries none and is turned away was
+// challenged (the outpost's credential-free probe), not refused.
+func (d *Component) carriesCredential(r *http.Request) bool {
+	a := d.HTTPAuth
+	switch a.Mode {
+	case HTTPAuthHeader:
+		header := a.HeaderName
+		if header == "" {
+			header = defaultAPIKeyHeader
+		}
+		return r.Header.Get(header) != ""
+	case HTTPAuthQuery:
+		name := a.QueryName
+		if name == "" {
+			name = defaultAPIKeyQuery
+		}
+		return r.URL.Query().Get(name) != ""
+	case HTTPAuthForm:
+		c, err := r.Cookie(sessionCookie)
+		return err == nil && c.Value != ""
+	}
+	return r.Header.Get("Authorization") != ""
+}
+
+// markChallenged tells the request's recorder the response it is about to
+// write answers a request that carried no credential, so the observation
+// settles it challenged rather than refused.
+func markChallenged(w http.ResponseWriter) {
+	if rec, ok := w.(*statusRecorder); ok {
+		rec.challenged = true
+	}
+}
+
 // checkStaticAuth enforces one of the static modes (basic, a header key, a
 // bearer token, a query key) of a, writing a 401 and returning false when
 // the request does not carry the credential: the http face's gate, and a

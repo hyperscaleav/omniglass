@@ -113,6 +113,9 @@ omniglass simulation profiles                                               # th
 omniglass simulation add-component edge-hq --name panel-9 --product newtron-panel-7
 ```
 
+The argument is the outpost whose simulator serves the device (`<outpost>` in the help); the new
+component's name is `--name`.
+
 In the drawer, **Product** and **Change** move a component among the products its profile simulates (a
 display line in its sizes, say), which keeps its endpoint valid (with `component:update`), and
 **Remove** deletes the component and its endpoints after one confirmation that lists them, which

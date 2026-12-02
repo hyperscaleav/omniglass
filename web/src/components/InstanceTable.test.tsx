@@ -154,9 +154,14 @@ describe("InstanceTable", () => {
     expect(q.getByTestId("instance-row-intake").textContent).not.toContain("changed");
   });
 
-  it("says when its table's reads are failing", () => {
+  // A table is stale from a read that failed or from its endpoint's gate
+  // holding the read (#2908), where none is attempted, so the notice names
+  // neither cause: it says the reads have not completed.
+  it("says when its table's reads have not completed", () => {
     const q = mount({ entry: { ...outlets, tables: [{ ...outlets.tables![0], stale_since: at(-5) }] } });
-    expect(q.getByTestId("instances-stale").textContent).toMatch(/^The reads of outlets on snmp are failing since .+: these rows are as the read at .+ left them\.$/);
+    const text = q.getByTestId("instances-stale").textContent!;
+    expect(text).toMatch(/^The reads of outlets on snmp have not completed since .+: these rows are as the read at .+ left them\.$/);
+    expect(text).not.toMatch(/fail/);
   });
 
   // A poll that names no row noun reads as "Instance" (the ruling's

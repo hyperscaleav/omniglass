@@ -440,7 +440,10 @@ that picks it up again: the same scenario, size and `--keep` (and its `--project
 finishes and a re-run of a lab you have not touched changes nothing; a property value, contract line
 or identity binding the seed writes is set back to the seed's if you changed it, while what you added
 stays), and enrolls each site's outpost afresh; a kept lab started
-at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. Add `--plan` to
+at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. The lab
+remembers the scenario, size and scene it was seeded with, and the next run compares that record, not
+where your systems sit, so a system you moved to another room stays where you put it. A lab kept
+before the record existed is judged by where its systems sit, as it was. Add `--plan` to
 print what a size would build without starting anything: three tables (each archetype's sites,
 floors per site, systems of each standard and totals; each site's systems and components; the
 components of each product) and the [preflight](#how-big-a-lab-your-machine-can-run). Without
@@ -766,8 +769,11 @@ that clock bounds fall inside the reads. Per protocol it prints:
   **poll targets** the window should have drawn on that protocol at least twice (each enabled poll
   task's endpoint, at the interval its outpost actually runs it: a driver poll at its function's
   schedule, a reachability probe at the outpost's probe interval), the connections accepted, and each
-  outcome. Many http requests read `refused`, which is not a loss: a digest-authenticated device
-  answers each first request 401 before the one that carries the credentials, as real gear does.
+  outcome. Many http requests read `challenged`, which is not a loss: a gated device answers the
+  outpost's credential-free reachability probe, and each digest exchange's first request, 401, as real
+  gear does. `refused` is the other 401 or 403: the request carried the credential the face reads
+  (an `Authorization` header, the named header or the query key) and the device turned it down, so
+  a credential regression moves `refused` and leaves `challenged` alone.
 - **service time**: the simulators' own time to answer, p50, p95 and p99, merged over the outposts.
 - **overlap-ratio**: the share of requests that found their face already serving one. An outpost sends a
   face one request at a time, so anything above zero is a finding; the five worst faces since each
@@ -1058,6 +1064,14 @@ run counts the same whole rounds:
 
 <PerfGateFigures part="sizes" />
 
+The gate also pins the simulated clock: every lab it brings up reads 10:05 UTC at bring-up
+(`lab run --sim-clock-offset`, computed from the real clock then), inside the corporate rooms' office
+hours (08:00 to 18:00 UTC) and clear of a half-hour boundary. Properties are written only on change,
+so without the pin a run's property rows moved with the hour it ran in: a run after 18:00 UTC wrote
+almost none. A baseline records its pin in its inputs, and a check brings its labs up on the
+baseline's. `omniglass lab measure --systems` pins the same way (`--sim-clock`, empty for real time);
+a lab already running keeps the clock it started with.
+
 Each figure is in one of three classes. **Exact** figures must be 0 whatever the baseline holds: a lost
 request, a redelivery, a dropped sample or a lost telemetry item is a bug, not a cost. **Host-independent** figures are counts
 (rows, bytes, samples), which gate on any host. **Host-dependent** figures are times and container
@@ -1114,7 +1128,7 @@ it for a sample, and the run reaches this gate and names it rather than failing 
 Before any figure, the runs themselves must be clean, or the soak verdict is **invalid** and the check exits
 nonzero with the reason: the runs measured another size, window or warm-up than the baseline's, this
 build places a different device set than the baseline's (the plan digest moved, so regenerate the
-baseline) or a run recorded no device set at all (a series from before the gate), an outpost restarted or its simulator's served fleet changed inside the window, or a device carried an impairment. A gated lab is never
+baseline) or a run recorded no device set at all (a series from before the gate), the runs' simulated clock was pinned to another instant than the baseline's (a run of a lab the gate did not bring up, such as a sampling series or one from before the pin, reads unpinned and a pinned baseline refuses it), an outpost restarted or its simulator's served fleet changed inside the window, or a device carried an impairment. A gated lab is never
 impaired, so an impaired gap can only mean a fault left on.
 
 **Regenerating a baseline** is a reviewed act. `make perf-baseline SIZE=...` writes each figure's median,
@@ -1125,7 +1139,9 @@ a test VM of 8 cores and 16 GiB. A check anywhere else gates only the host-indep
 figures. A PR that
 changes a baseline file says why in its body. `--append FILE` keeps each
 run's report as a line, so runs a baseline refused can be read again with `--samples FILE` instead of
-measured again; `--samples` also reads the last `--runs` (or `--last`) lines of a sampling run's series.
+measured again. `--samples` also reads the last `--runs` (or `--last`) lines of a sampling run's series, but
+a series of `lab measure --every` samples a lab the sampler did not start, so it carries no pin and a
+pinned baseline refuses it; sample a lab to watch it, and check against a baseline with fresh labs.
 
 The gate never runs in CI and is never a required check: a run takes a scale lab for the better part of
 an hour, and its times and usage gate only on the baseline's host class, which a GitHub runner is not
