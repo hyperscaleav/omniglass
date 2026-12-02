@@ -213,6 +213,19 @@ func (f *viewsFixture) openWatchQuery(t *testing.T, tok, query, lastEventID stri
 	return w
 }
 
+// awaitUnfollowed blocks until no stream follows the change lane, the server
+// having seen every closed watch go.
+func (f *viewsFixture) awaitUnfollowed(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for f.gw.ViewTail().Following() {
+		if time.Now().After(deadline) {
+			t.Fatal("a closed watch still follows changes after 10s")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // until reads events until done says it has what it waits for, failing on a
 // reset or the stream ending first.
 func (w *watch) until(t *testing.T, what string, done func(sseEvent) bool) {
@@ -745,6 +758,12 @@ func TestViewsWatchTopicsResumeWithNoRepeat(t *testing.T) {
 
 	keep.cancel()
 	again.cancel()
+	// Closing a client's end does not free the server's place: the handler
+	// gives it back only once it notices the disconnect, so a change raised
+	// at once is still published to a stream that is on its way out, the
+	// resume finds no gap, and opens with a mark (#2992). Wait for the place
+	// to be given back, the state the assertion below is about.
+	f.awaitUnfollowed(t)
 	// With nobody following, a change goes unpublished: a resume across it
 	// cannot vouch for what it missed, and resets rather than stay silent.
 	raise("four")
