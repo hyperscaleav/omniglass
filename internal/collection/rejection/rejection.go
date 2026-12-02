@@ -21,6 +21,7 @@
 package rejection
 
 import (
+	"strconv"
 	"strings"
 	"time"
 )
@@ -63,6 +64,29 @@ type Reason struct {
 	Kind   string
 	Since  time.Time
 	Source string
+}
+
+// KindDisrupted is the kind of reason a disruptive command adds (#1651): the
+// endpoint's device is down on purpose, its source the command
+// (CommandSource).
+const KindDisrupted = "disrupted"
+
+// commandSourcePrefix is how a reason's source names a command.
+const commandSourcePrefix = "command-"
+
+// CommandSource is the source a reason a command added names it by:
+// command-<id>.
+func CommandSource(id int64) string { return commandSourcePrefix + strconv.FormatInt(id, 10) }
+
+// CommandOf is the command a reason's source names; false when it names
+// none.
+func CommandOf(source string) (int64, bool) {
+	digits, ok := strings.CutPrefix(source, commandSourcePrefix)
+	if !ok {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(digits, 10, 64)
+	return id, err == nil && id > 0
 }
 
 // String renders the reason as its entry in the value.

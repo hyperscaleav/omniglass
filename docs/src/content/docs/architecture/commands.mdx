@@ -92,7 +92,11 @@ before it sends. The server computes the set with one pure function over the
 After quiet, each endpoint reopens on its own first up reading that began after quiet. The walk keeps
 a visited set, so a cycle cannot loop it. In the lab a simulated outlet really darkens what it feeds
 until its boot is done ([simulation](/architecture/simulation/#an-outlet-powers-what-it-feeds)), so a
-fed component's hold outlasts the outlet's cycle by its boot.
+fed component's hold outlasts the outlet's cycle by its boot. Its reachability alarm waits out the same
+hold: the probe's downs through the boot land, and the reachability rule fires on them only if the hold
+ends with the endpoint still down
+([alarms and actions](/architecture/alarms-actions/#judged-as-samples-land),
+[ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)).
 
 :::design[Holding an endpoint on another outpost, tracked in #1655]
 Only endpoints served by the delivering outpost are sent today. A hold set that reaches an endpoint
