@@ -195,7 +195,11 @@ the ruling reads the blocking count at the top of the comment, but agent-fix doe
 In the merge queue the check reports without reviewing again: it reads the ruling already
 given on the queued PR's head, so `agent-review` can be made required without holding the queue.
 A label other than `review:deep` does the same on the PR, so adding one never turns the check
-green.
+green. A label added while the head's first review is still being written (the demo flow adds
+`run:demo` seconds after the PR opens) waits for that review run, 40 minutes at most, before it
+reads (#2839), so it does not read no review and leave a failed run on the head. `agent-trust.sh settle`
+decides: wait only when the head has no review of the reviewer's and an earlier run is still in
+flight; a head with no review and no run on the way to one still fails.
 A draft, a fork PR and a dependabot PR are not reviewed, and their check passes with the reason
 in its log, as a skipped check would.
 
