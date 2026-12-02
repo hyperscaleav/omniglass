@@ -38,7 +38,7 @@ Results come in groups, each shown only when something matched:
 | **Recent** | Before you type: the last few things you opened from the palette. |
 | **Pages** | Console pages and catalogs whose name or group matches (`products`, `telemetry`). |
 | **Locations**, **Systems** | By name or label. Each shows where it sits. |
-| **Components** | By name or label. Many components share a name (every huddle has a `videobar-1`), so each row shows the places it sits under and the system it belongs to, each by its label (a long chain of places shows its first and last, with an ellipsis between) and the system with the place it sits at. A place or system outside your grants reads by its name. |
+| **Components** | By name or label. Many components share a name (every huddle has a `videobar-1`), so each row shows the locations it sits under and the system it belongs to, each by its label (a long chain of locations shows its first and last, with an ellipsis between) and the system with the location it sits at. A location or system outside your grants reads by its name. |
 | **Catalog** | Products, drivers, calc rules, event rules and metrics, each tagged with its kind. |
 | **Actions** | **Ask omnibot**, which hands what you typed to [omnibot](/developer/agents/#omnibot-in-the-console) as a draft. It is always the last row and is never the default when anything matched. |
 
