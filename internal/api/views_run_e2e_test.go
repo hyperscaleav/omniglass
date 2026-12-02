@@ -787,3 +787,53 @@ func TestViewsWatchTopicsResumeWithNoRepeat(t *testing.T) {
 		t.Fatal("no reset for a position from another boot")
 	}
 }
+
+// The ordering #2992 flaked on, held still: whether a resume across a change
+// resets depends on whether a stream still followed the topics when the change
+// landed. A stream held open stands in for one whose client has gone but whose
+// handler has not yet noticed; the change is published to it, so the resume has
+// no gap and opens with a mark. Once the place is given back, the same change
+// goes unpublished and the resume resets.
+func TestViewsWatchTopicsResumeOrderingAgainstTheFollowPlace(t *testing.T) {
+	t.Parallel()
+	f := newViewsFixture(t)
+	raise := func(key string) {
+		t.Helper()
+		if _, err := f.gw.RaiseAlarm(f.ctx, "", "codec-a", storage.AlarmSpec{Severity: "high", Message: key, DedupKey: key}); err != nil {
+			t.Fatalf("raise alarm: %v", err)
+		}
+	}
+	first := f.openWatchQuery(t, f.ownerTok, topicsQuery("component:codec-a", ""), "")
+	first.until(t, "the opening mark", func(ev sseEvent) bool { return ev.Event == "mark" })
+	raise("one")
+	var last string
+	first.until(t, "the first change", func(ev sseEvent) bool {
+		if ev.ID != "" {
+			last = ev.ID
+		}
+		return ev.Event == "changed" && ev.ID != ""
+	})
+	// A still-open stream is the window: its place is held, as a closing
+	// stream's is until its handler returns.
+	holder := f.openWatchQuery(t, f.ownerTok, topicsQuery("component:codec-a", ""), "")
+	holder.until(t, "the holder's opening mark", func(ev sseEvent) bool { return ev.Event == "mark" })
+	first.cancel()
+
+	raise("two")
+	published := f.openWatchQuery(t, f.ownerTok, topicsQuery("component:codec-a", last), "")
+	published.until(t, "the change published to the held place", func(ev sseEvent) bool { return ev.Event == "changed" })
+
+	published.cancel()
+	holder.cancel()
+	f.awaitUnfollowed(t)
+	raise("three")
+	missed := f.openWatchQuery(t, f.ownerTok, topicsQuery("component:codec-a", last), "")
+	select {
+	case ev := <-missed.events:
+		if ev.Event != "reset" || !strings.Contains(ev.Data, `"topics":true`) {
+			t.Fatalf("a resume across a change nobody followed opened with %+v, want a reset naming the topics", ev)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no reset for a resume across a change nobody followed")
+	}
+}
