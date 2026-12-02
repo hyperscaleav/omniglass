@@ -333,6 +333,29 @@ func (a *Arbiter) Settle(components []*Component) (map[string]impair.Impairment,
 	return net, errs
 }
 
+// Admit puts the network the wants resolve to in place over the addresses of the
+// fleet about to be served (the snapshots Engine.Sync will make true), before any
+// component binds a listener: one that arrives under a standing impairment is
+// never reachable unimpaired in between (#2469). Pins settle later, on the live
+// components.
+func (a *Arbiter) Admit(fleet []ComponentSnapshot) {
+	a.settleMu.Lock()
+	defer a.settleMu.Unlock()
+	a.mu.Lock()
+	net, sink := a.resolvedLocked(), a.sink
+	a.mu.Unlock()
+	if sink == nil {
+		return
+	}
+	served := map[string]netip.Addr{}
+	for _, s := range fleet {
+		if ip, err := netip.ParseAddr(s.LoopbackIP); err == nil {
+			served[s.ComponentID] = ip
+		}
+	}
+	sink.Reconcile(served, net)
+}
+
 // Shutdown releases every source and puts every pinned path back, for a
 // simulator that stops. The network is the sink's to clear.
 func (a *Arbiter) Shutdown(components []*Component) []error {
