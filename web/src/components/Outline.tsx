@@ -87,7 +87,7 @@ export function HealthSlots(props: { lights?: Lights; single?: HealthState | nul
     return shown().map((v) => `${counts()[v]} ${WORDS[v]}`).join(", ");
   };
   return (
-    <Tooltip as="span" data-testid="health" class="flex items-center gap-2.5 font-data text-[12.5px] font-medium" aria-label={words() || undefined} content={words() || undefined}>
+    <Tooltip as="span" data-testid="health" class="flex items-center gap-2.5 font-data text-[12.5px] font-medium" role={words() ? "img" : undefined} aria-label={words() || undefined} content={words() || undefined}>
       <For each={shown()}>
         {(v) => {
           const Glyph = GLYPH[v];
