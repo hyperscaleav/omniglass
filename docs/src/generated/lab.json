@@ -75,7 +75,7 @@
     {
       "id": "add-a-dependency",
       "title": "Add and remove a dependency",
-      "description": "Read what a video bar depends on and what depends on it, try an edge that would close a cycle and read the server's refusal, then add a real upstream and remove it again.",
+      "description": "Read what a power device feeds, try an edge that would close a cycle and read the server's refusal, then add a real upstream and remove it again.",
       "lab": [],
       "setup": []
     },
@@ -99,7 +99,7 @@
       "description": "Give a one-off system its first slot from the console, name it, say what it accepts, and see the slot it opens.",
       "lab": [],
       "setup": [
-        "omniglass system create --label 'Lectern cart' --location media-lab --name lectern-cart"
+        "omniglass system create --label 'Lectern cart' --location hq-tower-3-01 --name lectern-cart"
       ]
     },
     {
@@ -136,7 +136,7 @@
       "description": "Clear an alarm from its component, then read it in the alarm page's Cleared filter with when it cleared and how long it was raised, and open its history.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'History demo display' --location bay-2 --name history-demo-display --product boreal-edge-55",
+        "omniglass component create --label 'History demo display' --location hq-tower-13-01 --name history-demo-display --product boreal-edge-55",
         "omniglass component alarm create history-demo-display --dedup-key walkthrough-history-input --message 'History demo input lost' --severity high"
       ]
     },
@@ -181,7 +181,7 @@
       "description": "Attach the SNMP driver with its host typed one octet short, then correct the host on the endpoint itself and watch samples arrive, with no re-attach.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Bay 2 Display' --location bay-2 --name bay-2-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Spare Display' --location hq-tower-13-01 --name signage-spare-display --product boreal-edge-55"
       ]
     },
     {
@@ -229,10 +229,10 @@
     {
       "id": "move-a-device-to-another-room",
       "title": "Move a device to another room",
-      "description": "Open a spare microphone's Configure, press Move to, choose Bay 4, and watch the breadcrumb follow the device without leaving its page.",
+      "description": "Open a spare microphone's Configure, press Move to, choose another room, and watch the breadcrumb follow the device without leaving its page.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Spare Mic' --location bay-2 --name spare-mic --product lyra-arc-a2"
+        "omniglass component create --label 'Spare Mic' --location hq-tower-13-01 --name spare-mic --product lyra-arc-a2"
       ]
     },
     {
@@ -273,31 +273,31 @@
     {
       "id": "pick-a-time-range",
       "title": "Pick the time range a system page charts",
-      "description": "Open the Huddle Room, open the time range on its tab rail, pick the last 7 days, and read the metrics grid redrawn over the week.",
+      "description": "Open the headquarters Huddle 1 room, open the time range on its tab rail, pick the last 7 days, and read the metrics grid redrawn over the week.",
       "lab": [],
       "setup": []
     },
     {
       "id": "preview-a-notification",
       "title": "Preview a notification",
-      "description": "Open an operator's notification type, preview it against Touch Panel 2's open alarm, and try a draft subject before saving it.",
+      "description": "Open an operator's notification type, preview it against a touch panel's open alarm, and try a draft subject before saving it.",
       "lab": [],
       "setup": [
-        "omniglass component alarm create panel-2 --dedup-key walkthrough-notification --message 'No touch input' --severity high",
+        "omniglass component alarm create hq-mr86-1-touch-control-1 --dedup-key walkthrough-notification --message 'No touch input' --severity high",
         "omniglass notification-type create --description 'A terse page for the on-call phone' --label 'Page on-call' --name page-oncall --subject '{{.SeverityLabel | upper}} {{.ComponentLabel}}' --text '{{.Message}} since {{.RaisedAt}}'"
       ]
     },
     {
       "id": "read-a-multi-endpoint-vital",
-      "title": "Read a vital two endpoints collect",
-      "description": "Open the Boardroom DSP, read which endpoint its TCP connect time comes from and of how many, and open the row for each endpoint's latest value.",
+      "title": "Read a vital several endpoints collect",
+      "description": "Open the conference room's touch panel, read which endpoint its TCP connect time comes from and of how many, and open the row for each endpoint's latest value.",
       "lab": [],
       "setup": []
     },
     {
       "id": "read-a-rooms-history-over-an-hour",
       "title": "Read a room's history over the last hour",
-      "description": "Open the Huddle Room's Activity on its 30-day window, pick the last hour on the tab rail, and read the history redrawn over that hour while Uptime keeps its 30 days.",
+      "description": "Open the headquarters Huddle 1 room's Activity on its 30-day window, pick the last hour on the tab rail, and read the history redrawn over that hour while Uptime keeps its 30 days.",
       "lab": [],
       "setup": []
     },
@@ -307,13 +307,13 @@
       "description": "Open a system from Explore, open one of its components over it, and read the component's whole detail without leaving the outline.",
       "lab": [],
       "setup": [
-        "omniglass component alarm create 'hq.west.level-4.meeting-405.$comp.videobar-1' --dedup-key walkthrough-blade-detail --message 'Video feed lost' --severity high"
+        "omniglass component alarm create hq-mr86-1-video-bar-1 --dedup-key walkthrough-blade-detail --message 'Video feed frozen' --severity high"
       ]
     },
     {
       "id": "read-every-metric-at-one-instant",
       "title": "Read every metric at one instant",
-      "description": "Open a boardroom's system over the last hour, rest the pointer on one metric's chart, and read the crosshair and value every other chart draws at the same instant.",
+      "description": "Open a conference room's system over the last hour, rest the pointer on one metric's chart, and read the crosshair and value every other chart draws at the same instant.",
       "lab": [],
       "setup": []
     },
@@ -351,7 +351,7 @@
       "description": "A display has an alarm. Send it the power command from the alarm's own row, picking the value from the list the command accepts, and follow it until the display's reply settles it.",
       "lab": [],
       "setup": [
-        "omniglass component alarm create 'hq.west.level-2.boardroom-a.$comp.display-1' --dedup-key walkthrough-send-command --message 'Display left on after hours' --severity high"
+        "omniglass component alarm create hq-divisible-conference-1-main-display-1 --dedup-key walkthrough-send-command --message 'Display left on after hours' --severity high"
       ]
     },
     {
@@ -367,7 +367,7 @@
       "description": "Attach the SNMP driver and add a reachability probe to a component, both collected by an edge outpost, and watch reachability and samples arrive.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Bay 2 Display' --location bay-2 --name bay-2-confidence-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Confidence Display' --location hq-tower-13-01 --name signage-confidence-display --product boreal-edge-55"
       ]
     },
     {
@@ -385,7 +385,7 @@
       "description": "Silence a noisy alarm's notifications for an hour from its component's page, read the snooze on its timeline, and end it early.",
       "lab": [],
       "setup": [
-        "omniglass component alarm create panel-2 --dedup-key walkthrough-snooze --message 'Touch controller resetting' --severity high"
+        "omniglass component alarm create hq-mr86-1-touch-control-1 --dedup-key walkthrough-snooze --message 'Touch controller resetting' --severity high"
       ]
     },
     {
@@ -401,7 +401,7 @@
       "description": "Write a personal alarm subscription and test it against your own recent alarms before saving it.",
       "lab": [],
       "setup": [
-        "omniglass component alarm create panel-2 --dedup-key walkthrough-subscribe --message 'Touch input lost' --severity high"
+        "omniglass component alarm create hq-mr86-1-touch-control-1 --dedup-key walkthrough-subscribe --message 'Touch input lost' --severity high"
       ]
     },
     {
@@ -410,7 +410,7 @@
       "description": "Attach a driver to a display, then run its poll now and read what the outpost collected, without waiting for the next cycle.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Bay 2 Display' --location bay-2 --name bay-2-poll-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Poll Display' --location hq-tower-13-01 --name signage-poll-display --product boreal-edge-55"
       ]
     },
     {
@@ -419,7 +419,7 @@
       "description": "Filter the fleet's alarm queue to the worst severities, acknowledge one alarm, snooze another and hand a third to omnibot, from the rows.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Queue demo display' --location bay-2 --name queue-demo-display --product boreal-edge-55",
+        "omniglass component create --label 'Queue demo display' --location hq-tower-13-01 --name queue-demo-display --product boreal-edge-55",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-dark --message 'Queue demo panel dark' --severity disaster",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-fan --message 'Queue demo fan failing' --severity high",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-input --message 'Queue demo input lost' --severity high"
@@ -431,7 +431,7 @@
       "description": "Hand an alarm to omnibot from its row and read where it says the fault is.",
       "lab": [],
       "setup": [
-        "omniglass component alarm create 'hq.west.level-4.meeting-405.$comp.videobar-1' --dedup-key walkthrough-troubleshoot --message 'Video feed lost' --severity high"
+        "omniglass component alarm create hq-mr86-1-video-bar-1 --dedup-key walkthrough-troubleshoot --message 'Video feed lost' --severity high"
       ]
     },
     {

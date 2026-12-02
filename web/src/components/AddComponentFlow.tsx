@@ -26,6 +26,7 @@ import {
   inheritedLocation,
   productOption,
   simChoice,
+  simOutpostFor,
   slotsFor,
   splitInputs,
   stepReady,
@@ -181,7 +182,7 @@ export default function AddComponentFlow(): JSX.Element {
 
   // In a lab: a new simulated device of this product, planned by the server
   // (its free address, and the driver attach the simulator answers to).
-  const simOutpost = () => (sim.data?.outposts ?? []).find((o) => o.connected)?.outpost ?? "";
+  const simOutpost = () => simOutpostFor(sim.data?.outposts ?? [], outposts.data ?? [], locations.data ?? [], d.location);
   const simulatedKin = createMemo(() => (sim.data?.outposts ?? []).flatMap((o) => (o.components ?? []).filter((c) => c.product === d.product)));
   const plan = useQuery(() => ({
     queryKey: simComponentPlanKey(simOutpost(), d.product),

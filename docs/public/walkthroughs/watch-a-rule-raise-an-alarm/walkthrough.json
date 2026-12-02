@@ -6,7 +6,7 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "Touch Panel 2 fills the Touch Control slot of Media Lab Teaching 2. It reads healthy.",
+      "caption": "The Hubble room's touch panel fills the Touch Control slot of its system. It reads healthy.",
       "still": "step-01.png"
     },
     {
@@ -61,8 +61,8 @@
   "poster": "step-08.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 50.7,
-    "bytes": 731714,
-    "previewBytes": 473624
+    "seconds": 27.2,
+    "bytes": 658588,
+    "previewBytes": 490292
   }
 }

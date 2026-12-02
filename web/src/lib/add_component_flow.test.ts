@@ -10,6 +10,7 @@ import {
   productOption,
   secretOptions,
   simChoice,
+  simOutpostFor,
   slotsFor,
   splitInputs,
   stepReady,
@@ -251,5 +252,36 @@ describe("undoCreated", () => {
     const io = fakeIO();
     await undoCreated({ component: "c-1", endpoint: "e-1" }, io);
     expect(io.log).toEqual(["delete endpoint e-1", "delete component c-1"]);
+  });
+});
+
+// A lab runs an outpost per site (#2933): the simulated device is planned on
+// the outpost at the component's site, never whichever outpost the simulation
+// read lists first, or the device's endpoint lands on an outpost whose
+// simulator does not serve it.
+describe("simOutpostFor", () => {
+  const locations = [
+    { id: uuidFor("hq"), name: "hq" },
+    { id: uuidFor("tower"), name: "hq-tower", parent_id: uuidFor("hq") },
+    { id: uuidFor("floor"), name: "hq-tower-13", parent_id: uuidFor("tower") },
+    { id: uuidFor("room"), name: "hq-tower-13-01", parent_id: uuidFor("floor") },
+    { id: uuidFor("branch"), name: "branch-01" },
+    { id: uuidFor("branch-room"), name: "branch-01-main-2-01", parent_id: uuidFor("branch") },
+  ];
+  const outposts = [
+    { name: "edge-branch-01", location: "branch-01" },
+    { name: "edge-hq", location: "hq" },
+  ];
+  const sim = [
+    { outpost: "edge-branch-01", connected: true },
+    { outpost: "edge-hq", connected: true },
+  ];
+  it("picks the outpost at the component's site, however deep the room", () => {
+    expect(simOutpostFor(sim, outposts, locations, uuidFor("room"))).toBe("edge-hq");
+    expect(simOutpostFor(sim, outposts, locations, uuidFor("branch-room"))).toBe("edge-branch-01");
+  });
+  it("falls back to a connected outpost when no outpost sits above the place", () => {
+    expect(simOutpostFor(sim, outposts, locations, "")).toBe("edge-branch-01");
+    expect(simOutpostFor([{ outpost: "edge-hq", connected: false }, { outpost: "edge-branch-01", connected: true }], outposts, locations, uuidFor("room"))).toBe("edge-branch-01");
   });
 });

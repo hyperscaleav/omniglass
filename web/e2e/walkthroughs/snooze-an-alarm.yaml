@@ -1,18 +1,18 @@
 # Snooze an alarm (#1318, #1383): an operator silences a noisy alarm
 # for an hour from its component's page, sees the snooze on the
-# alarm and on its timeline, and ends it early. Touch Panel 2 holds a High
-# alarm raised off camera. The probe replays every walkthrough on one stack,
+# alarm and on its timeline, and ends it early. The Hubble room's touch panel
+# (hq-mr86-1-touch-control-1) holds a High alarm raised off camera. The probe replays every walkthrough on one stack,
 # where subscribe-to-alarms and preview-a-notification have alarms on this panel
 # too (#1404), so the alarm has a message of its own and each step names it:
 # the leaf's Snooze and Unsnooze buttons are named for the alarm they act on.
 title: Snooze an alarm
 description: Silence a noisy alarm's notifications for an hour from its component's page, read the snooze on its timeline, and end it early.
 setup:
-  - post: /components/panel-2/alarms
+  - post: /components/hq-mr86-1-touch-control-1/alarms
     body: { severity: high, message: Touch controller resetting, dedup_key: walkthrough-snooze }
 steps:
-  - goto: /components/panel-2
-    caption: Touch Panel 2 has a High alarm, and every rule that watches it pages someone on each raise and clear.
+  - goto: /components/hq-mr86-1-touch-control-1
+    caption: The Hubble room's touch panel has a High alarm, and every rule that watches it pages someone on each raise and clear.
   - click: { role: button, name: Snooze Touch controller resetting, exact: true }
     caption: Snooze silences the alarm for a while. Unlike acknowledging, it says nothing about who has looked.
   - click: { role: button, name: 1 hour }

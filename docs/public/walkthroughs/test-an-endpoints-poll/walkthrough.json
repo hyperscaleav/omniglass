@@ -6,7 +6,7 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "A display in Bay 2, with no endpoint yet.",
+      "caption": "A display in the signage room, with no endpoint yet.",
       "still": "step-01.png"
     },
     {
@@ -79,8 +79,8 @@
   "poster": "step-12.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 51.7,
-    "bytes": 741749,
-    "previewBytes": 502558
+    "seconds": 42.8,
+    "bytes": 686600,
+    "previewBytes": 518360
   }
 }
