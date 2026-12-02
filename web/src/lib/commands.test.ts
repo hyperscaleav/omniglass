@@ -13,6 +13,8 @@ import {
   phaseBadge,
   phaseHint,
   readCommandValue,
+  durationWords,
+  settleRows,
   windowWords,
   type Command,
 } from "./commands";
@@ -176,6 +178,28 @@ describe("windowWords", () => {
     const at = new Date("2026-10-25T10:00:05Z").getTime();
     expect(windowWords(command({ settle_mode: "none" }), at)).toBe("delivery window closes in 10s");
     expect(windowWords(command({ settle_mode: "none" }), at + 20_000)).toBe("delivery window closed, judging");
+  });
+});
+
+describe("durationWords", () => {
+  it("reads seconds under a minute, then minutes with the seconds left", () => {
+    expect(durationWords(45)).toBe("45s");
+    expect(durationWords(600)).toBe("10m");
+    expect(durationWords(90)).toBe("1m 30s");
+  });
+});
+
+describe("settleRows", () => {
+  it("reads a value-setting command's settle mode and settle window as they are", () => {
+    const rows = settleRows(command({ settle_mode: "reply", settle_window_seconds: 15 }));
+    expect(rows.settlesFrom.value).toBe("reply");
+    expect(rows.window).toMatchObject({ label: "Window", value: "15s" });
+  });
+  it("reads a fire-and-forget command by its outpost's report and its delivery window", () => {
+    const issued = "2026-10-25T10:00:00.000Z";
+    const rows = settleRows(command({ settle_mode: "none", settle_window_seconds: 0, issued_at: issued, deadline: "2026-10-25T10:10:00.000Z" }));
+    expect(rows.settlesFrom.value).toBe("its outpost's report");
+    expect(rows.window).toMatchObject({ label: "Delivery window", value: "10m" });
   });
 });
 

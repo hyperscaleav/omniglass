@@ -21,6 +21,7 @@ import {
   offsetWords,
   phaseBadge,
   phaseHint,
+  settleRows,
   windowWords,
   type Command,
 } from "../lib/commands";
@@ -272,6 +273,7 @@ const clockTime = (iso: string) => fmtClock(iso, { seconds: true });
 function CommandDetail(props: { c: Command; asked: string; id: string }): JSX.Element {
   const steps = () => commandSteps(props.c);
   const observed = () => observedText(props.c);
+  const settle = () => settleRows(props.c);
   return (
     <div id={props.id} class="flex flex-col gap-2.5 rounded-box bg-base-200/40 px-3 py-2.5" data-testid="command-detail">
       <ol class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px]" aria-label="The command's transitions">
@@ -307,8 +309,8 @@ function CommandDetail(props: { c: Command; asked: string; id: string }): JSX.El
             value={<span class="font-data" data-testid="command-asked">{props.asked}</span>}
           />
         </Show>
-        <KVStacked label="Settles from" hint="How its driver binding says it settles: the component's reply, or the next observation of what it sets." value={props.c.settle_mode === "none" ? "nothing (it sets no value)" : props.c.settle_mode} />
-        <KVStacked label="Window" hint="How long it waits for its evidence before it times out." value={`${props.c.settle_window_seconds}s`} mono />
+        <KVStacked label="Settles from" hint={settle().settlesFrom.hint} value={settle().settlesFrom.value} />
+        <KVStacked label={settle().window.label} hint={settle().window.hint} value={settle().window.value} mono />
         <Show when={props.c.endpoint}>
           <KVStacked label="Endpoint" hint="The endpoint it rides: the one an outpost took it over, else the one an outpost would." value={props.c.endpoint} mono />
         </Show>

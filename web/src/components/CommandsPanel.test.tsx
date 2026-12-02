@@ -177,6 +177,30 @@ describe("CommandsPanel", () => {
     expect(await screen.findByText(/Waiting for an observation of volume that reads 42/)).toBeTruthy();
   });
 
+  // #2975: a fire-and-forget command (settle_mode "none") sets no value and
+  // has no settle window; its outpost's report settles it within a delivery
+  // window that runs from its issue to its deadline.
+  it("words a fire-and-forget command's card by its outpost's report and its delivery window", () => {
+    const issued = at(30);
+    mount({
+      rows: [
+        command({
+          id: 12, command_type: "reboot", target_kind: undefined, target: undefined, intended: undefined,
+          phase: "delivered", settle_mode: "none", settle_window_seconds: 0,
+          issued_at: issued, deadline: new Date(new Date(issued).getTime() + 600_000).toISOString(), delivered_at: at(25),
+        }),
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Details of reboot command 12" }));
+    const detail = within(screen.getByTestId("command-12")).getByTestId("command-detail");
+    expect(detail.textContent).toContain("Settles from");
+    expect(detail.textContent).toContain("its outpost's report");
+    expect(detail.textContent).not.toContain("nothing (it sets no value)");
+    expect(detail.textContent).toContain("Delivery window");
+    expect(detail.textContent).toContain("Delivery window10m");
+    expect(detail.textContent).not.toMatch(/Window0s/);
+  });
+
   it("reads a command whose type carries its value in a param as what was asked", () => {
     const sockets: ComponentKeyInstances = {
       key: "outlet-state", lane: "property", data_type: "string", table: true, static: false,
