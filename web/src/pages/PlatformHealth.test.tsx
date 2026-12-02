@@ -122,7 +122,7 @@ function openAll(view: PlatformView | null): string {
 }
 // A reported row's chart toggle: the button in its first cell, which carries the
 // disclosure state a row cannot.
-const disclosure = (row: HTMLElement) => within(row).getByRole("button", { name: "Chart" });
+const disclosure = (row: HTMLElement) => within(row).getByRole("button", { name: /^Chart for / });
 function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet; body?: PlatformSimulation; open?: string } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: view ? { staleTime: Infinity, retry: false } : { staleTime: Infinity } } });
   if (view) qc.setQueryData([...PLATFORM_VIEW_KEY], view);
@@ -456,7 +456,7 @@ describe("PlatformHealth page", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const lag = within(within(set).getByTestId("server-panel-ingest")).getByTestId("panel-row-ingest-lag");
     expect(lag).toHaveTextContent("not reported");
-    expect(within(lag).queryByRole("button", { name: "Chart" })).toBeNull();
+    expect(within(lag).queryByRole("button", { name: /^Chart for / })).toBeNull();
   });
 
   it("teaches each key through its catalog description, with a way onto its series on the server's platform component", async () => {
@@ -654,6 +654,14 @@ describe("PlatformHealth accessibility (#1970)", () => {
   // A server panel row opens its chart on Enter or click, so it is a focusable
   // row: aria-expanded is not allowed on a row outside a treegrid, and the
   // toggle's state belongs to a button.
+  it("names each row's chart toggle by the row, so no two toggles read alike", () => {
+    emptySeries();
+    const { container } = mount(twoServers(), { open: "server-lab-server" });
+    const names = Array.from(container.querySelectorAll("[data-testid^=panel-row-] button[aria-expanded]")).map((b) => b.getAttribute("aria-label"));
+    expect(names.length).toBeGreaterThan(1);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it("uses no ARIA attribute its element's role disallows", async () => {
     emptySeries();
     const { container } = mount(twoServers(), { open: "server-lab-server" });

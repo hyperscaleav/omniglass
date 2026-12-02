@@ -529,7 +529,7 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
           {/* The disclosure is a button, not the row: a row takes no aria-expanded outside a treegrid. The
               row's own click reaches it too, and a native button's Enter and Space arrive as that click. */}
           <Show when={reported()}>
-            <button type="button" class="sr-only" aria-label="Chart" aria-expanded={expanded()} />
+            <button type="button" class="sr-only" aria-label={`Chart for ${props.row.key}${props.row.instance ? ` ${props.row.instance}` : ""}`} aria-expanded={expanded()} />
           </Show>
           {props.children}
         </td>
