@@ -309,7 +309,7 @@ func TestHealthReportNamesTheCause(t *testing.T) {
 
 	// The location report is the drill-down: it names the system at fault rather
 	// than repeating the slot detail, which the system read already answers.
-	loc, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all)
+	loc, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("location health: %v", err)
 	}
@@ -558,7 +558,7 @@ func TestHealthReportOfAFreshSystem(t *testing.T) {
 	}
 	// The opening verdict climbed to the room the system was created in, and the
 	// location report agrees with the systems it lists.
-	loc, err := f.gw.LocationHealth(ctx, "hq-r1", storage.HealthRange{}, f.all)
+	loc, err := f.gw.LocationHealth(ctx, "hq-r1", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("location health: %v", err)
 	}
@@ -762,7 +762,7 @@ func TestHealthMovesOnRelocation(t *testing.T) {
 	}
 	// The reports agree with the systems they list, on both ends of the move.
 	for _, tc := range []struct{ name, want string }{{"hq-r1", "healthy"}, {"hq-r2", "degraded"}} {
-		rep, err := f.gw.LocationHealth(ctx, tc.name, storage.HealthRange{}, f.all)
+		rep, err := f.gw.LocationHealth(ctx, tc.name, storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("location health %s: %v", tc.name, err)
 		}
@@ -866,7 +866,7 @@ func TestHealthMovesOnLocationMove(t *testing.T) {
 		{"north-b1", "healthy"}, {"north-campus", "healthy"},
 		{"south-b1", "incomplete"}, {"south-campus", "incomplete"},
 	} {
-		rep, err := f.gw.LocationHealth(ctx, tc.name, storage.HealthRange{}, f.all)
+		rep, err := f.gw.LocationHealth(ctx, tc.name, storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("location health %s: %v", tc.name, err)
 		}
@@ -902,8 +902,21 @@ func TestHealthReadScope(t *testing.T) {
 	if _, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, none, none); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Errorf("out-of-scope system health: err = %v, want ErrSystemNotFound", err)
 	}
-	if _, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, none); !errors.Is(err, storage.ErrLocationNotFound) {
+	if _, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, none, none); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("out-of-scope location health: err = %v, want ErrLocationNotFound", err)
+	}
+	// The drill-down is scoped on the system tier (#2487): a location read
+	// with no system read names no system, and a set resolved for another tier
+	// is a wiring error rather than a quietly empty drill-down.
+	rep, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, none)
+	if err != nil {
+		t.Fatalf("location health with no system read: %v", err)
+	}
+	if len(rep.Systems) != 0 {
+		t.Errorf("location health with no system read names %+v, want none", rep.Systems)
+	}
+	if _, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, scope.Set{Resource: "component"}); !errors.Is(err, storage.ErrScopeWiring) {
+		t.Errorf("location health with a component-tier system read: err = %v, want ErrScopeWiring", err)
 	}
 	if _, err := f.gw.SystemHealth(ctx, "no-such-system", storage.HealthRange{}, f.all, f.all); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Errorf("unknown system health: err = %v, want ErrSystemNotFound", err)
@@ -1173,7 +1186,7 @@ func TestLocationHealthSystemsAreAddressable(t *testing.T) {
 			t.Fatalf("create meeting in %s: %v", room, err)
 		}
 	}
-	rep, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all)
+	rep, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("location health: %v", err)
 	}

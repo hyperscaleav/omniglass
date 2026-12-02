@@ -242,7 +242,7 @@ func TestCreatePlanRecordsOneHealthEdgePerOwner(t *testing.T) {
 		t.Errorf("the staffed system reads %q, want healthy", rep.Verdict)
 	}
 	for _, l := range made.Locations {
-		rep, err := gw.LocationHealth(ctx, l.ID, storage.HealthRange{}, all)
+		rep, err := gw.LocationHealth(ctx, l.ID, storage.HealthRange{}, all, all)
 		if err != nil {
 			t.Fatalf("location health %s: %v", l.Name, err)
 		}

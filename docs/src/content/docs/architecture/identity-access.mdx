@@ -271,6 +271,12 @@ A subtree location grant carrying `system:read` or `component:read` also reaches
 components whose placement is in that subtree, and their create. Every read derived from a
 component's scope (its alarms, notifications, dependencies) follows through the same filter.
 
+A read through a location names only the systems its caller's own `system:read` admits, whatever
+grant shape admitted the location
+([ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)).
+A `self` location grant reads the location and no system placed in it, so its location health lists
+no system, while the health itself is still the location's own, over every system beneath it.
+
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
 tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component and
 system tiers), or fleet-wide, which only an `all` grant confers. `TestEveryGatedResourceRegistersItsScope`

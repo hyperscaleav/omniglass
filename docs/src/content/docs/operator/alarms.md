@@ -240,7 +240,8 @@ different colour from a system that is broken, because during a rollout most of 
 the first state and you need to be able to see past it to the second.
 
 A location's health is the **worst** of every system placed anywhere beneath it, so a top-level location reads red
-when one system anywhere beneath it is out. A system's health is the worst contribution among the **slots** it
+when one system anywhere beneath it is out. It lists only the systems you can open, so when your access
+reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst contribution among the **slots** it
 needs filled, and the line beside it names the slots behind it. A component in the system that fills
 **no slot** is tracked, and its open alarms show on the system with **not in a slot** beside them, but
 it does not count toward the system's health. A system's health comes only from rules somebody

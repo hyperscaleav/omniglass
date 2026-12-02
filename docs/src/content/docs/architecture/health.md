@@ -247,7 +247,10 @@ its alarms appear on the system so nothing is hidden, and they move nothing abov
 the slot and its impact are the system's health rule.
 
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
-a duplicated explanation. **A component's** is the same envelope with no slots and no systems.
+a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
+systems the caller can list and open, while the health is the same for everyone who may read the
+location, folded over every system beneath it
+([ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)). **A component's** is the same envelope with no slots and no systems.
 
 All three carry the **recorded transitions**, oldest first, one entry per change: the availability
 strip's data and the answer to "since when". The range is `since` and `until` (RFC 3339), defaulting to

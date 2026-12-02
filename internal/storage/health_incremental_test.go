@@ -244,7 +244,7 @@ func (f *healthFixture) assertMatchesFullRecompute(t *testing.T, ctx context.Con
 		if got := read(l.id); got != want {
 			t.Errorf("after %s: location %s recorded %q, a full recompute says %q", after, l.name, got, want)
 		}
-		rep, err := f.gw.LocationHealth(ctx, l.name, storage.HealthRange{}, f.all)
+		rep, err := f.gw.LocationHealth(ctx, l.name, storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("location health %s: %v", l.name, err)
 		}
