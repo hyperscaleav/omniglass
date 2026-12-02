@@ -30,10 +30,10 @@ Wait
 Type `omniglass metric-type create --name outlets-read --data-type float | jq -c '{name}'`
 Enter
 Wait
-Type `omniglass calc-rule create --name amp-outlet --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"amp","key":"outlet-state","instance":"3"}]' --reduce '{"expr":"amp[0]"}' --output-key amp-outlet | jq -c '{name, inputs: [.inputs[] | {alias, key, instance}]}'`
+Type `omniglass calc-rule create --name amp-outlet --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"amp","key":"outlet-state","instance":"3"}]' --reduce '{"expr":"amp[0]"}' --output-key amp-outlet | jq -c '{name, inputs: [.inputs[] | {alias, key, instance} | with_entries(select(.value != null))]}'`
 Enter
 Wait
-Type `omniglass calc-rule create --name outlets-read --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"all","key":"outlet-state"}]' --reduce '{"expr":"len(all) * 1.0"}' --output-key outlets-read | jq -c '{name, inputs: [.inputs[] | {alias, key, instance}]}'`
+Type `omniglass calc-rule create --name outlets-read --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"outlets","key":"outlet-state"}]' --reduce '{"expr":"len(outlets) * 1.0"}' --output-key outlets-read | jq -c '{name, inputs: [.inputs[] | {alias, key, instance} | with_entries(select(.value != null))]}'`
 Enter
 Wait
 

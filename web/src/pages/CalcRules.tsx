@@ -518,7 +518,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                     <span class="text-[12px]">
                       <KeyRef name={i.key} />
                       <Show when={i.instance}>
-                        {(n) => <span class="font-data text-muted" title={`Reads instance ${n()} of ${i.key} alone`}>[{n()}]</span>}
+                        {(n) => <span class="font-data text-muted">[{n()}]</span>}
                       </Show>
                     </span>
                   </>
@@ -919,7 +919,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
 
       <section class="flex flex-col gap-2" aria-label="Inputs">
         <Eyebrow label="Reads" hint={CALC_HINTS.inputs} />
-        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,5rem)_minmax(0,9.5rem)_auto] items-center gap-x-2 gap-y-1">
+        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,4rem)_minmax(0,8.5rem)_auto] items-center gap-x-2 gap-y-1">
           <span class="text-[11px] text-faint">Key</span>
           <span class="inline-flex items-center gap-1 text-[11px] text-faint">Instance <InfoTip label="instance" text={CALC_HINTS.instance} /></span>
           <span class="text-[11px] text-faint">Alias in the expression</span>
@@ -933,10 +933,9 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                   <input
                     aria-label={`Input ${i + 1} instance`}
                     class="input input-bordered w-full font-data text-[13px]"
-                    placeholder="every"
+                    placeholder="all"
                     spellcheck={false}
                     autocomplete="off"
-                    maxLength={255}
                     value={x().instance ?? ""}
                     onInput={(e) => setD("inputs", i, { instance: e.currentTarget.value })}
                   />
