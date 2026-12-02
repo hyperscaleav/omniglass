@@ -24,8 +24,8 @@ func TestParseArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.cfg.Scenario != "dev" || o.cfg.Systems != 0 || o.jsonOut != "out.json" {
-		t.Fatalf("flags %+v json %q, want dev at no size written to out.json", o.cfg, o.jsonOut)
+	if o.cfg.Scenario != "empty" || o.cfg.Systems != 0 || o.jsonOut != "out.json" {
+		t.Fatalf("flags %+v json %q, want empty at no size written to out.json", o.cfg, o.jsonOut)
 	}
 	for _, c := range []struct {
 		args []string

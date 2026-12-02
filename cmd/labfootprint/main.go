@@ -48,7 +48,7 @@ func parseArgs(args []string) (options, error) {
 	fs := flag.NewFlagSet("labfootprint", flag.ContinueOnError)
 	var (
 		bin      = fs.String("bin", "bin/omniglass", "the omniglass binary make built")
-		scenario = fs.String("scenario", lab.MeasureScenario, "the fleet the lab seeds: a scale scenario, or a dev one with -systems 0")
+		scenario = fs.String("scenario", lab.MeasureScenario, "the fleet the lab seeds: a scale scenario, or empty with -systems 0")
 		systems  = fs.Int("systems", lab.SmokeSystems, "the size a scale scenario is resolved at (0 for the empty scenario)")
 		cadence  = fs.String("cadence", lab.CadenceLab, "the outpost's cadence profile ("+lab.CadenceNames()+")")
 		warmup   = fs.Duration("warmup", 2*time.Minute, "how long the lab runs before the first window")

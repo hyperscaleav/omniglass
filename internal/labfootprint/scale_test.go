@@ -1346,7 +1346,7 @@ func TestScaleRunArgsNameTheImageOnlyWhenSet(t *testing.T) {
 // --scenario and --systems flags, which only size a lab the run brings up,
 // never relabel a lab already running.
 func TestScaleRunReadsTheFleetFromTheLab(t *testing.T) {
-	cfg := ScaleConfig{Scenario: "dev", Systems: 999, Warmup: time.Minute, Window: 5 * time.Minute}
+	cfg := ScaleConfig{Scenario: "empty", Systems: 999, Warmup: time.Minute, Window: 5 * time.Minute}
 	labels := map[string]string{lab.LabelLabScenario: "corporate", lab.LabelLabSystems: "300"}
 	run, err := scaleRunOf(labels, cfg, 9)
 	if err != nil {
@@ -1359,7 +1359,7 @@ func TestScaleRunReadsTheFleetFromTheLab(t *testing.T) {
 		t.Fatalf("an unlabelled lab: err %v, want a refusal that says to bring it up again", err)
 	}
 	if _, err := scaleRunOf(map[string]string{lab.LabelLabScenario: "empty"}, cfg, 1); err == nil || !strings.Contains(err.Error(), "runs the empty scenario, which has no size") {
-		t.Fatalf("a dev lab: err %v, want a refusal naming its scenario", err)
+		t.Fatalf("the empty lab: err %v, want a refusal naming its scenario", err)
 	}
 }
 

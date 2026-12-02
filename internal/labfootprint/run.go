@@ -194,7 +194,7 @@ func (h *harness) leftovers(ctx context.Context) ([]string, error) {
 
 // footprintSystems is the size a footprint report names: the size the lab
 // was brought up at, read from its labels like its scenario (#1719), so a
-// figure is quoted at its ladder size. A dev lab has no stated size, so it
+// figure is quoted at its ladder size. The empty lab has no stated size, so it
 // names the systems the database counted.
 func footprintSystems(fleet lab.Fleet, counted int) int {
 	if fleet.Systems > 0 {
