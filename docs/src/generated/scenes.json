@@ -315,6 +315,18 @@
           "item": "a healed alarm",
           "role": "hq/mr65/video-bar",
           "at": "hq-mr65-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a people-count series, with no outpost",
+          "role": "hq/training-room/people-counter",
+          "at": "hq-training-room-1-people-counter-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a room-sensor-temperature series, with no outpost",
+          "role": "hq/training-room/control-system",
+          "at": "hq-training-room-1-control-system-1"
         }
       ]
     }

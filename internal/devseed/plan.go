@@ -370,6 +370,9 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		if err := seedFaultReadings(ctx, gw, scene.Doc, byName); err != nil {
 			return res, err
 		}
+		if err := seedMemberSeries(ctx, gw, scene.Telemetry.MemberSeries, byName); err != nil {
+			return res, err
+		}
 		hq = "" // no outpost runs, so none narrates itself
 	}
 	if err := seedSceneTelemetry(ctx, gw, actorID, scene, byName, sysIDs, hq); err != nil {
