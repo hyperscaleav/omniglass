@@ -32633,113 +32633,6 @@
         "x-omniglass-permission": "outpost:read"
       }
     },
-    "/outposts/{name}/simulation/components": {
-      "post": {
-        "description": "Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.",
-        "operationId": "add-outpost-simulation-component",
-        "parameters": [
-          {
-            "description": "The outpost whose simulator serves the new component",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The outpost whose simulator serves the new component",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddSimComponentInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AddSimComponentOutputBody"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Add a simulated component",
-        "x-omniglass-conditional-permission": "secret:bind",
-        "x-omniglass-permission": "simulation:update"
-      }
-    },
-    "/outposts/{name}/simulation/components:plan": {
-      "get": {
-        "description": "Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409.",
-        "operationId": "plan-outpost-simulation-component",
-        "parameters": [
-          {
-            "description": "The outpost whose simulator would serve the component",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The outpost whose simulator would serve the component",
-              "type": "string"
-            }
-          },
-          {
-            "description": "A product a simulator profile simulates",
-            "explode": false,
-            "in": "query",
-            "name": "product",
-            "required": true,
-            "schema": {
-              "description": "A product a simulator profile simulates",
-              "minLength": 1,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlanSimComponentOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Plan a simulated component",
-        "x-omniglass-permission": "simulation:read"
-      }
-    },
     "/outposts/{name}/simulation/observation": {
       "get": {
         "description": "What the simulated endpoints beside an outpost saw arrive and how each request settled, and what the outpost tallied sending, read in that order: the simulator, then the outpost, then the simulator again, so a request in transit between reads is never a false gap. A scale lab reconciles the three. Totals are per protocol with a capped sample of device ids, bounded at any fleet size, and count since each process started. Gated by simulation:read, and only for a caller whose component read scope is all, since the totals span every component the outpost simulates. An outpost that does not exist is a 404; no simulator answering, or the outpost not answering, a 503.",
@@ -32780,59 +32673,6 @@
         },
         "summary": "Get an outpost's endpoint observation",
         "x-omniglass-permission": "simulation:read"
-      }
-    },
-    "/outposts/{name}/simulation/systems": {
-      "post": {
-        "description": "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.",
-        "operationId": "add-outpost-simulation-system",
-        "parameters": [
-          {
-            "description": "The outpost whose simulator serves the system's components",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The outpost whose simulator serves the system's components",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddSimSystemInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AddSimSystemOutputBody"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Add a simulated system",
-        "x-omniglass-conditional-permission": "secret:bind",
-        "x-omniglass-permission": "simulation:update"
       }
     },
     "/outposts/{name}:enroll": {
@@ -33015,6 +32855,166 @@
         },
         "summary": "Set a tag value on a outpost",
         "x-omniglass-permission": "outpost:update"
+      }
+    },
+    "/outposts/{outpost}/simulation/components": {
+      "post": {
+        "description": "Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.",
+        "operationId": "add-outpost-simulation-component",
+        "parameters": [
+          {
+            "description": "The outpost whose simulator serves the new component",
+            "in": "path",
+            "name": "outpost",
+            "required": true,
+            "schema": {
+              "description": "The outpost whose simulator serves the new component",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSimComponentInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddSimComponentOutputBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a simulated component",
+        "x-omniglass-conditional-permission": "secret:bind",
+        "x-omniglass-permission": "simulation:update"
+      }
+    },
+    "/outposts/{outpost}/simulation/components:plan": {
+      "get": {
+        "description": "Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409.",
+        "operationId": "plan-outpost-simulation-component",
+        "parameters": [
+          {
+            "description": "The outpost whose simulator would serve the component",
+            "in": "path",
+            "name": "outpost",
+            "required": true,
+            "schema": {
+              "description": "The outpost whose simulator would serve the component",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A product a simulator profile simulates",
+            "explode": false,
+            "in": "query",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "description": "A product a simulator profile simulates",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanSimComponentOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Plan a simulated component",
+        "x-omniglass-permission": "simulation:read"
+      }
+    },
+    "/outposts/{outpost}/simulation/systems": {
+      "post": {
+        "description": "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.",
+        "operationId": "add-outpost-simulation-system",
+        "parameters": [
+          {
+            "description": "The outpost whose simulator serves the system's components",
+            "in": "path",
+            "name": "outpost",
+            "required": true,
+            "schema": {
+              "description": "The outpost whose simulator serves the system's components",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSimSystemInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddSimSystemOutputBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a simulated system",
+        "x-omniglass-conditional-permission": "secret:bind",
+        "x-omniglass-permission": "simulation:update"
       }
     },
     "/outposts:claim": {

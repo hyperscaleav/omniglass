@@ -7835,10 +7835,10 @@ func generatedCommands() []*cobra.Command {
 				var fName string
 				var fProduct string
 				cmd := &cobra.Command{
-					Use:     "add-component <name>",
+					Use:     "add-component <outpost>",
 					Short:   "Add a simulated component",
 					Long:    "Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.",
-					Example: "  omniglass simulation add-component <name> --name name --product product",
+					Example: "  omniglass simulation add-component <outpost> --name name --product product",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/outposts/%s/simulation/components", pathSegment(args[0]))
@@ -7871,10 +7871,10 @@ func generatedCommands() []*cobra.Command {
 				var fStandard string
 				var fSystemType string
 				cmd := &cobra.Command{
-					Use:     "add-system <name>",
+					Use:     "add-system <outpost>",
 					Short:   "Add a simulated system",
 					Long:    "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.",
-					Example: "  omniglass simulation add-system <name> --standard standard --system-type system_type",
+					Example: "  omniglass simulation add-system <outpost> --standard standard --system-type system_type",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/outposts/%s/simulation/systems", pathSegment(args[0]))
@@ -7925,10 +7925,10 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var qProduct string
 				cmd := &cobra.Command{
-					Use:     "plan-component <name>",
+					Use:     "plan-component <outpost>",
 					Short:   "Plan a simulated component",
 					Long:    "Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409.",
-					Example: "  omniglass simulation plan-component <name>",
+					Example: "  omniglass simulation plan-component <outpost>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/outposts/%s/simulation/components:plan", pathSegment(args[0]))
