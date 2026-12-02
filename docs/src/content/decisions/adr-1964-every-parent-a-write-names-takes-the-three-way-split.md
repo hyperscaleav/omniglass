@@ -33,5 +33,7 @@ refs: [1964, 1499, 1343, 627]
   nothing about a row it cannot read.
 - **Consequences:** A client that keyed on 422 for a missing parent component or system now sees
   404. A move to a parent outside the caller's read scope is a 404 where it was a 403. The draft of
-  a parentless row keeps its own all-scoped gate, unchanged here (#3006). The `:checkName`
+  a parentless row keeps its own all-scoped gate, unchanged here (#3006). **Amended (#3006):** the
+  component and system drafts' root gate now follows the create's, so a location-scoped grant drafts
+  the roots it creates. The `:checkName`
   advisories still resolve a parent with no scope, so they are not yet under this split (#3008).
