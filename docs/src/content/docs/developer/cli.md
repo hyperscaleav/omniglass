@@ -28,13 +28,13 @@ The [lab guide](/developer/lab/) covers what runs, its safety rails and its flag
 only builds (`make lab` is `make`, then `./bin/omniglass lab run`). Tests never touch the lab: they spin their own
 ephemeral Postgres via testcontainers.
 
-The example fleet deliberately types almost none of its own names: its devices and its
-systems all ask the platform to name them, so what you sign in to is the name generator's
-own output (`display-1` in three different rooms, `board-meeting` and `board-meeting-2` for the
-two halves of one) rather than a list somebody wrote out. The rows that do carry a typed
-name are the ones no rule could produce: every LOCATION, since no shipped location type
-carries a name rule (a campus, a building, a floor and a room each have a name you hold
-and the platform does not).
+The world's names come from its plan, so they are the same on every lab of a size: a system is
+named for its site, standard and count (`hq-huddle-room-1`), a component for its system, slot and
+count (`hq-huddle-room-1-main-display-1`), so every component name is unique across the fleet, and a
+location is named for where it sits (the campus `hq`, the building `hq-tower`, the floor
+`hq-tower-5`, the room `hq-tower-5-01`). Labels are what a person reads: a system's is the room's
+name a company would give it (**Huddle 1**, **Wilkins**), and a component's its kind (**Video Bar**),
+which repeats.
 
 ### A server on ports it picks
 
@@ -284,7 +284,7 @@ page here restating them would.
 - **Hand-written** (`internal/cli/api_hooks.go` and the run-mode files): the client
   runtime the generated tree calls, plus commands that are not API operations, the
   `server`, `outpost run`, and `migrate` run modes, the trusted direct-DB owner lane
-  (`bootstrap`, `token`, `set-password`), the idempotent dev-fleet seeder
+  (`bootstrap`, `token`, `set-password`), the idempotent lab seeder
   (`seed-dev`, the same trusted lane, never for production), and `mcp`, which serves the
   [MCP tools](/reference/mcp/) over stdio for a local agent, with `mcp tools` and `mcp call`
   as a small client of it ([connect an agent](/developer/agents/)), and `omnibot`, the assistant

@@ -113,9 +113,11 @@ RM204: precedence, most specific wins
             credential    = vault-b (Floor 3; shadowed HQ Campus, platform)
 ```
 
-The credential binding at HQ Campus covers HQ and nothing else; East Campus and the Service Depot
-(a building at the top, with rooms straight off it) are covered only by the `platform` binding. The
-dev seed a [lab](/developer/lab/) starts with carries four such tops, so the rule is inspectable.
+The credential binding at HQ Campus covers HQ and nothing else; every other top location is covered
+only by the `platform` binding. The learner's [lab](/developer/lab/) carries three such tops (the
+headquarters, a regional office and a branch office), and its training scene binds the tag
+`environment` to `staging` at the regional office while the platform's `prod` covers the other two,
+so the rule is inspectable.
 
 :::design[Target design: the classifier bands, tracked in #1255 and #184]
 Classifier bands join the chain above the trees: a product's binding applies to every component of
