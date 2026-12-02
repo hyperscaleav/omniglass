@@ -1210,9 +1210,12 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 // checkKeptScaleLab is a kept scale lab's check on a later run (#1633, #2932):
 // the database must hold this plan's fleet, so far as it holds one, or the lab
 // was kept at another size or scenario and is refused, naming --fresh. Each
-// site outpost it holds simulates only components the plan's world names, and
-// each of the plan's systems it holds sits in the plan's room; a system named
-// as the plan names a site's systems but not in this plan is another size's.
+// site outpost it holds simulates only components the plan's world names. A
+// lab that recorded the plan it was seeded with (#2938) is judged by that
+// record alone, so a system its learner moved stays moved; a lab with no
+// record (kept before it existed) is judged by where its systems sit: each of
+// the plan's systems it holds sits in the plan's room, and a system named as
+// the plan names a site's systems but not in this plan is another size's.
 // What the plan has and the database lacks (a run stopped part way, a room
 // a newer release adds) is no refusal: the seed reconciles it.
 // prefix names the caller in the refusal, and startOver says how to discard
