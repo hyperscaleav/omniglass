@@ -35,3 +35,10 @@ refs: [2863, 2932, 2314, 2859]
   The ruling names a standard `it` among the dev-only ones; the template catalog holds no standard of
   that name and the dev fleet places none, so the unclassified generic device the dev fleet kept in its
   auditorium joins corporate the same way, as a member of the auditorium filling no slot.
+- **Amended (#2935, the last of the four PRs):** the hand-seeded fleet is deleted: `fixtures.yaml`,
+  `RunScenario`, `Replicate`, `Degrade`, the identity-by-position re-seed and their tests. The scenario
+  names `dev`, `large`, `degraded` and `storm` are removed, not aliased, under `BREAKING CHANGE:`;
+  `empty` stays, a fresh install with nothing beyond the boot seed. `lab run`, `lab seed` and
+  `seed-dev` refuse a retired name with the scenarios that exist (`lab.CheckScenario`), and `seed-dev`
+  no longer lays down a seeded fleet. A scenario that wants more rooms or a bad day is `corporate`
+  sized by `--systems` or a scene layered on it, never a second hand-written fleet.

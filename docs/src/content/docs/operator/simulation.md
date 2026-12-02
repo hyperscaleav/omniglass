@@ -24,7 +24,7 @@ console.
 
 **In a lab**, with nothing but Docker, run `omniglass lab run` (`make lab` from a checkout): its own
 server and database, and an outpost per site (`edge-hq`, `edge-regional-01`, `edge-branch-01`), each
-running the simulator in its own process with impairments applied, so the seeded fleet is collected for real and the console is at `http://127.0.0.1:8080/web`
+running the simulator in its own process with impairments applied, so the simulated world is collected for real and the console is at `http://127.0.0.1:8080/web`
 ([your first ten minutes](/start/first-ten-minutes/)).
 
 **Beside an outpost of your own**, run the outpost with the simulator in its process:
