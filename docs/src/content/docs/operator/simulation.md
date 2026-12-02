@@ -23,8 +23,8 @@ console.
 ## Run it
 
 **In a lab**, with nothing but Docker, run `omniglass lab run` (`make lab` from a checkout): its own
-server and database, and the outpost `edge-hq` running the simulator in its own process with impairments
-applied, so the seeded fleet is collected for real and the console is at `http://127.0.0.1:8080/web`
+server and database, and an outpost per site (`edge-hq`, `edge-regional-01`, `edge-branch-01`), each
+running the simulator in its own process with impairments applied, so the seeded fleet is collected for real and the console is at `http://127.0.0.1:8080/web`
 ([your first ten minutes](/start/first-ten-minutes/)).
 
 **Beside an outpost of your own**, run the outpost with the simulator in its process:
@@ -139,7 +139,7 @@ then add it:
 
 ```sh
 omniglass simulation plan-system meeting-room
-omniglass simulation add-system edge-hq --standard meeting-room --system-type meeting --location boardroom-a
+omniglass simulation add-system edge-hq --standard meeting-room --system-type meeting --location hq-annex-3
 ```
 
 The system and its components land together or not at all (with `simulation:update`, plus
@@ -237,19 +237,20 @@ lasts. Repair it and the next `up` reading clears the alarm and the health recov
 
 ### Two faults the lab starts with
 
-The dev fleet comes up with two of these already set, so its first alarms are true ones a presenter
+The learner's lab comes up with two of these already set (the training scene's faults), so its first alarms are true ones a presenter
 can lift live. The seed sets each impairment once, as it wires the device, and never again, so a
 fault you repair stays repaired across a lab restart (`omniglass lab run --fresh` puts both back).
 
-- **DSP 1 in the auditorium is unplugged.** The official reachability rule opens a **High** alarm
-  after its sustain: the DSP goes to outage and the auditorium reads degraded. Its Reachability panel
+- **The Hall's DSP is unplugged** (`hq-auditorium-1-dsp-1`, in the headquarters' auditorium). The
+  official reachability rule opens a **High** alarm after its sustain: the DSP goes to outage and the
+  Hall reads degraded. Its Reachability panel
   reads `down`, its activity shows the rule's `rule-fired` event, and the drawer shows **Unplugged**.
-- **The display in bay 1 answers 400 ms late.** Its **SNMP Response Time** sits at about 400 ms, so the
-  fleet's own `response-slow` rule (an operator's rule the seed adds beside the official ones; more
-  than 250 ms, held 15 s) opens a **Warning**: the display reads degraded and keeps its slot, so the
-  room above it stays healthy.
+- **The signage display answers 400 ms late** (`hq-ds55-1-panel-1`, its link congested). Its **SNMP
+  Response Time** sits at about 400 ms, so the scene's own `response-slow` rule (an operator's rule the
+  seed adds beside the official ones; more than 250 ms, held 15 s) opens a **Warning**: the display
+  reads degraded and keeps its slot.
 
-The fleet also carries a rule for a fault it does not start with: `display-powered-off` opens a
+The scene also carries a rule for a fault it does not start with: `display-powered-off` opens a
 **Warning** on a display whose own power report reads `off` (standby pages no one, and a projector is
 not a display), and clears when it reads on again. Power a display off and the alarm raises; send
 it `set-power` `on` from its Commands panel and the alarm clears.

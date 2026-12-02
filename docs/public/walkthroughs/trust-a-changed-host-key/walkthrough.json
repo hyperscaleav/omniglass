@@ -67,8 +67,8 @@
   "poster": "step-10.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 37,
-    "bytes": 670118,
-    "previewBytes": 500764
+    "seconds": 37.4,
+    "bytes": 665045,
+    "previewBytes": 518124
   }
 }

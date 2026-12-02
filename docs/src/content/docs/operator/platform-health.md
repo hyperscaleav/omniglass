@@ -8,7 +8,8 @@ sidebar:
     text: Partial
     variant: note
 screenshots:
-  # The docs lab runs with no outpost collecting, so the one outpost reads never and
+  # The docs lab runs no outpost process: its one outpost, edge-hq, is enrolled and
+  # silent (a lab with --no-outpost holds it), so it reads never and
   # its only figure is the check-in age the server writes for it. That age, the
   # build and the uptime change with every capture, so they are masked: the
   # header cards whole (a build id and an age, whose width moves with them) and
@@ -18,7 +19,7 @@ screenshots:
   # every capture, so the panel grid is masked whole in the baseline.
   - id: platform-health
     path: /web/platform
-    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Where work is lost with its end to end loss, the server with its health and open alarms, the outposts with how many are up, and With a simulator with its loss and device count, each its health and the one number that matters."
+    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Where work is lost with its end to end loss, the server with its health and open alarms, and the outposts with how many are up, each its health and the one number that matters; a simulator section joins them while a simulator is connected."
     steps:
       - action: wait
         selector: "[data-testid=section-server-server] [data-testid=section-summary]"
@@ -483,8 +484,8 @@ server that restarts starts it over, and nothing of it is stored.
   applied, which loses traffic on purpose below the simulator's view. The gap is expected, not a
   fault, and reads blue. The attribution is outpost-wide: every gap on that outpost reads impaired while
   any device on it is. A fresh lab plants two faults as impairments (see
-  [two faults the lab starts with](/operator/simulation/#two-faults-the-lab-starts-with)), so on one
-  every gap carries the label and the faulted devices' own drops keep their protocol's gap above 0
+  [two faults the lab starts with](/operator/simulation/#two-faults-the-lab-starts-with)), both at the
+  headquarters, so on its outpost (`edge-hq`) every gap carries the label and the faulted devices' own drops keep their protocol's gap above 0
   until a presenter lifts them. Once the window slides past the repair, it clears.
 - **restarted**: a counter went backwards inside the window, because the outpost or its simulator started
   again, or the fleet the simulator serves changed (a device added or removed, or the simulator's

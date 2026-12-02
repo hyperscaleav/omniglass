@@ -179,7 +179,8 @@ func (r planRows) members() int {
 	return n
 }
 
-// rowsOf flattens a plan. Pure.
+// rowsOf flattens a plan. Pure. Every place takes the label the site calls it
+// by, generated from the plan (#2934); its name stays the address.
 func rowsOf(p *scenario.Plan) planRows {
 	var r planRows
 	seen := map[string]bool{}
@@ -192,15 +193,17 @@ func rowsOf(p *scenario.Plan) planRows {
 	for _, site := range p.Sites {
 		add(locationRow{Key: site.Name, Name: site.Name, Label: site.Label, Type: "campus"})
 		for _, b := range site.Buildings {
-			add(locationRow{Key: b.Name, Name: b.Name, Type: "building", Parent: site.Name})
+			add(locationRow{Key: b.Name, Name: b.Name, Label: b.Label, Type: "building", Parent: site.Name})
 			for f := 1; f <= b.Floors; f++ {
 				fl := fmt.Sprintf("%s-%d", b.Name, f)
-				add(locationRow{Key: fl, Name: fl, Type: "floor", Parent: b.Name})
+				add(locationRow{Key: fl, Name: fl, Label: scenario.FloorLabel(f), Type: "floor", Parent: b.Name})
 			}
 		}
 		for _, s := range site.Systems {
 			first := map[string]int{} // the index of each slot's first component
-			add(locationRow{Key: s.Room, Name: s.Room, Type: "room", Parent: s.Floor})
+			// A room reads as its company names it (#2934): the label of the
+			// system it holds, the first the plan places there when it holds two.
+			add(locationRow{Key: s.Room, Name: s.Room, Label: s.Label, Type: "room", Parent: s.Floor})
 			r.Systems = append(r.Systems, systemRow{
 				Key: s.Name, Name: s.Name, Label: s.Label, Standard: s.Standard, SystemType: s.SystemType, Room: s.Room,
 			})
@@ -365,6 +368,9 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		}
 	} else {
 		if err := seedFaultReadings(ctx, gw, scene.Doc, byName); err != nil {
+			return res, err
+		}
+		if err := seedMemberSeries(ctx, gw, scene.Telemetry.MemberSeries, byName); err != nil {
 			return res, err
 		}
 		hq = "" // no outpost runs, so none narrates itself

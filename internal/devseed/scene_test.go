@@ -3,8 +3,10 @@ package devseed_test
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
@@ -214,6 +216,69 @@ func TestTrainingSceneWithNoOutpostLandsFaultsAsReadings(t *testing.T) {
 		if e.ComponentID != nil && *e.ComponentID == dsp.ID {
 			t.Errorf("the DSP holds endpoint %s with no outpost to run it", e.Name)
 		}
+	}
+}
+
+// With no outpost (#2934, the docs' captures) the training room's members carry
+// the series their outpost would have collected, the room rules' inputs: the
+// people counter's head-count and the control processor's sensor temperature,
+// a working morning each, so each member's metrics chart a series, and the
+// room rules carry the newest up to the room on the server's next calc tick.
+// The series is the scene's, the same shape on every run, ending a moment
+// before the seed; a seed again lands nothing more.
+func TestTrainingSceneWithNoOutpostLandsTheRoomsInputs(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, _ := seedTrainingScene(t, false)
+	all := scope.Set{All: true}
+	room, err := gw.GetSystem(ctx, "hq-training-room-1", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := map[string]string{"hq-training-room-1-people-counter-1": "people-count", "hq-training-room-1-control-system-1": "room-sensor-temperature"}
+	newest := map[string]float64{}
+	for name, key := range inputs {
+		c, err := gw.GetComponent(ctx, name, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := gw.ListMetricSeries(ctx, "component", c.ID, key, 0, 100)
+		if err != nil || len(got) < 8 {
+			t.Fatalf("%s carries %d samples of %s (%v), want a morning's series", name, len(got), key, err)
+		}
+		last := got[0]
+		for _, m := range got {
+			if m.TS.After(last.TS) {
+				last = m
+			}
+		}
+		if age := time.Since(last.TS); age < 0 || age > 10*time.Minute {
+			t.Errorf("%s's newest %s is %s old, want a moment before the seed", name, key, age)
+		}
+		newest[key] = last.Value
+	}
+	if _, err := gw.DrainCalcPending(ctx, 1000); err != nil {
+		t.Fatal(err)
+	}
+	eff, err := gw.EffectiveMetrics(ctx, "system", room.ID, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carried := map[string]string{"occupancy-count": "people-count", "room-temperature": "room-sensor-temperature"}
+	for _, m := range eff {
+		in, ok := carried[m.MetricTypeName]
+		if !ok {
+			continue
+		}
+		delete(carried, m.MetricTypeName)
+		if !m.IsSampled || string(m.Value) != strconv.FormatFloat(newest[in], 'f', -1, 64) {
+			t.Errorf("the training room's %s = %s (sampled %v), want its member's newest %v", m.MetricTypeName, m.Value, m.IsSampled, newest[in])
+		}
+	}
+	if len(carried) > 0 {
+		t.Errorf("the training room declares none of %v", carried)
 	}
 }
 

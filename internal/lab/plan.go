@@ -286,8 +286,9 @@ type Options struct {
 	Ephemeral bool
 	// NoOutpost makes a lab whose pages hold still, for a script that
 	// photographs them (the docs screenshots, #1267): the seed lays the scenario's fleet down without the
-	// simulated fleet's wiring and enrolls no outpost, so no outpost runs and
-	// nothing collects. Only a throwaway lab may run without one.
+	// simulated fleet's wiring, so no outpost runs and nothing collects (a
+	// scale lab enrolls its first site's outpost, which reads silent, #2934).
+	// Only a throwaway lab may run without one.
 	NoOutpost bool
 	// PlatformHistory seeds an hour of the server's own platform figures
 	// before the lab comes up (#1790), so a capture of platform health draws

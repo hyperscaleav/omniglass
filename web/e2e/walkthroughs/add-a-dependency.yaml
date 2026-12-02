@@ -10,8 +10,8 @@
 title: Add and remove a dependency
 description: Read what a power device feeds, try an edge that would close a cycle and read the server's refusal, then add a real upstream and remove it again.
 steps:
-  - goto: /locations/hq-tower-12-01
-    caption: The headquarters conference room holds one system. Its power device feeds the video bar, the displays and the rest of the rack.
+  - goto: /systems/hq-divisible-conference-1
+    caption: The headquarters conference room's system. Its power device feeds the video bar, the displays and the rest of the rack.
   - click: 'button:has([data-label]:text-is("Power Device"))'
     caption: Open the power device.
   - click: 'aside[data-blade] button[aria-label=Expand]'
@@ -19,7 +19,7 @@ steps:
   - click: { role: button, name: Add upstream }
     caption: Dependencies lists what it needs and what needs it. Add an upstream; the picker never offers the device itself.
   - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
-    caption: The picker holds the whole fleet; filter it to this room's system by name.
+    caption: The picker holds the whole fleet; filter it to the conference system by name.
   - select: { target: 'select[aria-label="Upstream component"]', value: 'Video Bar' }
     caption: Try the video bar, which this device already powers.
   - select: { target: 'select[aria-label="Dependency kind"]', value: power }

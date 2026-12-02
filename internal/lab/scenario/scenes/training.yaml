@@ -236,3 +236,22 @@ telemetry:
     logs: [hq/huddle-room/conf-bar, hq/mr65/video-bar, hq/auditorium/dsp]
     rtt: [hq/huddle-room/conf-bar, hq/mr65/video-bar, hq/mr75/video-bar]
     healed_alarm: hq/mr65/video-bar
+  # What the training room's people counter and control processor would have
+  # reported over its morning (#2934), the inputs of the room rules: landed as
+  # their outpost would have only when no outpost runs (--no-outpost), so each
+  # member's metrics chart a series and the room rules carry the newest up to
+  # the room, its occupancy and its temperature. Beside the simulator its own
+  # collection reports them, and none of this lands.
+  member_series:
+    - component: hq/training-room/people-counter
+      key: people-count
+      endpoint: tcp
+      source: tessellate-census-feed
+      every: 30m
+      values: [0, 0, 3, 11, 17, 18, 18, 12, 4, 9, 16, 14]
+    - component: hq/training-room/control-system
+      key: room-sensor-temperature
+      endpoint: tcp
+      source: newtron-core-nvp
+      every: 30m
+      values: [20.6, 20.7, 20.9, 21.5, 22.2, 22.8, 23.1, 22.9, 22.3, 22.4, 22.9, 23.2]

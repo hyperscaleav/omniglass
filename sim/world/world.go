@@ -87,7 +87,11 @@ type Site struct {
 
 // Room is a place with a system built to a standard, and the components planned
 // in it. Capacity is the most a meeting there may invite (the largest
-// attendance its standard's meeting knobs declare, zero with none).
+// attendance its standard's meeting knobs declare, zero with none). A room
+// holding two systems (a sign sharing a conference room, #2934) is listed once
+// for each, under the same Name: its calendar is the room's, keyed by its
+// place, and a problem scoped to one system's standard lands on that system's
+// slots.
 type Room struct {
 	// Name is the room's address (the location it sits at); Label is the name a
 	// company gives it ("Curie", "Huddle 3"), which a calendar or a meeting

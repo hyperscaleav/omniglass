@@ -9,6 +9,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -60,13 +61,31 @@ type SceneTelemetry struct {
 	Logs            string `yaml:"logs"`
 	OutpostLogs     string `yaml:"outpost_logs"`
 	StandardMetrics string `yaml:"standard_metrics"`
-	Breadth         struct {
+	// MemberSeries are the series a room's members would have reported, landed
+	// as their outpost would have only when no outpost runs (#2934).
+	MemberSeries []MemberSeries `yaml:"member_series"`
+	Breadth      struct {
 		Calls       []string `yaml:"calls"`
 		Inputs      []string `yaml:"inputs"`
 		Logs        []string `yaml:"logs"`
 		RTT         []string `yaml:"rtt"`
 		HealedAlarm string   `yaml:"healed_alarm"`
 	} `yaml:"breadth"`
+}
+
+// MemberSeries is one worked series a member reports (#2934): its key, the
+// endpoint the outpost's task would have run against (named for its
+// transport) and the source it names, a sample every Every, Values oldest first,
+// the newest a moment before the seed. With no outpost running, it is what an
+// outpost would have collected, so the member's metrics chart it and the room
+// rules that read the key carry its newest up to the room.
+type MemberSeries struct {
+	Component string    `yaml:"component"`
+	Key       string    `yaml:"key"`
+	Endpoint  string    `yaml:"endpoint"`
+	Source    string    `yaml:"source"`
+	Every     string    `yaml:"every"`
+	Values    []float64 `yaml:"values"`
 }
 
 // Scene is a scene resolved against a plan: a fixture document keyed by the
@@ -83,7 +102,9 @@ type Scene struct {
 // sceneTelemetry is SceneTelemetry resolved: owners by plan name, "" for none.
 type sceneTelemetry struct {
 	Events, Logs, OutpostLogs, StandardMetrics string
-	Breadth                                    breadth
+	// MemberSeries are the members' worked series, each component by name.
+	MemberSeries []MemberSeries
+	Breadth      breadth
 }
 
 // parseScene reads a scene's YAML, refusing a field it does not know.
@@ -278,6 +299,16 @@ users:
 		Events: one("telemetry events", t.Events, component), Logs: one("telemetry logs", t.Logs, component),
 		OutpostLogs: one("telemetry outpost logs", t.OutpostLogs, site), StandardMetrics: one("telemetry standard metrics", t.StandardMetrics, system),
 	}
+	for _, ms := range t.MemberSeries {
+		if _, err := time.ParseDuration(ms.Every); err != nil || len(ms.Values) == 0 || ms.Key == "" || ms.Endpoint == "" {
+			bad = append(bad, fmt.Sprintf("member series %s on %q needs a key, an endpoint, values and an every (a duration)", ms.Key, ms.Component))
+			continue
+		}
+		if c := one("member series "+ms.Key, ms.Component, component); c != "" {
+			ms.Component = c
+			out.Telemetry.MemberSeries = append(out.Telemetry.MemberSeries, ms)
+		}
+	}
 	b := breadth{Calls: many("breadth calls", t.Breadth.Calls), Inputs: many("breadth inputs", t.Breadth.Inputs),
 		Logs: many("breadth logs", t.Breadth.Logs), RTT: many("breadth rtt", t.Breadth.RTT),
 		HealedAlarm: one("breadth healed alarm", t.Breadth.HealedAlarm, component), KPI: out.Telemetry.StandardMetrics,
@@ -421,17 +452,9 @@ func BuildSceneFacts(name string) (SceneFacts, error) {
 	if err != nil {
 		return SceneFacts{}, err
 	}
-	m, err := scenario.Shipped(k.Scenario)
+	p, err := scenarioPlan(k.Scenario, SceneFactsSystems)
 	if err != nil {
 		return SceneFacts{}, fmt.Errorf("devseed: scene %s: %w", name, err)
-	}
-	cat, err := scenario.ShippedCatalog()
-	if err != nil {
-		return SceneFacts{}, err
-	}
-	p, err := scenario.Resolve(m, cat, SceneFactsSystems)
-	if err != nil {
-		return SceneFacts{}, err
 	}
 	at := func(role string, comp bool) string {
 		r, err := scenario.ParseRole(role)
@@ -531,7 +554,37 @@ func BuildSceneFacts(name string) (SceneFacts, error) {
 		add("telemetry", "an RTT series", r, true)
 	}
 	add("telemetry", "a healed alarm", t.Breadth.HealedAlarm, true)
+	for _, ms := range t.MemberSeries {
+		add("telemetry", fmt.Sprintf("a %s series, with no outpost", ms.Key), ms.Component, true)
+	}
 	return out, nil
+}
+
+// scenarioPlan is the shipped scenario of that name resolved at systems.
+func scenarioPlan(name string, systems int) (*scenario.Plan, error) {
+	m, err := scenario.Shipped(name)
+	if err != nil {
+		return nil, err
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		return nil, err
+	}
+	return scenario.Resolve(m, cat, systems)
+}
+
+// sceneFactsPlan is the plan of the scenario a shipped scene layers onto, at
+// SceneFactsSystems: the learner's world, where the docs read a scene.
+func sceneFactsPlan(name string) (*scenario.Plan, error) {
+	raw, err := scenario.ShippedScene(name)
+	if err != nil {
+		return nil, err
+	}
+	k, err := parseScene(raw)
+	if err != nil {
+		return nil, err
+	}
+	return scenarioPlan(k.Scenario, SceneFactsSystems)
 }
 
 // SceneFactsJSON is BuildScenesFacts rendered as the committed file.

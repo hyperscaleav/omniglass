@@ -4,7 +4,7 @@
     {
       "name": "db",
       "image": "postgres:18",
-      "command": "",
+      "command": "postgres -c track_commit_timestamp=on -c shared_buffers=(sized to this host) -c max_wal_size=8GB -c checkpoint_timeout=15min -c wal_compression=lz4 -c track_io_timing=on -c track_wal_io_timing=on",
       "user": "the image's (postgres)",
       "caps": [],
       "sysctls": [],
@@ -16,7 +16,7 @@
     {
       "name": "seed",
       "image": "omniglass",
-      "command": "lab seed --scenario dev --outpost edge-hq --user dev --password dev --omnibot-replay default",
+      "command": "lab seed --scenario corporate --systems 20 --user dev --password dev --scene training --omnibot-replay training --keep",
       "user": "the image's (nonroot)",
       "caps": [],
       "sysctls": [],
@@ -38,7 +38,7 @@
       "limits": ""
     },
     {
-      "name": "outpost",
+      "name": "edge-hq",
       "image": "omniglass",
       "command": "outpost run --simulate --impairments --heartbeat 2s --probe-every 10s --worklist-every 5s --poll 2s",
       "user": "0:0",
@@ -50,7 +50,39 @@
       ],
       "publish": "",
       "runs_once": false,
-      "role": "The edge outpost edge-hq with the simulator in its own process: the simulated components sit on its loopback, and it collects from them for real. NET_ADMIN, for the impairments, reaches only this container's network.",
+      "role": "The edge outpost edge-hq with the simulator in its own process, serving its site's 84 simulated components on its loopback.",
+      "limits": "1 CPU, 512 MiB"
+    },
+    {
+      "name": "edge-regional-01",
+      "image": "omniglass",
+      "command": "outpost run --simulate --impairments --heartbeat 2s --probe-every 10s --worklist-every 5s --poll 2s",
+      "user": "0:0",
+      "caps": [
+        "NET_ADMIN"
+      ],
+      "sysctls": [
+        "net.ipv4.ping_group_range=0 65535"
+      ],
+      "publish": "",
+      "runs_once": false,
+      "role": "The edge outpost edge-regional-01 with the simulator in its own process, serving its site's 16 simulated components on its loopback.",
+      "limits": "1 CPU, 512 MiB"
+    },
+    {
+      "name": "edge-branch-01",
+      "image": "omniglass",
+      "command": "outpost run --simulate --impairments --heartbeat 2s --probe-every 10s --worklist-every 5s --poll 2s",
+      "user": "0:0",
+      "caps": [
+        "NET_ADMIN"
+      ],
+      "sysctls": [
+        "net.ipv4.ping_group_range=0 65535"
+      ],
+      "publish": "",
+      "runs_once": false,
+      "role": "The edge outpost edge-branch-01 with the simulator in its own process, serving its site's 6 simulated components on its loopback.",
       "limits": "1 CPU, 512 MiB"
     }
   ],
@@ -136,7 +168,7 @@
       "description": "Clear an alarm from its component, then read it in the alarm page's Cleared filter with when it cleared and how long it was raised, and open its history.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'History demo display' --location hq-tower-13-01 --name history-demo-display --product boreal-edge-55",
+        "omniglass component create --label 'History demo display' --location hq-tower-12-01 --name history-demo-display --product boreal-edge-55",
         "omniglass component alarm create history-demo-display --dedup-key walkthrough-history-input --message 'History demo input lost' --severity high"
       ]
     },
@@ -181,7 +213,7 @@
       "description": "Attach the SNMP driver with its host typed one octet short, then correct the host on the endpoint itself and watch samples arrive, with no re-attach.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Signage Spare Display' --location hq-tower-13-01 --name signage-spare-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Spare Display' --location hq-tower-12-01 --name signage-spare-display --product boreal-edge-55"
       ]
     },
     {
@@ -232,7 +264,7 @@
       "description": "Open a spare microphone's Configure, press Move to, choose another room, and watch the breadcrumb follow the device without leaving its page.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Spare Mic' --location hq-tower-13-01 --name spare-mic --product lyra-arc-a2"
+        "omniglass component create --label 'Spare Mic' --location hq-tower-12-01 --name spare-mic --product lyra-arc-a2"
       ]
     },
     {
@@ -367,7 +399,7 @@
       "description": "Attach the SNMP driver and add a reachability probe to a component, both collected by an edge outpost, and watch reachability and samples arrive.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Signage Confidence Display' --location hq-tower-13-01 --name signage-confidence-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Confidence Display' --location hq-tower-12-01 --name signage-confidence-display --product boreal-edge-55"
       ]
     },
     {
@@ -410,7 +442,7 @@
       "description": "Attach a driver to a display, then run its poll now and read what the outpost collected, without waiting for the next cycle.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Signage Poll Display' --location hq-tower-13-01 --name signage-poll-display --product boreal-edge-55"
+        "omniglass component create --label 'Signage Poll Display' --location hq-tower-12-01 --name signage-poll-display --product boreal-edge-55"
       ]
     },
     {
@@ -419,7 +451,7 @@
       "description": "Filter the fleet's alarm queue to the worst severities, acknowledge one alarm, snooze another and hand a third to omnibot, from the rows.",
       "lab": [],
       "setup": [
-        "omniglass component create --label 'Queue demo display' --location hq-tower-13-01 --name queue-demo-display --product boreal-edge-55",
+        "omniglass component create --label 'Queue demo display' --location hq-tower-12-01 --name queue-demo-display --product boreal-edge-55",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-dark --message 'Queue demo panel dark' --severity disaster",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-fan --message 'Queue demo fan failing' --severity high",
         "omniglass component alarm create queue-demo-display --dedup-key walkthrough-queue-input --message 'Queue demo input lost' --severity high"

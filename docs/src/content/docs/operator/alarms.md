@@ -11,13 +11,13 @@ walkthroughs:
   - id: find-a-cleared-alarm
 screenshots:
   - id: alarm-troubleshoot
-    path: /web/systems/auditorium
-    alt: "The auditorium DSP's blade, its detail page in a side panel: the Why strip holds the high alarm the reachability rule raised, Reachability lost, with Acknowledge, Snooze, the bot button that asks omnibot to troubleshoot it and its timeline, then what it is, the systems it serves, its vitals and collection."
-    # The auditorium is degraded on its DSP's high alarm; the alarm's component
+    path: /web/systems/hq-auditorium-1
+    alt: "The Hall's DSP blade (the headquarters' auditorium), its detail page in a side panel: the Why strip holds the high alarm the reachability rule raised, Reachability lost, with Acknowledge, Snooze, the bot button that asks omnibot to troubleshoot it and its timeline, then what it is, the systems it serves, its vitals and collection."
+    # The Hall is degraded on its DSP's high alarm; the alarm's component
     # opens the DSP's blade, whose Why row carries the troubleshoot button.
     steps:
       - action: click
-        selector: "[data-testid=alarm-strip] button:has-text('dsp-1')"
+        selector: "[data-testid=alarm-strip] button:has-text('hq-auditorium-1-dsp-1')"
       - action: wait
         selector: "aside[data-blade] [data-testid=leaf-alarms] button[aria-label*='with omnibot']"
     # The blade's since line and alarm ages, its collection

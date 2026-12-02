@@ -92,6 +92,11 @@ standards:
   - name: ds55
     system_type: sign
     room_name: Signage
+    # A site's first signs are the room booking signs at its conference rooms'
+    # doors (#2934): the k-th ds55 is bound in the room of the site's k-th
+    # divisible conference room, and the rest stand in a room of their own.
+    # Every archetype places its signage last, so no other room moves.
+    shares_room_with: divisible-conference
     products:
       panel: boreal-edge-55
       player: boreal-cast-m1

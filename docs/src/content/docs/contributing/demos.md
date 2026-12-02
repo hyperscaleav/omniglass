@@ -94,7 +94,7 @@ makes the shell a test and gives a tape two helpers. Write it the way a reviewer
 - **Narrate with comments.** A typed `# ...` line is a caption the shell ignores: say what the next
   commands show, in the product's vocabulary.
 - **Address by name.** A component by its name or dotted address
-  (`hq.west.level-2.huddle.$comp.panel-1`), never a uuid; the rules refuse a uuid in typed text.
+  (`hq-huddle-room-1-main-display-1`), never a uuid; the rules refuse a uuid in typed text.
   Where a route still takes an id, look it up by name inside the tape and type the variable.
 - **Show only what holds still.** An id, a timestamp, a count of requests or the lab's own address
   changes from run to run; pick the stable fields with `jq` (`jq -c '{name, driver}'`), so a
@@ -163,7 +163,7 @@ Write it the way an operator would work:
   comment's still below its animated preview); without it the last step is the poster.
 - **Stage what the flow does not teach in `setup`.** A walkthrough plays on the lab's default world (the corporate scenario with its training scene). When
   its scene needs one more thing the operator does not make on camera (set-up-monitoring's display
-  in the signage room that nothing collects from yet), a `setup` list makes it through the API before the
+  in the headquarters conference room that nothing collects from yet), a `setup` list makes it through the API before the
   title card, with the lab's owner token; one that already exists counts as made, so a replay on a
   lab the walkthrough already ran on works. Keep it to the scene: the flow itself stays on camera.
 - **Stage a moment, not only a thing.** A scene that needs something to have happened (an alarm
@@ -251,8 +251,8 @@ The browser e2e tier (`make test-e2e`) and the docs screenshots (`make docs-shot
 `make docs-shots-check`) ride the same throwaway lab, through the same `lab.sh` (#1267), so the repo
 stands omniglass up in Docker one way. Each fits the lab to what it checks: the e2e tier's is
 seeded with the `empty` scenario, so its CRUD round-trips start from a fresh install, and the
-screenshots' runs with `--no-outpost`, the dev fleet without the simulated wiring and with no outpost
-collecting from it, so a page photographed twice is the same page, and with `--platform-history`, an
+screenshots' runs with `--no-outpost`, the default world (corporate at 20 systems with the training
+scene) without the simulated wiring and with no outpost collecting from it, so a page photographed twice is the same page, and with `--platform-history`, an
 hour of made-up server figures, so platform health's sparklines draw full lines (#1790). The lab's banner is a fact about
 the lab rather than the product the docs teach, so the screenshot capture hides it.
 
@@ -622,7 +622,7 @@ defined, with an annotated example, at the top of
 The format is validated strictly: an unknown key or kind fails, naming the file and the step, and so does a
 script that ends on an action rather than a wait for its result. An optional `setup` makes, through the
 API and off camera, what the scene needs that the walkthrough does not teach (set-up-monitoring's
-display in the signage room, which nothing collects from yet); one that already exists counts as made.
+display in the headquarters conference room, which nothing collects from yet); one that already exists counts as made.
 
 ```yaml
 title: Read a simulated component's status

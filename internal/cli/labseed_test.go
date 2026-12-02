@@ -699,7 +699,8 @@ func TestLabScaleSeedKeptWithItsSceneReRunsCleanly(t *testing.T) {
 }
 
 // A scale lab takes the dev lab's capture options (#2932): with no outpost it
-// enrolls none and wires nothing, the scene's faults landing as readings; it
+// wires nothing, the scene's faults landing as readings, and enrolls only the
+// headquarters' outpost, silent (#2934); it
 // sets the report window, lands platform history and configures single
 // sign-on when asked.
 func TestLabScaleSeedTakesTheDevLabsOptions(t *testing.T) {
@@ -721,8 +722,21 @@ func TestLabScaleSeedTakesTheDevLabsOptions(t *testing.T) {
 	}
 	defer gw.Close()
 	all := scope.Set{All: true}
-	if ns, _ := gw.ListOutposts(ctx, all); len(ns) != 0 {
-		t.Errorf("a lab with no outpost holds %d outposts", len(ns))
+	// The headquarters' outpost is enrolled, claimed and placed with no process
+	// behind it (#2934), as the retired dev fleet's edge-hq was, so the server's
+	// check-in timer ages it and outpost-silent raises on it.
+	ns, err := gw.ListOutposts(ctx, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ns) != 1 || ns[0].Name != labscenario.SiteOutpost("hq") || !ns[0].Enrolled || ns[0].EnrolledAt == nil {
+		t.Fatalf("a lab with no outpost holds %+v, want only the headquarters' outpost, enrolled and claimed", ns)
+	}
+	if loc := ns[0].LocationName; loc == nil || *loc != "hq" {
+		t.Errorf("the silent outpost sits at %v, want its site hq", loc)
+	}
+	if cs, err := gw.OutpostCheckins(ctx); err != nil || len(cs) != 1 || cs[0].Outpost != ns[0].Name {
+		t.Errorf("the check-in timer reads %+v (%v), want the silent outpost", cs, err)
 	}
 	if es, _ := gw.ListEndpoints(ctx, all); len(es) > 1 {
 		t.Errorf("a lab with no outpost holds %d endpoints, want at most the meeting platform's webhook", len(es))

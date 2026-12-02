@@ -313,8 +313,8 @@ It builds the image, brings up a throwaway lab of its own project, the `corporat
 [cadence profile](/developer/lab/#what-runs-with-which-privilege), warms it up, and measures N
 back-to-back windows. Every lab level that measures runs the corporate scenario at a stated size, so
 a figure from here compares with the same size on the
-[scale ladder](/developer/lab/#which-fleet-each-level-measures); the dev lab is the showcase,
-never a lab measurement's basis, and the report names the scenario and size it read from the lab's
+[scale ladder](/developer/lab/#which-fleet-each-level-measures); the learner's lab (its training scene planting faults) is the
+showcase, never a lab measurement's basis, and the report names the scenario and size it read from the lab's
 labels ([ADR-1719](/architecture/decisions/#adr-1719-every-measuring-lab-runs-the-corporate-fleet-at-a-stated-size)).
 
 - **CPU per container** (server, the outposts summed into one row, Postgres), in millicores, from

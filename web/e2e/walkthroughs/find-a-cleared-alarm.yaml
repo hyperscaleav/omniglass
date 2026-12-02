@@ -8,7 +8,7 @@ title: Find a cleared alarm and how long it lasted
 description: Clear an alarm from its component, then read it in the alarm page's Cleared filter with when it cleared and how long it was raised, and open its history.
 setup:
   - post: /components
-    body: { name: history-demo-display, label: History demo display, product: boreal-edge-55, location: hq-tower-13-01 }
+    body: { name: history-demo-display, label: History demo display, product: boreal-edge-55, location: hq-tower-12-01 }
   - post: /components/history-demo-display/alarms
     body: { severity: high, message: History demo input lost, dedup_key: walkthrough-history-input }
 steps:

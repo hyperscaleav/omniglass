@@ -149,6 +149,43 @@ func seedFaultReadings(ctx context.Context, gw storage.Gateway, doc Doc, compIDs
 	return nil
 }
 
+// seedMemberSeries lands each worked series a room's members report (#2934),
+// as the outpost holding each member's endpoint would have, for a fleet with no
+// simulator: Values oldest first, one every Every, the newest a minute before
+// the seed. Each write marks the room rules that read its key, so the
+// server's calc tick carries the newest up to the room. A member whose series
+// already holds a sample is left alone (samples are append-only), so a re-run
+// writes nothing.
+func seedMemberSeries(ctx context.Context, gw storage.Gateway, series []MemberSeries, compIDs map[string]string) error {
+	end := time.Now().UTC().Add(-time.Minute)
+	for _, ms := range series {
+		id, ok := compIDs[ms.Component]
+		if !ok {
+			return fmt.Errorf("devseed: member series references unknown component %q", ms.Component)
+		}
+		every, err := time.ParseDuration(ms.Every)
+		if err != nil {
+			return fmt.Errorf("devseed: member series %s on %q: %w", ms.Key, ms.Component, err)
+		}
+		have, err := gw.ListMetricSeries(ctx, "component", id, ms.Key, 0, 1)
+		if err != nil {
+			return fmt.Errorf("devseed: member series %s on %q: %w", ms.Key, ms.Component, err)
+		}
+		if len(have) > 0 {
+			continue
+		}
+		writes := make([]storage.MetricSampleWrite, len(ms.Values))
+		for i, v := range ms.Values {
+			writes[i] = storage.MetricSampleWrite{OwnerKind: "component", OwnerID: id, Key: ms.Key, Value: v, Source: ms.Source,
+				TS: end.Add(-time.Duration(len(ms.Values)-1-i) * every)}
+		}
+		if err := gw.InsertMetricSamples(ctx, storage.OutpostWriter(id, ms.Endpoint), writes); err != nil {
+			return fmt.Errorf("devseed: member series %s on %q: %w", ms.Key, ms.Component, err)
+		}
+	}
+	return nil
+}
+
 func number(v any) float64 {
 	if i, ok := v.(int); ok {
 		return float64(i)

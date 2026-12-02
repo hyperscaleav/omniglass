@@ -59,7 +59,7 @@ Either way the simulator runs unprivileged, and each privilege it is given buys 
   reported unavailable; collection still works.
 
 On **macOS**, loopback answers only `127.0.0.1` until an address is aliased, so a bare binary needs an
-alias for each simulated address it serves (the dev fleet uses `127.60.0.0/16`), for example
+alias for each simulated address it serves (the lab's fleet uses `127.60.0.0/16`), for example
 `for i in $(seq 1 20); do sudo ifconfig lo0 alias 127.60.0.$i up; done`. Impairments are Linux only.
 
 :::design[Target design, tracked in #892]
@@ -100,10 +100,12 @@ systems in it) under replica sites, and simulates only the example fleet's own d
 collector is not load-tested by accident (a device the example fleet does not declare is never
 wired by the seed, whatever the scenario). It takes a couple of minutes to seed.
 
-Whatever the scenario, the example fleet plants one secret cascade to read. The simulated panel login
-(`sim-panel-login`) exists at the platform, on Boardroom A, and on the touch panel inside it, so the
+The training scene plants one secret cascade to read (the example fleet plants the same one in its
+own boardroom). The simulated panel login (`sim-panel-login`) exists at the platform, on the
+headquarters' divisible conference room (the location `hq-tower-12-01`), and on the touch panel
+inside it (`hq-divisible-conference-1-touch-control-1`), so the
 panel's [effective secrets](/reference/cli/#omniglass-component-effective-secret) (the secrets resolution on the component's page in the
 console, or `omniglass component effective-secret list <panel id>`) show the panel's own copy as the winner with
-the room's and the platform's shadowed beneath it. Another component in Boardroom A resolves the room's
+the room's and the platform's shadowed beneath it. Another component in that room resolves the room's
 copy, and every component elsewhere the platform's. Secrets carry no system band, so there are three
 tiers, not four. Re-seeding creates none of them twice.

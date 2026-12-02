@@ -2,7 +2,7 @@
 # SNMP driver and a reachability probe, collected by the outpost edge-hq, and
 # watch reachability and samples arrive from the simulated component. Its
 # setup places the component (signage-confidence-display, a Boreal Edge 55 in
-# the headquarters signage room, hq-tower-13-01) with no endpoint, off camera
+# the headquarters conference room, hq-tower-12-01, where its sign stands) with no endpoint, off camera
 # (#1197). It is its own component, not fix-an-endpoint-in-place's display: the probe replays every
 # walkthrough on one stack, so a shared one would already hold that
 # walkthrough's SNMP endpoint (#1404). Enrolling an outpost is not shown: its second half runs on the outpost's
@@ -18,10 +18,10 @@ title: Set up monitoring on a component
 description: Attach the SNMP driver and add a reachability probe to a component, both collected by an edge outpost, and watch reachability and samples arrive.
 setup:
   - post: /components
-    body: { name: signage-confidence-display, label: Signage Confidence Display, product: boreal-edge-55, location: hq-tower-13-01 }
+    body: { name: signage-confidence-display, label: Signage Confidence Display, product: boreal-edge-55, location: hq-tower-12-01 }
 steps:
   - goto: /components/signage-confidence-display?tab=configure
-    caption: A display mounted in the signage room. Endpoints are how it is reached, and it has none yet, so nothing collects from it.
+    caption: A display mounted in the headquarters conference room. Endpoints are how it is reached, and it has none yet, so nothing collects from it.
   - click: { role: button, name: Add endpoint }
     caption: Add an endpoint, the way an outpost reaches the display.
   - click: { role: tab, name: Attach a driver }

@@ -6,7 +6,7 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "The headquarters conference room holds one system. Its power device feeds the video bar, the displays and the rest of the rack.",
+      "caption": "The headquarters conference room's system. Its power device feeds the video bar, the displays and the rest of the rack.",
       "still": "step-01.png"
     },
     {
@@ -30,7 +30,7 @@
     {
       "n": 5,
       "kind": "type",
-      "caption": "The picker holds the whole fleet; filter it to this room's system by name.",
+      "caption": "The picker holds the whole fleet; filter it to the conference system by name.",
       "still": "step-05.png"
     },
     {
@@ -110,7 +110,7 @@
   "preview": "preview.webp",
   "budget": {
     "seconds": 58,
-    "bytes": 981982,
-    "previewBytes": 758690
+    "bytes": 986070,
+    "previewBytes": 763414
   }
 }

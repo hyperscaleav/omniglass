@@ -8,12 +8,12 @@ sidebar:
     text: Partial
     variant: note
 screenshots:
-  # Component names repeat across rooms (every huddle has a videobar-1), so the
-  # component is reached the way an operator reaches it: from the degraded
-  # auditorium's view through its Why to the component the alarm names. The
-  # dispatch walk, exactly.
+  # The component is reached the way an operator reaches it: from the
+  # degraded Hall's view (the headquarters' auditorium, where the training
+  # scene unplugs the DSP) through its Why to the component the alarm names.
+  # The dispatch walk, exactly.
   - id: fleet-component
-    path: /web/systems/auditorium
+    path: /web/systems/hq-auditorium-1
     steps:
       - action: click
         selector: "[data-testid=alarm-strip] button"
@@ -21,7 +21,7 @@ screenshots:
       # walk to the component view this shot teaches.
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
-    alt: "A component's view: its location as a card saying the location is its own, the health with its since-line, why, what it is, the systems it serves with its slot in each, and collection."
+    alt: "A component's view: the health with its since-line, why, what it is, the systems it serves with its slot in each, collection, and its dependencies."
     # The since-line and the alarm ages count from the capture's own clock.
     #
     # A mask is painted at the size of what it resolves to, and a since-line
@@ -38,48 +38,56 @@ screenshots:
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=leaf-alarms]"
-  # The video bar in Boardroom A is the seed's worked dependency example: fed
-  # from the power conditioner, hosting the touch panel and reached through by
-  # the room display (#2428).
+  # The conference room's power conditioner is the world's worked dependency
+  # example (#2915): the rack's PDU feeds the room outlet by outlet, and each
+  # outlet is a power dependency the seed records on what it feeds. Reached
+  # from its system, since the room also holds the sign that shares it.
   - id: fleet-component-dependencies
-    path: /web/locations/boardroom-a
+    path: /web/systems/hq-divisible-conference-1
     steps:
       - action: click
-        selector: "button:has([data-label]:text-is('Video Bar'))"
+        selector: "button:has([data-label]:text-is('Power Device'))"
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
       - action: wait
         selector: "[data-testid=dep-downstream]"
-    alt: "A video bar's view with its Dependencies card: one upstream, the power conditioner on outlet 1, and two downstream components, the touch panel (hosted by it and reached through it) and the room display, each with its health."
-    # A healthy bar has no since-line or alarm age, and the docs seed carries
-    # no simulation card, so nothing on the page moves with the clock.
+    alt: "A power conditioner's view with its Dependencies card: nothing upstream, and seven downstream components it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
+    # The docs lab collects nothing, so the conditioner has no since-line or
+    # alarm age, and nothing on the page moves with the clock.
   - id: fleet-configure
-    path: /web/systems/huddle?tab=configure
+    path: /web/systems/hq-huddle-room-1?tab=configure
     alt: "A sole system's Configure tab: the room's own form first (identity, type, parent, properties, tags, its own Edit), then the system's (identity with the label pen and the name precheck, classification, slots, properties, tags)."
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
   - id: fleet-system
-    path: /web/systems/huddle
+    path: /web/systems/hq-huddle-room-1
     alt: "A system's view: the location as a card of context, the system's header (health, since, standard, size), then Overview: its components as rows naming each one's slot, slots grouped only where they say something."
     # The since-line ages with the capture; the history strip is Activity's
-    # now (#872). The map is cropped to its members (#2465), so the Data
-    # section's first chart rises into the frame and plots like it ages.
+    # now (#872). The map is cropped to its members (#2465), so the metrics
+    # grid rises into the frame; the docs lab collects nothing, so its cards
+    # read No data in range and hold still.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=timeseries-chart]"
+  # The training room's standard declares the richest layout: displays,
+  # speakers, ceiling microphones and cameras. The map sits below its
+  # components, so the hover brings it into the frame.
   - id: fleet-map
-    path: /web/systems/huddle
+    path: /web/systems/hq-training-room-1
+    steps:
+      - action: hover
+        selector: "[data-testid=system-map]"
     alt: "The map inside Overview: the standard's declared layout rendered top-down, one marker per slot position, each the type icon of the component holding it, in its health colour, with its label under it."
-    # The header's since-line ages with the capture, and the cropped map
-    # (#2465) lifts the Data section's charts into the frame.
+    # The header's since-line ages with the capture. The cropped map (#2465)
+    # lifts the metrics grid into the frame, whose cards chart the room's
+    # worked series and move with the clock.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=timeseries-chart]"
-  # The auditorium carries the fleet's live high-severity alarm, so the history
-  # tab has something real to say. Its room holds that one system, so the
-  # room's address lands on it.
+      - "[data-testid=metrics-grid] article"
+  # The Hall (the headquarters' auditorium) carries the fleet's live
+  # high-severity alarm, so the history tab has something real to say. Its
+  # room holds that one system, so the room's address lands on it.
   - id: fleet-history
-    path: /web/locations/auditorium
+    path: /web/locations/hq-tower-1-01
     steps:
       - action: click
         selector: "role=tab[name='Activity']"
@@ -118,27 +126,28 @@ screenshots:
       - selector: "[data-testid=events-tab] li span.tabular-nums"
         width: 130
   - id: fleet-data
-    path: /web/systems/huddle
+    path: /web/systems/hq-training-room-1
+    # The training scene lands the training room's worked series on its
+    # members with no outpost (its people counter's count, its control
+    # processor's temperature), and the room rules compute the room's own
+    # from them, so the grid charts a value once the server's first calc tick
+    # has run.
     steps:
-      # A fresh lab charts a metric once its first sample lands.
       - action: wait
         selector: "[data-testid=metrics-grid] [data-testid=chart-end-dot]"
-        message: no metric on the huddle system was sampled in range
+        message: no metric on the training room system was sampled in range
       - action: hover
         selector: "[data-testid=metrics-grid] [data-testid=chart-end-dot] >> nth=0"
     alt: "The metrics grid inside Overview: a card per declared metric with its latest value and its chart over the page's range, the pointer on one chart and the crosshair standing at the same instant on every other."
     # The since-line ages with the capture. Each metric card masks whole in
     # the BASELINE while the docs embed it live (the two-render pipeline): a
-    # chart's x-positions divide seed-to-shoot latency by the window, the
-    # latest value moves with the sim, and a fresh lab may not yet have a
-    # sample in range for every card, so a card is a chart on one capture and
-    # "No data in range" on the next.
+    # chart's x-positions divide seed-to-shoot latency by the window.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=metrics-grid] article"
   - id: fleet-location
-    path: /web/locations/east
-    alt: "A location holding no system of its own: its card with its type, health, since-when and tags, its tabs, and the outline of what is beneath it, counted by systems."
+    path: /web/locations/hq
+    alt: "A campus holding no system of its own: its card with its type, health, since-when and tags, its tabs, and the outline of what is beneath it, counted by systems."
     # The header's since line ages with the capture (#2423): its box is
     # declared and pinned, as the blade's is (#2827), so the clock never moves
     # the baseline and the tag pill after it holds still.
@@ -147,10 +156,11 @@ screenshots:
         width: 240
         pin: true
   # A room holding two systems keeps a view of its own: a brief card per
-  # system.
+  # system. The headquarters' divisible conference room holds its AV system
+  # and the wayfinding sign that shares it (ds55's shares_room_with).
   - id: fleet-location-systems
-    path: /web/locations/media-lab
-    alt: "A room holding two systems: its card, then a brief card per system with its health, standard and size, each opening that system's view."
+    path: /web/locations/hq-tower-12-01
+    alt: "A room holding two systems, the conference room's AV and the sign that shares it: its card, then a brief card per system with its health, standard and size, each opening that system's view."
     # Each card's since line ages with the capture. The mask DECLARES its
     # box (`width`): painted at the since span's top-left, as tall as the span
     # and 208px wide, whatever the line reads. A mask on the span alone is the
@@ -175,13 +185,13 @@ screenshots:
   - id: fleet
     path: /web/explore
     steps:
+      # The branch office holds one building, and each of its floors one
+      # room, so both chains fold to a row.
       - action: click
-        selector: "role=button[name='Expand West Building']"
+        selector: "role=button[name='Expand Main in Branch Office 01']"
       - action: click
-        selector: "role=button[name=/^Expand Level 2( in .*)?$/]"
-      - action: click
-        selector: "role=button[name=/^Expand Huddle Room( in .*)?$/]"
-    alt: "Explore: the outline of locations, Headquarters and West Building folded into one row and opened down to the Huddle Room, which wears its system with the components beneath it; every collapsed location says what it holds and counts its systems by health."
+        selector: "role=button[name=/^Expand Huddle( in .*)?$/]"
+    alt: "Explore: the outline of locations, Branch Office 01 and its one building, Main, folded into one row and opened down to Floor 1 / Huddle, the huddle room folded with its floor, which wears its system with the components beneath it; every collapsed location says what it holds and counts its systems by health."
 walkthroughs:
   - id: find-and-fix-a-location
   - id: add-a-dependency
@@ -220,7 +230,7 @@ because at any real failure rate almost every large location holds one fault som
 worst-wins light would be red everywhere and say nothing.
 
 **A chain of one folds.** A location whose only content is one child location folds into it:
-**Headquarters / West Building** is one row rather than two levels to click through. Its
+**Branch Office 01 / Main** (the branch office and its one building) is one row rather than two levels to click through, and so is **Floor 1 / Huddle** (a floor and its one room). Its
 **+** offers each location it joins, so adding a sibling under the outer one is the same click
 as adding a child under the inner one.
 
@@ -282,8 +292,8 @@ is choosing a scope, which is a different job.
 
 The address carries what you were looking at. `?chips=` carries the filter, so a link hands
 somebody exactly the matches you saw, and `?node=` reveals one row: a location, system or
-component by its id, or by a name that names exactly one thing, so `?node=huddle` lands on
-the huddle room, opened down to it and selected.
+component by its id, or by a name that names exactly one thing, so `?node=hq-huddle-room-1`
+lands on the system Huddle 1 at the headquarters, opened down to it and selected.
 
 **Create where you stand.** A row's **+**, or **New** above the outline, offers a location,
 a system or a component: the same create [form](/operator/entities/), with the
@@ -333,7 +343,7 @@ alarm has been raised) keeps counting. It reads only this system and its members
 fleet, and stops while the browser tab is hidden.
 
 A system's label is its location's by default, so a location and its one system read as one name. A location
-holding several systems names each one's kind ("Media Lab Meeting", "Media Lab Signage"),
+holding several systems names each one's kind ("Lobby Meeting", "Lobby Signage"),
 and a system with no location reads its kind. Type your own label and it stays yours.
 
 ## A location's own view
@@ -564,7 +574,7 @@ says nothing about the component. This card is the one place an outpost appears 
 
 **Identities** appears only on a component that speaks for many owners, a **conduit** (a cloud
 service reporting every meeting space it runs, a controller fronting many components). Each value it reports
-names an identity, a match key and its value (`ucc-room-id` `zr-boardroom-a`), and an identity
+names an identity, a match key and its value (`ucc-room-id` `hq-mr86-1`), and an identity
 binding ties that identity to the system or component it is about, so its values land there and
 not on the conduit
 ([shared-API collection](/architecture/collection/#shared-api-collection-one-component-many-owners)).

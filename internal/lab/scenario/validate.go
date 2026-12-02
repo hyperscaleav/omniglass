@@ -52,8 +52,11 @@ type compiledStandard struct {
 	name       string
 	systemType string
 	roomName   string
-	components []Count
-	slots      []SlotFill
+	// sharesRoomWith is the standard whose rooms this one's systems share
+	// (Standard.SharesRoomWith), "" for a room of their own.
+	sharesRoomWith string
+	components     []Count
+	slots          []SlotFill
 }
 
 // Validate checks a manifest against the catalog: every standard a template
@@ -100,6 +103,7 @@ func compile(m *Manifest, cat Catalog) (*compiled, error) {
 		probs = append(probs, checkArchetype(a, declared, archetypes)...)
 	}
 	probs = append(probs, checkRoomNames(m)...)
+	probs = append(probs, checkSharedRooms(m, declared)...)
 	probs = append(probs, checkSiteBounds(m)...)
 	probs = append(probs, checkPushers(m, cat)...)
 	probs = append(probs, checkServices(m, cat)...)
@@ -123,7 +127,7 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 		probs = append(probs, Problem{Line: line, Message: fmt.Sprintf(format, args...)})
 	}
 	name := s.Name.Name
-	cs := compiledStandard{name: name, systemType: s.SystemType.Name, roomName: strings.TrimSpace(s.RoomName)}
+	cs := compiledStandard{name: name, systemType: s.SystemType.Name, roomName: strings.TrimSpace(s.RoomName), sharesRoomWith: s.SharesRoomWith.Name}
 
 	st, known := cat.Standard(name)
 	if !known {
@@ -429,6 +433,55 @@ func checkArchetype(a Archetype, standards, seen map[string]int) []Problem {
 		ratios[st.Name] = true
 		if r.Weight < 1 {
 			add(st.Line, "standard %q has ratio %d at archetype %q; a ratio is a whole number above zero", st.Name, r.Weight, name)
+		}
+	}
+	return probs
+}
+
+// checkSharedRooms checks each standard that shares its room (#2934): the
+// standard it names is declared, is not itself, and keeps a room of its own,
+// and every archetype placing both places the named one first (one_each
+// before the ratios, each in its order), so a sharer always finds the room it
+// is bound in already placed.
+func checkSharedRooms(m *Manifest, declared map[string]int) []Problem {
+	var probs []Problem
+	add := func(line int, format string, args ...any) {
+		probs = append(probs, Problem{Line: line, Message: fmt.Sprintf(format, args...)})
+	}
+	shares := map[string]string{}
+	for _, s := range m.Standards {
+		if s.SharesRoomWith.Name != "" {
+			shares[s.Name.Name] = s.SharesRoomWith.Name
+		}
+	}
+	for _, s := range m.Standards {
+		name, with := s.Name.Name, s.SharesRoomWith
+		switch {
+		case with.Name == "":
+		case with.Name == name:
+			add(with.Line, "standard %q shares its room with itself", name)
+		case declared[with.Name] == 0:
+			add(with.Line, "standard %q shares its room with unknown standard %q", name, with.Name)
+		case shares[with.Name] != "":
+			add(with.Line, "standard %q shares its room with %q, which shares its own; a shared room is one system's", name, with.Name)
+		}
+	}
+	for _, a := range m.Archetypes {
+		at := map[string]int{}
+		var lines []int
+		for _, r := range a.OneEach {
+			at[r.Name] = len(lines) + 1
+			lines = append(lines, r.Line)
+		}
+		for _, r := range a.Systems {
+			at[r.Standard.Name] = len(lines) + 1
+			lines = append(lines, r.Standard.Line)
+		}
+		for sharer, with := range shares {
+			i, j := at[sharer], at[with]
+			if i != 0 && j != 0 && i < j {
+				add(lines[i-1], "archetype %q places standard %q before %q, whose room it shares; place %q first", a.Name.Name, sharer, with, with)
+			}
 		}
 	}
 	return probs

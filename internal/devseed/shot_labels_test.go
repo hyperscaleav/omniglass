@@ -22,8 +22,7 @@ import (
 //
 // A label here is a component type's shipped label, bare or with an ordinal
 // ("Video Bar", "Touch Panel 2"). The labels a fleet shows are read from the
-// fleet itself, not listed: the dev fleet's from a seeded database, the
-// corporate scenario's from its resolved plan. A script is checked for a quoted
+// fleet itself, not listed: the corporate scenario's from its resolved plan. A script is checked for a quoted
 // string that is exactly a label, and an unquoted "<type label> <n>", on any
 // line that is script (a selector, an expectation, a value); a caption, alt or
 // description and a comment are prose, and recordings carry their captions, so
@@ -73,7 +72,8 @@ var slugBreak = regexp.MustCompile(`[^a-z0-9]+`)
 
 // scopeTokens is every name in a text a room, system or component could be
 // found by: its words (outside prose lines) as they are written and run
-// together with hyphens, so "Hq Annex 1 03" reads as hq-annex-1-03.
+// together with hyphens, so "Hq Annex 1 03" (a name spelled out) reads as
+// hq-annex-1-03.
 func scopeTokens(text string) map[string]bool {
 	out := map[string]bool{}
 	for _, line := range strings.Split(text, "\n") {
@@ -193,75 +193,35 @@ func frontmatter(text string) string {
 	return fm
 }
 
-// The docs shots run on the dev fleet until the docs re-point to the one
-// world (#2863); the walkthroughs ride the default world
-// (TestWalkthroughsNameOnlyLabelsTheDefaultWorldShows).
-func TestDevFleetScriptsNameOnlyLabelsTheFleetShows(t *testing.T) {
+// The docs shots ride the default world (#2934, ADR-2863), as the
+// walkthroughs do: each page's shots, declared in its frontmatter, held to the
+// labels of the rooms, systems and components they name in the corporate
+// scenario's plan at the default size.
+func TestDocsShotsNameOnlyLabelsTheDefaultWorldShows(t *testing.T) {
 	t.Parallel()
-	ctx, conn, _ := seededFleet(t)
-	rows, err := conn.Query(ctx, `
-		select c.label, coalesce(l.name, ''), coalesce(s.name, ''), c.name
-		from component c
-		left join location l on l.id = c.location_id
-		left join system_slot_assignment a on a.component_id = c.id
-		left join system s on s.id = a.system_id
-		where c.label is not null`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := newFleetLabels()
-	for rows.Next() {
-		var label, room, system, name string
-		if err := rows.Scan(&label, &room, &system, &name); err != nil {
-			t.Fatal(err)
-		}
-		f.add(label, room, system)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	srows, err := conn.Query(ctx, `select label from system`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	systems := map[string]bool{}
-	for srows.Next() {
-		var l string
-		if err := srows.Scan(&l); err != nil {
-			t.Fatal(err)
-		}
-		systems[l] = true
-	}
-	srows.Close()
-	if err := srows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	f, systems := defaultWorldLabels(t)
 	re := componentLabelPattern()
-	files := map[string]string{}
-	for p, text := range repoFiles(t, "docs/src/content/docs/*/*.md*") {
-		files[p] = frontmatter(text)
-	}
 	checked := 0
-	for p, text := range files {
-		checked += checkScript(t, re, "dev", f, p, text)
-		for label, line := range namedSystems(text) {
+	for p, text := range repoFiles(t, "docs/src/content/docs/*/*.md*") {
+		fm := frontmatter(text)
+		checked += checkScript(t, re, lab.DefaultScenario, f, p, fm)
+		for label, line := range namedSystems(fm) {
 			checked++
 			if !systems[label] {
-				t.Errorf("%s:%d names the system %q, which the dev fleet does not show", p, line, label)
+				t.Errorf("%s:%d names the system %q, which the default world does not show", p, line, label)
 			}
 		}
 	}
 	if checked == 0 {
-		t.Fatal("no component label was named in any dev script: the guard reads nothing")
+		t.Fatal("no component label was named in any docs shot: the guard reads nothing")
 	}
 }
 
-// The walkthroughs ride the default world (#2933, ADR-2863): the corporate
-// scenario at the default size, read from its resolved plan, each script held
-// to the labels of the rooms, systems and components it names.
-func TestWalkthroughsNameOnlyLabelsTheDefaultWorldShows(t *testing.T) {
-	t.Parallel()
+// defaultWorldLabels is the component labels the default world shows, by the
+// room, system and component each sits under, and its system labels: read from
+// the corporate scenario's plan at the default size.
+func defaultWorldLabels(t *testing.T) (*fleetLabels, map[string]bool) {
+	t.Helper()
 	plan := corporatePlan(t, lab.DefaultSystems)
 	f := newFleetLabels()
 	for _, c := range devseed.PlannedComponentLabels(plan) {
@@ -273,6 +233,15 @@ func TestWalkthroughsNameOnlyLabelsTheDefaultWorldShows(t *testing.T) {
 			systems[s.Label] = true
 		}
 	}
+	return f, systems
+}
+
+// The walkthroughs ride the default world (#2933, ADR-2863): the corporate
+// scenario at the default size, read from its resolved plan, each script held
+// to the labels of the rooms, systems and components it names.
+func TestWalkthroughsNameOnlyLabelsTheDefaultWorldShows(t *testing.T) {
+	t.Parallel()
+	f, systems := defaultWorldLabels(t)
 	re := componentLabelPattern()
 	files := repoFiles(t, "web/e2e/walkthroughs/*.yaml")
 	checked := 0

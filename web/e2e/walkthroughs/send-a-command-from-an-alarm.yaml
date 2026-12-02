@@ -15,7 +15,7 @@ setup:
   - post: '/components/hq-divisible-conference-1-main-display-1/alarms'
     body: { severity: high, message: Display left on after hours, dedup_key: walkthrough-send-command }
 steps:
-  - goto: /locations/hq-tower-12-01
+  - goto: /systems/hq-divisible-conference-1
     caption: The headquarters conference room's system. Its first display has an alarm.
   - wait: { text: Display left on after hours }
     caption: The alarm is listed with the controls that act on it.

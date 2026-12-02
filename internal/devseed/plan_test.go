@@ -202,6 +202,64 @@ func sortedCounts(m map[string]int) []string {
 	return out
 }
 
+// Every place reads as the site calls it (#2934), generated from the plan and
+// never the address its name spells: a building by its manifest name in words
+// ("Tower", not "Hq Tower"), a floor by its number ("Floor 12"), and a room by
+// what its company names it, the label of the system it holds ("Auditorium",
+// not "Hq Tower 12 01"). A room holding two systems reads as the first the
+// plan places there. Names stay the addresses they were.
+func TestSeedPlanLabelsEveryPlaceAsTheSiteCallsIt(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, site := range p.Sites {
+		want[site.Name] = site.Label
+		for _, b := range site.Buildings {
+			want[b.Name] = b.Label
+			for f := 1; f <= b.Floors; f++ {
+				want[fmt.Sprintf("%s-%d", b.Name, f)] = scenario.FloorLabel(f)
+			}
+		}
+		for _, s := range site.Systems {
+			if _, ok := want[s.Room]; !ok {
+				want[s.Room] = s.Label
+			}
+		}
+	}
+	got := map[string]string{}
+	rows, err := conn.Query(ctx, `select name, coalesce(label, '') from location`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name, label string
+		if err := rows.Scan(&name, &label); err != nil {
+			t.Fatal(err)
+		}
+		got[name] = label
+	}
+	rows.Close()
+	for name, label := range want {
+		if got[name] != label {
+			t.Errorf("location %s reads %q, want %q", name, got[name], label)
+		}
+	}
+	// The worked examples the docs and the walkthroughs read.
+	for name, label := range map[string]string{
+		"hq": "Headquarters", "hq-tower": "Tower", "hq-annex": "Annex", "hq-tower-12": "Floor 12",
+		"hq-tower-12-01": "Auditorium", "hq-tower-1-01": "Hall", "hq-tower-2-01": "Training Room",
+		"regional-01-main": "Main", "branch-01-main-2": "Floor 2",
+	} {
+		if got[name] != label {
+			t.Errorf("location %s reads %q, want %q", name, got[name], label)
+		}
+	}
+}
+
 // The same plan seeded into two fresh databases mints the same component
 // names and the same endpoint addresses, so a scale lab run is repeatable.
 func TestSeedPlanIsDeterministic(t *testing.T) {
@@ -491,14 +549,9 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 		}
 	}
 	rows.Close()
-	var fleet []string
-	for _, st := range p.Sites {
-		for _, sys := range st.Systems {
-			fleet = append(fleet, sys.Name)
-		}
-	}
+	fleet := roomSystems(p)
 	if len(rooms) != len(fleet) {
-		t.Errorf("the platform binds %d rooms, want all %d systems of the fleet", len(rooms), len(fleet))
+		t.Errorf("the platform binds %d rooms, want every room of the fleet, %d", len(rooms), len(fleet))
 	}
 	for _, sys := range fleet {
 		if rooms[sys] != sys {
@@ -577,16 +630,14 @@ func TestSeedPlanBindsTheRecordingServiceToEveryRoom(t *testing.T) {
 		}
 		bound[v] = owner
 	}
-	for _, st := range p.Sites {
-		for _, sys := range st.Systems {
-			n++
-			if bound[sys.Name] != sys.Name {
-				t.Errorf("room %s is bound to %q, want the system of that name", sys.Name, bound[sys.Name])
-			}
+	for _, sys := range roomSystems(p) {
+		n++
+		if bound[sys] != sys {
+			t.Errorf("room %s is bound to %q, want the system of that name", sys, bound[sys])
 		}
 	}
 	if len(bound) != n {
-		t.Errorf("the service binds %d rooms, want all %d systems of the fleet", len(bound), n)
+		t.Errorf("the service binds %d rooms, want every room of the fleet, %d", len(bound), n)
 	}
 	var slots int
 	if err := conn.QueryRow(ctx, `select count(*) from system_slot where name = 'recorder'`).Scan(&slots); err != nil {
@@ -991,4 +1042,20 @@ func TestSeedPlanWiresThePeopleCountersFeed(t *testing.T) {
 	if want := []string{"tessellate-census-feed", "tessellate-census-http"}; !slices.Equal(got, want) {
 		t.Errorf("%s has endpoints on drivers %v, want %v", name, got, want)
 	}
+}
+
+// roomSystems is each room of a plan by the first system the plan puts there:
+// what the fleet's polled services cover, a room a sign shares once (#2934).
+func roomSystems(p *scenario.Plan) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, st := range p.Sites {
+		for _, sys := range st.Systems {
+			if !seen[sys.Room] {
+				seen[sys.Room] = true
+				out = append(out, sys.Name)
+			}
+		}
+	}
+	return out
 }

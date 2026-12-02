@@ -698,7 +698,7 @@ func newLabSeedCmd() *cobra.Command {
 	cmd.Flags().StringVar(&outpost, "outpost", lab.OutpostName, "the outpost to enroll")
 	cmd.Flags().StringVar(&user, "user", lab.LoginUser, "the owner's username")
 	cmd.Flags().StringVar(&password, "password", lab.LoginPassword, "the owner's password")
-	cmd.Flags().BoolVar(&noOutpost, "no-outpost", false, "seed the fleet without the simulated wiring and enroll no outpost, so the lab runs none")
+	cmd.Flags().BoolVar(&noOutpost, "no-outpost", false, "seed the fleet without the simulated wiring and run no outpost (a scale lab enrolls its first site's outpost, which reads silent)")
 	cmd.Flags().BoolVar(&platformHistory, "platform-history", false, "on the first run, seed an hour of made-up platform history on the server, for a capture (#1790)")
 	cmd.Flags().IntVar(&reportSeconds, "report-seconds", 0, "set the platform's collection report window (collection.report_seconds) to this many seconds; 0 leaves it as it is")
 	cmd.Flags().IntVar(&systems, "systems", 0, "seed the scale lab scenario --scenario resolved at this many systems, with an outpost per site")
@@ -1054,9 +1054,10 @@ type scaleSeedFlags struct {
 // reconciles (#2932, ADR-2863): a database holding this plan's fleet is
 // checked to be this plan's, then seeded again, the seed creating only what
 // is missing, so a run stopped part way finishes and a re-run changes
-// nothing; a throwaway lab seeds an empty database only. With noOutpost no
-// outpost is made or enrolled and nothing is wired; with scene the scenario's
-// scene is seeded beside the plan.
+// nothing; a throwaway lab seeds an empty database only. With noOutpost
+// nothing is wired and only the first site's outpost is made, enrolled and
+// claimed, with no process behind it (seedSilentOutpost); with scene the
+// scenario's scene is seeded beside the plan.
 func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, systems int, user, password, tokenHashes string, pushers map[string]lab.PusherToken, f scaleSeedFlags) error {
 	m, err := labscenario.Shipped(scenario)
 	if err != nil {
@@ -1150,7 +1151,11 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	if err := gw.RecordLabPlan(ctx, storage.LabPlan{Scenario: plan.Scenario, Systems: plan.Totals.Systems, Scene: f.scene, Digest: digest}); err != nil {
 		return err
 	}
-	if !f.noOutpost {
+	if f.noOutpost {
+		if err := seedSilentOutpost(ctx, gw, plan); err != nil {
+			return fmt.Errorf("lab seed: %w", err)
+		}
+	} else {
 		if err := placeSiteOutposts(ctx, gw, plan); err != nil {
 			return fmt.Errorf("lab seed: %w", err)
 		}
@@ -1331,6 +1336,45 @@ func placeSiteOutposts(ctx context.Context, gw storage.Gateway, plan *labscenari
 		if _, err := gw.UpdateOutpost(ctx, "", outpost, storage.OutpostPatch{LocationName: &at}, all, all, all); err != nil {
 			return fmt.Errorf("place %s at %s: %w", outpost, site.Name, err)
 		}
+	}
+	return nil
+}
+
+// seedSilentOutpost gives a lab with no outpost process one outpost that has
+// gone quiet (#2934): the first site's, created, placed at its site, enrolled
+// and claimed with a token minted and dropped here, and no process behind it,
+// as the retired dev fleet's --no-outpost lab held its edge-hq. The server's
+// check-in timer ages it from the claim, so outpost-silent raises on it once
+// three heartbeats are missed, and a capture has a silent outpost to read. It
+// holds no endpoint. A kept lab's outpost is left as it is.
+func seedSilentOutpost(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan) error {
+	if len(plan.Sites) == 0 {
+		return nil
+	}
+	all := scope.Set{All: true}
+	site := plan.Sites[0]
+	outpost := labscenario.SiteOutpost(site.Name)
+	if _, err := gw.GetOutpost(ctx, outpost, all); err == nil {
+		return nil
+	} else if !errors.Is(err, storage.ErrOutpostNotFound) {
+		return err
+	}
+	at := site.Name
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{
+		Name: outpost, Label: siteOutpostLabel(site) + " Edge Outpost", Description: "the scale lab's outpost for " + site.Name + ", silent: no process runs it",
+		LocationName: &at,
+	}, all, all); err != nil {
+		return fmt.Errorf("create the silent outpost %s: %w", outpost, err)
+	}
+	token, hash, _, err := auth.NewBearerToken()
+	if err != nil {
+		return fmt.Errorf("mint the silent outpost's token: %w", err)
+	}
+	if _, err := gw.SetEnrollmentToken(ctx, "", outpost, hex.EncodeToString(hash), all); err != nil {
+		return fmt.Errorf("enroll the silent outpost %s: %w", outpost, err)
+	}
+	if _, err := gw.ClaimOutpost(ctx, outpost, hex.EncodeToString(auth.HashToken(token))); err != nil {
+		return fmt.Errorf("claim the silent outpost %s: %w", outpost, err)
 	}
 	return nil
 }
