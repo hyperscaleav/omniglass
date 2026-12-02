@@ -198,8 +198,9 @@ The same stream is how the console stays current without polling
 beside its bindings a watch names `topics` (`system:<ref>`, `component:<ref>`), and a `changed` event
 says a write moved one. A notice is an invalidation, not the data: the client refetches the route it
 already reads, so authorization, redaction and the answer's shape stay on that route. Each topic
-resolves in the caller's scope when the stream opens, an out-of-scope one the same 404 as a missing
-one, and a stream names a topic at most once each 250 ms.
+resolves in the caller's scope when the stream opens. One that does not resolve (deleted, its name
+now ambiguous, or out of scope, all the same answer) is dropped and named in a `gone` event, and the
+stream stays open for the rest; a stream names a topic at most once each 250 ms.
 
 Every Server-Sent Events route keeps the same hygiene: it sends `X-Accel-Buffering: no` so a proxy
 does not hold its events, and sets a 10 second write deadline before each send, so a client that stops

@@ -21785,6 +21785,25 @@
         },
         "type": "object"
       },
+      "ViewGoneEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "topics": {
+            "description": "The topics, as the watch named them, that do not resolve for the caller: the entity is gone, its name is ambiguous, or it is out of scope, and the stream cannot say which. They are dropped from this stream and the rest stay live",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "topics"
+        ],
+        "type": "object"
+      },
       "ViewLogBody": {
         "additionalProperties": false,
         "properties": {
@@ -40884,6 +40903,28 @@
                           "data"
                         ],
                         "title": "Event changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/ViewGoneEvent"
+                          },
+                          "event": {
+                            "const": "gone",
+                            "description": "The event name",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The cursor after the event, the resume point; absent on reset",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "data"
+                        ],
+                        "title": "Event gone",
                         "type": "object"
                       }
                     ]

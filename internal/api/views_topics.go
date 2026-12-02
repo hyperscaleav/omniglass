@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -38,6 +39,13 @@ type viewChangedEvent struct {
 	V     uint64 `json:"v" doc:"The tail sequence of the newest change this notice stands for"`
 }
 
+// viewGoneEvent names the topics the stream dropped at open because they no
+// longer resolve for the caller (#2734): refetch what shows each once, its
+// route answers why, and stop following it.
+type viewGoneEvent struct {
+	Topics []string `json:"topics" doc:"The topics, as the watch named them, that do not resolve for the caller: the entity is gone, its name is ambiguous, or it is out of scope, and the stream cannot say which. They are dropped from this stream and the rest stay live"`
+}
+
 // parseTopics splits a watch's topics (kind:ref, comma separated) and checks
 // each names a kind a topic may follow. Refs resolve later, in scope.
 func parseTopics(in string) ([][2]string, error) {
@@ -70,28 +78,50 @@ type topicMatch struct {
 }
 
 // resolveTopics resolves each topic's entity inside the caller's read scope.
-// Each needs <kind>:read on top of view:read, and a ref out of scope is the
-// same 404 as one that does not exist, so a stream never names an entity
-// its caller cannot read, and a refused topic says nothing of whether it
-// exists. The set is the topics named, never the caller's whole scope.
-func resolveTopics(ctx context.Context, a *authenticator, gw storage.Gateway, topics [][2]string) (map[string][]string, error) {
-	out := map[string][]string{}
+// Each needs <kind>:read on top of view:read. A topic that does not resolve
+// (the entity is gone, its name now matches more than one, or it is out of
+// the caller's scope, all the same answer) does not refuse the stream: it is
+// dropped and named in gone, so one stale topic leaves the tab's others live
+// (#2734). A stream never names an entity its caller cannot read, and a gone
+// topic says nothing of whether it exists. The set is the topics named, never
+// the caller's whole scope.
+func resolveTopics(ctx context.Context, a *authenticator, gw storage.Gateway, topics [][2]string) (byOwner map[string][]string, gone []string, err error) {
+	byOwner = map[string][]string{}
 	for i, t := range topics {
 		kind, ref := t[0], t[1]
 		if !a.allows(ctx, kind, "read") {
-			return nil, huma.Error403Forbidden(fmt.Sprintf("topic %d follows a %s, which needs %s:read", i, kind, kind))
+			return nil, nil, huma.Error403Forbidden(fmt.Sprintf("topic %d follows a %s, which needs %s:read", i, kind, kind))
 		}
 		ents, err := gw.ResolveViewEntities(ctx, storage.ViewBinding{Kind: kind, Refs: []string{ref},
 			Read: a.scopeFor(ctx, kind, "read"), SystemRead: a.scopeFor(ctx, "system", "read")})
+		if topicUnresolved(err) {
+			gone = append(gone, kind+":"+ref)
+			continue
+		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, e := range ents {
 			owner := kind + ":" + e.ID
-			out[owner] = append(out[owner], kind+":"+ref)
+			byOwner[owner] = append(byOwner[owner], kind+":"+ref)
 		}
 	}
-	return out, nil
+	return byOwner, gone, nil
+}
+
+// topicUnresolved reports whether err is a topic's ref no longer naming one
+// entity in the caller's scope: absent or out of scope (the one non-disclosing
+// sentinel), or a name now shared by several.
+func topicUnresolved(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, storage.ErrViewEntityNotFound) {
+		return true
+	}
+	var ambiguous *storage.ErrAmbiguousName
+	var unresolved *storage.ErrUnresolvedRef
+	return errors.As(err, &ambiguous) || errors.As(err, &unresolved)
 }
 
 // changes is every notice a run of commits carries for the stream's topics.

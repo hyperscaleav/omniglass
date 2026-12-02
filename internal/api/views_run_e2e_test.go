@@ -661,8 +661,10 @@ func TestViewsWatchTopicsNameAChange(t *testing.T) {
 }
 
 // A viewer scoped to one location follows topics only inside it: a topic
-// outside it is the same 404 as one that does not exist, before any stream
-// opens, and a change to an entity outside it never appears on their stream.
+// outside it is told apart from one that does not exist by nothing on the
+// stream (each is named in a gone event and dropped), the topics beside it
+// stay live (#2734), and a change to an entity outside it never appears on
+// their stream.
 func TestViewsWatchTopicsAreScoped(t *testing.T) {
 	t.Parallel()
 	f := newViewsFixture(t)
@@ -678,9 +680,22 @@ func TestViewsWatchTopicsAreScoped(t *testing.T) {
 	viewer := setupScopedViewer(t, f.ctx, f.dsn, "group-a-topics", "viewer", "location", locA)
 
 	for _, topic := range []string{"component:codec-b", "component:" + codecB, "component:no-such-codec", "system:no-such-system"} {
-		if status, body := f.c.send(viewer, http.MethodGet, "/views:watch?"+topicsQuery(topic, ""), nil); status != http.StatusNotFound {
-			t.Fatalf("a topic %s outside the viewer's scope: %d %s, want the non-disclosing 404", topic, status, body)
+		w := f.openWatchQuery(t, viewer, topicsQuery("component:codec-a,"+topic, ""), "")
+		if w.status != http.StatusOK {
+			t.Fatalf("a watch naming %s beside a topic in scope answered %d, want the stream open", topic, w.status)
 		}
+		var gone string
+		w.until(t, "the gone event for "+topic, func(ev sseEvent) bool {
+			if ev.Event != "gone" {
+				return false
+			}
+			gone = ev.Data
+			return true
+		})
+		if want := `{"topics":["` + topic + `"]}`; gone != want {
+			t.Fatalf("topic %s outside the viewer's scope or absent: gone event %s, want %s", topic, gone, want)
+		}
+		w.cancel()
 	}
 	for _, bad := range []string{"", "location:loc-a", "codec-a"} {
 		if status, _ := f.c.send(viewer, http.MethodGet, "/views:watch?"+topicsQuery(bad, ""), nil); status != http.StatusUnprocessableEntity {
@@ -688,7 +703,7 @@ func TestViewsWatchTopicsAreScoped(t *testing.T) {
 		}
 	}
 
-	w := f.openWatchQuery(t, viewer, topicsQuery("component:codec-a", ""), "")
+	w := f.openWatchQuery(t, viewer, topicsQuery("component:codec-a,component:codec-b", ""), "")
 	w.until(t, "the stream's opening mark", func(ev sseEvent) bool { return ev.Event == "mark" })
 	if _, err := f.gw.RaiseAlarm(f.ctx, "", "codec-b", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"}); err != nil {
 		t.Fatalf("raise alarm: %v", err)
@@ -697,6 +712,9 @@ func TestViewsWatchTopicsAreScoped(t *testing.T) {
 		t.Fatalf("raise alarm: %v", err)
 	}
 	w.until(t, "codec-a's change", func(ev sseEvent) bool {
+		if ev.Event == "gone" {
+			return false
+		}
 		if strings.Contains(ev.Data, codecB) || strings.Contains(ev.Data, "codec-b") {
 			t.Fatalf("the group A viewer's stream named codec-b: %s", ev.Data)
 		}

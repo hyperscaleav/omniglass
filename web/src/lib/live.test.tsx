@@ -44,7 +44,7 @@ class FakeVisibility extends EventTarget {
 }
 
 const listener = () => {
-  const l = { changed: vi.fn<(t: string) => void>(), refresh: vi.fn<(since?: number) => void>() };
+  const l = { changed: vi.fn<(t: string) => void>(), refresh: vi.fn<(since?: number) => void>(), gone: vi.fn<(t: string) => void>() };
   return l satisfies TopicListener;
 };
 
@@ -117,6 +117,30 @@ describe("ViewHub topics", () => {
     offA();
     await settle();
     expect(opened).toHaveLength(2);
+  });
+
+  it("a topic the stream names gone is told to its listeners once and left off every later connection, the others staying on the stream", async () => {
+    const hub = make();
+    const a = listener();
+    const b = listener();
+    hub.watch(["system:s1", "system:s2"], a);
+    hub.watch(["system:s2"], b);
+    await settle();
+    expect(live()[0].query("topics")).toBe("system:s1,system:s2");
+    live()[0].send("mark", { cursor: "boot.4" }, "boot.4");
+    live()[0].send("gone", { topics: ["system:s2"] });
+    await settle(0);
+    expect(a.gone).toHaveBeenCalledWith("system:s2");
+    expect(b.gone).toHaveBeenCalledWith("system:s2");
+    expect(a.gone).toHaveBeenCalledTimes(1);
+    expect(opened).toHaveLength(1);
+    live()[0].send("changed", { topic: "system:s1", kind: "system", id: "s1", op: "update", v: 5 }, "boot.5");
+    await settle(0);
+    expect(a.changed).toHaveBeenCalledWith("system:s1");
+    hub.watch(["system:s3"], listener());
+    await settle();
+    expect(live()).toHaveLength(1);
+    expect(live()[0].query("topics")).toBe("system:s1,system:s3");
   });
 
   it("refreshes what was read before a fresh stream opened, once it opens", async () => {
@@ -301,5 +325,36 @@ describe("liveQuery", () => {
     opened[0].send("changed", { topic: "system:s2", kind: "system", id: "s2", op: "update", v: 9 }, "boot.9");
     await vi.advanceTimersByTimeAsync(1000);
     expect(reads).toBe(2);
+  });
+
+  it("refetches a query once when its topic is named gone, and follows its other topics on", async () => {
+    vi.useFakeTimers();
+    const opened: FakeStream[] = [];
+    const hub = new ViewHub({
+      open: (path, signal) => {
+        const s = new FakeStream(path, signal);
+        opened.push(s);
+        return Promise.resolve(s.response);
+      },
+      settleMs: 0,
+    });
+    let reads = 0;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = (p: { children: JSX.Element }) => <QueryClientProvider client={qc}>{p.children}</QueryClientProvider>;
+    const { result } = renderHook(
+      () => liveQuery(() => ({ queryKey: ["health", "s1"], queryFn: async () => ++reads, topics: ["system:s1", "system:s2"] }), hub),
+      { wrapper },
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    expect(result.data).toBe(1);
+    opened[0].send("mark", { cursor: "boot.1" }, "boot.1");
+    opened[0].send("gone", { topics: ["system:s2"] });
+    await vi.advanceTimersByTimeAsync(LIVE_DEBOUNCE_MS + 10);
+    expect(reads).toBe(2);
+    expect(result.data).toBe(2);
+    opened[0].send("changed", { topic: "system:s1", kind: "system", id: "s1", op: "update", v: 4 }, "boot.4");
+    await vi.advanceTimersByTimeAsync(LIVE_DEBOUNCE_MS + 10);
+    expect(reads).toBe(3);
+    expect(hub.degraded()).toBe(false);
   });
 });

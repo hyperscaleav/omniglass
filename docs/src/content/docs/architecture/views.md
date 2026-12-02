@@ -57,6 +57,10 @@ notice on the tail's change lane once its transaction commits, and a `changed` e
 at most once each 250 ms per stream. It carries no data; the reader refetches the route it reads.
 The topics resume from the stream's last event id (`topics_cursor`, or `Last-Event-ID`), and one the
 tail no longer holds is a `reset` with `topics: true`.
+A topic that does not resolve (its entity deleted, its name now shared by several, or out of the
+caller's scope, which the stream cannot tell apart) does not refuse the watch: the stream drops it,
+names it in one `gone` event after the opening `mark`, and keeps every other topic and binding live.
+The reader refetches what shows the topic once, its route answers why, and stops following it.
 
 The tail holds the newest 4,096 commits or 64 MiB of rows, whichever is less, so a burst cannot grow it
 without bound. It is the server's own ingest landing: a value a rule or a calc derives is not on it,
@@ -67,7 +71,7 @@ and a second server does not see the first's commits.
 Both routes need `view:read`, and each binding (and each topic) also needs its kind's read (`component:read` or
 `system:read`) and resolves inside that read's [scope](/architecture/identity-access/). A filter
 selector resolves to the entities the caller can see; a literal ref outside the scope is the same 404
-as one that does not exist.
+as one that does not exist. A topic outside the scope is the same `gone` event as one that does not exist.
 
 A stream resolves its selectors once, when it opens, so it is bounded to keep that answer fresh: it
 ends after 15 minutes, and on each 15 second heartbeat it rechecks its caller, ending once the session

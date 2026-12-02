@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -345,6 +347,27 @@ func TestStreamViewsSendsRowsPastAHeldNotice(t *testing.T) {
 	for _, f := range buf.frames() {
 		if f.event == "rows" && f.id != "" {
 			t.Fatalf("rows sent while a notice waits carried the position %q as their id", f.id)
+		}
+	}
+}
+
+// A topic whose ref no longer names one entity in the caller's scope is
+// dropped, not a refusal (#2734): absent, out of scope, or a name now shared
+// by several. A database failure still refuses the stream.
+func TestTopicUnresolved(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"no error":        {nil, false},
+		"absent":          {fmt.Errorf("%w: %q", storage.ErrViewEntityNotFound, "sys"), true},
+		"ambiguous name":  {&storage.ErrAmbiguousName{Kind: "system", Ref: "sys", Candidates: []string{"a", "b"}}, true},
+		"unresolved ref":  {&storage.ErrUnresolvedRef{Kind: "system", Ref: "sys"}, true},
+		"database failed": {errors.New("connection reset"), false},
+	} {
+		if got := topicUnresolved(tc.err); got != tc.want {
+			t.Errorf("%s: topicUnresolved = %v, want %v", name, got, tc.want)
 		}
 	}
 }
