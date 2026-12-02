@@ -19,7 +19,7 @@ screenshots:
   # every capture, so the panel grid is masked whole in the baseline.
   - id: platform-health
     path: /web/platform
-    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Where work is lost with its end to end loss, the server with its health and open alarms, the outposts with how many are up, and With a simulator with its loss and device count, each its health and the one number that matters."
+    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Where work is lost with its end to end loss, the server with its health and open alarms, and the outposts with how many are up, each its health and the one number that matters; a simulator section joins them while a simulator is connected."
     steps:
       - action: wait
         selector: "[data-testid=section-server-server] [data-testid=section-summary]"
