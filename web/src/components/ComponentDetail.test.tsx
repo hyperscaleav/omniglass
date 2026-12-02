@@ -516,6 +516,21 @@ describe("the identity card's Driver row", () => {
     expect((await driverRow()).textContent).not.toContain("other-driver");
   });
 
+  it("does not claim none is attached when the endpoints list was refused", async () => {
+    const qc = seed();
+    qc.removeQueries({ queryKey: [...ENDPOINTS_KEY] });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = (input as Request).url;
+      if (url.endsWith("/endpoints")) return new Response(JSON.stringify({ title: "Forbidden", status: 403 }), { status: 403, headers: { "Content-Type": "application/json" } });
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    mountPage(`/web/components/${CID}`, qc);
+    const row = await driverRow();
+    await waitFor(() => expect(qc.getQueryState([...ENDPOINTS_KEY])?.status).toBe("error"));
+    expect(row.textContent).toContain("kestrel-http");
+    expect(row.textContent).not.toContain("none attached");
+  });
+
   it("offers the product's driver as a suggestion when none is attached", async () => {
     mountPage();
     const row = await driverRow();

@@ -460,7 +460,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                         <dt class="text-base-content/50">Driver</dt>
                         <dd class="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
                           <span>{product()!.driver}</span>
-                          <span class="font-sans text-base-content/45">suggested by the product, none attached</span>
+                          {/* Said only once the endpoints list has answered: a
+                              reader who cannot list endpoints, or a read still
+                              in flight, has not learned that none is attached. */}
+                          <Show when={endpointsQ.isSuccess}>
+                            <span class="font-sans text-base-content/45">suggested by the product, none attached</span>
+                          </Show>
                         </dd>
                       </Show>
                     }
