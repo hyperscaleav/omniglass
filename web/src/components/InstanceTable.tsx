@@ -125,7 +125,7 @@ export default function InstanceTable(props: {
       <For each={stale()}>
         {(t) => (
           <p role="status" data-testid="instances-stale" class="mt-1.5 text-xs text-warning">
-            The reads of {t.poll} on {t.endpoint} are failing since {whenWords(t.stale_since!, props.now)}: these rows are as the read at {whenWords(t.read_at, props.now)} left them.
+            The reads of {t.poll} on {t.endpoint} have not completed since {whenWords(t.stale_since!, props.now)}: these rows are as the read at {whenWords(t.read_at, props.now)} left them.
           </p>
         )}
       </For>
