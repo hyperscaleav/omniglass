@@ -375,7 +375,7 @@ func Degrade(base Doc, n int, productTypes, typeParents map[string]string) Doc {
 
 // WithoutSimulatedAlarms returns doc without the hand-raised alarms on a
 // component the simulator serves, which collects healthy beside it, so an alarm
-// there has no rule behind it and contradicts the device (#2468). A component
+// there has no rule behind it and contradicts the component (#2468). A component
 // is simulated when it is one of the example fleet's own (base) and its product
 // has a simulator profile; a scenario's replica copies are never simulated, so
 // their alarms stand and the storm keeps its floor. Pure.

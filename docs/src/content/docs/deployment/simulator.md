@@ -83,7 +83,7 @@ hand from templates, not by a rule (the example fleet's own alarms are all raise
 fit the device class: each template names the component types it applies to (the lamp-hours warning
 is for projectors and displays), so a microphone or a scheduler never reads "Lamp hours approaching
 end of life". Beside the simulator they are raised only where nothing simulates the component (the
-storm's replica copies): a simulated device collects healthy, so a hand-raised alarm on it would have
+storm's replica copies): a simulated component collects healthy, so a hand-raised alarm on it would have
 no rule behind it and contradict what the device reports, and the degraded fleet's faults are the
 example fleet's own impairments judged by rules. Pick one with `--scenario` for the lab
 (on its first run, or with `--fresh`), or
