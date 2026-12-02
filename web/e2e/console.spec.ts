@@ -471,7 +471,7 @@ test.describe("operator console", () => {
     const made = await page.request.post("/api/v1/components", { data: { name: comp, product: "generic-device", location: site } });
     expect(made.ok()).toBeTruthy();
     const compId = ((await made.json()) as { id: string }).id;
-    expect((await page.request.post("/api/v1/endpoints", { data: { transport: "icmp", component: comp } })).ok()).toBeTruthy();
+    expect((await page.request.post("/api/v1/endpoints", { data: { transport: "icmp", component: comp, params: { target: "127.0.0.1" } } })).ok()).toBeTruthy();
     const dialog = page.getByRole("alertdialog");
     const blockers = dialog.getByTestId("delete-blockers");
 

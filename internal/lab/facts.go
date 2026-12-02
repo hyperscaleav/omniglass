@@ -100,9 +100,21 @@ func SetupCommand(apiPath string, body map[string]any) (string, error) {
 		return "", refuse
 	}
 	for _, k := range SortedKeys(body) {
-		words = append(words, "--"+strings.ReplaceAll(k, "_", "-"), shellWord(fmt.Sprint(body[k])))
+		words = append(words, "--"+strings.ReplaceAll(k, "_", "-"), shellWord(setupValue(body[k])))
 	}
 	return strings.Join(words, " "), nil
+}
+
+// setupValue spells a body value as the flag takes it: an object or a list as
+// the JSON the CLI parses, anything else as its plain text.
+func setupValue(v any) string {
+	switch v.(type) {
+	case map[string]any, []any:
+		if b, err := json.Marshal(v); err == nil {
+			return string(b)
+		}
+	}
+	return fmt.Sprint(v)
 }
 
 // shellWord is v as one shell word that a copied command passes through

@@ -77,7 +77,7 @@ func (f *depFixture) endpoint(t *testing.T, comp, transport string, oob bool) st
 	t.Helper()
 	outpost := f.outpost
 	it, err := f.gw.CreateEndpoint(context.Background(), "", storage.EndpointSpec{
-		Transport: transport, Component: &comp, Outpost: &outpost, OutOfBand: oob,
+		Transport: transport, Component: &comp, Outpost: &outpost, OutOfBand: oob, Params: bareTarget(transport),
 	}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("create %s endpoint on %s: %v", transport, comp, err)

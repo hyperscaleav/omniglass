@@ -120,7 +120,7 @@
       "setup": [
         "omniglass location create --label 'Pop-up site' --location-type campus --name pop-up-site",
         "omniglass component create --label 'Pop-up display' --location pop-up-site --name pop-up-display --product generic-device",
-        "omniglass endpoint create --component pop-up-display --transport icmp"
+        "omniglass endpoint create --component pop-up-display --params '{\"target\":\"127.0.0.1\"}' --transport icmp"
       ]
     },
     {

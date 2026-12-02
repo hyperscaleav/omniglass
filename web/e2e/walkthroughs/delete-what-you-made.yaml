@@ -14,7 +14,7 @@ setup:
   - post: /components
     body: { name: pop-up-display, label: Pop-up display, product: generic-device, location: pop-up-site }
   - post: /endpoints
-    body: { transport: icmp, component: pop-up-display }
+    body: { transport: icmp, component: pop-up-display, params: { target: 127.0.0.1 } }
 steps:
   - goto: /components/pop-up-display?tab=configure
     caption: A display made for a pop-up event. Its Configure tab holds Delete, behind its own permission.

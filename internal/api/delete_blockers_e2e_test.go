@@ -79,7 +79,7 @@ func TestRefusedDeleteNamesItsBlockers(t *testing.T) {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	}
-	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "codec"}, http.StatusCreated), &ep); err != nil {
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "codec", "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated), &ep); err != nil {
 		t.Fatalf("decode endpoint: %v", err)
 	}
 

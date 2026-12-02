@@ -62,7 +62,7 @@ func TestEndpointAPI(t *testing.T) {
 		"transport": "tcp", "component": "comp-a", "params": map[string]any{"target": "10.0.0.1:23"},
 	})
 	ifB := createEndpoint(c, ownerTok, map[string]any{
-		"transport": "tcp", "component": "comp-b",
+		"transport": "tcp", "component": "comp-b", "params": map[string]any{"target": "127.0.0.1:1"},
 	})
 	if got := listEndpoints(c, ownerTok); len(got) != 2 {
 		t.Fatalf("owner endpoint list = %d, want 2", len(got))
@@ -75,7 +75,7 @@ func TestEndpointAPI(t *testing.T) {
 	// create (no endpoint:create) -> a capability 403.
 	viewerAllTok := setupAllViewer(t, ctx, dsn, "viewer-all")
 	c.do(viewerAllTok, http.MethodGet, "/endpoints/"+ifA.ID, nil, http.StatusOK)
-	c.do(viewerAllTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a"}, http.StatusForbidden)
+	c.do(viewerAllTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a", "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusForbidden)
 	c.do(viewerAllTok, http.MethodPatch, "/endpoints/"+ifA.ID, map[string]any{"params": map[string]any{"target": "9.9.9.9"}}, http.StatusForbidden)
 
 	// SCOPE GATE: an operator scoped to component B holds endpoint:create/update
@@ -85,9 +85,9 @@ func TestEndpointAPI(t *testing.T) {
 	opBTok := setupScopedViewer(t, ctx, dsn, "op-b", "operator", "component", compB.ID)
 	c.do(opBTok, http.MethodGet, "/endpoints/"+ifA.ID, nil, http.StatusNotFound)
 	c.do(opBTok, http.MethodPatch, "/endpoints/"+ifA.ID, map[string]any{"params": map[string]any{"target": "9.9.9.9"}}, http.StatusNotFound)
-	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a"}, http.StatusForbidden)
+	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a", "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusForbidden)
 	c.do(opBTok, http.MethodGet, "/endpoints/"+ifB.ID, nil, http.StatusOK)
-	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "comp-b"}, http.StatusCreated)
+	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "comp-b", "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated)
 	// The scoped operator's list shows only B's endpoints (if-b, if-b2), never A's.
 	for _, it := range listEndpoints(c, opBTok) {
 		if it.Component != nil && *it.Component == "comp-a" {
@@ -224,6 +224,11 @@ func TestEndpointParamsMustNameATarget(t *testing.T) {
 		t.Fatalf("create with host and port = %d %s, want 422 naming target", status, body)
 	}
 	c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "comp-t", "params": map[string]any{}}, http.StatusUnprocessableEntity)
+	// No params field at all is the same refusal (#1886), not a 201 the node skips forever.
+	status, body = c.send(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "comp-t"})
+	if status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "target") {
+		t.Fatalf("create with no params = %d %s, want 422 naming target", status, body)
+	}
 
 	ep := createEndpoint(c, ownerTok, map[string]any{"transport": "tcp", "component": "comp-t", "params": map[string]any{"target": "127.0.0.1:8080"}})
 	status, body = c.send(ownerTok, http.MethodPatch, "/endpoints/"+ep.ID, map[string]any{"params": map[string]any{"host": "127.0.0.1", "port": 8080}})
@@ -277,7 +282,7 @@ func TestEndpointCreateWithAmbiguousComponentIs409(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	status, body := c.send(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "dup-cmp"})
+	status, body := c.send(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "dup-cmp", "params": map[string]any{"target": "127.0.0.1:1"}})
 	if status != http.StatusConflict {
 		t.Fatalf("create endpoint with ambiguous component status = %d, want 409\nbody: %s", status, body)
 	}
@@ -350,7 +355,7 @@ func TestDeletingAComponentThatOwnsEndpointsIs409(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	ep := createEndpoint(c, ownerTok, map[string]any{"transport": "tcp", "component": "has-endpoint"})
+	ep := createEndpoint(c, ownerTok, map[string]any{"transport": "tcp", "component": "has-endpoint", "params": map[string]any{"target": "127.0.0.1:1"}})
 
 	status, body := c.send(ownerTok, http.MethodDelete, "/components/has-endpoint", nil)
 	if status != http.StatusConflict {
