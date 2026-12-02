@@ -40,7 +40,7 @@ func TestOutpostSimDevices(t *testing.T) {
 		}
 	}
 	for _, c := range []string{"dsp-1", "dsp-2", "loose"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c, err)
 		}
 	}
@@ -91,7 +91,7 @@ func TestOutpostSimDevices(t *testing.T) {
 	// already answers on is served by that simulation, not a second one
 	// (#2461): the list still holds dsp-1 once, and names the hand-built
 	// component beside it.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hand-built"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hand-built"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create hand-built: %v", err)
 	}
 	endpoint("hand-built-http", "tcp", "hand-built", "sim-a", "127.20.0.5:443")
@@ -155,7 +155,7 @@ func TestComponentPlaces(t *testing.T) {
 		locID[l.Name] = created.ID
 	}
 	for _, s := range []storage.SystemSpec{{Name: "board-1", LocationName: strptr("level-2")}, {Name: "board-2", LocationName: strptr("annex")}} {
-		if _, err := gw.CreateSystem(ctx, "", s, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", s, all, all, all); err != nil {
 			t.Fatalf("create system %s: %v", s.Name, err)
 		}
 	}
@@ -163,7 +163,7 @@ func TestComponentPlaces(t *testing.T) {
 	mk := func(spec storage.ComponentSpec) string {
 		t.Helper()
 		spec.ProductName = &prod.Name
-		c, err := gw.CreateComponent(ctx, "", spec, all, all, all, all)
+		c, err := gw.CreateComponent(ctx, "", spec, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("create component %+v: %v", spec, err)
 		}
@@ -240,7 +240,7 @@ func TestOutpostSimDevicesCarryTheirPowerFeeds(t *testing.T) {
 	}
 	ids := map[string]string{}
 	for _, c := range []string{"pdu", "display", "codec", "panel"} {
-		created, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all)
+		created, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("create component %s: %v", c, err)
 		}

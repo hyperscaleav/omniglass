@@ -330,7 +330,7 @@ func TestASecretsLabelReachesEveryProjectionThatCarriesItsName(t *testing.T) {
 	}
 	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "codec-1", LocationName: strptr("room"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -456,7 +456,7 @@ func TestAnInterfacesLabelIsItsOnlyOperatorTypedString(t *testing.T) {
 	gw := tagGateway(t)
 	ctx := context.Background()
 
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -534,7 +534,7 @@ func TestAnUnlabelledInterfaceSortsLast(t *testing.T) {
 	gw := tagGateway(t)
 	ctx := context.Background()
 
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}

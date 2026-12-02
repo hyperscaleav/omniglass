@@ -231,7 +231,7 @@ func newHousekeepingFixtureAt(t *testing.T, at time.Time) housekeepingFixture {
 		t.Fatalf("ensure the server component: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	return housekeepingFixture{ctx: ctx, gw: gw, conn: conn, comp: comp}

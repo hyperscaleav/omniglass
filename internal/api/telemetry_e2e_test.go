@@ -58,7 +58,7 @@ func TestTelemetryPushAPI(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -262,7 +262,7 @@ func TestTelemetryPushAPI(t *testing.T) {
 	// (ADR-0752). A pusher scoped to another component, which cannot read bar-1
 	// either, cannot push to it and learns nothing about whether it exists (404,
 	// not 403).
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create other component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -340,7 +340,7 @@ func TestTelemetryPushWithoutBus(t *testing.T) {
 	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, scope.Set{All: true}, scope.Set{All: true}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, scope.Set{All: true}, scope.Set{All: true}, scope.Set{All: true}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 

@@ -40,7 +40,7 @@ func TestADriverEndpointEditsItsConnectionInputsInPlace(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	comp, drv := "panel-e", "newtron-nvp-telnet"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"panel-login", "other-login"} {
@@ -174,7 +174,7 @@ func TestAnInPlaceEditSurvivesADriverDroppingAnInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	comp, drv := "amp-d", "drop-drv"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp,

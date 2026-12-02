@@ -45,7 +45,7 @@ func TestACreateHonoursTheNameTheFormWasShown(t *testing.T) {
 
 	drafted, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, LocationName: room.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestACreateHonoursTheNameTheFormWasShown(t *testing.T) {
 	}
 	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(edge55), LocationName: &room.Name, ExpectedName: &drafted.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create with the expected name: %v", err)
 	}
@@ -81,14 +81,14 @@ func TestACreateRefusesANameAnotherCreateTook(t *testing.T) {
 
 	drafted, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, LocationName: room.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
 	// The other create, which takes the name the form is holding.
 	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(edge55), LocationName: &room.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("the racing create: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestACreateRefusesANameAnotherCreateTook(t *testing.T) {
 
 	_, err = gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(edge55), LocationName: &room.Name, ExpectedName: &drafted.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	var moved *storage.DraftedNameMovedError
 	if !errors.As(err, &moved) {
 		t.Fatalf("create after the race = %v, want a DraftedNameMovedError", err)
@@ -143,7 +143,7 @@ func TestACreateRefusesANameTheTypeMovedUnderneath(t *testing.T) {
 
 	drafted, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, LocationName: room.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestACreateRefusesANameTheTypeMovedUnderneath(t *testing.T) {
 
 	_, err = gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(edge55), LocationName: &room.Name, ExpectedName: &drafted.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	var moved *storage.DraftedNameMovedError
 	if !errors.As(err, &moved) {
 		t.Fatalf("create after the stem moved = %v, want a DraftedNameMovedError", err)
@@ -186,7 +186,7 @@ func TestACreateRefusesANameTheTypeMovedUnderneath(t *testing.T) {
 	// with the platform holding the pen.
 	redrafted, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, LocationName: room.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("re-render draft: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestACreateRefusesANameTheTypeMovedUnderneath(t *testing.T) {
 	}
 	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(edge55), LocationName: &room.Name, ExpectedName: &redrafted.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create with the re-drafted name: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestTheNamePreconditionIsRefusedOnAnOperatorTypedName(t *testing.T) {
 
 	_, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "front-panel", ProductName: strptr(edge55), LocationName: &room.Name, ExpectedName: strptr("front-panel"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if !errors.Is(err, storage.ErrNameExpectedOnTypedName) {
 		t.Errorf("typed name with an expectation = %v, want ErrNameExpectedOnTypedName", err)
 	}
@@ -226,7 +226,7 @@ func TestTheNamePreconditionIsRefusedOnAnOperatorTypedName(t *testing.T) {
 	// pairing and not about the name.
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "front-panel", ProductName: strptr(edge55), LocationName: &room.Name,
-	}, all, all, all, all); err != nil {
+	}, all, all, all, all, all); err != nil {
 		t.Errorf("typed name with no expectation = %v, want no error", err)
 	}
 }
@@ -245,13 +245,13 @@ func TestTheNamePreconditionHoldsOnEveryTierThatGenerates(t *testing.T) {
 	// System: the shipped board type mints "board-meeting", suppressing ordinal 1.
 	sysDraft, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{
 		SystemTypeRef: "board", LocationName: room.Name,
-	}, all, all)
+	}, all, all, all)
 	if err != nil {
 		t.Fatalf("render system draft: %v", err)
 	}
 	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		SystemTypeID: strptr("board"), LocationName: &room.Name, ExpectedName: &sysDraft.Name,
-	}, all, all)
+	}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system with the expected name: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestTheNamePreconditionHoldsOnEveryTierThatGenerates(t *testing.T) {
 	// create takes it.
 	next, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{
 		SystemTypeRef: "board", LocationName: room.Name,
-	}, all, all)
+	}, all, all, all)
 	if err != nil {
 		t.Fatalf("render the second system draft: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestTheNamePreconditionHoldsOnEveryTierThatGenerates(t *testing.T) {
 	}
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		SystemTypeID: strptr("board"), LocationName: &room.Name, ExpectedName: &sysDraft.Name,
-	}, all, all); !errors.Is(err, storage.ErrDraftedNameMoved) {
+	}, all, all, all); !errors.Is(err, storage.ErrDraftedNameMoved) {
 		t.Errorf("system create expecting the taken name = %v, want ErrDraftedNameMoved", err)
 	}
 
@@ -291,7 +291,7 @@ func TestTheNamePreconditionHoldsOnEveryTierThatGenerates(t *testing.T) {
 	}
 	locDraft, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{
 		LocationTypeRef: "deck", ParentName: hq.Name,
-	}, all)
+	}, all, all)
 	if err != nil {
 		t.Fatalf("render location draft: %v", err)
 	}

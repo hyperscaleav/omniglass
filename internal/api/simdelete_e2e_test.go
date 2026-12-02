@@ -43,7 +43,7 @@ func TestDeletedOutpostLeavesTheSimulatorRegistry(t *testing.T) {
 			t.Fatal(err)
 		}
 		comp, outpost := "panel-"+n, n
-		created, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp, ProductName: &panel}, all, all, all, all)
+		created, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp, ProductName: &panel}, all, all, all, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}

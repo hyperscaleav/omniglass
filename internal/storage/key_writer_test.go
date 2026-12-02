@@ -63,7 +63,7 @@ func newWriterFixtureAt(t *testing.T, at time.Time) writerFixture {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "outpost-a"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -737,7 +737,7 @@ func TestHealthReadsServeOnlyTheRollup(t *testing.T) {
 	}
 	f := newWriterFixture(t)
 	all := scope.Set{All: true}
-	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-1"}, all, all)
+	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-1"}, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

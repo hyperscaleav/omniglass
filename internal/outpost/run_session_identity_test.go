@@ -174,7 +174,7 @@ func is(want string) func(string) bool { return func(v string) bool { return v =
 
 func (s *gateStack) component(name string) {
 	s.t.Helper()
-	if _, err := s.gw.CreateComponent(s.ctx, "", storage.ComponentSpec{Name: name}, s.all, s.all, s.all, s.all); err != nil {
+	if _, err := s.gw.CreateComponent(s.ctx, "", storage.ComponentSpec{Name: name}, s.all, s.all, s.all, s.all, s.all); err != nil {
 		s.t.Fatal(err)
 	}
 }

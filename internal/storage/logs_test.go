@@ -32,7 +32,7 @@ func TestInsertLogLines(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -133,7 +133,7 @@ func TestInsertOutpostLogs(t *testing.T) {
 
 	// An outpost's line does not surface on a component log read: a fresh component
 	// sees nothing.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-x"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-x"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	compLogs, err := gw.ListComponentLogs(ctx, "disp-x", time.Hour, 10, storage.LogFilter{})
@@ -170,12 +170,12 @@ func TestListSystemLogs(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room-b"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room-b"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	for _, n := range []string{"disp-9", "stray-9"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all); err != nil {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
@@ -219,7 +219,7 @@ func TestEveryLogLineWriteSharesTheTableTheCapsAndTheFilters(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-9"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-9"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	now := time.Now().UTC()
@@ -301,7 +301,7 @@ func TestALogLineWithANulOrAnOldClockStillLands(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-nul"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-nul"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.InsertLogLines(ctx, []storage.LogLineWrite{{

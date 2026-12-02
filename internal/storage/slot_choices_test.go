@@ -206,11 +206,11 @@ func TestDetachedSlotBecomesUnconditional(t *testing.T) {
 		t.Fatalf("declare slot-b: %v", err)
 	}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "detach-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "detach-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	product := storagetest.MintProduct(t, ctx, gw, "").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "detach-comp", ProductName: &product}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "detach-comp", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "detach-sys", "slot-b", "detach-comp", all, all, all, all); err != nil {
@@ -279,11 +279,11 @@ func TestEditingSlotLeavesAlternateAlone(t *testing.T) {
 		t.Fatalf("declare slot: %v", err)
 	}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edit-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edit-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edit-comp", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edit-comp", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "edit-sys", "conf-bar", "edit-comp", all, all, all, all); err != nil {
@@ -378,11 +378,11 @@ func TestHealthSlotReportsChoiceAndActive(t *testing.T) {
 		t.Fatalf("declare unconditional slot: %v", err)
 	}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "report-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "report-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "report-bar", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "report-bar", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "report-sys", "conf-bar", "report-bar", all, all, all, all); err != nil {

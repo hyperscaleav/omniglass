@@ -76,11 +76,11 @@ func TestImpairingAnUpstreamHoldsItsPathDependent(t *testing.T) {
 	if _, err := gw.MergePatchSettingBinding(ctx, "", "platform", "collection", map[string]any{"report_seconds": 10}); err != nil {
 		t.Fatal(err)
 	}
-	upstream, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "gateway-u"}, all, all, all, all)
+	upstream, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "gateway-u"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-u"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-u"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)

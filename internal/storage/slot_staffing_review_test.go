@@ -285,7 +285,7 @@ func TestDeletingAStandardCannotNullANewSystem(t *testing.T) {
 	go func() { deleted <- f.gw.DeleteStandard(ctx, "", "huddle-next") }()
 	waitForWaiters(t, ctx, z, 1, nil)
 	std, room := "huddle-next", "hq-r1"
-	_, createErr := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fresh-room", StandardID: &std, LocationName: &room}, f.all, all)
+	_, createErr := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fresh-room", StandardID: &std, LocationName: &room}, f.all, f.all, all)
 	_ = z.Rollback(ctx)
 	deleteErr := <-deleted
 	if createErr == nil && deleteErr == nil {

@@ -51,7 +51,7 @@ func outpostLogOverridePrunesOutpostLogsAndOnlyThem(t *testing.T, at time.Time) 
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "outpost-a"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	now := clock().UTC()

@@ -41,7 +41,7 @@ func TestEventRules(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	none := scope.Set{}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rule-target"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rule-target"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 
@@ -143,7 +143,7 @@ func TestEventRuleEdgeCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "doomed"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "doomed"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: "doomed-metric", DataType: "float"}); err != nil {

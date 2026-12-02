@@ -79,7 +79,7 @@ func TestAlarmTimeline(t *testing.T) {
 		}
 	}
 
-	elsewhere, err := r.f.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "elsewhere"}, r.f.all, r.f.all, r.f.all, r.f.all)
+	elsewhere, err := r.f.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "elsewhere"}, r.f.all, r.f.all, r.f.all, r.f.all, r.f.all)
 	if err != nil {
 		t.Fatal(err)
 	}

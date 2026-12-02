@@ -62,7 +62,7 @@ func TestOutpostSimulationAPI(t *testing.T) {
 		}
 	}
 	for _, c := range []string{"dsp-1", "elsewhere"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

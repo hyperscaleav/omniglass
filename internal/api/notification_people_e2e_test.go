@@ -69,7 +69,7 @@ func newPeopleOver(t *testing.T, wrap func(*storage.PG) storage.Gateway, opts ..
 		owner: bootstrapOwnerTok(t, ctx, gw), toks: map[string]string{}, ids: map[string]string{}, comps: map[string]string{}}
 	all := scope.Set{All: true}
 	for _, n := range []string{"display-1", "display-2"} {
-		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all)
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}

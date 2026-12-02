@@ -43,7 +43,7 @@ func newMemberFixture(t *testing.T, ctx context.Context) *memberFixture {
 	}
 	std := "member-standard"
 	for _, s := range []string{"room-a", "room-b"} {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s, StandardID: &std}, f.all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s, StandardID: &std}, f.all, f.all, all); err != nil {
 			t.Fatalf("system %s: %v", s, err)
 		}
 	}
@@ -51,7 +51,7 @@ func newMemberFixture(t *testing.T, ctx context.Context) *memberFixture {
 	for _, c := range []string{"dsp", "mic-a", "mic-b"} {
 		product := minted
 		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
-			Name: c, ProductName: &product}, f.all, all, all, all); err != nil {
+			Name: c, ProductName: &product}, f.all, f.all, all, all, all); err != nil {
 			t.Fatalf("component %s: %v", c, err)
 		}
 	}

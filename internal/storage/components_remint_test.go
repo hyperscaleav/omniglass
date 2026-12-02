@@ -31,11 +31,11 @@ func TestAMoveThatRestatesItsPlacementKeepsTheName(t *testing.T) {
 	gw, ctx := seededGateway(t)
 	room := makeRoom(t, gw, ctx, "restated-room")
 
-	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all)
+	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all)
+	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -76,11 +76,11 @@ func TestARelocateInsideOneParentBucketKeepsTheName(t *testing.T) {
 	roomB := makeRoom(t, gw, ctx, "parented-room-b")
 	rack := mustCreateComponent(t, gw, storage.ComponentSpec{Name: "parented-rack"}, all)
 
-	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), ParentName: &rack.Name, LocationName: &roomA}, all, all, all, all)
+	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), ParentName: &rack.Name, LocationName: &roomA}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), ParentName: &rack.Name, LocationName: &roomA}, all, all, all, all)
+	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), ParentName: &rack.Name, LocationName: &roomA}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -118,10 +118,10 @@ func TestAMoveBetweenBucketsStillReMints(t *testing.T) {
 
 	// display-1 is already taken in the destination, so a re-mint is visible
 	// rather than landing back on the name it started with.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &roomB}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &roomB}, all, all, all, all, all); err != nil {
 		t.Fatalf("occupy the destination bucket: %v", err)
 	}
-	mover, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &roomA}, all, all, all, all)
+	mover, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &roomA}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create the mover: %v", err)
 	}
@@ -165,11 +165,11 @@ func TestAReclassifyToTheSameProductKeepsTheName(t *testing.T) {
 	gw, ctx := seededGateway(t)
 	room := makeRoom(t, gw, ctx, "reclassify-room")
 
-	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all)
+	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all)
+	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -212,11 +212,11 @@ func TestAReclassifyWithinOneStemKeepsTheName(t *testing.T) {
 	}
 	room := makeRoom(t, gw, ctx, "stem-twin-room")
 
-	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr("stem-twin-a"), LocationName: &room}, all, all, all, all)
+	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr("stem-twin-a"), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr("stem-twin-a"), LocationName: &room}, all, all, all, all)
+	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr("stem-twin-a"), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -252,10 +252,10 @@ func TestARealReclassifyStillReMintsAndTheLabelFollows(t *testing.T) {
 
 	// A mic already in the bucket, so the reclassified row cannot land on
 	// ordinal 1 and pass by accident.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(labelsMic), LocationName: &room}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(labelsMic), LocationName: &room}, all, all, all, all, all); err != nil {
 		t.Fatalf("create the sitting mic: %v", err)
 	}
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create the display: %v", err)
 	}

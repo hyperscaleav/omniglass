@@ -95,7 +95,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-w", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-w"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-w"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	comp, drv, outpostName := "rack-w", "rack-fans-snmp", "edge-w"
@@ -114,7 +114,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "rack-fans-capped", Label: "Rack fans (capped)", Version: "1.0.0", Spec: []byte(capped)}); err != nil {
 		t.Fatalf("create the capped driver: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-c"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-c"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	cappedComp, cappedDrv := "rack-c", "rack-fans-capped"

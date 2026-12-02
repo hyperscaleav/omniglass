@@ -67,7 +67,7 @@ func newDepFixture(t *testing.T) *depFixture {
 func (f *depFixture) component(t *testing.T, name string) {
 	t.Helper()
 	all := scope.Set{All: true}
-	if _, err := f.gw.CreateComponent(context.Background(), "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(context.Background(), "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component %s: %v", name, err)
 	}
 }
@@ -142,7 +142,7 @@ func TestComponentDependencyHostWidensRebootHold(t *testing.T) {
 	f.component(t, "codec-d")
 	f.component(t, "panel-d")
 	parent := "codec-d"
-	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "card-d", ParentName: &parent}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "card-d", ParentName: &parent}, all, all, all, all, all); err != nil {
 		t.Fatalf("create contained card: %v", err)
 	}
 	if _, err := f.gw.CreateDriver(ctx, "", storage.Driver{Name: "reboot-proto", Label: "Reboot Proto", Version: "1.0.0", Spec: []byte(rebootProtoSpec)}); err != nil {

@@ -51,7 +51,7 @@ func worklistProbe(t *testing.T, endpoints int) (int, storage.Worklist, map[stri
 	owner := map[string]int{}
 	for i := range endpoints {
 		comp, cred := fmt.Sprintf("panel-w%d", i), fmt.Sprintf("cred-w%d", i)
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: cred, SecretType: "snmp-community", OwnerKind: "component", OwnerName: &comp,

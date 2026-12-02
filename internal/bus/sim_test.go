@@ -47,7 +47,7 @@ func TestSimRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []string{"dsp-1", "dsp-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

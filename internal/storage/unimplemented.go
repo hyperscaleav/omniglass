@@ -39,13 +39,13 @@ func (UnimplementedGateway) PreviewLabelRecompute(context.Context, string, scope
 func (UnimplementedGateway) RecomputeLabels(context.Context, string, string, scope.Set, scope.Set) ([]LabelChange, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenderComponentDraftLabel(context.Context, ComponentLabelDraft, scope.Set, scope.Set, scope.Set, scope.Set) (DraftLabel, error) {
+func (UnimplementedGateway) RenderComponentDraftLabel(context.Context, ComponentLabelDraft, scope.Set, scope.Set, scope.Set, scope.Set, scope.Set) (DraftLabel, error) {
 	return DraftLabel{}, nil
 }
-func (UnimplementedGateway) RenderSystemDraftLabel(context.Context, SystemLabelDraft, scope.Set, scope.Set) (DraftLabel, error) {
+func (UnimplementedGateway) RenderSystemDraftLabel(context.Context, SystemLabelDraft, scope.Set, scope.Set, scope.Set) (DraftLabel, error) {
 	return DraftLabel{}, nil
 }
-func (UnimplementedGateway) RenderLocationDraftLabel(context.Context, LocationLabelDraft, scope.Set) (DraftLabel, error) {
+func (UnimplementedGateway) RenderLocationDraftLabel(context.Context, LocationLabelDraft, scope.Set, scope.Set) (DraftLabel, error) {
 	return DraftLabel{}, nil
 }
 func (UnimplementedGateway) UpsertRole(context.Context, Role) error { return nil }
@@ -290,7 +290,7 @@ func (UnimplementedGateway) ListSystems(context.Context, scope.Set) ([]System, e
 func (UnimplementedGateway) GetSystem(context.Context, string, scope.Set) (*System, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) CreateSystem(context.Context, string, SystemSpec, scope.Set, scope.Set) (*System, error) {
+func (UnimplementedGateway) CreateSystem(context.Context, string, SystemSpec, scope.Set, scope.Set, scope.Set) (*System, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) UpdateSystem(context.Context, string, string, SystemPatch, scope.Set, scope.Set) (*System, error) {
@@ -320,7 +320,7 @@ func (UnimplementedGateway) GetComponent(context.Context, string, scope.Set) (*C
 func (UnimplementedGateway) ListComponentEndpoints(context.Context, string) ([]ComponentEndpoint, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) CreateComponent(context.Context, string, ComponentSpec, scope.Set, scope.Set, scope.Set, scope.Set) (*Component, error) {
+func (UnimplementedGateway) CreateComponent(context.Context, string, ComponentSpec, scope.Set, scope.Set, scope.Set, scope.Set, scope.Set) (*Component, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) UpdateComponent(context.Context, string, string, ComponentPatch, scope.Set, scope.Set) (*Component, error) {
@@ -578,10 +578,10 @@ func (UnimplementedGateway) CreatePlan(context.Context, string, Plan, PlanScopes
 func (UnimplementedGateway) BatchCreateLocations(context.Context, string, []LocationSpec, scope.Set, scope.Set, bool) ([]*Location, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) BatchCreateSystems(context.Context, string, []SystemSpec, scope.Set, scope.Set, bool) ([]*System, error) {
+func (UnimplementedGateway) BatchCreateSystems(context.Context, string, []SystemSpec, scope.Set, scope.Set, scope.Set, bool) ([]*System, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) BatchCreateComponents(context.Context, string, []ComponentSpec, scope.Set, scope.Set, scope.Set, scope.Set, bool) ([]*Component, error) {
+func (UnimplementedGateway) BatchCreateComponents(context.Context, string, []ComponentSpec, scope.Set, scope.Set, scope.Set, scope.Set, scope.Set, bool) ([]*Component, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) WithSimAddressLock(_ context.Context, fn func() error) error {

@@ -162,7 +162,7 @@ func TestPlanEndpointRun(t *testing.T) {
 	gw, ctx := runStack(t)
 	all := scope.Set{All: true}
 	comp, outpost, drv := "display-p", "edge-p", "boreal-edge-web"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
@@ -210,7 +210,7 @@ func TestPlanEndpointRun(t *testing.T) {
 		t.Error("an out-of-scope endpoint resolved")
 	}
 	unplaced := "display-q"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: unplaced}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: unplaced}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	ep2, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &unplaced,

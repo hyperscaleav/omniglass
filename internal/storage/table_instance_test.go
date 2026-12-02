@@ -63,7 +63,7 @@ func newTableRig(t *testing.T) *tableRig {
 	}
 	t.Cleanup(func() { conn.Close(ctx) })
 	all := scope.Set{All: true}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-t"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-t"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}

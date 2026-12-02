@@ -61,15 +61,16 @@ func TestSystemReparent(t *testing.T) {
 		t.Fatalf("after clear parent = %v / %v, want nil / nil", after.ParentName, after.ParentID)
 	}
 
-	// Unknown parent is a by-name 422.
+	// Unknown parent is a by-name 404 (#1964).
 	if _, err := gw.MoveSystem(ctx, "", "sys-mid", storage.SystemMove{ParentName: strptr("ghost")}, all, all, all); !errors.Is(err, storage.ErrParentSystemNotFound) {
 		t.Fatalf("unknown parent err = %v, want ErrParentSystemNotFound", err)
 	}
 }
 
 // TestSystemReparentScope proves the new parent is scope-injected: a reparent onto a
-// parent outside the caller's action scope is forbidden even when the moved system is
-// itself in scope, and a reparent onto an in-scope parent succeeds.
+// parent outside the caller's action scope is refused even when the moved system is
+// itself in scope (forbidden when the caller can read that parent, the not-found of an
+// absent one when it cannot, #1964), and a reparent onto an in-scope parent succeeds.
 func TestSystemReparentScope(t *testing.T) {
 	t.Parallel()
 	gw := storagetest.NewDB(t)
@@ -85,9 +86,13 @@ func TestSystemReparentScope(t *testing.T) {
 
 	actorA := scope.Set{IDs: []string{rootA.ID}}
 
-	// Onto an out-of-scope parent (ss-root-b): forbidden.
-	if _, err := gw.MoveSystem(ctx, "", "ss-move", storage.SystemMove{ParentName: strptr("ss-root-b")}, actorA, actorA, all); !errors.Is(err, storage.ErrSystemForbidden) {
-		t.Fatalf("reparent onto out-of-scope parent err = %v, want ErrSystemForbidden", err)
+	// Onto an out-of-scope parent (ss-root-b) the caller can read: forbidden.
+	if _, err := gw.MoveSystem(ctx, "", "ss-move", storage.SystemMove{ParentName: strptr("ss-root-b")}, all, actorA, all); !errors.Is(err, storage.ErrParentSystemForbidden) {
+		t.Fatalf("reparent onto readable out-of-scope parent err = %v, want ErrParentSystemForbidden", err)
+	}
+	// The same parent outside read too: refused as if it did not exist.
+	if _, err := gw.MoveSystem(ctx, "", "ss-move", storage.SystemMove{ParentName: strptr("ss-root-b")}, actorA, actorA, all); !errors.Is(err, storage.ErrParentSystemNotFound) {
+		t.Fatalf("reparent onto unreadable parent err = %v, want ErrParentSystemNotFound", err)
 	}
 	// Onto an in-scope parent (ss-in-a): allowed.
 	if _, err := gw.MoveSystem(ctx, "", "ss-move", storage.SystemMove{ParentName: strptr("ss-in-a")}, actorA, actorA, all); err != nil {

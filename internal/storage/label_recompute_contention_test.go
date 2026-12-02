@@ -79,7 +79,7 @@ func TestALabelRecomputeWaitingOnARowLockRendersTheNamesCommittedDuringTheWait(t
 	product := storagetest.MintProduct(t, ctx, gw, "display")
 	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(product.Name), LocationName: strptr("room-a"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestAComponentMovedIntoALocationDuringItsRelabelReadsTheCommittedLabel(t *t
 	mk := func(loc string) *storage.Component {
 		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 			ProductName: strptr(product.Name), LocationName: strptr(loc),
-		}, all, all, all, all)
+		}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("create component: %v", err)
 		}
@@ -385,13 +385,13 @@ func TestASystemMovedIntoALocationDuringItsRelabelReadsTheCommittedLabel(t *test
 	}
 	pinSys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "pin-sys", SystemTypeID: strptr("board"), LocationName: strptr("room-a"),
-	}, all, all)
+	}, all, all, all)
 	if err != nil {
 		t.Fatalf("create pin system: %v", err)
 	}
 	moverSys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "mover-sys", SystemTypeID: strptr("board"), LocationName: strptr("room-b"),
-	}, all, all)
+	}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}

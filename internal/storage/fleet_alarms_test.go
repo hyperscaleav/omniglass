@@ -25,7 +25,7 @@ func TestListFleetAlarmsIsTheActiveSetInScopeWorstFirst(t *testing.T) {
 	all := scope.Set{All: true}
 	ids := map[string]string{}
 	for _, c := range []string{"fleet-dsp", "fleet-mic", "fleet-cam"} {
-		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all)
+		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("component %s: %v", c, err)
 		}
@@ -107,13 +107,13 @@ func TestListFleetAlarmsFiltersPagesAndNamesLocationAndSystems(t *testing.T) {
 	}
 	mk := func(name, loc string) {
 		t.Helper()
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, LocationName: strptr(loc)}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, LocationName: strptr(loc)}, all, all, all, all, all); err != nil {
 			t.Fatalf("component %s: %v", name, err)
 		}
 	}
 	mk("q-a", "q-r1")
 	mk("q-b", "q-other")
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "q-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "q-sys"}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	if err := gw.AddMember(ctx, "", "q-sys", "q-a", all, all, all, all); err != nil {
@@ -209,7 +209,7 @@ func TestListFleetAlarmsReadsClearedAlarmsOverARange(t *testing.T) {
 	gw, dsn := secretGateway(t)
 	ctx := context.Background()
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "h-disp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "h-disp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	raise := func(key string) string {
@@ -301,10 +301,10 @@ func TestFleetAlarmLocationFallsBackToTheSystemsLocation(t *testing.T) {
 			t.Fatalf("location %s: %v", l.Name, err)
 		}
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "fb-comp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "fb-comp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fb-sys", LocationName: strptr("fb-r1")}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fb-sys", LocationName: strptr("fb-r1")}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	if err := gw.AddMember(ctx, "", "fb-sys", "fb-comp", all, all, all, all); err != nil {
@@ -336,15 +336,15 @@ func TestFleetAlarmLocationFallbackIgnoresHiddenSameNamedSystems(t *testing.T) {
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hid-vault", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("location: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hid-comp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hid-comp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	// "twin" is visible and has no location; the other "twin" is hidden and sits in hid-vault.
-	visible, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "twin"}, all, all)
+	visible, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "twin"}, all, all, all)
 	if err != nil {
 		t.Fatalf("visible system: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "twin", LocationName: strptr("hid-vault")}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "twin", LocationName: strptr("hid-vault")}, all, all, all); err != nil {
 		t.Fatalf("hidden system: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -385,11 +385,11 @@ func TestFleetAlarmSystemsAndIDsStayAlignedForSameNamedSystems(t *testing.T) {
 			t.Fatalf("location: %v", err)
 		}
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "al-comp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "al-comp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	for _, l := range []string{"al-a", "al-b", "al-c"} {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "twin", LocationName: strptr(l)}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "twin", LocationName: strptr(l)}, all, all, all); err != nil {
 			t.Fatalf("system: %v", err)
 		}
 	}

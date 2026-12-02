@@ -59,7 +59,7 @@ func TestCommandStatusRecording(t *testing.T) {
 	}
 
 	for _, name := range []string{"disp-1", "disp-2", "disp-3"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", name, err)
 		}
 	}
@@ -334,7 +334,7 @@ func TestFireAndForgetSettlesOnItsReport(t *testing.T) {
 	if err := conn.QueryRow(ctx, `select user_id from person where username = 'root'`).Scan(&actor); err != nil {
 		t.Fatalf("resolve actor: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-ff"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-ff"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-ff"}, all, all); err != nil {

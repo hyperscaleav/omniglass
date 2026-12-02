@@ -136,10 +136,10 @@ func TestSimulationFleetAPI(t *testing.T) {
 		}
 	}
 	panel, prof := lineProtocolProduct(t, ctx, gw)
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1", ProductName: &panel}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1", ProductName: &panel}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "loose"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "loose"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	comp, outpost := "panel-1", "site-a"
@@ -425,7 +425,7 @@ func TestSimulationFleetAPI(t *testing.T) {
 	// planned earlier (#2557): a second driver attach aimed at panel-9's
 	// address is a 409 naming the address and the holder, never a second
 	// component on one simulated address.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "claimant", ProductName: &panel}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "claimant", ProductName: &panel}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	var refusal struct {
@@ -490,7 +490,7 @@ func TestSimulationFleetAPI(t *testing.T) {
 	}
 	c.do(viewer, http.MethodPost, "/outposts/site-a/simulation/components", map[string]any{"name": "panel-10", "product": panel}, http.StatusForbidden)
 	// An edit moving a driver attach onto a held address is refused alike.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "mover", ProductName: &panel}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "mover", ProductName: &panel}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	freeInputs := map[string]any{}
@@ -530,7 +530,7 @@ func TestSimulationFleetAPI(t *testing.T) {
 		}
 	}
 	locA := "loc-a"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup", ProductName: &panel, LocationName: &locA}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup", ProductName: &panel, LocationName: &locA}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	c.do(ownerTok, http.MethodPost, "/outposts/site-a/simulation/components", map[string]any{"name": "dup", "product": panel, "location": "loc-b"}, http.StatusCreated)
@@ -612,7 +612,7 @@ func TestComponentAimedAtASimulatedDeviceIsServedByIt(t *testing.T) {
 	outpost := "site-a"
 	for _, c := range []struct{ name, target string }{{"panel-1", "127.60.0.1:51325"}, {"aimed", "127.60.0.1:8080"}} {
 		name := c.name
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &panel}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &panel}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &name, Outpost: &outpost,

@@ -220,6 +220,23 @@ const ErrSystemBindNeedsUpdate = "creating a component into a system writes that
 // caller that cannot see the row still gets the not-found.
 const ErrSystemBindOutOfScope = "creating a component into a system writes that system's membership, and this system is outside the system:update scope your grants resolve to (the same scope PUT /systems/{name}/members/{component} resolves in). It is not missing: you can read it, but not write its membership. Create the component without a system, or ask for a system:update grant covering it."
 
+// ErrComponentRootOutOfScope and ErrComponentParentOutOfScope are the two
+// causes the component create's 403 used to fold into a bare "forbidden"
+// (#1499), so a scoped technician refused on POST /components learns what to
+// do next instead of retrying names against an identical body. Exported for
+// the same reason ErrSystemBindNeedsUpdate is: the CLI's test asserts each
+// reaches an operator's stdout.
+//
+// The root refusal names no row at all. The parent refusal names one, and is
+// only ever returned once that parent resolved inside the caller's own
+// component:read: a parent the caller cannot read is the 404 a parent that does
+// not exist gets, word for word (#1964, ADR-1343). It covers a move as well as
+// a create, since both place a component under the parent they name.
+const (
+	ErrComponentRootOutOfScope   = "this create names no parent, so it would make a root component, and a root needs an all-scoped component:create grant or a location inside one of your location-scoped component:create grants. Name a parent inside your scope or a location your grants cover, or ask for a broader component:create grant."
+	ErrComponentParentOutOfScope = "you can read this parent component, but it is outside the scope your grants let you place a component under (component:create for a create, component:move for a move). Name a parent inside that scope, or ask for a grant covering this one."
+)
+
 // registerComponentRoutes wires the component CRUD surface, on the same pattern
 // as locations and systems.
 func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
@@ -300,7 +317,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/components",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a component",
-		Description:   "Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.",
+		Description:   "Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The parent resolves within the caller's component:read scope before its component:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.",
 	}, "component", "create"), "system", "update"), func(ctx context.Context, in *createComponentInput) (*componentOutput, error) {
 		if in.Body.Product == nil || *in.Body.Product == "" {
 			return nil, huma.Error422UnprocessableEntity(errProductRequired)
@@ -319,7 +336,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			LocationName: in.Body.Location,
 			ProductName:  in.Body.Product,
 			ExpectedName: in.Body.ExpectedName,
-		}, a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
+		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
 		if err != nil {
 			return nil, mapComponentErr(err)
@@ -353,7 +370,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPost,
 		Path:        "/components/{name}:move",
 		Summary:     "Move a component",
-		Description: "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
+		Description: "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
 	}, "component", "move"), func(ctx context.Context, in *moveComponentInput) (*componentOutput, error) {
 		if in.Body.Location == nil && in.Body.Parent == nil {
 			return nil, huma.Error422UnprocessableEntity("move requires at least one of location or parent")
@@ -497,6 +514,11 @@ func mapComponentErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrComponentNotFound):
 		return huma.Error404NotFound("component not found")
+	// Both wrap ErrComponentForbidden, so they are matched before it (#1499).
+	case errors.Is(err, storage.ErrComponentRootForbidden):
+		return huma.Error403Forbidden(ErrComponentRootOutOfScope)
+	case errors.Is(err, storage.ErrParentComponentForbidden):
+		return huma.Error403Forbidden(ErrComponentParentOutOfScope)
 	case errors.Is(err, storage.ErrComponentForbidden):
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrComponentOccupied):
@@ -511,8 +533,10 @@ func mapComponentErr(err error) error {
 		return huma.Error422UnprocessableEntity("component name may not be a uuid: that form is reserved for an entity's id")
 	case errors.Is(err, storage.ErrInvalidEntityName):
 		return huma.Error422UnprocessableEntity("invalid name")
+	// A 404, and the one answer for a parent the caller cannot read too, so the
+	// two cannot be told apart (#1964, ADR-1343).
 	case errors.Is(err, storage.ErrParentComponentNotFound):
-		return huma.Error422UnprocessableEntity("parent component not found")
+		return huma.Error404NotFound("parent component not found")
 	case errors.Is(err, storage.ErrComponentCycle):
 		return huma.Error422UnprocessableEntity("cannot move a component under itself or a descendant")
 	// Before ErrSystemNotFound, and a 403 rather than a 422: the reference is

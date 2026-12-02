@@ -39,7 +39,7 @@ func newSettleRig(t *testing.T, settle string) *settleRig {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
@@ -462,7 +462,7 @@ func TestAQueuedCommandNoOutpostTookTimesOut(t *testing.T) {
 func (r *settleRig) ownerLevelDisplay(t *testing.T) {
 	t.Helper()
 	all := scope.Set{All: true}
-	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "display"}, all, all, all, all); err != nil {
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "display"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `update command_type set settle_window_seconds = 1 where name = 'set-input'`); err != nil {

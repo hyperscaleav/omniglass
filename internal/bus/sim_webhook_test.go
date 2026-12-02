@@ -58,7 +58,7 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 	// is a real service on the network, webhook and all; ucc-local is a
 	// service on the outpost's own host, a loopback address outside the block.
 	for name, target := range map[string]string{"ucc-sim": "127.60.0.7:443", "ucc-real": "10.20.30.40:443", "ucc-local": "127.0.0.1:8443"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		comp := name
@@ -81,7 +81,7 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 	// the simulator adds each to the account.
 	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 	for room, sys := range map[string]string{"room-2": "sys-b", "room-1": "sys-a"} {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: sys}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: sys}, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := gw.PutIdentityBinding(ctx, "", "ucc-sim", "ucc-room-id", room, storage.IdentityBindingOwner{Kind: "system", Name: sys}, sc); err != nil {

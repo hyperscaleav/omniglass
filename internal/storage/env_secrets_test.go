@@ -184,7 +184,7 @@ func TestEnvSecretFeedsAnEndpointsSecretInput(t *testing.T) {
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: drv, Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

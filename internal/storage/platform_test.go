@@ -134,7 +134,7 @@ func TestPlatformSystemRefusesRetype(t *testing.T) {
 func TestPlatformSystemRefusesMove(t *testing.T) {
 	t.Parallel()
 	gw, ctx := platformGateway(t)
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "host-system"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "host-system"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	parent := "host-system"
@@ -156,10 +156,10 @@ func TestPlatformTypeRefusedOnAnOperatorSystem(t *testing.T) {
 	t.Parallel()
 	gw, ctx := platformGateway(t)
 	platform := "platform"
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fake-platform", SystemTypeID: &platform}, all, all); !errors.Is(err, storage.ErrPlatformTypeReserved) {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fake-platform", SystemTypeID: &platform}, all, all, all); !errors.Is(err, storage.ErrPlatformTypeReserved) {
 		t.Errorf("create with the platform type = %v, want ErrPlatformTypeReserved", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "ordinary"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "ordinary"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if _, err := gw.UpdateSystem(ctx, "", "ordinary", storage.SystemPatch{SystemTypeID: &platform}, all, all); !errors.Is(err, storage.ErrPlatformTypeReserved) {
@@ -208,7 +208,7 @@ func TestPlatformComponentRefusesReparent(t *testing.T) {
 	if _, err := gw.MoveComponent(ctx, "", host.Name, storage.ComponentMove{ParentName: &c.Name}, all, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("move a component under the platform component = %v, want ErrPlatformComponentReserved", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hung", ParentName: &c.Name}, all, all, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hung", ParentName: &c.Name}, all, all, all, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("create under the platform component = %v, want ErrPlatformComponentReserved", err)
 	}
 }
@@ -218,7 +218,7 @@ func TestPlatformSystemRefusesAnOperatorComponent(t *testing.T) {
 	gw, ctx := platformGateway(t)
 	c := platformOutpost(t, ctx, gw, "edge-p")
 	platform := storage.PlatformSystemName
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "intruder", SystemName: &platform}, all, all, all, all); !errors.Is(err, storage.ErrPlatformMemberReserved) {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "intruder", SystemName: &platform}, all, all, all, all, all); !errors.Is(err, storage.ErrPlatformMemberReserved) {
 		t.Errorf("create into the platform system = %v, want ErrPlatformMemberReserved", err)
 	}
 	op := mustCreateComponent(t, gw, storage.ComponentSpec{Name: "operator-box"}, all)
@@ -229,7 +229,7 @@ func TestPlatformSystemRefusesAnOperatorComponent(t *testing.T) {
 		t.Errorf("remove an outpost's component from the platform system = %v, want ErrPlatformMemberReserved", err)
 	}
 	// A platform component joins no operator system either.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "borrower"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "borrower"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if err := gw.AddMember(ctx, "", "borrower", c.Name, all, all, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {

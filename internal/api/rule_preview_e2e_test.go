@@ -66,7 +66,7 @@ func TestPreviewEventRuleAPI(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	all := scope.Set{All: true}
 	for _, name := range []string{"pa-1", "pa-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

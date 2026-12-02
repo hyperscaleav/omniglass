@@ -30,7 +30,7 @@ func declareTableMic(t *testing.T, ctx context.Context, gw storage.Gateway, all 
 // every position test's fixtures need.
 func newBarInto(t *testing.T, ctx context.Context, gw storage.Gateway, all scope.Set, product, name string) {
 	t.Helper()
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &product}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component %s: %v", name, err)
 	}
 }

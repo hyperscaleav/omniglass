@@ -56,7 +56,7 @@ func TestComponentSimulationReportsItsProductsOwnIdentity(t *testing.T) {
 	for i, product := range []string{"boreal-edge-98", "boreal-edge-55"} {
 		name := "display-" + product[len(product)-2:]
 		p := product
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &p}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &p}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		comp, outpost := name, "site-a"

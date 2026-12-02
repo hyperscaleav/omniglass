@@ -76,7 +76,7 @@ func TestPropertiesCarryReconciliationAPI(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	// A declared value (want) and an observed value (is) that differ, and a
@@ -114,7 +114,7 @@ func TestPropertiesCarryReconciliationAPI(t *testing.T) {
 	}
 
 	// A system's properties carry the same block.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if _, err := gw.SetProperty(ctx, "", "system", "huddle-1", "serial-number", "", json.RawMessage(`"S-1"`), all, all); err != nil {
@@ -135,7 +135,7 @@ func TestPropertiesCarryReconciliationAPI(t *testing.T) {
 		t.Fatalf("system video-input, pushed: want want=null is=hdmi2, no drift; got %+v", sys["video-input"])
 	}
 	// A viewer scoped to another system is the non-disclosing 404 on this one.
-	otherSys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-2"}, all, all)
+	otherSys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-2"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create other system: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestPropertiesCarryReconciliationAPI(t *testing.T) {
 	// A viewer scoped to a different component gets a non-disclosing 404 on
 	// disp-1 and reads its own component; a user holding no component:read
 	// is refused outright.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create other component: %v", err)
 	}
 	other, err := gw.GetComponent(ctx, "other-1", all)

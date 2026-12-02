@@ -94,7 +94,7 @@ func TestRuleEvaluator(t *testing.T) {
 
 	// A selector confines a rule: a metric rule on one named component, with
 	// an explicit clear criterion.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-c"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-c"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	clear := criteria("lt", 28)
@@ -130,7 +130,7 @@ func TestRuleEvaluator(t *testing.T) {
 	// A component-type selector watches components of that type (a subtype
 	// counts); others are left alone.
 	disp := storagetest.MintProduct(t, ctx, gw, "display")
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wall-1", ProductName: &disp.Name}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wall-1", ProductName: &disp.Name}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "display-hot", SampleKey: "room-temperature",
@@ -188,7 +188,7 @@ func TestRuleAlarmsBelongToTheirRule(t *testing.T) {
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	gw, all := f.gw, scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-c"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-c"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "hot", SampleKey: "room-temperature",
@@ -289,7 +289,7 @@ func TestEventRuleState(t *testing.T) {
 	// The rule reads like a catalog, but its state names components: a
 	// reader sees only the alarms and streaks on components its component
 	// read scope admits, and counts only those.
-	other, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-c"}, all, all, all, all)
+	other, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-c"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

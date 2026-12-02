@@ -412,7 +412,7 @@ func TestRuleEdgeSettlePathsEndFirings(t *testing.T) {
 	r.patch(storage.EventRulePatch{Enabled: &on}) // the series reads down: priming fires again
 	r.observe("tcp", "up")
 	// Narrowing to a component that is not bar-1.
-	if _, err := r.f.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-1"}, r.f.all, r.f.all, r.f.all, r.f.all); err != nil {
+	if _, err := r.f.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-1"}, r.f.all, r.f.all, r.f.all, r.f.all, r.f.all); err != nil {
 		t.Fatal(err)
 	}
 	end("narrow", func() {

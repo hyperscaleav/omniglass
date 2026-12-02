@@ -45,7 +45,7 @@ func TestAPushOnlyIntegrationPushesWhereItIsGranted(t *testing.T) {
 	all := scope.Set{All: true}
 	ids := map[string]string{}
 	for _, name := range []string{"bar-1", "bar-2"} {
-		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all)
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}

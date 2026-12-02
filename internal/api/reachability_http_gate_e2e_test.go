@@ -45,7 +45,7 @@ func TestReachabilityServesHTTPGatesWithTheirReasonAndKeys(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	comp := "bar-1"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	for tr, params := range map[string]string{"http": `{"target":"127.60.0.9:80"}`, "https": `{"target":"127.60.0.9:443","tls-mode":"pin"}`} {

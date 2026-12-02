@@ -41,7 +41,7 @@ func TestLabCalendarRouteMatchesWhatTheRoomsDeviceActsOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-a"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-a"}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 

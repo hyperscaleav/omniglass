@@ -318,8 +318,9 @@ type Gateway interface {
 	// CreateSystem takes the caller's location:read scope alongside its create
 	// scope: the location it binds is cross-tier, and the label it stamps reads
 	// that location's own, so the placement resolves within the scope that says
-	// whether this caller may READ it (#700).
-	CreateSystem(ctx context.Context, actorID string, spec SystemSpec, create, locationRead scope.Set) (*System, error)
+	// whether this caller may READ it (#700). read is the caller's system:read,
+	// which decides only which refusal a parent outside create is owed (#1964).
+	CreateSystem(ctx context.Context, actorID string, spec SystemSpec, read, create, locationRead scope.Set) (*System, error)
 	UpdateSystem(ctx context.Context, actorID, name string, patch SystemPatch, read, action scope.Set) (*System, error)
 	// RenameSystem moves the system's name, scoped exactly as the update is. Its
 	// own function, not a patch field, because a rename breaks the references an
@@ -362,8 +363,9 @@ type Gateway interface {
 	// reference takes TWO sets, because the authority the bind needs and the
 	// refusal the caller is owed are different questions: system:update decides
 	// whether the bind happens, system:read decides whether a refusal may name the
-	// row or has to pretend it is absent.
-	CreateComponent(ctx context.Context, actorID string, spec ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error)
+	// row or has to pretend it is absent. read is the caller's component:read,
+	// which plays the same part for the parent (#1964).
+	CreateComponent(ctx context.Context, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error)
 	UpdateComponent(ctx context.Context, actorID, name string, patch ComponentPatch, read, action scope.Set) (*Component, error)
 	// RenameComponent moves the component's name, scoped exactly as the update is.
 	// Its own function, not a patch field, because a rename breaks the references
@@ -440,10 +442,11 @@ type Gateway interface {
 	// refused; see label_draft.go. Each takes the same scopes its own create
 	// takes, in the same order, because it resolves the same references: the
 	// parent decides the bucket the ordinal is read from, and the location and
-	// system decide what the rendered string may contain.
-	RenderComponentDraftLabel(ctx context.Context, draft ComponentLabelDraft, create, locationRead, systemRead, systemUpdate scope.Set) (DraftLabel, error)
-	RenderSystemDraftLabel(ctx context.Context, draft SystemLabelDraft, create, locationRead scope.Set) (DraftLabel, error)
-	RenderLocationDraftLabel(ctx context.Context, draft LocationLabelDraft, create scope.Set) (DraftLabel, error)
+	// system decide what the rendered string may contain. read is the tier's
+	// own read scope, which decides the parent's refusal as the create's does.
+	RenderComponentDraftLabel(ctx context.Context, draft ComponentLabelDraft, read, create, locationRead, systemRead, systemUpdate scope.Set) (DraftLabel, error)
+	RenderSystemDraftLabel(ctx context.Context, draft SystemLabelDraft, read, create, locationRead scope.Set) (DraftLabel, error)
+	RenderLocationDraftLabel(ctx context.Context, draft LocationLabelDraft, read, create scope.Set) (DraftLabel, error)
 
 	UpsertComponentType(ctx context.Context, ct ComponentType) (uuid.UUID, error)
 	ListComponentTypes(ctx context.Context) ([]ComponentType, error)
@@ -871,8 +874,8 @@ type Gateway interface {
 	// refused row refuses the batch as a BatchError naming it, and
 	// validateOnly rolls the transaction back.
 	BatchCreateLocations(ctx context.Context, actorID string, specs []LocationSpec, read, create scope.Set, validateOnly bool) ([]*Location, error)
-	BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, create, locationRead scope.Set, validateOnly bool) ([]*System, error)
-	BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error)
+	BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, read, create, locationRead scope.Set, validateOnly bool) ([]*System, error)
+	BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error)
 	// ResolveTaskOwner binds a task's owner component and confines the outpost to its
 	// own tasks, for the telemetry ingest consumer.
 	ResolveTaskOwner(ctx context.Context, taskID, outpostName string) (TaskOwner, bool, error)

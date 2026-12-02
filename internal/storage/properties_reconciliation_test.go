@@ -38,7 +38,7 @@ func TestPropertiesCarryEveryKeyAndItsReconciliation(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestPropertiesCarryEveryKeyAndItsReconciliation(t *testing.T) {
 
 	// Told only: a command sets video-input on a component that neither
 	// declares nor observes it.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create switcher: %v", err)
 	}
 	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: make([]byte, 32), Prefix: "root0000"}); err != nil {
@@ -134,7 +134,7 @@ func TestPropertiesCarryEveryKeyAndItsReconciliation(t *testing.T) {
 
 	// A system: a property a push observed on it, nothing declaring it, is one
 	// of its properties (#422).
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if err := gw.InsertPropertySamples(ctx, storage.PushWriter(), []storage.PropertySampleWrite{{

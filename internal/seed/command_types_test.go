@@ -88,7 +88,7 @@ func TestSeedCommandTypesShipSetOutlet(t *testing.T) {
 	if err := conn.QueryRow(ctx, `select user_id from person where username = 'root'`).Scan(&actor); err != nil {
 		t.Fatalf("resolve actor: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "pdu-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "pdu-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	for _, params := range []string{``, `{}`, `{"outlet":2}`, `{"state":"off"}`, `{"outlet":0,"state":"off"}`,

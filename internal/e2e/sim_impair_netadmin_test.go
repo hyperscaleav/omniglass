@@ -70,7 +70,7 @@ func TestImpairingASimulatedDeviceShowsInCollection(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-i", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sim-dev"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sim-dev"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -92,7 +92,7 @@ func TestImpairingASimulatedDeviceShowsInCollection(t *testing.T) {
 		t.Fatal(err)
 	}
 	std := "impair-std"
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "impair-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "impair-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if err := gw.AssignSlot(ctx, "", "impair-sys", "target", "sim-dev", all, all, all, all); err != nil {

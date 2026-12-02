@@ -430,7 +430,7 @@ func TestUpdateProductRetypeJudgesRules(t *testing.T) {
 	t.Parallel()
 	f := newReselectRig(t)
 	ctx := context.Background()
-	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &f.bar.Name}, f.all, f.all, f.all, f.all); err != nil {
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &f.bar.Name}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if err := insertProperties(ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-2",

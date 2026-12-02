@@ -387,12 +387,12 @@ func TestAShippedMeetingRoomGoesDownWithItsDisplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	std, room := "meeting-room", "room-1"
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "boardroom", StandardID: &std, LocationName: &room}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "boardroom", StandardID: &std, LocationName: &room}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	for slot, ctype := range map[string]string{"video-bar": "video-bar", "main-display": "display", "touch-control": "touch-panel", "scheduling-panel": "scheduling-panel"} {
 		p := storagetest.MintProduct(t, ctx, gw, ctype)
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: slot + "-1", ProductName: &p.Name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: slot + "-1", ProductName: &p.Name}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		if err := gw.AssignSlot(ctx, "", "boardroom", slot, slot+"-1", all, all, all, all); err != nil {

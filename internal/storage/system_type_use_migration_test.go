@@ -64,7 +64,7 @@ func TestSystemTypeRoomBecomesCollaboration(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	typ := "room"
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "west-collab", SystemTypeID: &typ}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "west-collab", SystemTypeID: &typ}, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

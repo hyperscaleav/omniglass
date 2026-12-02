@@ -64,7 +64,7 @@ func newWritersFixture(t *testing.T) *writersFixture {
 		{Name: "amp-c"},
 		{Name: "amp-a-card", ParentName: strptr("amp-a")},
 	} {
-		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c.Name, err)
 		}
 	}

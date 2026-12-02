@@ -78,7 +78,7 @@ func TestLabCalendarAPI(t *testing.T) {
 	all := scope.Set{All: true}
 	ids := map[string]string{}
 	for _, s := range []string{"sys-a", "sys-b"} {
-		sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all)
+		sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}

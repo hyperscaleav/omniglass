@@ -33,7 +33,7 @@ func newOwnedNameFixture(t *testing.T) *ownedNameFixture {
 	mustLoc(t, gw, "campus", "campus", nil)
 	mustLoc(t, gw, "room", "room", strptr("campus"))
 	mustLoc(t, gw, "annex", "room", strptr("campus"))
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1", LocationName: strptr("room")}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1", LocationName: strptr("room")}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	mk := func(name, ownerKind string, owner *string, adminSensitive bool) string {

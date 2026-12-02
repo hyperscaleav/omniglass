@@ -227,10 +227,10 @@ func loadByRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref s
 // unconditionally, so a dotted value reaching a request BODY field (a
 // create's parent/location/system, say, none of which carry a pattern tag)
 // gets path resolution whether the feature intended it there or not. A
-// caller resolving that reference (components.go's parent-resolve, for
-// example) already does `if errors.Is(err, ErrComponentNotFound) { return
-// ErrParentComponentNotFound }` to convert a generic miss into a
-// field-specific 422; without Unwrap that fold silently stopped firing for
+// caller resolving that reference (resolveComponentParent, for example)
+// already does `errors.Is(err, ErrComponentNotFound)` to convert a generic
+// miss into the field-specific ErrParentComponentNotFound; without Unwrap that
+// fold silently stopped firing for
 // every dotted body reference, producing a 404 that names the entity being
 // PATCHED rather than the reference that failed to resolve. With it, the
 // same thirteen existing folds (components.go, systems.go, locations.go,
@@ -690,6 +690,45 @@ func resolveScopedRef[T any](ctx context.Context, q querier, cfg scopedConfig[T]
 	return resolveRef(ctx, q, cfg, ref, resource, set, refPolicyForbid)
 }
 
+// resolveCreateParentRef resolves the parent a create, a draft or a move names
+// for a row on the same tier: under the write scope first (a create's
+// <resource>:create, a move's <resource>:move), and, only when that refuses,
+// under the caller's read scope to decide which refusal the caller may be told
+// (ADR-1343, applied to every tier and to the draft and the move by #1964).
+//
+//   - Inside write: the parent. Ambiguity is judged inside write (ruling 2 of
+//     #627), so an *ErrAmbiguousName's Candidates never name a row outside it.
+//   - Outside write but inside read: cfg.forbidden. The caller can already GET
+//     the row, so saying it exists discloses nothing, and the caller learns
+//     its grant, not its spelling, is what is wrong (#1499).
+//   - Outside read, or nowhere at all: cfg.notFound, one answer for both, so a
+//     write permission cannot be used to probe names the caller cannot read.
+//
+// The read set grants nothing: it only picks the refusal. A name readable more
+// than once (and creatable nowhere) is cfg.forbidden too, without candidates:
+// none of them is a parent this caller may use, so naming them would only
+// invite a retry refused the same way. Each caller maps the two sentinels to
+// its own parent-specific pair.
+func resolveCreateParentRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref, resource string, read, write scope.Set) (*T, error) {
+	parent, err := resolveScopedRef(ctx, q, cfg, ref, resource, write)
+	if err == nil {
+		return parent, nil
+	}
+	if !errors.Is(err, cfg.notFound) && !errors.Is(err, cfg.forbidden) {
+		return nil, err
+	}
+	_, rerr := scopedByNameInScope(ctx, q, cfg, ref, resource, read)
+	var ambig *ErrAmbiguousName
+	switch {
+	case rerr == nil, errors.As(rerr, &ambig):
+		return nil, cfg.forbidden
+	case errors.Is(rerr, cfg.notFound):
+		return nil, cfg.notFound
+	default:
+		return nil, rerr
+	}
+}
+
 // resolvePlacementRef resolves a write's CROSS-TIER placement reference (a
 // component's or a system's location, a component's system) within the caller's
 // READ scope on the referenced tier. It is the one seam the create and the move
@@ -713,9 +752,10 @@ func resolveScopedRef[T any](ctx context.Context, q querier, cfg scopedConfig[T]
 //
 // # Why the non-disclosing not-found rather than a forbidden
 //
-// resolveScopedRef's notFound-versus-forbidden split is right for a SAME-TIER
-// reference the caller's own grant covers (a parent component, a parent system),
-// and it stays there. It is wrong here: a 403 that separates "no such location"
+// resolveScopedRef's notFound-versus-forbidden split, taken alone, is wrong for
+// any reference a caller cannot read: a same-tier parent now resolves through
+// resolveCreateParentRef, which asks read before it may answer forbidden
+// (ADR-1343, ADR-1964). It is wrong here too: a 403 that separates "no such location"
 // from "a location you may not see" is precisely the disclosure this guard
 // closes, one level up, and the draft route answers the same non-disclosing
 // cfg.notFound (GetLocation/GetSystem) for both cases. Sharing that one refusal

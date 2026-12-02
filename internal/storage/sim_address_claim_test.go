@@ -43,7 +43,7 @@ func TestSimAddressClaim(t *testing.T) {
 	}
 	names := []string{"racer-a", "racer-b", "late", "prober", "outside", "mover"}
 	for _, n := range names {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -47,7 +47,7 @@ func TestIntegrationPollTargetsMatchEachOutpostsWorklist(t *testing.T) {
 		}
 	}
 	for _, c := range []string{"panel-1", "panel-2", "panel-3"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

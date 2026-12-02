@@ -38,7 +38,7 @@ func TestOutletCommandsBecomeSetOutlet(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "power-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "power-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

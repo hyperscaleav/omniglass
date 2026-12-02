@@ -60,7 +60,7 @@ func TestTheDraftLabelIsTheLabelTheCreateStores(t *testing.T) {
 	room := makeRoomWithLabel(t, gw, ctx, "room-204b", "204B")
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-1", SystemTypeID: strptr("board"), LocationName: &room.Name,
-	}, all, all); err != nil {
+	}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 
@@ -69,13 +69,13 @@ func TestTheDraftLabelIsTheLabelTheCreateStores(t *testing.T) {
 		Name:         "front-panel",
 		LocationName: room.Name,
 		SystemName:   "board-1",
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
 	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "front-panel", ProductName: strptr(edge55), LocationName: &room.Name, SystemName: strptr("board-1"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -100,13 +100,13 @@ func TestTheDraftIsTheIdentityTheCreateStampsForAGeneratedName(t *testing.T) {
 
 	drafted, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, LocationName: room.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
 	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(edge55), LocationName: &room.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestTheDraftedOrdinalIsTheLowestFreeOneInThatBucket(t *testing.T) {
 		t.Helper()
 		d, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 			ProductName: edge55, LocationName: room,
-		}, all, all, all, all)
+		}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("render draft at %s: %v", room, err)
 		}
@@ -174,7 +174,7 @@ func TestTheDraftedOrdinalIsTheLowestFreeOneInThatBucket(t *testing.T) {
 	for i := range 2 {
 		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 			ProductName: strptr(edge55), LocationName: &here.Name,
-		}, all, all, all, all); err != nil {
+		}, all, all, all, all, all); err != nil {
 			t.Fatalf("create %d: %v", i, err)
 		}
 	}
@@ -199,12 +199,12 @@ func TestTheDraftedNameIsWhatTheAllocatorWouldMint(t *testing.T) {
 	room := makeRoomWithLabel(t, gw, ctx, "room-204b", "204B")
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(edge55), LocationName: &room.Name,
-	}, all, all, all, all); err != nil {
+	}, all, all, all, all, all); err != nil {
 		t.Fatalf("seed the bucket: %v", err)
 	}
 	drafted, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, LocationName: room.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
@@ -238,13 +238,13 @@ func TestTheDraftSystemLabelCarriesTheOrdinalItWillLandWith(t *testing.T) {
 	for _, want := range []string{"204B", "204B Board Meeting 2"} {
 		drafted, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{
 			SystemTypeRef: "board", LocationName: room.Name,
-		}, all, all)
+		}, all, all, all)
 		if err != nil {
 			t.Fatalf("render draft: %v", err)
 		}
 		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 			SystemTypeID: strptr("board"), LocationName: &room.Name,
-		}, all, all)
+		}, all, all, all)
 		if err != nil {
 			t.Fatalf("create system: %v", err)
 		}
@@ -271,7 +271,7 @@ func TestTheDraftedLocationLabelIsTheOneTheCreateStores(t *testing.T) {
 	gw, ctx := seededGateway(t)
 	drafted, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{
 		LocationTypeRef: "room", Name: "north-boardroom",
-	}, all)
+	}, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
@@ -307,7 +307,7 @@ func TestTheDraftLabelIsEmptyWhereNoRuleResolves(t *testing.T) {
 	}
 	drafted, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{
 		LocationTypeRef: "room", Name: "boardroom",
-	}, all)
+	}, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
@@ -338,7 +338,7 @@ func TestTheDraftLabelReportsTheRuleItRendered(t *testing.T) {
 	gw, ctx := seededGateway(t)
 	drafted, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, Name: "front-panel",
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("render draft: %v", err)
 	}
@@ -356,19 +356,19 @@ func TestTheDraftLabelRefusesWhatANamelessCreateRefuses(t *testing.T) {
 	gw, ctx := seededGateway(t)
 
 	// A system with no system_type at all: the stem lives on the catalog row.
-	if _, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{}, all, all); !errors.Is(err, storage.ErrSystemTypeRequiredForName) {
+	if _, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{}, all, all, all); !errors.Is(err, storage.ErrSystemTypeRequiredForName) {
 		t.Errorf("unclassified system draft = %v, want ErrSystemTypeRequiredForName", err)
 	}
 	// A location_type with no name rule, which is every shipped type (ADR-0103).
-	if _, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{LocationTypeRef: "room"}, all); !errors.Is(err, storage.ErrLocationTypeNoNameRule) {
+	if _, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{LocationTypeRef: "room"}, all, all); !errors.Is(err, storage.ErrLocationTypeNoNameRule) {
 		t.Errorf("nameless room draft = %v, want ErrLocationTypeNoNameRule", err)
 	}
 	// And the same three, supplied with a name, render fine: the refusal is
 	// about GENERATING a name, never about rendering a label.
-	if _, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{Name: "one-off"}, all, all); err != nil {
+	if _, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{Name: "one-off"}, all, all, all); err != nil {
 		t.Errorf("named unclassified system draft = %v, want no error", err)
 	}
-	if _, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{LocationTypeRef: "room", Name: "boardroom"}, all); err != nil {
+	if _, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{LocationTypeRef: "room", Name: "boardroom"}, all, all); err != nil {
 		t.Errorf("named room draft = %v, want no error", err)
 	}
 }
@@ -391,7 +391,7 @@ func TestTheDraftLabelRefusesAComponentTypeChainWithNoStem(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create product: %v", err)
 	}
-	_, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{ProductName: "stemless-thing"}, all, all, all, all)
+	_, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{ProductName: "stemless-thing"}, all, all, all, all, all)
 	if !errors.Is(err, storage.ErrComponentTypeNoStem) {
 		t.Errorf("stemless draft = %v, want ErrComponentTypeNoStem", err)
 	}
@@ -416,7 +416,7 @@ func TestTheDraftLabelRendersWithinTheCallersReadScope(t *testing.T) {
 	narrow := scope.Set{IDs: []string{mine.ID}}
 	got, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, Name: "panel", LocationName: mine.Name,
-	}, all, narrow, narrow, narrow)
+	}, all, all, narrow, narrow, narrow)
 	if err != nil {
 		t.Fatalf("render inside scope: %v", err)
 	}
@@ -425,7 +425,7 @@ func TestTheDraftLabelRendersWithinTheCallersReadScope(t *testing.T) {
 	}
 	if _, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, Name: "panel", LocationName: theirs.Name,
-	}, all, narrow, narrow, narrow); !errors.Is(err, storage.ErrLocationNotFound) {
+	}, all, all, narrow, narrow, narrow); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("out-of-scope draft = %v, want the non-disclosing ErrLocationNotFound", err)
 	}
 }
@@ -444,12 +444,12 @@ func TestTheDraftSystemLabelRendersWithinTheCallersReadScope(t *testing.T) {
 
 	if _, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{
 		SystemTypeRef: "board", Name: "board-x", LocationName: mine.Name,
-	}, all, narrow); err != nil {
+	}, all, all, narrow); err != nil {
 		t.Fatalf("render inside scope: %v", err)
 	}
 	if _, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{
 		SystemTypeRef: "board", Name: "board-x", LocationName: theirs.Name,
-	}, all, narrow); !errors.Is(err, storage.ErrLocationNotFound) {
+	}, all, all, narrow); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("out-of-scope draft = %v, want the non-disclosing ErrLocationNotFound", err)
 	}
 }
@@ -463,7 +463,7 @@ func TestTheDraftComponentLabelReadsTheSystemWithinScope(t *testing.T) {
 	theirs := makeRoomWithLabel(t, gw, ctx, "room-theirs", "Theirs")
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-x", SystemTypeID: strptr("board"), LocationName: &theirs.Name,
-	}, all, all); err != nil {
+	}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	mine := makeRoomWithLabel(t, gw, ctx, "room-mine", "Mine")
@@ -471,7 +471,7 @@ func TestTheDraftComponentLabelReadsTheSystemWithinScope(t *testing.T) {
 
 	if _, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55, Name: "panel", SystemName: "board-x",
-	}, all, narrow, narrow, narrow); !errors.Is(err, storage.ErrSystemNotFound) {
+	}, all, all, narrow, narrow, narrow); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Errorf("out-of-scope system draft = %v, want the non-disclosing ErrSystemNotFound", err)
 	}
 }
@@ -514,7 +514,7 @@ func TestTheDraftLabelAllocatesNothing(t *testing.T) {
 	for range 5 {
 		d, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 			ProductName: edge55, LocationName: "room-1",
-		}, all, all, all, all)
+		}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("render draft: %v", err)
 		}
@@ -541,7 +541,7 @@ func TestTheDraftLabelAllocatesNothing(t *testing.T) {
 	// pass the statement scan above and fail this.
 	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		ProductName: strptr(edge55), LocationName: strptr("room-1"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -586,7 +586,7 @@ func TestTheDraftRefusesTheParentlessBucketItCannotCreateIn(t *testing.T) {
 	// create scope is one campus.
 	if _, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{
 		LocationTypeRef: "deck",
-	}, subtree); !errors.Is(err, storage.ErrLocationForbidden) {
+	}, subtree, subtree); !errors.Is(err, storage.ErrLocationForbidden) {
 		t.Errorf("root-bucket location draft = %v, want ErrLocationForbidden, the same refusal the create gives", err)
 	}
 	// And the create agrees, which is the whole point: the draft answers what
@@ -601,18 +601,18 @@ func TestTheDraftRefusesTheParentlessBucketItCannotCreateIn(t *testing.T) {
 	// location-only) one, and their creates gate it identically.
 	if _, err := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 		ProductName: edge55,
-	}, subtree, all, all, all); !errors.Is(err, storage.ErrComponentForbidden) {
+	}, subtree, subtree, all, all, all); !errors.Is(err, storage.ErrComponentForbidden) {
 		t.Errorf("parentless component draft = %v, want ErrComponentForbidden", err)
 	}
 	if _, err := gw.RenderSystemDraftLabel(ctx, storage.SystemLabelDraft{
 		SystemTypeRef: "board",
-	}, subtree, all); !errors.Is(err, storage.ErrSystemForbidden) {
+	}, subtree, subtree, all); !errors.Is(err, storage.ErrSystemForbidden) {
 		t.Errorf("parentless system draft = %v, want ErrSystemForbidden", err)
 	}
 
 	// An all-scoped caller still gets the answer, so the three refusals above are
 	// the scope and not a broken draft.
-	if _, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{LocationTypeRef: "deck"}, all); err != nil {
+	if _, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{LocationTypeRef: "deck"}, all, all); err != nil {
 		t.Errorf("root-bucket draft for an all-scoped caller = %v, want the answer", err)
 	}
 
@@ -620,7 +620,7 @@ func TestTheDraftRefusesTheParentlessBucketItCannotCreateIn(t *testing.T) {
 	// caller cannot write, not drafting at all.
 	if _, err := gw.RenderLocationDraftLabel(ctx, storage.LocationLabelDraft{
 		LocationTypeRef: "deck", ParentName: hq.Name,
-	}, subtree); err != nil {
+	}, subtree, subtree); err != nil {
 		t.Errorf("in-subtree draft = %v, want the answer", err)
 	}
 }

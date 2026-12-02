@@ -104,7 +104,7 @@ func TestCommandWireActuates(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "outpost-b", hashHex(tokenB), all); err != nil {
 		t.Fatalf("mint b: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	// A short-window twin of set-input, so the loop can wait out the window

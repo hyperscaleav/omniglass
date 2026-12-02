@@ -94,7 +94,7 @@ func TestAWorklistChangeReachesTheOutpostAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := enrolledOutpost(t, ctx, gw, "edge-n")
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-n"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-n"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)

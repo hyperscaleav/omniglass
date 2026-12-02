@@ -37,7 +37,7 @@ func TestASystemOwnsItsPushedTelemetry(t *testing.T) {
 	defer gw.Close()
 	ownerTok := bootstrapOwnerTok(t, ctx, gw)
 	all := scope.Set{All: true}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
@@ -225,14 +225,14 @@ func TestASystemPushIsFencedOnTheSystemTier(t *testing.T) {
 	ids["hq"] = loc.ID
 	hq := "hq"
 	for _, name := range []string{"sys-a", "sys-b"} {
-		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, LocationName: &hq}, all, all)
+		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, LocationName: &hq}, all, all, all)
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		ids[name] = s.ID
 	}
 	sysA := "sys-a"
-	m, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "member-a", SystemName: &sysA}, all, all, all, all)
+	m, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "member-a", SystemName: &sysA}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create member: %v", err)
 	}

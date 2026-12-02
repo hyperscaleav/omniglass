@@ -47,7 +47,7 @@ func newCommandPullFixture(t *testing.T) *commandPullFixture {
 	}
 	all := scope.Set{All: true}
 	comp, drv, outpost := "pull-switcher", "line-proto", "pull-edge"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: outpost}, all, all); err != nil {

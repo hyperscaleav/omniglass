@@ -347,7 +347,7 @@ func TestCalcPendingDepthMatchesTheQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"bar-2", "bar-3"} {
-		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}

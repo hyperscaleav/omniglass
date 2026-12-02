@@ -107,7 +107,7 @@ func TestEventRuleAPI(t *testing.T) {
 	// get carry it as a count, so the rules page reads every rule's live state
 	// from the one list call.
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rule-target"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rule-target"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "rule-target",
@@ -159,7 +159,7 @@ func TestEventRuleAPI(t *testing.T) {
 	// every rule. The live state names components, so it carries only the
 	// streaks on components the caller's component scope admits: a location
 	// scope reaches none today, a component scope reaches its own.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rule-other"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rule-other"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "rule-other",
@@ -373,7 +373,7 @@ func TestRuleEventsOnTheEventsRead(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	all := scope.Set{All: true}
-	target, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "ev-target"}, all, all, all, all)
+	target, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "ev-target"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +509,7 @@ func TestAlarmTimelineAPI(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	viewer := setupAllViewer(t, ctx, dsn, "timeline-viewer")
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "tl-target"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "tl-target"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "tl-watch", "sample_key": "endpoint-reachable",
@@ -746,7 +746,7 @@ func TestEventRuleRenameAPI(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	viewer := setupAllViewer(t, ctx, dsn, "rename-viewer")
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rn-target"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rn-target"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	var made struct {

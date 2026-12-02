@@ -43,7 +43,7 @@ func newBindingFixture(t *testing.T, ctx context.Context) *bindingFixture {
 	}
 	f := &bindingFixture{gw: gw, dsn: dsn, all: scope.Set{All: true}, ids: map[string]string{}}
 	for _, s := range []string{"room-a", "room-b"} {
-		sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, f.all, f.all)
+		sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, f.all, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system %s: %v", s, err)
 		}
@@ -51,7 +51,7 @@ func newBindingFixture(t *testing.T, ctx context.Context) *bindingFixture {
 	}
 	product := storagetest.MintProduct(t, ctx, gw, "").Name
 	for _, c := range []string{"ucc-cloud", "other-cloud", "panel-1"} {
-		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c, ProductName: &product}, f.all, f.all, f.all, f.all)
+		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c, ProductName: &product}, f.all, f.all, f.all, f.all, f.all)
 		if err != nil {
 			t.Fatalf("component %s: %v", c, err)
 		}

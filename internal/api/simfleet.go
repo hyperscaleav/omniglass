@@ -625,7 +625,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			}
 			product := in.Body.Product
 			c, err = gw.CreateComponent(ctx, actorID(ctx), storage.ComponentSpec{Name: in.Body.Name, ProductName: &product, LocationName: in.Body.Location},
-				a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
+				a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 				a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
 			if err != nil {
 				return mapComponentErr(err)

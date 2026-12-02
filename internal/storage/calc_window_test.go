@@ -162,7 +162,7 @@ func TestCalcWindowPreview(t *testing.T) {
 	// Serial: it lowers a package-level preview cap (a Set*Cap hook), which
 	// every parallel test would otherwise see.
 	r := newEvalRig(t)
-	other, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "calc-other"}, r.all, r.all, r.all, r.all)
+	other, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "calc-other"}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}

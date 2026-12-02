@@ -208,7 +208,7 @@ func TestSeriesReadsOnTheWire(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "series-probe"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "series-probe"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	now := time.Now().UTC()
@@ -283,7 +283,7 @@ func bucketedSeriesReadsOnTheWire(t *testing.T, lag time.Duration) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bucket-probe"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bucket-probe"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	hour := time.Now().UTC().Truncate(time.Hour).Add(-lag)

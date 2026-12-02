@@ -22,7 +22,7 @@ func TestPreviewEventRule(t *testing.T) {
 	ctx := context.Background()
 	product := f.bar.Name
 	for _, name := range []string{"pv-1", "pv-2"} {
-		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &product}, f.all, f.all, f.all, f.all); err != nil {
+		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &product}, f.all, f.all, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
 		}
 	}
