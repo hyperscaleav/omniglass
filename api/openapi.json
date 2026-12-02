@@ -14608,6 +14608,10 @@
       "ReachReadingBody": {
         "additionalProperties": false,
         "properties": {
+          "reason": {
+            "description": "Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason",
+            "type": "string"
+          },
           "ts": {
             "description": "When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this",
             "format": "date-time",

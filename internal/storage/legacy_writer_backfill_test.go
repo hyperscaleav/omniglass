@@ -131,6 +131,8 @@ var bornUnderTheRuling = map[string]bool{
 	"snmp-response-time": true,
 	// Why a gate holds (#1110), declared after the backfill.
 	"endpoint-rejection-reason": true,
+	// Why a datagram rung read down (#2567), declared after the backfill.
+	"endpoint-responsive-reason": true,
 	// Each endpoint's collection telemetry (#1369), declared after the
 	// backfill.
 	"poll-duration":        true,

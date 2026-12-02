@@ -234,12 +234,13 @@ func (r *Runner) CollectICMP(ctx context.Context, t ICMPTask) ([]Sample, error) 
 // when its payload or config cannot be used, never a silent drop; declared in
 // probekeys, so it is ruled outpost-only with the rest (#1086).
 const (
-	SignalHTTPResponseTime      = probekeys.HTTPResponseTime
-	SignalSSHHandshakeTime      = probekeys.SSHHandshakeTime
-	SignalTelnetResponseTime    = probekeys.TelnetResponseTime
-	SignalEndpointResponsive    = probekeys.EndpointResponsive
-	SignalEndpointAuthenticated = probekeys.EndpointAuthenticated
-	EventCollectionFailed       = probekeys.CollectionFailed
+	SignalHTTPResponseTime         = probekeys.HTTPResponseTime
+	SignalSSHHandshakeTime         = probekeys.SSHHandshakeTime
+	SignalTelnetResponseTime       = probekeys.TelnetResponseTime
+	SignalEndpointResponsive       = probekeys.EndpointResponsive
+	SignalEndpointResponsiveReason = probekeys.EndpointResponsiveReason
+	SignalEndpointAuthenticated    = probekeys.EndpointAuthenticated
+	EventCollectionFailed          = probekeys.CollectionFailed
 )
 
 // HTTPTask is the parsed http reachability-plus-responsiveness unit an outpost

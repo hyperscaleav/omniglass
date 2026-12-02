@@ -684,6 +684,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                       "no-outpost": "no outpost collecting it",
                                       down: "component reports down",
                                       "no-answer": "no answer (silence over a datagram transport: host off, agent stopped, wrong v2c community, or filtered)",
+                                      "port-closed": "port closed (the host answered with an ICMP port-unreachable: nothing is listening on it)",
                                       rejected: "polls stopped",
                                       "session-down": "polls failing",
                                       unknown: "no sample yet",
