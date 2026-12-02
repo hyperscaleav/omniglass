@@ -38,9 +38,17 @@ const screenshot = z.object({
   // A Playwright selector is painted at the box of what it resolves to; a
   // `{ selector, width }` entry declares the box instead, painted at the value's
   // top-left and `width` CSS pixels wide, for a value whose width moves with the
-  // clock (#1081). web/e2e/shotmasklib.mjs is the painter and validates entries.
+  // clock (#1081); with `pin: true` the baseline also fixes the value at that width
+  // while it is shot, so what follows it on its line holds still (#2827).
+  // web/e2e/shotmasklib.mjs is the painter and validates entries.
   mask: z
-    .array(z.union([z.string(), z.object({ selector: z.string(), width: z.number().int().positive() }).strict()]))
+    .array(
+      z.union([
+        z.string(),
+        z.object({ selector: z.string(), width: z.number().int().positive() }).strict(),
+        z.object({ selector: z.string(), width: z.number().int().positive(), pin: z.literal(true) }).strict(),
+      ]),
+    )
     .default([]),
 });
 
