@@ -41,7 +41,7 @@ func TestOutpostWriterBindsItsComponentAndEndpoint(t *testing.T) {
 	}
 	f := newWriterFixture(t)
 	all := scope.Set{All: true}
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "disp-2"}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "disp-2"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := f.conn.Exec(f.ctx, `insert into endpoint (name, transport, component, outpost_id, params) values
@@ -274,7 +274,7 @@ func TestContractsRefuseAReservedKey(t *testing.T) {
 		t.Fatalf("plant legacy contract lines: %v", err)
 	}
 	product := "acme-widget"
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "widget-1", ProductName: &product}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "widget-1", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	props, err := f.gw.EffectiveProperties(f.ctx, "component", "widget-1", all)

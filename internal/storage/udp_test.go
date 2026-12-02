@@ -81,7 +81,7 @@ func TestABareUDPEndpointsListenPortIsCheckedAtWrite(t *testing.T) {
 	// a numeral, a whole number however written, or unset.
 	for i, good := range []string{`"51400"`, `51400`, `51400.0`, `null`, `""`} {
 		comp := []string{"panel-u1", "panel-u2", "panel-u3", "panel-u4", "panel-u5"}[i]
-		if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: comp}, f.all, f.all, f.all, f.all); err != nil {
+		if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: comp}, f.all, f.all, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "udp", Component: &comp, Outpost: &f.outpost,
@@ -104,7 +104,7 @@ func TestAUDPCommandDeliveryCarriesItsRetries(t *testing.T) {
 		t.Fatalf("create driver: %v", err)
 	}
 	other := "panel-v"
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: other}, f.all, f.all, f.all, f.all); err != nil {
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: other}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	for comp, drv := range map[string]string{f.component: "newtron-nvp-udp", other: "udp-no-retry"} {

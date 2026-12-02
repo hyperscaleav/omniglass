@@ -87,7 +87,7 @@ func probeHealthAtSize(t *testing.T, size int) {
 		for _, s := range site.Systems {
 			location(s.Room, "room", &s.Floor)
 			room := s.Room
-			sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s.Name, StandardID: &std, LocationName: &room}, all, all)
+			sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s.Name, StandardID: &std, LocationName: &room}, all, all, all)
 			if err != nil {
 				t.Fatalf("system %s: %v", s.Name, err)
 			}
@@ -97,7 +97,7 @@ func probeHealthAtSize(t *testing.T, size int) {
 			}
 			for i := range n {
 				name := fmt.Sprintf("%s-c%d", s.Name, i)
-				c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &bar}, all, all, all, all)
+				c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &bar}, all, all, all, all, all)
 				if err != nil {
 					t.Fatalf("component %s: %v", name, err)
 				}

@@ -43,10 +43,10 @@ func TestEndpointAPI(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-a"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-a"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create comp-a: %v", err)
 	}
-	compB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-b"}, all, all, all, all)
+	compB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-b"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create comp-b: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestEndpointAPI(t *testing.T) {
 	// ruling): its port moves its derived target; a value the driver refuses
 	// is a 400 naming the field; the viewer floor is refused.
 	nvp := "newtron-panel-nvp"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-d"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-d"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	att := createEndpoint(c, ownerTok, map[string]any{"driver": nvp, "component": "comp-d", "inputs": map[string]any{"host": "10.0.0.7"}})
@@ -211,7 +211,7 @@ func TestEndpointParamsMustNameATarget(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-t"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-t"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create comp-t: %v", err)
 	}
 	srv := httptest.NewServer(api.NewHandler(gw))
@@ -263,13 +263,13 @@ func TestEndpointCreateWithAmbiguousComponentIs409(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create holder: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-cmp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-cmp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create root dup-cmp: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-cmp", ParentName: ptr("holder")}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-cmp", ParentName: ptr("holder")}, all, all, all, all, all); err != nil {
 		t.Fatalf("create nested dup-cmp: %v", err)
 	}
 
@@ -342,7 +342,7 @@ func TestDeletingAComponentThatOwnsEndpointsIs409(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "has-endpoint"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "has-endpoint"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 

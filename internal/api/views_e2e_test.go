@@ -726,10 +726,10 @@ func TestPlatformSimulationViewAPI(t *testing.T) {
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: annex, LocationType: "campus"}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: annexSys, LocationName: &annex}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: annexSys, LocationName: &annex}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1", ProductName: &panel, LocationName: &annex, SystemName: &annexSys}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1", ProductName: &panel, LocationName: &annex, SystemName: &annexSys}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	comp, outpost := "panel-1", "site-a"

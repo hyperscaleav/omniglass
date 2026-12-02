@@ -46,7 +46,7 @@ func TestSeverityLevelAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sev-bar"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sev-bar"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(api.NewHandler(gw))

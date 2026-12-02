@@ -89,7 +89,7 @@ func TestASuffixedEmitLandsAtItsInstance(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-i", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-i"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-i"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	comp, drv, outpostName := "rack-i", "rack-fans", "edge-i"

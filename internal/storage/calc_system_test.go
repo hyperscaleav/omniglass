@@ -36,7 +36,7 @@ func newSystemRig(t *testing.T) *systemRig {
 	}
 	for name, typ := range map[string]string{"sys-1": "kind-b", "sys-2": "kind-c", "sys-3": "kind-z"} {
 		ty := typ
-		s, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, SystemTypeID: &ty}, r.all, r.all)
+		s, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, SystemTypeID: &ty}, r.all, r.all, r.all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +48,7 @@ func newSystemRig(t *testing.T) *systemRig {
 		}
 	}
 	for _, c := range []string{"m1", "m2", "m3", "m4"} {
-		comp, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: c}, r.all, r.all, r.all, r.all)
+		comp, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: c}, r.all, r.all, r.all, r.all, r.all)
 		if err != nil {
 			t.Fatal(err)
 		}

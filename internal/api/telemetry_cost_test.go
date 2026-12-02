@@ -33,7 +33,7 @@ func TestPushCostsOneScopeCheckPerBatch(t *testing.T) {
 	}
 	tok := bootstrapOwnerTok(t, ctx, gw)
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp := "bar-1"
@@ -69,7 +69,7 @@ func TestPushCostsOneScopeCheckPerBatch(t *testing.T) {
 	// A system owner (ADR-0422) costs the same shape: one fence per batch,
 	// resolved on the system tier, and no endpoint read, since its batch
 	// names no source.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	sysBatch := func(n int) map[string]any {

@@ -25,15 +25,15 @@ func TestCalcPreviewSelectorInScope(t *testing.T) {
 		}
 	}
 	east, west := "east", "west"
-	in, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "dup", LocationName: &east}, r.all, r.all, r.all, r.all)
+	in, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "dup", LocationName: &east}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "dup", LocationName: &west}, r.all, r.all, r.all, r.all)
+	out, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "dup", LocationName: &west}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	hidden, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "hidden-one", LocationName: &west}, r.all, r.all, r.all, r.all)
+	hidden, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "hidden-one", LocationName: &west}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,13 +116,13 @@ func TestCalcPreviewOwnersAndWork(t *testing.T) {
 	// every parallel test would otherwise see.
 	r := newEvalRig(t)
 	for _, name := range []string{"bare-1", "bare-2"} {
-		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all); err != nil {
+		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var holders []string
 	for _, name := range []string{"holds-1", "holds-2", "holds-3"} {
-		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all)
+		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +151,7 @@ func TestCalcPreviewOwnersAndWork(t *testing.T) {
 func TestCalcStatePendingDepthScoped(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	other, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-one"}, r.all, r.all, r.all, r.all)
+	other, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-one"}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}

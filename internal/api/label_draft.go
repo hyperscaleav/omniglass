@@ -171,7 +171,7 @@ func registerComponentLabelDraft(api huma.API, a *authenticator, gw storage.Gate
 			ParentName:   in.Body.Parent,
 			LocationName: in.Body.Location,
 			SystemName:   in.Body.System,
-		}, a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
+		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
 		if err != nil {
 			return nil, mapComponentErr(err)
@@ -195,7 +195,7 @@ func registerSystemLabelDraft(api huma.API, a *authenticator, gw storage.Gateway
 			Name:          in.Body.Name,
 			ParentName:    in.Body.Parent,
 			LocationName:  in.Body.Location,
-		}, a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
+		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
@@ -223,7 +223,7 @@ func registerLocationLabelDraft(api huma.API, a *authenticator, gw storage.Gatew
 			LocationTypeRef: in.Body.LocationType,
 			Name:            in.Body.Name,
 			ParentName:      in.Body.Parent,
-		}, a.scopeFor(ctx, "location", "create"))
+		}, a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "create"))
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}

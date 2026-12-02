@@ -586,7 +586,7 @@ func runDoc(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, op
 			prod := c.Product
 			spec.ProductName = &prod
 		}
-		created, err := gw.CreateComponent(ctx, actorID, spec, all, all, all, all)
+		created, err := gw.CreateComponent(ctx, actorID, spec, all, all, all, all, all)
 		if err != nil {
 			return fmt.Errorf("devseed: create component %q: %w", c.Key, err)
 		}
@@ -648,7 +648,7 @@ func runDoc(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, op
 			l := locID
 			spec.LocationName = &l
 		}
-		created, err := gw.CreateSystem(ctx, actorID, spec, all, all)
+		created, err := gw.CreateSystem(ctx, actorID, spec, all, all, all)
 		if err != nil {
 			return fmt.Errorf("devseed: create system %q: %w", s.Key, err)
 		}
@@ -1093,7 +1093,7 @@ func seedReachability(ctx context.Context, gw storage.Gateway, actorID string, l
 			Name:         reachComponent,
 			Label:        "Boardroom DSP",
 			LocationName: &roomID,
-		}, all, all, all, all); err != nil {
+		}, all, all, all, all, all); err != nil {
 			return fmt.Errorf("devseed: create reachability component: %w", err)
 		}
 	} else if err != nil {

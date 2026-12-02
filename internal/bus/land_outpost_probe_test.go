@@ -44,7 +44,7 @@ func TestOutpostLaneConfinesOutpostProbeKeysToItsEndpoint(t *testing.T) {
 			t.Fatalf("create outpost %s: %v", n, err)
 		}
 	}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component: %v", err)
 	}

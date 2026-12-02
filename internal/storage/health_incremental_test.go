@@ -129,11 +129,11 @@ func (f *healthFixture) staffIn(t *testing.T, ctx context.Context, standard, slo
 	t.Helper()
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: system, StandardID: &standard, LocationName: &room,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system %s: %v", system, err)
 	}
 	for _, c := range components {
-		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c, ProductName: &f.bar.Name}, f.all, all, all, all); err != nil {
+		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c, ProductName: &f.bar.Name}, f.all, f.all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c, err)
 		}
 		if err := f.gw.AssignSlot(ctx, "", system, slot, c, f.all, f.all, f.all, f.all); err != nil {

@@ -184,7 +184,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 			specs[i] = storage.SystemSpec{Name: r.Name, Label: r.Label, StandardID: ptrOrNil(r.StandardID), SystemTypeID: ptrOrNil(r.SystemTypeID),
 				ParentName: r.Parent, LocationName: r.Location, ExpectedName: r.ExpectedName}
 		}
-		made, err := gw.BatchCreateSystems(ctx, actorID(ctx), specs, a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"), in.Body.ValidateOnly)
+		made, err := gw.BatchCreateSystems(ctx, actorID(ctx), specs, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, batchErr(err, mapSystemErr)
 		}
@@ -231,7 +231,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 			specs[i] = storage.ComponentSpec{Name: r.Name, Label: r.Label, ParentName: r.Parent, SystemName: r.System,
 				LocationName: r.Location, ProductName: r.Product, ExpectedName: r.ExpectedName}
 		}
-		made, err := gw.BatchCreateComponents(ctx, actorID(ctx), specs, a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
+		made, err := gw.BatchCreateComponents(ctx, actorID(ctx), specs, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, batchErr(err, mapComponentErr)

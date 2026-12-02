@@ -49,11 +49,11 @@ func TestFanOutEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "meetings-cloud"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "meetings-cloud"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"boardroom-a", "huddle-north", "annex"} {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

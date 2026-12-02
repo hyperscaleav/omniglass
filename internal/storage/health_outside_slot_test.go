@@ -21,7 +21,7 @@ import (
 func (f *healthFixture) handBuilt(t *testing.T, ctx context.Context) {
 	t.Helper()
 	room := "hq-r1"
-	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hand", LocationName: &room}, f.all, all); err != nil {
+	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hand", LocationName: &room}, f.all, f.all, all); err != nil {
 		t.Fatalf("create hand-built system: %v", err)
 	}
 	f.mustComponent(t, ctx, "amp-1")
@@ -32,7 +32,7 @@ func (f *healthFixture) handBuilt(t *testing.T, ctx context.Context) {
 
 func (f *healthFixture) mustComponent(t *testing.T, ctx context.Context, name string) {
 	t.Helper()
-	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &f.bar.Name}, f.all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &f.bar.Name}, f.all, f.all, all, all, all); err != nil {
 		t.Fatalf("create component %s: %v", name, err)
 	}
 }

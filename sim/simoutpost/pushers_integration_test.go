@@ -35,7 +35,7 @@ func TestTheEmulatorsBookingServiceLandsItsBookings(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "boardroom"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "boardroom"}, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -51,7 +51,7 @@ func TestCLIAddressesByName(t *testing.T) {
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: room, LocationType: "room", ParentName: &campus}, all, all); err != nil {
 		t.Fatalf("room: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "touch-panel-1", LocationName: &room}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "touch-panel-1", LocationName: &room}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	panel := "hq.huddle.$comp.touch-panel-1"
@@ -174,7 +174,7 @@ func TestCLIComponentDeleteNamesItsEndpoints(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "keeper"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "keeper"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	keeper := "keeper"

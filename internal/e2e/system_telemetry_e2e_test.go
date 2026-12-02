@@ -67,7 +67,7 @@ func TestASystemOwnsItsMetricsAndProperties(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	for slot, comp := range map[string]string{"left": "panel-l", "right": "panel-r"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		run("system", "slot", "assignment", "update", "huddle-1", slot, comp)

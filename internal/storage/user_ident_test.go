@@ -216,7 +216,7 @@ func TestEverySurfaceNamesTheKindThatActed(t *testing.T) {
 			// The alarm read, the shape a join cannot reach (an UPDATE ...
 			// RETURNING).
 			comp := "codec-" + k.kind
-			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 				t.Fatalf("create the component: %v", err)
 			}
 			raised, err := gw.RaiseAlarm(ctx, "", comp, storage.AlarmSpec{

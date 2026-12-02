@@ -376,13 +376,13 @@ func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, loc
 // non-disclosing not-found, and a caller that can gets a forbidden naming the
 // authority it is missing rather than a denial that the row exists. Two sets, two
 // different questions. See resolvePlacementWriteRef.
-func (p *PG) CreateComponent(ctx context.Context, actorID string, spec ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
+func (p *PG) CreateComponent(ctx context.Context, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin create component: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	c, err := p.createComponentTx(ctx, tx, actorID, spec, create, locationRead, systemRead, systemUpdate)
+	c, err := p.createComponentTx(ctx, tx, actorID, spec, read, create, locationRead, systemRead, systemUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +394,7 @@ func (p *PG) CreateComponent(ctx context.Context, actorID string, spec Component
 
 // createComponentTx is CreateComponent inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once.
-func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
+func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
 
 	// An operator-typed name is validated now, before any other resolve, so a
 	// bad slug fails fast (the existing behavior). A generated name is

@@ -70,7 +70,7 @@ func TestMCPStdioClientDrivesTheSimulatedFleet(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-m", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "mcp-panel"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "mcp-panel"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)

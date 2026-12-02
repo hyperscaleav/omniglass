@@ -41,11 +41,11 @@ func TestHistoryWindowsAreBoundedByTheDatabaseClock(t *testing.T) {
 	all := scope.Set{All: true}
 
 	clockProduct := storagetest.MintProduct(t, ctx, gw, "")
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "clock-1", ProductName: strPtr(clockProduct.Name)}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "clock-1", ProductName: strPtr(clockProduct.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "clock-sys"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "clock-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestAZeroWindowBindsNoBoundary(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	clockProduct := storagetest.MintProduct(t, ctx, gw, "")
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "clock-2", ProductName: strPtr(clockProduct.Name)}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "clock-2", ProductName: strPtr(clockProduct.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}

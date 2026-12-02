@@ -91,7 +91,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 	stem := "probe"
 	provers := map[string]func(t *testing.T) (keyCol, key string){
 		"endpoint": func(t *testing.T) (string, string) {
-			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lbl-comp"}, all, all, all, all); err != nil {
+			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lbl-comp"}, all, all, all, all, all); err != nil {
 				t.Fatalf("create component: %v", err)
 			}
 			ref := "lbl-comp"
@@ -339,7 +339,7 @@ func TestClearingALabelStoresNullRatherThanEmpty(t *testing.T) {
 		clear   func(t *testing.T, key string)
 	}{
 		{"endpoint", "name", func(t *testing.T) string {
-			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "clr-comp"}, all, all, all, all); err != nil {
+			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "clr-comp"}, all, all, all, all, all); err != nil {
 				t.Fatalf("create component: %v", err)
 			}
 			ref := "clr-comp"

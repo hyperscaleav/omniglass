@@ -276,7 +276,7 @@ func TestTagBindingAuditRowsCarryTheirImages(t *testing.T) {
 	if _, err := gw.CreateTag(ctx, "", storage.TagSpec{Name: "region", Label: "Region", AppliesTo: []string{"component"}}, all); err != nil {
 		t.Fatalf("create tag: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bind-host"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bind-host"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp := "bind-host"
@@ -379,7 +379,7 @@ func TestWebhookTokenAuditRowsCarryTheirImages(t *testing.T) {
 	gw, dsn := secretGateway(t)
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hook-host"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hook-host"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp := "hook-host"
@@ -435,7 +435,7 @@ func TestPropertyValueAuditRowsCarryTheirImages(t *testing.T) {
 	dsn, gw := newAuditGateway(t)
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "prop-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "prop-sys"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if _, err := gw.SetProperty(ctx, "", "system", "prop-sys", "serial-number", "", json.RawMessage(`"S-1"`), all, all); err != nil {
@@ -467,12 +467,12 @@ func auditRoomFixture(t *testing.T) (string, *storage.PG, scope.Set) {
 	dsn, gw := newAuditGateway(t)
 	all := scope.Set{All: true}
 	for _, s := range []string{"room-a", "room-b"} {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all, all); err != nil {
 			t.Fatalf("system %s: %v", s, err)
 		}
 	}
 	product := storagetest.MintProduct(t, ctx, gw, "").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp", ProductName: &product}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	return dsn, gw, all
@@ -532,7 +532,7 @@ func TestRoleAssignmentAuditRowsCarryTheirImages(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dsn, gw, all := auditRoomFixture(t)
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component amp: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "room-a", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: 1, Impact: "none"}); err != nil {

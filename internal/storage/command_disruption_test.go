@@ -44,7 +44,7 @@ func TestDisruptiveDeliveryNamesItsHoldSet(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-4"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-4"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	for _, n := range []string{"edge-4", "edge-far"} {

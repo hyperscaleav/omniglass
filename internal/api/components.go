@@ -319,7 +319,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			LocationName: in.Body.Location,
 			ProductName:  in.Body.Product,
 			ExpectedName: in.Body.ExpectedName,
-		}, a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
+		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
 		if err != nil {
 			return nil, mapComponentErr(err)

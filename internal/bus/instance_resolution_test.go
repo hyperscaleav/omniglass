@@ -44,7 +44,7 @@ func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testin
 	if _, err := gw.SetEnrollmentToken(ctx, "", "outpost-a", hashHex(token), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}

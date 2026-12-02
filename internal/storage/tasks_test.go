@@ -38,7 +38,7 @@ func TestResolveTaskOwner(t *testing.T) {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
-	disp1, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all)
+	disp1, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestResolveTaskOwners(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"disp-1", "disp-2", "disp-3"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", name, err)
 		}
 	}

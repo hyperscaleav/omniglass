@@ -82,7 +82,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-s", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp, drv, outpostName := "panel-1", "newtron-panel-nvp", "edge-s"
@@ -255,7 +255,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-l", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-2"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-2"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp, drv, outpostName := "panel-2", "newtron-panel-nvp", "edge-l"
@@ -532,7 +532,7 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 		}
 		ip, port := panelIPs[i], panelPort(t, panel, "tcp")
 		comp := "fleet-" + host
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component: %v", err)
 		}
 		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{

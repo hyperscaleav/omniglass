@@ -19,7 +19,7 @@ type evalRig struct {
 
 func newEvalRig(t *testing.T) *evalRig {
 	r := newCalcRig(t)
-	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "calc-target"}, r.all, r.all, r.all, r.all)
+	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "calc-target"}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestCalcDrainReplicasAndRestart(t *testing.T) {
 	const owners = 12
 	var ids []string
 	for i := 0; i < owners; i++ {
-		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "rep-" + string(rune('a'+i))}, r.all, r.all, r.all, r.all)
+		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "rep-" + string(rune('a'+i))}, r.all, r.all, r.all, r.all, r.all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -538,11 +538,11 @@ func TestCalcProductRetype(t *testing.T) {
 	videoBarType := "video-bar"
 
 	// Create two components of product P (display type).
-	comp1, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "product-target-1", ProductName: &p.Name}, r.all, r.all, r.all, r.all)
+	comp1, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "product-target-1", ProductName: &p.Name}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp2, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "product-target-2", ProductName: &p.Name}, r.all, r.all, r.all, r.all)
+	comp2, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "product-target-2", ProductName: &p.Name}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}

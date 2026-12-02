@@ -47,7 +47,7 @@ func newPeopleFixture(t *testing.T) *peopleFixture {
 	}
 	f := &peopleFixture{gw: gw, dsn: dsn, ctx: ctx, all: scope.Set{All: true}, comps: map[string]string{}, ids: map[string]string{}}
 	for _, name := range []string{"display-1", "display-2"} {
-		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, f.all, f.all, f.all, f.all)
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, f.all, f.all, f.all, f.all, f.all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,7 +227,7 @@ func TestTheRecipientFilterCostDoesNotGrowWithTheGroup(t *testing.T) {
 			t.Fatal(err)
 		}
 		all := scope.Set{All: true}
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := gw.CreateGroup(ctx, "", storage.GroupSpec{Name: "on-call"}, all); err != nil {
@@ -520,7 +520,7 @@ func TestALocationScopedReaderIsPagedForAComponentPlacedInItsLocation(t *testing
 		t.Fatal(err)
 	}
 	for name, loc := range map[string]*string{"cam-east": &room.Name, "cam-west": &west.Name} {
-		if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: name, LocationName: loc}, f.all, f.all, f.all, f.all); err != nil {
+		if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: name, LocationName: loc}, f.all, f.all, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
 		}
 	}

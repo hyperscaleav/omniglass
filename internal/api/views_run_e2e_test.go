@@ -53,7 +53,7 @@ func newViewsFixture(t *testing.T, opts ...api.Option) *viewsFixture {
 		if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: loc, LocationType: "building"}, all, all); err != nil {
 			t.Fatalf("create location: %v", err)
 		}
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-" + g, LocationName: &loc}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-" + g, LocationName: &loc}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component: %v", err)
 		}
 	}
@@ -615,7 +615,7 @@ func TestViewsWatchTopicsNameAChange(t *testing.T) {
 	f := newViewsFixture(t)
 	all := scope.Set{All: true}
 	loc := "loc-a"
-	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "sys-a", LocationName: &loc}, all, all)
+	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "sys-a", LocationName: &loc}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}

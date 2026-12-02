@@ -71,7 +71,7 @@ func newFleetFixture(t *testing.T) *fleetFixture {
 	std := "fleet-huddle"
 	for _, s := range []struct{ name, room string }{{"hq-huddle", "hq-r1"}, {"depot-huddle", "depot-r1"}} {
 		room := s.room
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s.name, StandardID: &std, LocationName: &room}, f.all, f.all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s.name, StandardID: &std, LocationName: &room}, f.all, f.all, f.all); err != nil {
 			t.Fatalf("create system %s: %v", s.name, err)
 		}
 	}
@@ -83,7 +83,7 @@ func newFleetFixture(t *testing.T) *fleetFixture {
 	}
 
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, f.all, f.all, f.all, f.all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", f.all, f.all, f.all, f.all); err != nil {
@@ -335,7 +335,7 @@ func TestFleetProjectionCountsTheOpenAlarmsInComponentScope(t *testing.T) {
 	ctx := context.Background()
 
 	prod := storagetest.MintProduct(t, ctx, f.gw, "video-bar").Name
-	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &prod}, f.all, f.all, f.all, f.all); err != nil {
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &prod}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	raise := func(comp, key string) string {
@@ -377,7 +377,7 @@ func TestFleetProjectionKeepsASystemWithNoMembers(t *testing.T) {
 	t.Parallel()
 	f := newFleetFixture(t)
 	room := "depot-r1"
-	if _, err := f.gw.CreateSystem(context.Background(), "", storage.SystemSpec{Name: "blank-sys", LocationName: &room}, f.all, f.all); err != nil {
+	if _, err := f.gw.CreateSystem(context.Background(), "", storage.SystemSpec{Name: "blank-sys", LocationName: &room}, f.all, f.all, f.all); err != nil {
 		t.Fatalf("create blank system: %v", err)
 	}
 	v := f.project(t, f.all, f.all, f.all)

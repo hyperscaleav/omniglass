@@ -44,7 +44,7 @@ func slotMaskGateway(t *testing.T) (*storage.PG, context.Context, scope.Set) {
 func TestUnrelatedEditLeavesTheRestOfTheDeclarationAlone(t *testing.T) {
 	t.Parallel()
 	gw, ctx, all := slotMaskGateway(t)
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-preserve-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-preserve-sys"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 
@@ -95,7 +95,7 @@ func TestUnrelatedEditLeavesTheRestOfTheDeclarationAlone(t *testing.T) {
 func TestExplicitMaskClearsCapacity(t *testing.T) {
 	t.Parallel()
 	gw, ctx, all := slotMaskGateway(t)
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-clear-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-clear-sys"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 
@@ -128,7 +128,7 @@ func TestExplicitMaskClearsCapacity(t *testing.T) {
 func TestExplicitMaskClearsTheTypedSlotAndLabels(t *testing.T) {
 	t.Parallel()
 	gw, ctx, all := slotMaskGateway(t)
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-clear-list-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-clear-list-sys"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	pinned := storagetest.MintProduct(t, ctx, gw, "display").Name
@@ -163,7 +163,7 @@ func TestExplicitMaskClearsTheTypedSlotAndLabels(t *testing.T) {
 func TestStarMaskReplacesTheWholeDeclaration(t *testing.T) {
 	t.Parallel()
 	gw, ctx, all := slotMaskGateway(t)
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-star-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-star-sys"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	cap3 := 3
@@ -199,7 +199,7 @@ func TestStarMaskReplacesTheWholeDeclaration(t *testing.T) {
 func TestMaskedCreateTakesDefaultsForWhatItDoesNotName(t *testing.T) {
 	t.Parallel()
 	gw, ctx, all := slotMaskGateway(t)
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-create-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-create-sys"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	cap5 := 5
@@ -223,7 +223,7 @@ func TestMaskedCreateTakesDefaultsForWhatItDoesNotName(t *testing.T) {
 func TestAnEmptyMaskWritesNothing(t *testing.T) {
 	t.Parallel()
 	gw, ctx, all := slotMaskGateway(t)
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-empty-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "mask-empty-sys"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "mask-empty-sys", storage.SystemSlotSpec{

@@ -24,7 +24,7 @@ func newGroupFixture(t *testing.T) groupFixture {
 	f := groupFixture{landFixture: newLandFixture(t)}
 	all := scope.Set{All: true}
 	ctx := context.Background()
-	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-2"}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-2"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	err := f.conn.QueryRow(ctx, `select
@@ -233,7 +233,7 @@ func landStatementsDoNotGrow(t *testing.T, distinct bool) {
 	const many = 50
 	ids := make([]string, many)
 	for i := range ids {
-		c, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: fmt.Sprintf("tick-disp-%d", i)}, all, all, all, all)
+		c, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: fmt.Sprintf("tick-disp-%d", i)}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("create component: %v", err)
 		}

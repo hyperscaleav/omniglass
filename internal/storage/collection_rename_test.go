@@ -49,7 +49,7 @@ func TestCollectionReferencesSurviveARename(t *testing.T) {
 		t.Fatalf("room: %v", err)
 	}
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
-		Name: "old-codec", LocationName: strptr("old-room")}, all, all, all, all); err != nil {
+		Name: "old-codec", LocationName: strptr("old-room")}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{

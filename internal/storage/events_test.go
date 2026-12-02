@@ -31,7 +31,7 @@ func TestInsertEvents(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -121,14 +121,14 @@ func TestListSystemEvents(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room-a"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room-a"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create member: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "stray-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "stray-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create stray: %v", err)
 	}
 	if err := gw.AddMember(ctx, "", "room-a", "bar-1", all, all, all, all); err != nil {

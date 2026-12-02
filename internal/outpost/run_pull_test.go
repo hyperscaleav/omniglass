@@ -187,7 +187,7 @@ func TestATransientStorageErrorLeavesTheOutpostsSessionsUntouched(t *testing.T) 
 	panel := engine.Components()[0]
 
 	token := enrolledOutpost(t, ctx, gw, "edge-t")
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-t"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-t"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp, drv, outpostName := "panel-t", "newtron-panel-nvp", "edge-t"

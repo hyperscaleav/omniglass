@@ -72,12 +72,12 @@ func newFanIngest(t *testing.T, opts ...storage.Option) *fanIngest {
 		}
 	}
 	for _, c := range []string{"meetings-cloud", "other-cloud"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, s := range []string{"room-a", "room-b", "room-c"} {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -343,7 +343,7 @@ func TestFanOutResolvesOwnersInOneRead(t *testing.T) {
 	all := scope.Set{All: true}
 	for i := range 200 {
 		name := fmt.Sprintf("room-%03d", i)
-		if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: name}, all, all); err != nil {
+		if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: name}, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		f.bind(t, fmt.Sprintf("zr-%03d", i), name)
@@ -381,7 +381,7 @@ func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
 	}
 	f := newFanIngest(t)
 	all := scope.Set{All: true}
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-p"}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-p"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-p",
@@ -416,7 +416,7 @@ func TestARulesFannedAlarmClearsAcrossAConduitRename(t *testing.T) {
 	}
 	f := newFanIngest(t)
 	all := scope.Set{All: true}
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-r"}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-r"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-r",
@@ -495,7 +495,7 @@ func TestATickResolvesEveryConduitInOneRead(t *testing.T) {
 	}
 	f := newFanIngest(t)
 	all := scope.Set{All: true}
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "rooms-cloud"}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "rooms-cloud"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.conn.Exec(f.ctx, `

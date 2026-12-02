@@ -101,7 +101,7 @@ func newSpoolFixture(t *testing.T) spoolFixture {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-1", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)

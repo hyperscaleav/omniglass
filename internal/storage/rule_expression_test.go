@@ -343,7 +343,7 @@ func TestCriteriaBackfill(t *testing.T) {
 		t.Fatalf("a rule that compiles shows a criteria error %+v (%v)", reach.CriteriaError, err)
 	}
 	product := "generic-device"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "up-1", ProductName: &product}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "up-1", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	openBy := func(rule string) int {

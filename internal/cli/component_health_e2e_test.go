@@ -41,7 +41,7 @@ func TestComponentHealthReadsItsHistoryFromTheAPI(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	prod := storagetest.MintProduct(t, ctx, gw, "video-bar")
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &prod.Name}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &prod.Name}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "no signal", DedupKey: "no-signal"}); err != nil {

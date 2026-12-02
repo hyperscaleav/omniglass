@@ -51,7 +51,7 @@ func newCommandQueueFixture(t *testing.T, outposts ...string) commandQueueFixtur
 	}
 	for i, n := range outposts {
 		f.platform[n] = platformOutpost(t, ctx, gw, n).ID
-		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-" + n}, all, all, all, all)
+		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-" + n}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("create component: %v", err)
 		}

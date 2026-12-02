@@ -41,7 +41,7 @@ func TestCreatedComponentGetsALabelNobodyTyped(t *testing.T) {
 	gw, ctx := seededGateway(t)
 	room := makeRoom(t, gw, ctx, "room-a")
 
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestCreatedComponentGetsALabelNobodyTyped(t *testing.T) {
 	// The second display in the same bucket takes the next ordinal, and the
 	// label follows it: proof the label reads the row's own facts rather than
 	// being a constant per product.
-	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all)
+	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestSettingALabelTakesThePenAndClearingItGivesItBack(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
 	room := makeRoom(t, gw, ctx, "room-a")
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestARuleRenderingNothingLeavesTheLabelUnsetRatherThanBlank(t *testing.T) {
 	if _, err := gw.UpdateComponentType(ctx, "", "display", storage.ComponentTypePatch{LabelRule: strptr("{{.NoSuchFact}}")}); err != nil {
 		t.Fatalf("set empty-producing rule: %v", err)
 	}
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestARuleThatFailsToRenderDegradesRatherThanFailingTheWrite(t *testing.T) {
 	if _, err := gw.UpdateComponentType(ctx, "", "display", storage.ComponentTypePatch{LabelRule: strptr("{{.TypeName.Nope}}")}); err != nil {
 		t.Fatalf("store an executable-but-failing rule: %v", err)
 	}
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create with a failing rule: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestARuleThatFailsToRenderDegradesRatherThanFailingTheWrite(t *testing.T) {
 func TestAMoreSpecificTierWins(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -343,7 +343,7 @@ func TestARuleOnAShippedTypeForksItRatherThanWritingIt(t *testing.T) {
 		t.Fatalf("the official component_type row carries label_rule %q, want it untouched", *official)
 	}
 
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -376,7 +376,7 @@ func TestATypeRuleInheritsFromItsAncestorAndAChildOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create product: %v", err)
 	}
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &child.Name}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &child.Name}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestATypeRuleInheritsFromItsAncestorAndAChildOverrides(t *testing.T) {
 	}
 
 	// And the parent's own instances are unaffected by the child's override.
-	sibling, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all)
+	sibling, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create sibling: %v", err)
 	}
@@ -429,7 +429,7 @@ func TestASecretIsNotReachableFromARule(t *testing.T) {
 		t.Fatalf("create secret: %v", err)
 	}
 
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -478,7 +478,7 @@ func TestTheSystemAndLocationDataMapsAreClosedToo(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
 	room := makeRoom(t, gw, ctx, "room-a")
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-a", LocationName: &room}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-a", LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
@@ -545,7 +545,7 @@ func TestALabelFollowsEveryActThatChangesItsInputs(t *testing.T) {
 	roomB := makeRoom(t, gw, ctx, "room-b")
 
 	// create
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &roomA}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &roomA}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -572,7 +572,7 @@ func TestALabelFollowsEveryActThatChangesItsInputs(t *testing.T) {
 	}
 
 	// move: a new placement bucket, so a re-minted ordinal
-	blocker, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &roomB}, all, all, all, all)
+	blocker, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55), LocationName: &roomB}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create blocker: %v", err)
 	}
@@ -633,7 +633,7 @@ func TestASystemAndALocationGetLabelsToo(t *testing.T) {
 	// A system's shipped rule leads with its place (#872): a system is the
 	// logical group monitoring a place, so a placed one reads as the place
 	// does, classified or not.
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-a", LocationName: &room}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-a", LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
@@ -668,7 +668,7 @@ func TestTwoSameTypeSystemsInOneRoomReadDifferently(t *testing.T) {
 
 	half := func(what string) storage.System {
 		t.Helper()
-		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("board"), LocationName: &room}, all, all)
+		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("board"), LocationName: &room}, all, all, all)
 		if err != nil {
 			t.Fatalf("create %s half: %v", what, err)
 		}
@@ -715,14 +715,14 @@ func TestAPlaceHoldingSeveralSystemsNamesEachKind(t *testing.T) {
 	room := makeRoom(t, gw, ctx, "room-a")
 	other := makeRoom(t, gw, ctx, "room-b")
 
-	board, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("board"), LocationName: &room}, all, all)
+	board, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create board: %v", err)
 	}
 	if board.Label != "Room A" {
 		t.Fatalf("a sole system reads %q, want its place %q", board.Label, "Room A")
 	}
-	sign, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("sign"), LocationName: &room}, all, all)
+	sign, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("sign"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create signage: %v", err)
 	}
@@ -746,7 +746,7 @@ func TestAPlaceHoldingSeveralSystemsNamesEachKind(t *testing.T) {
 	}
 
 	// One leaves by delete.
-	sign2, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("sign"), LocationName: &room}, all, all)
+	sign2, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("sign"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create signage again: %v", err)
 	}
@@ -768,11 +768,11 @@ func TestASharedPlaceNamesAnUnclassifiedSystemByItselfAndKeepsAnOperatorLabel(t 
 	t.Parallel()
 	gw, ctx := seededGateway(t)
 	room := makeRoom(t, gw, ctx, "room-a")
-	typed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "front-of-house", Label: "FOH Rack", LocationName: &room}, all, all)
+	typed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "front-of-house", Label: "FOH Rack", LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create typed-label system: %v", err)
 	}
-	custom, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "lobby-wall", LocationName: &room}, all, all)
+	custom, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "lobby-wall", LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create unclassified: %v", err)
 	}
@@ -791,14 +791,14 @@ func TestASharedPlaceNamesAnUnclassifiedSystemByItselfAndKeepsAnOperatorLabel(t 
 func TestAnUnplacedSystemReadsItsKind(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
-	typed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("board")}, all, all)
+	typed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strptr("board")}, all, all, all)
 	if err != nil {
 		t.Fatalf("create typed: %v", err)
 	}
 	if typed.Label != "Board Meeting" {
 		t.Errorf("unplaced classified label = %q, want %q", typed.Label, "Board Meeting")
 	}
-	bare, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "loose"}, all, all)
+	bare, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "loose"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create bare: %v", err)
 	}
@@ -854,7 +854,7 @@ func TestTheGlobalRuleIsSeededAuthoritativelyAndStillOperatorOwned(t *testing.T)
 	if after.Default != shipped.Default {
 		t.Fatalf("after re-seed the shipped default is %q, want %q restated", after.Default, shipped.Default)
 	}
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: strptr(edge55)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -972,7 +972,7 @@ func TestASystemsLabelFollowsItsRenameAndItsReclassify(t *testing.T) {
 	if _, err := gw.SetLabelRule(ctx, "", "system", "{{.TypeName}}/{{.Name}}"); err != nil {
 		t.Fatalf("set the global system rule: %v", err)
 	}
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-a", SystemTypeID: strptr("board")}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-a", SystemTypeID: strptr("board")}, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -1072,7 +1072,7 @@ func TestEveryStoredLabelEqualsWhatItsRuleProduces(t *testing.T) {
 		{ProductName: strptr(labelsMic), LocationName: &roomA}, // 6 renamed then reset
 		{Name: "hand-named", ProductName: strptr(edge55), LocationName: &roomB},
 	} {
-		c, err := gw.CreateComponent(ctx, "", spec, all, all, all, all)
+		c, err := gw.CreateComponent(ctx, "", spec, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("create %+v: %v", spec, err)
 		}
@@ -1177,7 +1177,7 @@ func TestEveryStoredSystemAndLocationLabelEqualsWhatItsRuleProduces(t *testing.T
 		{Name: "sys-c", LocationName: &roomA},
 		{Name: "sys-d", Label: "The Operator's Own", SystemTypeID: strptr("board"), LocationName: &roomB},
 	} {
-		s, err := gw.CreateSystem(ctx, "", spec, all, all)
+		s, err := gw.CreateSystem(ctx, "", spec, all, all, all)
 		if err != nil {
 			t.Fatalf("create system %d: %v", i, err)
 		}
@@ -1281,7 +1281,7 @@ func TestAComponentResolvesALabelFromALabellessProduct(t *testing.T) {
 		t.Fatalf("product label = %q, want empty (the row must actually be NULL)", unlabelled.Label)
 	}
 
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &unlabelled.Name, LocationName: &room}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &unlabelled.Name, LocationName: &room}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component from a label-less product: %v", err)
 	}

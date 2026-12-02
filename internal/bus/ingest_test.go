@@ -80,7 +80,7 @@ func TestTelemetryRoundTrip(t *testing.T) {
 	// Components + interfaces + tasks: disp-1 bound to outpost-a (the happy path);
 	// disp-2 bound to outpost-b (the confinement target outpost-a must not reach).
 	for _, name := range []string{"disp-1", "disp-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", name, err)
 		}
 	}
@@ -384,7 +384,7 @@ func TestOutpostTickLandsEveryGroupOverNATS(t *testing.T) {
 		t.Fatalf("mint a: %v", err)
 	}
 	for _, name := range []string{"disp-1", "disp-2", "disp-3"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", name, err)
 		}
 	}

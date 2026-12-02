@@ -176,7 +176,7 @@ func buildBenchFleet(b *testing.B, size benchSize) *benchFleet {
 		name := fmt.Sprintf("bench-sys-%d", i)
 		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 			Name: name, StandardID: &std, LocationName: strptr(e.rooms[i%len(e.rooms)]),
-		}, all, all); err != nil {
+		}, all, all, all); err != nil {
 			b.Fatalf("create system %s: %v", name, err)
 		}
 		sysNames = append(sysNames, name)
@@ -201,7 +201,7 @@ func buildBenchFleet(b *testing.B, size benchSize) *benchFleet {
 				SystemName: strptr(sysNames[i%len(sysNames)]),
 			}
 		}
-		c, err := gw.CreateComponent(ctx, "", spec, all, all, all, all)
+		c, err := gw.CreateComponent(ctx, "", spec, all, all, all, all, all)
 		if err != nil {
 			b.Fatalf("create component %d: %v", i, err)
 		}

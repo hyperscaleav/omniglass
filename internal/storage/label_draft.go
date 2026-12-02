@@ -154,7 +154,7 @@ type LocationLabelDraft struct {
 // create's bind uses. The permission to ASK is the component's own :create and
 // lives at the route (see internal/api/label_draft.go); these four decide what
 // the answer may contain.
-func (p *PG) RenderComponentDraftLabel(ctx context.Context, d ComponentLabelDraft, create, locationRead, systemRead, systemUpdate scope.Set) (DraftLabel, error) {
+func (p *PG) RenderComponentDraftLabel(ctx context.Context, d ComponentLabelDraft, read, create, locationRead, systemRead, systemUpdate scope.Set) (DraftLabel, error) {
 	productID, err := catalogID(ctx, p.pool, "product", d.ProductName, ErrProductNotFound)
 	if err != nil {
 		return DraftLabel{}, err
@@ -228,7 +228,7 @@ func (p *PG) RenderComponentDraftLabel(ctx context.Context, d ComponentLabelDraf
 // RenderSystemDraftLabel renders the name and the label a system create would
 // stamp. create resolves the parent (the name's bucket), locationRead the one
 // placement fact a system's map carries.
-func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, create, locationRead scope.Set) (DraftLabel, error) {
+func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, read, create, locationRead scope.Set) (DraftLabel, error) {
 	var systemTypeID, standardID *string
 	if d.SystemTypeRef != "" {
 		id, err := catalogID(ctx, p.pool, "system_type", d.SystemTypeRef, ErrUnknownSystemType)
@@ -305,7 +305,7 @@ func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, cre
 // fleet row (its keys are the location's own name and its type's display
 // name), but the previewed ordinal is read from the parent's bucket, which is
 // the same reference CreateLocation resolves in this same set.
-func (p *PG) RenderLocationDraftLabel(ctx context.Context, d LocationLabelDraft, create scope.Set) (DraftLabel, error) {
+func (p *PG) RenderLocationDraftLabel(ctx context.Context, d LocationLabelDraft, read, create scope.Set) (DraftLabel, error) {
 	// Resolved first and unconditionally, so an unknown location_type is the
 	// same ErrUnknownType a create gives rather than a label rendered with an
 	// empty type name. locationLabelChainWith below tolerates a missing row on

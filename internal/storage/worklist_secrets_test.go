@@ -64,7 +64,7 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 		{Name: "cmp-fleet"}, // a platform secret by another name
 		{Name: "cmp-gone"},  // references a secret since deleted
 	} {
-		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c.Name, err)
 		}
 	}

@@ -119,7 +119,7 @@ func TestSeedBootsBesideAnOperatorSystemNamedPlatform(t *testing.T) {
 	if _, err := conn.Exec(ctx, `delete from system where name = 'platform'`); err != nil {
 		t.Fatalf("take the database back before the platform: %v", err)
 	}
-	mine, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "platform"}, all, all)
+	mine, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "platform"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the operator's system: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestSeedAdoptsAOutpostBesideAnOperatorComponentOfItsName(t *testing.T) {
 	if _, err := conn.Exec(ctx, `delete from system where name = 'platform'`); err != nil {
 		t.Fatalf("take the database back before the platform: %v", err)
 	}
-	mine, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edge-1"}, all, all, all, all)
+	mine, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edge-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create the operator's component: %v", err)
 	}

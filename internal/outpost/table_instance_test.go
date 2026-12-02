@@ -70,7 +70,7 @@ func TestATablePollLandsOneInstancePerRow(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-t", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-t"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-t"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	comp, drv, outpostName := "rack-t", "rack-fans", "edge-t"

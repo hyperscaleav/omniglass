@@ -61,7 +61,7 @@ func newHealthFixture(t *testing.T) *healthFixture {
 	std, room := "health-huddle", "hq-r1"
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "hq-huddle", StandardID: &std, LocationName: &room,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	// One table mic, quorum 1, an impaired one degrades its system.
@@ -75,7 +75,7 @@ func newHealthFixture(t *testing.T) *healthFixture {
 	// A minted video-bar product satisfies the accepted type; tests that need
 	// another video-bar occupant reuse f.bar.
 	f.bar = storagetest.MintProduct(t, ctx, gw, "video-bar")
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &f.bar.Name}, f.all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &f.bar.Name}, f.all, f.all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", f.all, f.all, f.all, f.all); err != nil {
@@ -531,7 +531,7 @@ func TestHealthReportOfAFreshSystem(t *testing.T) {
 	std, room := "health-podium", "hq-r1"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "fresh", StandardID: &std, LocationName: &room,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 
@@ -581,7 +581,7 @@ func TestHealthSurvivesARename(t *testing.T) {
 	ctx := context.Background()
 
 	room := "hq-r1"
-	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "plain", LocationName: &room}, f.all, all); err != nil {
+	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "plain", LocationName: &room}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	before, v := f.recorded(t, ctx, "system", "plain")
@@ -625,7 +625,7 @@ func TestHealthMovesOnStandardChange(t *testing.T) {
 	std, room := "health-podium", "hq-r1"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "fresh", StandardID: &std, LocationName: &room,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	before, v := f.recorded(t, ctx, "system", "fresh")
@@ -808,7 +808,7 @@ func TestHealthMovesOnLocationMove(t *testing.T) {
 	anchorRoom := "anchor-room"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "anchor-sys", LocationName: &anchorRoom,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create anchor system: %v", err)
 	}
 	// Conforming to the fixture's standard with nobody staffing its slot is
@@ -816,7 +816,7 @@ func TestHealthMovesOnLocationMove(t *testing.T) {
 	std, moverRoom := "health-huddle", "mover-room"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "mover-sys", StandardID: &std, LocationName: &moverRoom,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create mover system: %v", err)
 	}
 
@@ -1010,7 +1010,7 @@ func TestAlarmOnSpareDoesNotShort(t *testing.T) {
 	f := newHealthFixture(t)
 	ctx := context.Background()
 
-	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &f.bar.Name}, f.all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &f.bar.Name}, f.all, f.all, all, all, all); err != nil {
 		t.Fatalf("create second component: %v", err)
 	}
 	if err := f.gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-2", f.all, f.all, f.all, f.all); err != nil {
@@ -1169,7 +1169,7 @@ func TestLocationHealthSystemsAreAddressable(t *testing.T) {
 	ctx := context.Background()
 	f.mustLocation(t, ctx, "hq-r2", "room", ptrStr("hq-b1"))
 	for _, room := range []string{"hq-r1", "hq-r2"} {
-		if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "meeting", LocationName: ptrStr(room)}, f.all, f.all); err != nil {
+		if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "meeting", LocationName: ptrStr(room)}, f.all, f.all, f.all); err != nil {
 			t.Fatalf("create meeting in %s: %v", room, err)
 		}
 	}

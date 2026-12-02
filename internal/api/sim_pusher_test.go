@@ -38,7 +38,7 @@ func TestTheSimulatedPusherPushesOnlyToItsOneSystem(t *testing.T) {
 	all := scope.Set{All: true}
 	var target string
 	for _, n := range []string{"booked-room", "other-room"} {
-		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: n}, all, all)
+		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: n}, all, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +46,7 @@ func TestTheSimulatedPusherPushesOnlyToItsOneSystem(t *testing.T) {
 			target = s.ID
 		}
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if err := devseed.GrantPusher(ctx, gw, "", "sim-booking-service", target); err != nil {

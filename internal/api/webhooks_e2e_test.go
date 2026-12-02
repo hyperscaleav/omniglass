@@ -95,7 +95,7 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	for _, name := range []string{"ucc-1", "hook-2", "room-1"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component: %v", err)
 		}
 	}

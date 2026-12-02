@@ -304,7 +304,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			ParentName:   in.Body.Parent,
 			LocationName: in.Body.Location,
 			ExpectedName: in.Body.ExpectedName,
-		}, a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
+		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}

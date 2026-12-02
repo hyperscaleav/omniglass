@@ -53,7 +53,7 @@ func TestIntegrationDrainedQueryWaitsForEveryLiveOutpostsSampleAfterTheTime(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestIntegrationDrainedQueryPassesOverAOutpostWithNoWorklist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

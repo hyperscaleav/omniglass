@@ -43,11 +43,11 @@ func TestPushRefusesASourceNamingNoEndpoint(t *testing.T) {
 	tok := bootstrapOwnerTok(t, ctx, gw)
 	all := scope.Set{All: true}
 	for _, name := range []string{"bar-1", "bare-1"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	comp := "bar-1"

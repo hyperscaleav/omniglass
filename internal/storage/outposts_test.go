@@ -126,7 +126,7 @@ func TestOutpostGateway(t *testing.T) {
 	}
 
 	// Worklist: seed a component + interface + enabled task bound to outpost-a.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -396,7 +396,7 @@ func TestDeleteOutpost(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	outpost, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-del"}, all, all)

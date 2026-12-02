@@ -216,7 +216,7 @@ func TestLegacyBackfillRetiresWhatTheRulingRefuses(t *testing.T) {
 	belowNarrowMetric(t, f.dsn)
 	all := scope.Set{All: true}
 	d1 := f.componentID(t, "disp-1")
-	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-1"}, all, all)
+	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-1"}, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

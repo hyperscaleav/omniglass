@@ -62,7 +62,7 @@ func TestTheWebhookReceiversCountsLandOnTheEndpointsComponent(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "ucc-1"}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "ucc-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,11 +115,11 @@ func TestADeletedComponentCostsOnlyItsOwnWebhookCounts(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	live, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "ucc-live"}, all, all, all, all)
+	live, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "ucc-live"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "ucc-gone"}, all, all, all, all)
+	gone, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "ucc-gone"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

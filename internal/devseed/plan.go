@@ -442,7 +442,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		std, st, loc := s.Standard, s.SystemType, locIDs[s.Room]
 		created, err := gw.CreateSystem(ctx, actorID, storage.SystemSpec{
 			Name: s.Name, Label: s.Label, StandardID: &std, SystemTypeID: &st, LocationName: &loc,
-		}, all, all)
+		}, all, all, all)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("devseed: create system %q: %w", s.Key, err)
 		}
@@ -459,7 +459,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			return nil, nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
 		}
 		prod, loc := c.Product, locIDs[c.Room]
-		created, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc}, all, all, all, all)
+		created, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc}, all, all, all, all, all)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
 		}

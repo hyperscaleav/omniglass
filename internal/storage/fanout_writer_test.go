@@ -23,7 +23,7 @@ func newFanFixture(t *testing.T) fanFixture {
 	f := newWriterFixture(t)
 	all := scope.Set{All: true}
 	for _, name := range []string{"room-a", "room-b"} {
-		if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: name}, all, all); err != nil {
+		if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: name}, all, all, all); err != nil {
 			t.Fatalf("create system %s: %v", name, err)
 		}
 	}
@@ -107,7 +107,7 @@ func TestResolveIdentityBindingsInOneRead(t *testing.T) {
 	}
 	f := newFanFixture(t)
 	all := scope.Set{All: true}
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "disp-9"}, all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "disp-9"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
