@@ -6,7 +6,7 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "A spare display in the signage room, with no endpoint yet.",
+      "caption": "A spare display in the headquarters conference room, with no endpoint yet.",
       "still": "step-01.png"
     },
     {
@@ -85,8 +85,8 @@
   "poster": "step-13.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 45.6,
-    "bytes": 684790,
-    "previewBytes": 503394
+    "seconds": 45.5,
+    "bytes": 677692,
+    "previewBytes": 479178
   }
 }

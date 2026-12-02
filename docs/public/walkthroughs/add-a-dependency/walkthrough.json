@@ -6,7 +6,7 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "The headquarters conference room holds one system. Its power device feeds the video bar, the displays and the rest of the rack.",
+      "caption": "The headquarters conference room's system. Its power device feeds the video bar, the displays and the rest of the rack.",
       "still": "step-01.png"
     },
     {
@@ -109,8 +109,8 @@
   "poster": "step-17.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 58,
-    "bytes": 981982,
-    "previewBytes": 758690
+    "seconds": 57.4,
+    "bytes": 992121,
+    "previewBytes": 811974
   }
 }

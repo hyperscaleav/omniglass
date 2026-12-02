@@ -24,7 +24,7 @@
     {
       "n": 4,
       "kind": "wait",
-      "caption": "The system's panel is named by what the site calls the room, with the place it sits in beside it.",
+      "caption": "The system's panel is named by what the site calls the room.",
       "still": "step-04.png"
     },
     {
@@ -36,7 +36,7 @@
     {
       "n": 6,
       "kind": "wait",
-      "caption": "A location holding one system has no page of its own. The system's view is titled by the room, the location beside it as its address.",
+      "caption": "A location holding one system has no page of its own. The system's view is titled by the room, the floor it sits on in its path.",
       "still": "step-06.png"
     },
     {
@@ -48,19 +48,19 @@
     {
       "n": 8,
       "kind": "click",
-      "caption": "Edit the location, apart from its system. Its label was rendered by a label rule from its name.",
+      "caption": "Edit the location, apart from its system. Its label is the name the site gives the room, set when the room was made.",
       "still": "step-08.png"
     },
     {
       "n": 9,
       "kind": "click",
-      "caption": "Click the label to take it over from the rule.",
+      "caption": "Click the label to change it.",
       "still": "step-09.png"
     },
     {
       "n": 10,
       "kind": "wait",
-      "caption": "The label is yours now; the rule no longer rewrites it.",
+      "caption": "A label someone set is theirs; no label rule rewrites it.",
       "still": "step-10.png"
     },
     {
@@ -97,8 +97,8 @@
   "poster": "step-15.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 50.2,
-    "bytes": 757952,
-    "previewBytes": 598534
+    "seconds": 49.2,
+    "bytes": 730701,
+    "previewBytes": 601670
   }
 }
