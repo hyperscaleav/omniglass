@@ -123,9 +123,12 @@ func (f *FannedRows) keyed() []keyedWrite {
 //
 // The receipt goes first: two deliveries of one batch at once serialize on
 // its key, and the second sees the first's commit and lands nothing. Then
-// every owner the batch names resolves in one statement, every group is held
-// to its writer, and the batch takes its locks in the platform's order for a
-// sample write, held for the batch as a whole (lockGroups): the event rule
+// the batch takes the instance-cap lock of every component its complete
+// table reads land on (lockInstanceCaps), counts and admits their new rows
+// (capTableReads), every owner the batch names resolves in one statement,
+// every group is held to its writer, and the batch takes its locks in the
+// platform's order for a sample write, held for the batch as a whole
+// (lockGroups): the event rule
 // rows reading any of its keys, then every lane's calc marks, then the
 // property lane's transition locks, and only then, lane by lane, the series
 // and health locks judging takes. Each lane then lands every group's rows in

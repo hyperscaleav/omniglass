@@ -160,7 +160,10 @@ key alone, so an output 3 neither holds nor releases the alarm on an input 3.
 every table of its endpoints that emits the key. Past it a complete read's new rows are refused before
 they land (no instance, no series, each sample counted `refused-instance`) and the read carries a
 `collection-failed` naming the cap (`max_instances`) and the rows, told when the refused rows change.
-The instances it holds keep landing, and an ended one stops counting.
+The instances it holds keep landing, and an ended one stops counting. The cap holds when two outposts
+land on one component at once: a landing takes the component's instance-cap lock before it counts, so
+the second waits for the first to commit and counts what it admitted
+([storage](/architecture/storage/#ingest-lands-a-batch-in-one-transaction)).
 
 **The metric read** gives each instance its `presence` (`live`, `missing`, `ended`),
 `last_observed_at` and `missing_since`, listing the missing and ended after the live, and counts

@@ -89,7 +89,16 @@ type tableCap struct {
 // (max_instances) when the refusal differs from the one the table's latest
 // read made. The groups are copies; the batch's own are untouched, so a
 // retried attempt caps afresh. Reads that refuse nothing pass unchanged.
-func capTableReads(ctx context.Context, q querier, groups []landGroup) ([]landGroup, error) {
+//
+// The count and the admission are one compare-then-act, so before either the
+// batch takes the instance-cap lock of every component its complete reads
+// land on (lockInstanceCaps): a second batch on one of them, another
+// outpost's on the component's other endpoint, waits until the first commits
+// and then counts what it admitted (#2902).
+func capTableReads(ctx context.Context, q txQuerier, groups []landGroup) ([]landGroup, error) {
+	if err := lockInstanceCaps(ctx, q, groups); err != nil {
+		return nil, err
+	}
 	out := groups
 	copied := false
 	// admitted is what earlier groups of the batch admitted, per component,
@@ -132,6 +141,38 @@ func capTableReads(ctx context.Context, q querier, groups []landGroup) ([]landGr
 		}
 	}
 	return out, nil
+}
+
+// instanceCapLockPrefix names a component's instance-cap lock:
+// `instance-cap/<component id>`, the id (never the name, which an operator
+// can change) so one component is always one key.
+const instanceCapLockPrefix = "instance-cap/"
+
+// lockInstanceCaps takes, for the rest of the landing's transaction, the
+// instance-cap lock of every component the groups' complete reads land on,
+// in one statement, sorted by key, so two batches sharing components never
+// take them in opposite orders. It is the first lock a landing takes after
+// its receipt, before the event rule rows and every lock after them
+// (lockGroups), and only a landing takes it, so a batch holding one never
+// waits on a lock whose holder waits on it. A read that refuses nothing still
+// takes it: whether it refuses is what the count decides.
+func lockInstanceCaps(ctx context.Context, q txQuerier, groups []landGroup) error {
+	var tasks []string
+	for _, g := range groups {
+		if g.TableRead != nil && g.TaskID != "" && len(g.TableRead.Instances) > 0 {
+			tasks = append(tasks, g.TaskID)
+		}
+	}
+	if len(tasks) == 0 {
+		return nil
+	}
+	if _, err := q.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(c.k, 0)) from (
+			select distinct $2 || e.component::text as k from task k join endpoint e on e.id = k.endpoint_id
+			where k.id = any($1::text[]) and e.component is not null) c
+		order by c.k`, tasks, instanceCapLockPrefix); err != nil {
+		return fmt.Errorf("storage: land batch: lock the instance caps: %w", err)
+	}
+	return nil
 }
 
 // capped is the group with the refused rows of its read left out, its
