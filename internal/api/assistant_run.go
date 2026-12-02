@@ -228,6 +228,14 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 				o.log.Error("omnibot run", "conversation", conv.Name, "err", err)
 				run.Error("the run stopped: "+err.Error(), "run")
 			}
+			if approved && out.Messages == nil {
+				// The tools could not be listed, so the approved call was never
+				// reached: give it back, still waiting, rather than leave it spent
+				// and the conversation answerable by nothing.
+				if err := giveBackCall(rctx, gw, conv.Name, claim.Run, ms, waiting); err != nil {
+					o.log.Error("omnibot run: give back the call", "conversation", conv.Name, "err", err)
+				}
+			}
 			if len(out.Messages) > len(history) {
 				if err := keepRun(rctx, gw, conv.Name, claim.Run, ms, out); err != nil {
 					o.log.Error("omnibot run: keep the transcript", "conversation", conv.Name, "err", err)
@@ -325,6 +333,21 @@ func runHistory(ms []storage.AssistantMessage) ([]provider.Message, error) {
 		out = append(out, pm)
 	}
 	return out, nil
+}
+
+// giveBackCall restores a spent call as the conversation's pending one, under
+// the run's claim, for a run that took it and never reached the tool.
+func giveBackCall(ctx context.Context, gw storage.Gateway, name, run string, ms []storage.AssistantMessage, waiting assistant.Pending) error {
+	b, err := json.Marshal(waiting)
+	if err != nil {
+		return err
+	}
+	app := storage.AssistantAppend{Run: run, Pending: b}
+	if len(ms) > 0 {
+		app.After = ms[len(ms)-1].Seq
+	}
+	_, err = gw.AppendAssistantMessages(context.WithoutCancel(ctx), actorID(ctx), callerID(ctx), name, app)
+	return err
 }
 
 // keepRun appends what the run added after the stored transcript, and keeps
