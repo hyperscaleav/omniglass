@@ -237,7 +237,7 @@ export default function FilterBar<T>(props: {
             value={text()}
             placeholder={props.chips.length ? "" : (props.placeholder ?? "filter: key, operator, value")}
             role="combobox"
-            aria-label={props.placeholder ?? "Filter: key, operator, value"}
+            aria-label={props.placeholder ?? "filter: key, operator, value"}
             aria-expanded={open()}
             aria-controls={listId}
             aria-haspopup="listbox"
