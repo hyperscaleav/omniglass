@@ -227,7 +227,7 @@ because at any real failure rate almost every large location holds one fault som
 worst-wins light would be red everywhere and say nothing.
 
 **A chain of one folds.** A location whose only content is one child location folds into it:
-**Branch Office 01 / Branch 01 Main** (the branch office and its one building) is one row rather than two levels to click through. Its
+**Branch Office 01 / Main** (the branch office and its one building) is one row rather than two levels to click through, and so is **Floor 1 / Huddle** (a floor and its one room). Its
 **+** offers each location it joins, so adding a sibling under the outer one is the same click
 as adding a child under the inner one.
 
