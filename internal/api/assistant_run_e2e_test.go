@@ -594,9 +594,9 @@ func (s *storeFlaky) AppendAssistantMessages(ctx context.Context, actorID, owner
 	return s.Gateway.AppendAssistantMessages(ctx, actorID, ownerID, name, in)
 }
 
-func (s *storeFlaky) CreateComponent(ctx context.Context, actorID string, spec storage.ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set) (*storage.Component, error) {
+func (s *storeFlaky) CreateComponent(ctx context.Context, actorID string, spec storage.ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*storage.Component, error) {
 	s.creates.Add(1)
-	return s.Gateway.CreateComponent(ctx, actorID, spec, create, locationRead, systemRead, systemUpdate)
+	return s.Gateway.CreateComponent(ctx, actorID, spec, read, create, locationRead, systemRead, systemUpdate)
 }
 
 func flakyRun(t *testing.T, name string) (*people, *storeFlaky) {

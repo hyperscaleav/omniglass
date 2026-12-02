@@ -425,7 +425,7 @@ func TestSimulationFleetAPI(t *testing.T) {
 	// planned earlier (#2557): a second driver attach aimed at panel-9's
 	// address is a 409 naming the address and the holder, never a second
 	// component on one simulated address.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "claimant", ProductName: &panel}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "claimant", ProductName: &panel}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	var refusal struct {
@@ -490,7 +490,7 @@ func TestSimulationFleetAPI(t *testing.T) {
 	}
 	c.do(viewer, http.MethodPost, "/outposts/site-a/simulation/components", map[string]any{"name": "panel-10", "product": panel}, http.StatusForbidden)
 	// An edit moving a driver attach onto a held address is refused alike.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "mover", ProductName: &panel}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "mover", ProductName: &panel}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	freeInputs := map[string]any{}
