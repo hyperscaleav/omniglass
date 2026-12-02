@@ -97,6 +97,10 @@ type PerfInputs struct {
 	FleetReads int    `json:"fleet_reads"`
 	// PlanDigest is the device set the scenario at its size placed.
 	PlanDigest string `json:"plan_digest"`
+	// SimClock is the UTC time of day the runs' simulated clock was pinned to
+	// at bring-up (#2874); empty on a baseline from before the pin, whose runs
+	// were on real time.
+	SimClock string `json:"sim_clock,omitempty"`
 }
 
 // PerfInputsOf is the inputs a size measures with, with its plan's digest.
@@ -107,7 +111,7 @@ func PerfInputsOf(s lab.PerfSize) (PerfInputs, error) {
 	}
 	return PerfInputs{Size: s.Name, Scenario: s.Scenario, Systems: s.Systems,
 		WarmupS: int(s.Warmup.Seconds()), WindowS: int(s.Window.Seconds()),
-		FleetReads: s.FleetReads, PlanDigest: digest}, nil
+		FleetReads: s.FleetReads, PlanDigest: digest, SimClock: lab.PerfSimClock}, nil
 }
 
 // BaselineFigure is one gated figure over the baseline's runs.
@@ -507,6 +511,14 @@ func statusRank(s PerfStatus) int {
 	return 2
 }
 
+// pinName is a pin as a reader sees it: the time of day, or real time.
+func pinName(simClock string) string {
+	if simClock == "" {
+		return "real time"
+	}
+	return simClock
+}
+
 // invalidRuns is why the runs cannot be compared with a baseline measured
 // with in, each reason once with the runs it holds for.
 func invalidRuns(in PerfInputs, runs []ScaleReport) []string {
@@ -540,6 +552,12 @@ func invalidRuns(in PerfInputs, runs []ScaleReport) []string {
 			add(i, "the run recorded no device set (a series from before the gate, or a scenario this build could not plan)")
 		case r.PlanDigest != in.PlanDigest:
 			add(i, "this build places a different device set than the baseline's: regenerate the baseline")
+		}
+		if r.SimClock == "" && in.SimClock != "" {
+			add(i, fmt.Sprintf("the run's lab was not brought up by the gate (a sampling series, or one from before the pin), so its clock is not known to be pinned to the baseline's %s: measure fresh labs with lab perf check", in.SimClock))
+		} else if r.SimClock != in.SimClock {
+			add(i, fmt.Sprintf("the run's simulated clock was pinned to %s; the baseline's to %s: the lab day's hour moves the property rows, so regenerate the baseline or check with its pin",
+				pinName(r.SimClock), pinName(in.SimClock)))
 		}
 		if r.Endpoints == nil {
 			continue

@@ -3408,6 +3408,7 @@ The retention probe plants a backlog of aged property rows and restarts the serv
 | `--samples` | int | `0` | stop after this many samples; 0 samples until interrupted |
 | `--scenario` | string | `corporate` | the scale scenario a --systems lab runs |
 | `--settle-timeout` | duration | `5m0s` | how long the delivery read waits for every outpost's and the push lane's batches from the window to land before naming a boot unsettled; at the platform's 60s report window the settle can take four of them: a batch proving the window lands within one, the server reads the stream's last sequence after it within two more, and the ack floor passes that within one more |
+| `--sim-clock` | string | `10:05` | a one-shot --systems lab (not --every, which samples a lab already running): pin its simulated clock to this UTC time of day at bring-up (10:05 is inside the corporate rooms' office hours), so every measure reads the same hour of the lab day; empty is real time. A lab already running keeps the clock it was started with |
 | `--systems` | int | `0` | bring up a throwaway scale lab of this many systems, measure it and remove it; 0 measures the one already running |
 | `--warmup` | duration | `2m0s` | how long the lab runs before the window starts (once, before the first sample) |
 | `--window` | duration | `5m0s` | the window the rates, growth and usage are read over |
