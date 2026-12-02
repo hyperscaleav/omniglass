@@ -400,18 +400,17 @@ func recordDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, endpointID s
 // the instances a deleted endpoint read, ended at its delete, go the way an
 // ended instance does, once the raw samples of their series are gone and the
 // end is before the cutoff, with their observed properties and series.
-// An endpoint of the component under the same name has taken the series up
-// again, so its predecessor's record is dropped and the series left alone.
+// An instance a same-named endpoint recreated on the component reads live
+// has taken its series up again, so the record waits (the new endpoint's
+// own rows end it); one it never reads stays a record and ages out.
 // Returns the instances dropped.
 func pruneDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, before time.Time, limit int) (int64, error) {
-	if _, err := tx.Exec(ctx, `delete from deleted_endpoint_instance d using endpoint e
-		where e.component = d.component_id and e.name = d.source`); err != nil {
-		return 0, fmt.Errorf("storage: prune deleted endpoint instances: %w", err)
-	}
 	tag, err := tx.Exec(ctx, `with gone as (
 			select d.component_id, d.instance, d.source
 			from deleted_endpoint_instance d
 			where d.ended_at < $1
+			  and not exists (select 1 from table_instance ti join endpoint e on e.id = ti.endpoint_id
+				where e.component = d.component_id and e.name = d.source and ti.instance = d.instance and ti.ended_at is null)
 			  and not exists (select 1 from metric_series s where s.owner_id = d.component_id and s.instance = d.instance
 				and s.source = d.source and s.provenance = 'observed'
 				and exists (`+metricNewestRawSQL("s.id")+`))

@@ -14,7 +14,8 @@ instant it ended, its own end when it had ended and the delete's otherwise, in
 beside the table instances: once an instance's end is before the cutoff and the lanes have taken its
 raw samples, its series, its observed properties and its record go. An instance of the component read
 by another endpoint has another source and is untouched. An endpoint recreated under the same name
-takes the series up again, so its predecessor's record is dropped and the series kept.
+that reads the instance live has taken the series up again, so the record waits for it; an instance it
+never reads stays a record and ages out.
 
 A series of an endpoint deleted before this change has no record and is not found; none is a
 production install. The plain (non-table) values of a deleted endpoint are not covered.

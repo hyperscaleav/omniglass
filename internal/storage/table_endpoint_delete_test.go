@@ -111,13 +111,14 @@ func TestADeletedEndpointsInstanceWaitsOnItsRawSamples(t *testing.T) {
 	}
 }
 
-// An endpoint recreated under the same name takes its series up again: the
-// record of the delete must not prune what the new endpoint now writes.
-func TestARecreatedEndpointKeepsItsSeriesThroughThePruneOfItsPredecessor(t *testing.T) {
+// An endpoint recreated under the same name that reads the instance live has
+// taken its series up again: the record of the delete must not prune what it
+// writes. One that never reads the instance leaves the record to age out.
+func TestARecreatedEndpointKeepsTheSeriesItReadsAndNotTheOnesItDoesNot(t *testing.T) {
 	t.Parallel()
 	r := newTableRig(t)
 	all := scope.Set{All: true}
-	r.read(t, map[string]float64{"f1": 1200}, "f1")
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1300}, "f1", "f2")
 	if err := r.gw.DeleteEndpoint(r.ctx, "", "rack-t/http", all, all); err != nil {
 		t.Fatalf("delete the endpoint: %v", err)
 	}
@@ -126,13 +127,21 @@ func TestARecreatedEndpointKeepsItsSeriesThroughThePruneOfItsPredecessor(t *test
 		Inputs: map[string]string{"host": "10.0.0.1"}}, all); err != nil {
 		t.Fatalf("recreate the endpoint: %v", err)
 	}
+	if err := r.conn.QueryRow(r.ctx, `select t.id from task t join endpoint e on e.id = t.endpoint_id
+		where e.component = $1::uuid and t.spec->>'function' = 'fans'`, r.comp).Scan(&r.task); err != nil {
+		t.Fatalf("the recreated endpoint's task: %v", err)
+	}
+	r.read(t, map[string]float64{"f1": 1250}, "f1") // f2 is not read again
 	if _, err := r.conn.Exec(r.ctx, `delete from metric where series_id in (select id from metric_series where owner_id = $1::uuid)`, r.comp); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := r.gw.PruneEndedInstances(r.ctx, time.Now().Add(30*24*time.Hour), 100); err != nil || n != 0 {
-		t.Fatalf("the endpoint is back under its name: want nothing pruned, got %d (%v)", n, err)
+	if n, err := r.gw.PruneEndedInstances(r.ctx, time.Now().Add(30*24*time.Hour), 100); err != nil || n != 1 {
+		t.Fatalf("f2 never read by the recreated endpoint, f1 read live: want only f2 pruned, got %d (%v)", n, err)
 	}
 	if n := r.count(t, `select count(*) from metric_series where owner_id = $1::uuid and instance = 'f1'`); n != 1 {
-		t.Fatalf("its series stays: got %d", n)
+		t.Fatalf("f1, live on the recreated endpoint: want its series kept, got %d", n)
+	}
+	if n := r.count(t, `select count(*) from metric_series where owner_id = $1::uuid and instance = 'f2'`); n != 0 {
+		t.Fatalf("f2, never read again: want its series pruned, got %d", n)
 	}
 }
