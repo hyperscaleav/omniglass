@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/egress"
 )
 
 const testKey = "ghp-test-key-never-shown"
@@ -400,3 +403,24 @@ func TestOpenAIStopsRetryingWhenTheRunIsCancelled(t *testing.T) {
 
 // noSleep skips the wait between attempts.
 func noSleep(context.Context, time.Duration) error { return nil }
+
+type refusingDoer struct{ n int }
+
+func (d *refusingDoer) Do(*http.Request) (*http.Response, error) {
+	d.n++
+	return nil, fmt.Errorf("dial: %w", egress.ErrRefused)
+}
+
+// A destination the egress contract refuses will not change on a retry.
+func TestOpenAIDoesNotRetryARefusedDestination(t *testing.T) {
+	t.Parallel()
+	d := &refusingDoer{}
+	var s sleeps
+	p := &OpenAI{BaseURL: "http://10.0.0.1", Model: "m", Key: testKey, Client: d, Sleep: s.sleep}
+	if _, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil); err == nil {
+		t.Fatal("no error")
+	}
+	if d.n != 1 || len(s.got) != 0 {
+		t.Errorf("%d requests, %d waits, want 1 and 0", d.n, len(s.got))
+	}
+}

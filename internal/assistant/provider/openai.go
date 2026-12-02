@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/egress"
 )
 
 // DefaultOpenAIBaseURL is OpenRouter, the install's model when it names
@@ -190,7 +192,8 @@ func (p *OpenAI) once(ctx context.Context, body []byte) (turn Turn, retry bool, 
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return Turn{}, true, 0, fmt.Errorf("could not reach the model at %s: %w", req.URL.Host, p.scrub(err))
+		// A destination the egress contract refuses is the same on every try.
+		return Turn{}, !errors.Is(err, egress.ErrRefused), 0, fmt.Errorf("could not reach the model at %s: %w", req.URL.Host, p.scrub(err))
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
