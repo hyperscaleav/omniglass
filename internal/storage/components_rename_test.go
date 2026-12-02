@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -108,10 +109,10 @@ func TestRenameComponent(t *testing.T) {
 
 	// ComponentNameTaken checks the unplaced/root bucket here: disp-root has
 	// neither a parent nor a location.
-	if taken, err := gw.ComponentNameTaken(ctx, newName, nil, nil); err != nil || !taken {
+	if taken, err := gw.ComponentNameTaken(ctx, newName, nil, nil, scope.Set{All: true}, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("ComponentNameTaken(%q) = %v,%v want true,nil", newName, taken, err)
 	}
-	if taken, err := gw.ComponentNameTaken(ctx, "nope-not-here", nil, nil); err != nil || taken {
+	if taken, err := gw.ComponentNameTaken(ctx, "nope-not-here", nil, nil, scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("ComponentNameTaken(free) = %v,%v want false,nil", taken, err)
 	}
 

@@ -491,9 +491,9 @@ func (p *PG) ResolveTags(ctx context.Context, componentID, forSystem string, rea
 	// genuinely out-of-scope one. forSystem previewing a system's cascade
 	// contribution is not itself a disclosure of that system's own data: the
 	// caller only ever gets back tag VALUES flowing onto a component they
-	// already proved read access to, the same posture as a *NameTaken
-	// advisory, which is why an ambiguous forSystem redacts Candidates below
-	// rather than trying to filter by a scope that cannot apply here.
+	// already proved read access to, which is why an ambiguous forSystem
+	// redacts Candidates below rather than trying to filter by a scope that
+	// cannot apply here.
 	//
 	// This still closes the CTE-side leak the scope check was added for:
 	// resolving once here, rather than leaving seed_sys to match forSystem by

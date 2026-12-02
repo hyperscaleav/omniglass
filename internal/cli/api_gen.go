@@ -2076,7 +2076,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "checkName",
 					Short:   "Check a component name",
-					Long:    "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update.",
+					Long:    "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update. The parent resolves within the caller's component:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 					Example: "  omniglass component checkName --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4891,7 +4891,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "checkName",
 					Short:   "Check a location name",
-					Long:    "Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update.",
+					Long:    "Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update. The parent resolves within the caller's location:read scope, so a parent outside read answers exactly what a parent that does not exist answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 					Example: "  omniglass location checkName --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8500,7 +8500,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "checkName",
 					Short:   "Check a system name",
-					Long:    "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update.",
+					Long:    "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. The parent resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 					Example: "  omniglass system checkName --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {

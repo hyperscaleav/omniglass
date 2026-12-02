@@ -499,7 +499,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/locations:checkName",
 		Summary:     "Check a location name",
-		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update.",
+		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update. The parent resolves within the caller's location:read scope, so a parent outside read answers exactly what a parent that does not exist answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 	}, "location", "update"), func(ctx context.Context, in *checkNameInput) (*checkNameOutput, error) {
 		out := &checkNameOutput{}
 		if err := storage.ValidateName("location", in.Body.Name); err != nil {
@@ -514,7 +514,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return out, nil
 		}
 		out.Body.Valid = true
-		taken, err := gw.LocationNameTaken(ctx, in.Body.Name, in.Body.Parent)
+		taken, err := gw.LocationNameTaken(ctx, in.Body.Name, in.Body.Parent, a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}

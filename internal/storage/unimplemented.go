@@ -261,7 +261,7 @@ func (UnimplementedGateway) MoveLocation(context.Context, string, string, Locati
 func (UnimplementedGateway) ResetLocationName(context.Context, string, string, scope.Set, scope.Set) (*Location, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) LocationNameTaken(context.Context, string, *string) (bool, error) {
+func (UnimplementedGateway) LocationNameTaken(context.Context, string, *string, scope.Set) (bool, error) {
 	return false, nil
 }
 func (UnimplementedGateway) DeleteLocation(context.Context, string, string, scope.Set, scope.Set) error {
@@ -305,7 +305,7 @@ func (UnimplementedGateway) MoveSystem(context.Context, string, string, SystemMo
 func (UnimplementedGateway) ResetSystemName(context.Context, string, string, scope.Set, scope.Set) (*System, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) SystemNameTaken(context.Context, string, *string, *string) (bool, error) {
+func (UnimplementedGateway) SystemNameTaken(context.Context, string, *string, *string, scope.Set, scope.Set) (bool, error) {
 	return false, nil
 }
 func (UnimplementedGateway) DeleteSystem(context.Context, string, string, scope.Set, scope.Set) error {
@@ -335,7 +335,7 @@ func (UnimplementedGateway) MoveComponent(context.Context, string, string, Compo
 func (UnimplementedGateway) ResetComponentName(context.Context, string, string, scope.Set, scope.Set) (*Component, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ComponentNameTaken(context.Context, string, *string, *string) (bool, error) {
+func (UnimplementedGateway) ComponentNameTaken(context.Context, string, *string, *string, scope.Set, scope.Set) (bool, error) {
 	return false, nil
 }
 func (UnimplementedGateway) DeleteBlockersOf(context.Context, string, string, func(string) scope.Set) (*DeleteBlockers, error) {

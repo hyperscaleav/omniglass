@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -366,5 +367,81 @@ func TestALocationGrantDraftsTheRootsItsCreateServes(t *testing.T) {
 			t.Errorf("%s: the draft and the create refuse differently:\ndraft:  %d %s\ncreate: %d %s",
 				tc.name, draftStatus, draftBody, createStatus, createBody)
 		}
+	}
+}
+
+// TestACheckNameReferenceOutsideReadIsNotDisclosed is #3008: the :checkName
+// advisories resolve the parent (and a component's or system's location) they
+// are asked about within the caller's read scope on that reference's tier, so
+// a reference the caller cannot read gets the byte-identical answer a
+// reference to nothing gets, and the advisory is not a probe of which names
+// exist outside the caller's read (ADR-1343, ADR-1964). A reference the caller
+// can read still gets the availability answer, which stays bucket-wide.
+func TestACheckNameReferenceOutsideReadIsNotDisclosed(t *testing.T) {
+	t.Parallel()
+	f := newLocationGrantFixture(t)
+
+	probes := []struct {
+		name, path, field, unreadable string
+		missing                       int
+	}{
+		{"a component parent", "/components:checkName", "parent", "rack-west", http.StatusNotFound},
+		{"a component location", "/components:checkName", "location", "west", http.StatusUnprocessableEntity},
+		{"a system parent", "/systems:checkName", "parent", "av-west", http.StatusNotFound},
+		{"a system location", "/systems:checkName", "location", "west", http.StatusUnprocessableEntity},
+		{"a location parent", "/locations:checkName", "parent", "west", http.StatusNotFound},
+	}
+	for _, p := range probes {
+		unreadStatus, unreadBody := f.c.send(f.techEast, http.MethodPost, p.path, map[string]any{"name": "x", p.field: p.unreadable})
+		missingStatus, missingBody := f.c.send(f.techEast, http.MethodPost, p.path, map[string]any{"name": "x", p.field: "nowhere"})
+		// The status a reference to nothing gets is the one it got before:
+		// 404 for a same-tier parent, the placement bind's 422 for a location.
+		if missingStatus != p.missing || unreadStatus != p.missing {
+			t.Errorf("%s: unreadable = %d, nonexistent = %d, want %d for both\nunreadable:  %s\nnonexistent: %s",
+				p.name, unreadStatus, missingStatus, p.missing, unreadBody, missingBody)
+			continue
+		}
+		if problemDetail(t, unreadBody) != problemDetail(t, missingBody) {
+			t.Errorf("%s: an unreadable and a nonexistent reference answer differently, which discloses the row:\nunreadable:  %s\nnonexistent: %s",
+				p.name, unreadBody, missingBody)
+		}
+	}
+
+	type advice struct {
+		Valid     bool `json:"valid"`
+		Available bool `json:"available"`
+	}
+	check := func(tok, path string, body map[string]any) advice {
+		var a advice
+		if err := json.Unmarshal(f.c.do(tok, http.MethodPost, path, body, http.StatusOK), &a); err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		return a
+	}
+	// Readable references still get the answer they got before: rack at
+	// annex, a free name under rack, av at annex, annex under east, all
+	// inside tech-east's read.
+	if a := check(f.techEast, "/components:checkName", map[string]any{"name": "rack", "location": "annex"}); !a.Valid || a.Available {
+		t.Errorf("rack at annex = %+v, want valid and taken", a)
+	}
+	if a := check(f.techEast, "/components:checkName", map[string]any{"name": "shelf", "parent": "rack"}); !a.Valid || !a.Available {
+		t.Errorf("shelf under rack = %+v, want valid and free", a)
+	}
+	if a := check(f.techEast, "/systems:checkName", map[string]any{"name": "av", "location": "annex"}); !a.Valid || a.Available {
+		t.Errorf("av at annex = %+v, want valid and taken", a)
+	}
+	if a := check(f.techEast, "/locations:checkName", map[string]any{"name": "annex", "parent": "east"}); !a.Valid || a.Available {
+		t.Errorf("annex under east = %+v, want valid and taken", a)
+	}
+	// Read decides, not the write grant: the viewer floor lets this caller
+	// read west, so the advisory answers about west's buckets.
+	if a := check(f.floored, "/components:checkName", map[string]any{"name": "rack-west", "location": "west"}); !a.Valid || a.Available {
+		t.Errorf("floored: rack-west at west = %+v, want valid and taken", a)
+	}
+	if a := check(f.floored, "/systems:checkName", map[string]any{"name": "x", "parent": "av-west"}); !a.Valid || !a.Available {
+		t.Errorf("floored: x under av-west = %+v, want valid and free", a)
+	}
+	if a := check(f.floored, "/locations:checkName", map[string]any{"name": "x", "parent": "west"}); !a.Valid || !a.Available {
+		t.Errorf("floored: x under west = %+v, want valid and free", a)
 	}
 }

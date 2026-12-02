@@ -299,7 +299,7 @@ type Gateway interface {
 	// source to mint from until #687 gives its type a name rule. The API gates
 	// it on location:rename, exactly as the component and system verbs are.
 	ResetLocationName(ctx context.Context, actorID, name string, read, action scope.Set) (*Location, error)
-	LocationNameTaken(ctx context.Context, name string, parentRef *string) (bool, error)
+	LocationNameTaken(ctx context.Context, name string, parentRef *string, read scope.Set) (bool, error)
 	DeleteLocation(ctx context.Context, actorID, name string, read, action scope.Set) error
 
 	// The system tier: the standard catalog (the contract a system is built to,
@@ -340,7 +340,7 @@ type Gateway interface {
 	// gates it on system:rename, the existing token whose blast radius
 	// (changing the name) this is exactly.
 	ResetSystemName(ctx context.Context, actorID, name string, read, action scope.Set) (*System, error)
-	SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error)
+	SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteSystem(ctx context.Context, actorID, name string, read, action scope.Set) error
 
 	// The component tier: a type catalog and scoped CRUD, on the same helpers.
@@ -385,7 +385,7 @@ type Gateway interface {
 	// API gates it on component:rename, the existing token whose blast radius
 	// (changing the name) this is exactly.
 	ResetComponentName(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
-	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error)
+	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error
 	// DeleteBlockersOf names what stands in the way of a refused delete of a
 	// component, system or location (#2463): the rows the caller may read on

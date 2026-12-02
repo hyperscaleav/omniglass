@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -106,10 +107,10 @@ func TestRenameSystem(t *testing.T) {
 
 	// SystemNameTaken checks the unplaced/root bucket here: av-root has
 	// neither a parent nor a location.
-	if taken, err := gw.SystemNameTaken(ctx, newName, nil, nil); err != nil || !taken {
+	if taken, err := gw.SystemNameTaken(ctx, newName, nil, nil, scope.Set{All: true}, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("SystemNameTaken(%q) = %v,%v want true,nil", newName, taken, err)
 	}
-	if taken, err := gw.SystemNameTaken(ctx, "nope-not-here", nil, nil); err != nil || taken {
+	if taken, err := gw.SystemNameTaken(ctx, "nope-not-here", nil, nil, scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("SystemNameTaken(free) = %v,%v want false,nil", taken, err)
 	}
 
