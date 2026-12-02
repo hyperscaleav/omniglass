@@ -1592,7 +1592,7 @@ func (p *PG) resolveForAction(ctx context.Context, q querier, name string, read,
 func (p *PG) LocationNameTaken(ctx context.Context, name string, parentRef *string, read scope.Set) (bool, error) {
 	var exists bool
 	if parentRef != nil && *parentRef != "" {
-		parent, err := resolvePlacementRef(ctx, p.pool, locationConfig, *parentRef, read)
+		parent, err := resolveBucketRef(ctx, p.pool, locationConfig, *parentRef, read, locationTable, "parent_id", read)
 		if err != nil {
 			return false, err
 		}

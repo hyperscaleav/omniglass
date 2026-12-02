@@ -343,8 +343,9 @@ func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, ac
 // takes the name, because the unique constraint it predicts is. The REFERENCE
 // that selects the bucket is not (#3008): the parent resolves within read (the
 // caller's component:read) and the location within locationRead, through
-// resolvePlacementRef, so a reference the caller cannot read answers the
-// not-found a reference to nothing answers, and the advisory is not a probe
+// resolveBucketRef, so a reference the caller cannot read, and that places no
+// component the caller can read, answers the not-found a reference to nothing
+// answers, and the advisory is not a probe
 // of which names exist outside the caller's read (ADR-1343, ADR-1964). An
 // ambiguity is judged within that read scope, so its candidates are rows the
 // caller may already read and are named.
@@ -352,7 +353,7 @@ func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, loc
 	var exists bool
 	switch {
 	case parentRef != nil && *parentRef != "":
-		parent, err := resolvePlacementRef(ctx, p.pool, componentConfig, *parentRef, read)
+		parent, err := resolveBucketRef(ctx, p.pool, componentConfig, *parentRef, read, componentTable, "parent_id", read)
 		if err != nil {
 			return false, err
 		}
@@ -360,7 +361,7 @@ func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, loc
 			return false, fmt.Errorf("storage: component name taken: %w", err)
 		}
 	case locationRef != nil && *locationRef != "":
-		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
+		loc, err := resolveBucketRef(ctx, p.pool, locationConfig, *locationRef, locationRead, componentTable, "location_id", read)
 		if err != nil {
 			return false, err
 		}

@@ -445,3 +445,68 @@ func TestACheckNameReferenceOutsideReadIsNotDisclosed(t *testing.T) {
 		t.Errorf("floored: x under west = %+v, want valid and free", a)
 	}
 }
+
+// TestARenameCheckOfANarrowGrantStillAnswers is the console's rename Check
+// under #3008: the edit form sends the row's own stored parent or location,
+// which a grant on that row alone cannot read (a system grant reads no
+// location, a component grant on a child reads no ancestor). A reference is
+// admitted when the caller can read a row placed at it, since reading that row
+// already told the caller where it sits; one with no readable row placed at it
+// still answers as a reference to nothing.
+func TestARenameCheckOfANarrowGrantStillAnswers(t *testing.T) {
+	t.Parallel()
+	f := newLocationGrantFixture(t)
+	ctx := context.Background()
+
+	f.c.do(f.owner, http.MethodPost, "/components", map[string]any{
+		"name": "shelf", "product": "generic-device", "parent": "rack",
+	}, http.StatusCreated)
+	avID := entityID(t, f.c, f.owner, "/systems", "av")
+	shelfID := entityID(t, f.c, f.owner, "/components", "shelf")
+	rackID := entityID(t, f.c, f.owner, "/components", "rack")
+	annexID := entityID(t, f.c, f.owner, "/locations", "annex")
+	westID := entityID(t, f.c, f.owner, "/locations", "west")
+	rackWestID := entityID(t, f.c, f.owner, "/components", "rack-west")
+	onAV := userWithGrants(t, ctx, f.dsn, "deploy-on-av", []grant{{role: "deploy", scopeKind: "system", scopeID: avID}})
+	onShelf := userWithGrants(t, ctx, f.dsn, "deploy-on-shelf", []grant{{role: "deploy", scopeKind: "component", scopeID: shelfID}})
+
+	// Neither caller can read the reference its own row is placed by.
+	f.c.do(onAV, http.MethodGet, "/locations/annex", nil, http.StatusNotFound)
+	f.c.do(onShelf, http.MethodGet, "/components/rack", nil, http.StatusNotFound)
+
+	type advice struct {
+		Valid     bool `json:"valid"`
+		Available bool `json:"available"`
+	}
+	check := func(tok, path string, body map[string]any) advice {
+		var a advice
+		if err := json.Unmarshal(f.c.do(tok, http.MethodPost, path, body, http.StatusOK), &a); err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		return a
+	}
+	// The rename Check of av (at annex) and of shelf (under rack) answers.
+	if a := check(onAV, "/systems:checkName", map[string]any{"name": "av-renamed", "location": annexID}); !a.Valid || !a.Available {
+		t.Errorf("system grant: av-renamed at annex = %+v, want valid and free", a)
+	}
+	if a := check(onShelf, "/components:checkName", map[string]any{"name": "shelf-renamed", "parent": rackID}); !a.Valid || !a.Available {
+		t.Errorf("component grant: shelf-renamed under rack = %+v, want valid and free", a)
+	}
+
+	// No readable row sits at west or under rack-west, so for these callers
+	// each answers exactly as a reference to nothing.
+	nowhere := "019f8754-461f-7b82-b5f2-fc4bbe1c3765"
+	for _, p := range []struct {
+		tok, path, field, unreadable string
+	}{
+		{onAV, "/systems:checkName", "location", westID},
+		{onShelf, "/components:checkName", "parent", rackWestID},
+	} {
+		unreadStatus, unreadBody := f.c.send(p.tok, http.MethodPost, p.path, map[string]any{"name": "x", p.field: p.unreadable})
+		missingStatus, missingBody := f.c.send(p.tok, http.MethodPost, p.path, map[string]any{"name": "x", p.field: nowhere})
+		if unreadStatus < 400 || unreadStatus != missingStatus || problemDetail(t, unreadBody) != problemDetail(t, missingBody) {
+			t.Errorf("%s %s: unreadable = %d %s, nonexistent = %d %s, want the same refusal",
+				p.path, p.field, unreadStatus, unreadBody, missingStatus, missingBody)
+		}
+	}
+}

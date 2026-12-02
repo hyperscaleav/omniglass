@@ -573,7 +573,7 @@ func TestCheckNameIsScopedToPlacement(t *testing.T) {
 // table's own ancestor chain, so a component-tier id can never appear in a
 // location's ancestor chain: the bind denied every non-all caller, 100% of
 // the time, not just a genuinely out-of-scope one. These binds are
-// existence-only by design now (scope-blind, like the *NameTaken advisories),
+// existence-only by design now (scope-blind),
 // because no scope narrower than "all" ever meaningfully applies to a
 // cross-tier reference from these call sites.
 func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {

@@ -1487,7 +1487,7 @@ func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locati
 	var exists bool
 	switch {
 	case parentRef != nil && *parentRef != "":
-		parent, err := resolvePlacementRef(ctx, p.pool, systemConfig, *parentRef, read)
+		parent, err := resolveBucketRef(ctx, p.pool, systemConfig, *parentRef, read, systemTable, "parent_id", read)
 		if err != nil {
 			return false, err
 		}
@@ -1495,7 +1495,7 @@ func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locati
 			return false, fmt.Errorf("storage: system name taken: %w", err)
 		}
 	case locationRef != nil && *locationRef != "":
-		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
+		loc, err := resolveBucketRef(ctx, p.pool, locationConfig, *locationRef, locationRead, systemTable, "location_id", read)
 		if err != nil {
 			return false, err
 		}
