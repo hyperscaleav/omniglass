@@ -447,9 +447,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               endRef={setRailEnd}
               state={tabState}
               guard={leave}
-              // The range governs every tab but Configure; on Activity the
-              // picker shows the window Activity reads (#2741).
-              end={tab() !== "configure" ? <TimeRangePicker range={tab() === "activity" ? activityRange() : range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
+              // The range governs every tab but Configure. On Activity it sets
+              // the health history only (events and logs read a fixed 24
+              // hours), so there the picker sits with the history, not on the
+              // rail where it reads as the whole tab's window (#2943).
+              end={tab() !== "configure" && tab() !== "activity" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
             />
             <Show when={rangeDenied()}>
               <p data-testid="range-denied" role="status" class="px-4 pt-2 text-xs text-warning">
@@ -498,9 +500,13 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 </div>
               )}
             </Show>
+            <div data-testid="history-range" class="flex items-center justify-end gap-2">
+              <span class="eyebrow">History range</span>
+              <TimeRangePicker range={activityRange()} onChange={setRange} allowCustom={canViews()} />
+            </div>
             <div class="flex flex-wrap items-stretch gap-3">
               <div data-testid="uptime-kpi" class="flex min-w-36 flex-col justify-between gap-1 rounded-box border border-base-300 bg-base-100 p-3.5">
-                <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the time range above sets the history beside it, not this number." />
+                <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the time range on the health history sets the history, not this number." />
                 <span
                   class="font-mono text-3xl tabular-nums"
                   classList={{
