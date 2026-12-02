@@ -36,7 +36,7 @@ func (p *probeApplier) Clear() error { return nil }
 
 // #2469: a simulator restarted with an impairment stored for a component must
 // hold that impairment before the component serves its first answer, so the
-// outpost's first probe never reads the device healthy.
+// outpost's first probe never reads the component healthy.
 func TestAStoredImpairmentIsAppliedBeforeTheComponentServes(t *testing.T) {
 	cat, err := component.Catalog()
 	if err != nil {

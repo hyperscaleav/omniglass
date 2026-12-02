@@ -414,7 +414,7 @@ func profileIDFor(cat *spec.Catalog) func(product string) (string, bool) {
 // serveFleet makes the engine serve snaps under the operator's stored wants. The
 // network those wants resolve to goes in before the engine starts a component's
 // listeners, so the outpost's first probe after a restart already meets a
-// standing impairment and never reads the device healthy once (#2469). Pins and
+// standing impairment and never reads the component healthy once (#2469). Pins and
 // the derived wants settle after, on the live components.
 func serveFleet(engine *sim.Engine, arb *sim.Arbiter, snaps []sim.ComponentSnapshot, operator map[string]sim.Want) error {
 	arb.Set(operatorSource, operator)
