@@ -1,10 +1,10 @@
-# The properties read reconciles every instance of a property
+# The properties read reconciles every observer of a property
 #
 # A display declared to show HDMI 1 is observed through two of its endpoints, each reporting the
-# input it sees and naming itself as the instance; a push naming an instance that is no endpoint
-# of the display is refused. The display's properties read carries each property's
-# reconciliation, resolving every observed instance worst case: drift while any endpoint
-# disagrees with the declaration, the value shown naming the instance it came from, and no drift
+# input it sees and naming itself as the source (#2885); a push whose source names a transport the
+# display has no endpoint of is refused. The display's properties read carries each property's
+# reconciliation, resolving every observer worst case: drift while any endpoint
+# disagrees with the declaration, the value shown naming the observer it came from, and no drift
 # once every endpoint agrees (#456, ADR-0456). A property only observed is listed too, with
 # nothing wanted and nothing to drift from (#1297).
 
@@ -35,17 +35,17 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# An instance is the endpoint an observation came through: one naming no endpoint is refused"
+Type "# A source naming a transport the display has no endpoint of is refused"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --properties '[{"name":"video-input","value":"hdmi3","instance":"rx-2"}]' 2>/dev/null | jq -r .detail || true`
+Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --source tcp --properties '[{"name":"video-input","value":"hdmi3"}]' 2>/dev/null | jq -r .detail || true`
 Enter
 Wait
 
-Type "# The webhook reports HDMI 3, naming itself as the instance"
+Type "# The webhook reports HDMI 3, naming itself as the source"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --properties '[{"name":"video-input","value":"hdmi3","instance":"webhook"}]' | jq -c .accepted`
+Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --source webhook --properties '[{"name":"video-input","value":"hdmi3"}]' | jq -c .accepted`
 Enter
 Wait
 Hide
@@ -53,10 +53,10 @@ Type `demo_until 15 'omniglass component property list "$d" | jq -e ".properties
 Enter
 Wait@30s
 Show
-Type "# want and is disagree: drift, and is names the instance it came from"
+Type "# want and is disagree: drift, and is names the observer it came from"
 Enter
 Wait
-Type `omniglass component property list "$d" | jq -c '.properties[] | select(.property_type_name == "video-input") | .reconciliation | {want, is, is_instance, drift}'`
+Type `omniglass component property list "$d" | jq -c '.properties[] | select(.property_type_name == "video-input") | .reconciliation | {want, is, is_source, drift}'`
 Enter
 Wait
 
@@ -65,24 +65,24 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# The ssh port reports HDMI 1: one instance agrees, the webhook still does not, so drift holds"
+Type "# The ssh port reports HDMI 1: one observer agrees, the webhook still does not, so drift holds"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --properties '[{"name":"video-input","value":"hdmi1","instance":"ssh"}]' | jq -c .accepted`
+Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --source ssh --properties '[{"name":"video-input","value":"hdmi1"}]' | jq -c .accepted`
 Enter
 Wait
 Hide
-Type `demo_until 15 '[ "$(omniglass component property sample list "$d" video-input | jq "[.samples[] | select(.instance == \"ssh\")] | length")" -gt 0 ]'`
+Type `demo_until 15 '[ "$(omniglass component property sample list "$d" video-input | jq "[.samples[] | select(.source == \"ssh\")] | length")" -gt 0 ]'`
 Enter
 Wait@30s
 Show
-Type `omniglass component property list "$d" | jq -c '.properties[] | select(.property_type_name == "video-input") | .reconciliation | {want, is, is_instance, drift}'`
+Type `omniglass component property list "$d" | jq -c '.properties[] | select(.property_type_name == "video-input") | .reconciliation | {want, is, is_source, drift}'`
 Enter
 Wait
-Type "# The webhook reports HDMI 1 too: every instance agrees, and drift clears"
+Type "# The webhook reports HDMI 1 too: every observer agrees, and drift clears"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --properties '[{"name":"video-input","value":"hdmi1","instance":"webhook"}]' | jq -c .accepted`
+Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --source webhook --properties '[{"name":"video-input","value":"hdmi1"}]' | jq -c .accepted`
 Enter
 Wait
 Hide
@@ -90,7 +90,7 @@ Type `demo_until 15 'omniglass component property list "$d" | jq -e ".properties
 Enter
 Wait@30s
 Show
-Type `omniglass component property list "$d" | jq -c '.properties[] | select(.property_type_name == "video-input") | .reconciliation | {want, is, is_instance, drift}'`
+Type `omniglass component property list "$d" | jq -c '.properties[] | select(.property_type_name == "video-input") | .reconciliation | {want, is, is_source, drift}'`
 Enter
 Wait
 
@@ -102,7 +102,7 @@ Show
 Type "# A property nothing declares is listed once it is observed: nothing wanted, so nothing drifts"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --properties '[{"name":"serial-number","value":"SN-4471","instance":"webhook"}]' | jq -c .accepted`
+Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --source webhook --properties '[{"name":"serial-number","value":"SN-4471"}]' | jq -c .accepted`
 Enter
 Wait
 Hide
