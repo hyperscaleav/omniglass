@@ -522,18 +522,17 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
       <tr
         data-testid={`panel-row-${props.row.key}`}
         data-instance={props.row.instance}
-        classList={{ "cursor-pointer outline-none hover:bg-base-content/5 focus-visible:bg-base-content/5 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary": reported() }}
-        aria-expanded={reported() ? expanded() : undefined}
-        tabIndex={reported() ? 0 : undefined}
+        classList={{ "cursor-pointer hover:bg-base-content/5 has-[:focus-visible]:bg-base-content/5 has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-primary": reported() }}
         onClick={() => reported() && setExpanded(!expanded())}
-        onKeyDown={(e) => {
-          // The row's own keys only: a tooltip trigger inside it keeps its Enter.
-          if (e.target !== e.currentTarget || !reported() || (e.key !== "Enter" && e.key !== " ")) return;
-          e.preventDefault();
-          setExpanded(!expanded());
-        }}
       >
-        <td classList={{ "pl-5": !!props.indent }}>{props.children}</td>
+        <td classList={{ "pl-5": !!props.indent }}>
+          {/* The disclosure is a button, not the row: a row takes no aria-expanded outside a treegrid. The
+              row's own click reaches it too, and a native button's Enter and Space arrive as that click. */}
+          <Show when={reported()}>
+            <button type="button" class="sr-only" aria-label="Chart" aria-expanded={expanded()} />
+          </Show>
+          {props.children}
+        </td>
         <td class="hidden w-40 sm:table-cell">
           <Show when={reported() && props.live}>{chart(true)}</Show>
         </td>

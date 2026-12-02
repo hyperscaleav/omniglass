@@ -10,6 +10,7 @@ import { OUTPOST_DOWN_AFTER_MS } from "../lib/outposts";
 import { ME_KEY, type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
+import { axeViolations } from "../test-axe";
 
 // The Platform health page (#1644): a header (the build running, its uptime,
 // the platform health linking to its system, a lab badge) over an outpost table
@@ -119,6 +120,9 @@ const disconnected: SimFleet = { connected: false, outposts: [] };
 function openAll(view: PlatformView | null): string {
   return ["pipeline", "outposts", "simulation", ...(view?.servers ?? []).map((s) => `server-${s.name}`)].join(",");
 }
+// A reported row's chart toggle: the button in its first cell, which carries the
+// disclosure state a row cannot.
+const disclosure = (row: HTMLElement) => within(row).getByRole("button", { name: "Chart" });
 function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet; body?: PlatformSimulation; open?: string } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: view ? { staleTime: Infinity, retry: false } : { staleTime: Infinity } } });
   if (view) qc.setQueryData([...PLATFORM_VIEW_KEY], view);
@@ -395,7 +399,7 @@ describe("PlatformHealth page", () => {
     const slow = () => within(within(screen.getByTestId("server-panels-lab-server")).getByTestId("server-panel-requests")).getAllByTestId("panel-row-http-request-duration-max").find((r) => r.getAttribute("data-instance") === SLOW)!;
     const row = slow();
     fireEvent.click(row);
-    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
     const trigger = within(within(first).getByTestId("server-panel-ingest")).getByRole("button", { name: "Ingest Lag" });
     fireEvent.keyDown(document.body, { key: "Tab" });
     trigger.focus();
@@ -407,7 +411,7 @@ describe("PlatformHealth page", () => {
     await waitFor(() => expect(slow()).toHaveTextContent("900 ms"));
 
     expect(slow()).toBe(row);
-    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("server-panels-lab-server-b")).toBe(second);
     expect(within(second).getByRole("button", { name: /^Server lab-server-b/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("server-panels-lab-server")).toBe(first);
@@ -443,16 +447,16 @@ describe("PlatformHealth page", () => {
     mount(v);
     const set = screen.getByTestId("server-panels-lab-server");
     const row = within(within(set).getByTestId("server-panel-requests")).getAllByTestId("panel-row-http-request-duration-max")[0];
-    expect(row).toHaveAttribute("tabindex", "0");
-    fireEvent.keyDown(row, { key: "Enter" });
-    expect(row).toHaveAttribute("aria-expanded", "true");
-    fireEvent.keyDown(row, { key: " " });
-    expect(row).toHaveAttribute("aria-expanded", "false");
+    const toggle = disclosure(row);
+    expect(row).not.toHaveAttribute("aria-expanded");
+    // A native button: Enter and Space reach the row as the click a button fires.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     const lag = within(within(set).getByTestId("server-panel-ingest")).getByTestId("panel-row-ingest-lag");
     expect(lag).toHaveTextContent("not reported");
-    expect(lag).not.toHaveAttribute("tabindex");
-    fireEvent.keyDown(lag, { key: "Enter" });
-    expect(lag).not.toHaveAttribute("aria-expanded");
+    expect(within(lag).queryByRole("button", { name: "Chart" })).toBeNull();
   });
 
   it("teaches each key through its catalog description, with a way onto its series on the server's platform component", async () => {
@@ -643,5 +647,17 @@ describe("PlatformHealth simulator device table", () => {
     qc.setQueryData([...PLATFORM_SIM_KEY], simBody([many(60)]));
     await waitFor(() => expect(screen.getByTestId("pager-range")).toHaveTextContent("1-11 of 11"));
     expect((screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ }) as HTMLInputElement).value).toBe("room-1");
+  });
+});
+
+describe("PlatformHealth accessibility (#1970)", () => {
+  // A server panel row opens its chart on Enter or click, so it is a focusable
+  // row: aria-expanded is not allowed on a row outside a treegrid, and the
+  // toggle's state belongs to a button.
+  it("uses no ARIA attribute its element's role disallows", async () => {
+    emptySeries();
+    const { container } = mount(twoServers(), { open: "server-lab-server" });
+    expect(container.querySelectorAll("[data-testid^=panel-row-]").length).toBeGreaterThan(0);
+    expect(await axeViolations(container, ["aria-conditional-attr", "aria-prohibited-attr", "aria-allowed-attr"])).toEqual([]);
   });
 });
