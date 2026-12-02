@@ -231,7 +231,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Path:          "/endpoints",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an endpoint",
-		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address and its holder, so two adds at once never land one simulated address twice. Gated by endpoint:create.",
+		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create.",
 	}, "endpoint", "create"), "secret", "bind"), func(ctx context.Context, in *createEndpointInput) (*endpointOutput, error) {
 		if in.Body.Transport == "" && in.Body.Driver == nil {
 			return nil, huma.Error422UnprocessableEntity("set a transport (a bare probe endpoint) or a driver (an attach)")
@@ -256,7 +256,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			CanAdmin:   use.CanAdmin,
 		}, a.scopeFor(ctx, "endpoint", "create"))
 		if err != nil {
-			return nil, mapEndpointErr(err)
+			return nil, a.mapEndpointWriteErr(ctx, gw, err)
 		}
 		return endpointWithWebhook(ctx, gw, it)
 	})
@@ -267,7 +267,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPatch,
 		Path:        "/endpoints/{endpoint}",
 		Summary:     "Update an endpoint",
-		Description: "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.",
+		Description: "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.",
 	}, "endpoint", "update"), "secret", "bind"), func(ctx context.Context, in *updateEndpointInput) (*endpointOutput, error) {
 		use := a.secretBind(ctx)
 		it, err := gw.UpdateEndpoint(ctx, actorID(ctx), in.Endpoint, storage.EndpointPatch{
@@ -285,7 +285,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			CanAdmin:   use.CanAdmin,
 		}, a.scopeFor(ctx, "endpoint", "read"), a.scopeFor(ctx, "endpoint", "update"))
 		if err != nil {
-			return nil, mapEndpointErr(err)
+			return nil, a.mapEndpointWriteErr(ctx, gw, err)
 		}
 		return &endpointOutput{Body: toEndpointBody(it)}, nil
 	})
@@ -342,6 +342,30 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 	})
 }
 
+// simAddressTakenDetail is the 409's text: the address, and the holder when
+// the caller was shown it.
+func simAddressTakenDetail(address, holder string) string {
+	if holder == "" {
+		return "simulated address " + address + " is already taken by another component"
+	}
+	return "simulated address " + address + " is already taken by component " + holder
+}
+
+// mapEndpointWriteErr is mapEndpointErr for a create or an edit, which can
+// be refused for a held simulated address. It names the holder only when the
+// caller's component read scope reaches it (a scoped read through the Storage
+// Gateway); otherwise the refusal says another component holds it, so the
+// refusal never discloses a component outside the caller's scope.
+func (a *authenticator) mapEndpointWriteErr(ctx context.Context, gw storage.Gateway, err error) error {
+	var taken *storage.SimAddressTakenError
+	if errors.As(err, &taken) {
+		if c, gerr := gw.GetComponent(ctx, taken.HolderID, a.scopeFor(ctx, "component", "read")); gerr == nil && c != nil {
+			return huma.Error409Conflict(simAddressTakenDetail(taken.Address, c.Name))
+		}
+	}
+	return mapEndpointErr(err)
+}
+
 func mapEndpointErr(err error) error {
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr
@@ -365,7 +389,12 @@ func mapEndpointErr(err error) error {
 	case errors.Is(err, storage.ErrEndpointExists):
 		return huma.Error409Conflict("an endpoint of that transport already exists on this component")
 	case errors.Is(err, storage.ErrSimAddressTaken):
-		return huma.Error409Conflict(strings.TrimPrefix(err.Error(), "storage: simulated address already taken: "))
+		// No holder named here: only a scoped read of it may (simAddressTaken).
+		var taken *storage.SimAddressTakenError
+		if errors.As(err, &taken) {
+			return huma.Error409Conflict(simAddressTakenDetail(taken.Address, ""))
+		}
+		return huma.Error409Conflict("simulated address already taken")
 	case errors.Is(err, storage.ErrUnknownTransport):
 		return huma.Error422UnprocessableEntity("unknown transport")
 	case errors.Is(err, storage.ErrEndpointComponentNotFound):

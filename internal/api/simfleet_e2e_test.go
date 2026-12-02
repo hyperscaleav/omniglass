@@ -157,6 +157,9 @@ func TestSimulationFleetAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := conn.Exec(ctx, `insert into role (name, permissions) values ('sim-claim-writer', '{"endpoint:create","endpoint:read","endpoint:update","component:read","driver:read","outpost:read","secret:bind"}')`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := conn.Exec(ctx, `insert into role (name, permissions) values ('sim-scoped-reader', '{"simulation:read","component:read"}')`); err != nil {
 		t.Fatal(err)
 	}
@@ -435,12 +438,82 @@ func TestSimulationFleetAPI(t *testing.T) {
 	if !strings.Contains(refusal.Detail, added.Address) || !strings.Contains(refusal.Detail, "panel-9") {
 		t.Fatalf("409 detail %q does not name the address %s and its holder panel-9", refusal.Detail, added.Address)
 	}
+	// The holder is named only to a caller who can read it: ABAC scope is an
+	// invariant, and a name in a refusal would be an existence leak. A caller
+	// scoped to the claimant alone is told the address is taken by another
+	// component; one whose scope also holds panel-9 reads its name.
+	claimWriter := func(name string, components ...string) string {
+		t.Helper()
+		tok, hash, prefix, err := auth.NewBearerToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pid string
+		if err := conn.QueryRow(ctx, `insert into users (kind) values ('machine') returning id`).Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, `insert into machine (user_id, name) values ($1, $2)`, pid, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, `insert into credential (user_id, kind, secret_hash, prefix) values ($1, 'bearer', $2, $3)`, pid, hash, prefix); err != nil {
+			t.Fatal(err)
+		}
+		for _, comp := range components {
+			if _, err := conn.Exec(ctx, `insert into user_grant (user_id, role_id, scope_kind, scope_id) values ($1, (select id from role where name = 'sim-claim-writer'), 'component', (select id::text from component where name = $2))`, pid, comp); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tok
+	}
+	refusedDetail := func(tok string) string {
+		t.Helper()
+		var r struct {
+			Detail string `json:"detail"`
+		}
+		if err := json.Unmarshal(c.do(tok, http.MethodPost, "/endpoints",
+			map[string]any{"driver": driver, "component": "claimant", "outpost": "site-a", "inputs": planned.Endpoints[0].Inputs}, http.StatusConflict), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r.Detail
+	}
+	blindDetail := refusedDetail(claimWriter("claim-blind", "claimant"))
+	if !strings.Contains(blindDetail, added.Address) || strings.Contains(blindDetail, "panel-9") {
+		t.Fatalf("409 detail %q to a caller who cannot read panel-9 must name the address %s and not the holder", blindDetail, added.Address)
+	}
+	if sighted := refusedDetail(claimWriter("claim-sighted", "claimant", "panel-9")); !strings.Contains(sighted, added.Address) || !strings.Contains(sighted, "panel-9") {
+		t.Fatalf("409 detail %q to a caller who can read panel-9 must name the address %s and panel-9", sighted, added.Address)
+	}
 	var withNew simulationBody
 	get(ownerTok, "/outposts/site-a/simulation", &withNew)
 	if len(withNew.Devices) != 2 {
 		t.Fatalf("site-a lists %d devices after the add, want 2", len(withNew.Devices))
 	}
 	c.do(viewer, http.MethodPost, "/outposts/site-a/simulation/components", map[string]any{"name": "panel-10", "product": panel}, http.StatusForbidden)
+	// An edit moving a driver attach onto a held address is refused alike.
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "mover", ProductName: &panel}, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	freeInputs := map[string]any{}
+	for k, v := range planned.Endpoints[0].Inputs {
+		freeInputs[k] = v
+	}
+	freeInputs["host"] = "127.60.0.200"
+	c.do(ownerTok, http.MethodPost, "/endpoints",
+		map[string]any{"driver": driver, "component": "mover", "outpost": "site-a", "inputs": freeInputs}, http.StatusCreated)
+	var endpointName string // the endpoint's id, which a path carries whole
+	if err := conn.QueryRow(ctx, `select id::text from endpoint where component = (select id from component where name = 'mover')`).Scan(&endpointName); err != nil {
+		t.Fatal(err)
+	}
+	var moved struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPatch, "/endpoints/"+endpointName,
+		map[string]any{"inputs": map[string]any{"host": added.Address}}, http.StatusConflict), &moved); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(moved.Detail, added.Address) || !strings.Contains(moved.Detail, "panel-9") {
+		t.Fatalf("PATCH 409 detail %q does not name the address %s and its holder panel-9", moved.Detail, added.Address)
+	}
 	// A product no profile simulates (a minted one) is refused, naming why.
 	unsimulated := storagetest.MintProduct(t, ctx, gw, "")
 	out := c.do(ownerTok, http.MethodPost, "/outposts/site-a/simulation/components", map[string]any{"name": "panel-10", "product": unsimulated.Name}, http.StatusUnprocessableEntity)

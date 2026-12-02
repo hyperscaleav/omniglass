@@ -41,7 +41,7 @@ func TestSimAddressClaim(t *testing.T) {
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: drv, Label: "Line Proto", Version: "1.0.0", Spec: []byte(lineProtoSpec)}); err != nil {
 		t.Fatal(err)
 	}
-	names := []string{"racer-a", "racer-b", "late", "prober", "outside"}
+	names := []string{"racer-a", "racer-b", "late", "prober", "outside", "mover"}
 	for _, n := range names {
 		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all); err != nil {
 			t.Fatal(err)
@@ -86,8 +86,41 @@ func TestSimAddressClaim(t *testing.T) {
 	if errs[0] != nil {
 		holder = names[1]
 	}
-	if msg := refused.Error(); !strings.Contains(msg, "127.60.0.9") || !strings.Contains(msg, holder) {
-		t.Fatalf("refusal %q does not name the address and its holder %q", msg, holder)
+	// The refusal carries the holder for a caller allowed to read it; its own
+	// text never names the component (the API names it only to a reader).
+	var taken *storage.SimAddressTakenError
+	if !errors.As(refused, &taken) {
+		t.Fatalf("refusal %v carries no SimAddressTakenError", refused)
+	}
+	if taken.Address != "127.60.0.9" || taken.Holder != holder || taken.HolderID == "" {
+		t.Fatalf("refusal = %+v, want 127.60.0.9 held by %q with its id", taken, holder)
+	}
+	if msg := refused.Error(); !strings.Contains(msg, "127.60.0.9") || strings.Contains(msg, holder) {
+		t.Fatalf("refusal %q must name the address and not the holder %q", msg, holder)
+	}
+
+	// An edit moving a driver attach onto a held address is refused the same
+	// way; onto a free one, or its own, it lands.
+	var moverEndpoint string
+	patch := func(comp, host string) error {
+		_, err := gw.UpdateEndpoint(ctx, "", comp+"/"+moverEndpoint, storage.EndpointPatch{Inputs: map[string]string{"host": host}}, all, all)
+		return err
+	}
+	mover := "mover"
+	moved, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &mover, Outpost: &outpost,
+		Inputs: map[string]string{"host": "127.60.0.30"}}, all)
+	if err != nil {
+		t.Fatalf("attach to a second free address: %v", err)
+	}
+	moverEndpoint = moved.Name
+	if err := patch("mover", "127.60.0.9"); !errors.Is(err, storage.ErrSimAddressTaken) {
+		t.Fatalf("patch onto a held address = %v, want ErrSimAddressTaken", err)
+	}
+	if err := patch("mover", "127.60.0.31"); err != nil {
+		t.Fatalf("patch onto a free address: %v", err)
+	}
+	if err := patch("mover", "127.60.0.31"); err != nil {
+		t.Fatalf("patch to its own address: %v", err)
 	}
 
 	// A later attach to a free address lands.

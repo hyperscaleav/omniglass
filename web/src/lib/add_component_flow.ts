@@ -252,7 +252,7 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Required<Cre
 // another before it landed, so planning again fixes it.
 export function isSimAddressTaken(e: unknown): boolean {
   const o = e as { status?: number; detail?: string } | null | undefined;
-  return o?.status === 409 && /\bis already taken by component\b/.test(o.detail ?? "");
+  return o?.status === 409 && /\bsimulated address \S+ is already taken\b/.test(o.detail ?? "");
 }
 
 // How many times a commit plans again after losing the race for its address.

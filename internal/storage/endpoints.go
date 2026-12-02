@@ -33,6 +33,7 @@ var (
 	ErrUnknownTransport  = errors.New("storage: unknown transport")
 	// ErrSimAddressTaken refuses a driver attach aimed at a simulated address
 	// another component's endpoint on the same outpost already targets (#2557).
+	// A refusal is a *SimAddressTakenError wrapping it.
 	ErrSimAddressTaken           = errors.New("storage: simulated address already taken")
 	ErrEndpointComponentNotFound = errors.New("storage: endpoint component not found")
 	ErrEndpointOutpostNotFound   = errors.New("storage: endpoint outpost not found")
@@ -663,6 +664,25 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	}
 	if outpostID != nil && transport.IsPush(before.Transport) {
 		return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost", ErrEndpointPatchInvalid, before.Transport)
+	}
+	// An edit that moves a driver attach onto a simulated address another
+	// component's attach holds on the landing outpost is refused as a create
+	// would be (#2557): the address it lands on is the edited params' target,
+	// or the stored one when only the outpost moves.
+	if before.DriverID != nil && (params != nil || outpostID != nil) {
+		landing := outpostID
+		if landing == nil {
+			landing = before.OutpostID
+		}
+		claim := params
+		if claim == nil {
+			claim = before.Params
+		}
+		if landing != nil {
+			if err := claimSimAddress(ctx, tx, *landing, before.ComponentID, claim); err != nil {
+				return nil, err
+			}
+		}
 	}
 	// Both outposts hear an edit that moves the endpoint: the one it leaves
 	// (announced as placed now) and the one it lands on (after the update).

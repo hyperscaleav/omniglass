@@ -97,6 +97,22 @@ const simAddressClaimKey = "omniglass.sim_address_claim"
 // simBlock is the loopback block simulated devices answer on.
 var simBlock = netip.MustParsePrefix("127.60.0.0/16")
 
+// SimAddressTakenError is ErrSimAddressTaken with who holds the address. Its
+// own text names the address only: the holder is another component, and
+// naming it to a caller who cannot read it would leak that it exists, so the
+// API names the holder only after a scoped read of it succeeds.
+type SimAddressTakenError struct {
+	Address  string
+	Holder   string // the holder's name
+	HolderID string // the holder's id, for that scoped read
+}
+
+func (e *SimAddressTakenError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrSimAddressTaken.Error(), e.Address)
+}
+
+func (e *SimAddressTakenError) Is(target error) bool { return target == ErrSimAddressTaken }
+
 // claimSimAddress refuses a driver attach whose host is a simulated address
 // another component's endpoint on the same outpost already targets (#2557).
 // The add-a-component flow plans an address that reserves nothing, so two
@@ -121,7 +137,7 @@ func claimSimAddress(ctx context.Context, tx pgx.Tx, outpostID string, component
 		return fmt.Errorf("storage: take sim address claim lock: %w", err)
 	}
 	rows, err := tx.Query(ctx, `
-		select c.name, i.params->>'target'
+		select c.name, c.id::text, i.params->>'target'
 		from endpoint i join component c on c.id = i.component
 		where i.outpost_id = $1 and i.driver_id is not null
 		  and ($2::uuid is null or i.component <> $2::uuid)
@@ -132,12 +148,12 @@ func claimSimAddress(ctx context.Context, tx pgx.Tx, outpostID string, component
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var holder, target string
-		if err := rows.Scan(&holder, &target); err != nil {
+		var holder, holderID, target string
+		if err := rows.Scan(&holder, &holderID, &target); err != nil {
 			return fmt.Errorf("storage: scan sim address holder: %w", err)
 		}
 		if TargetHost(target) == host {
-			return fmt.Errorf("%w: %s is already taken by component %s", ErrSimAddressTaken, host, holder)
+			return &SimAddressTakenError{Address: host, Holder: holder, HolderID: holderID}
 		}
 	}
 	return rows.Err()
