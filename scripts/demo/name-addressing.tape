@@ -64,7 +64,7 @@ Wait
 Type `omniglass secret create --name wilkins-panel-login --owner-kind location --owner hq.hq-tower.hq-tower-7.hq-tower-7-01 --secret-type basic-auth --fields '{"username":"admin","password":"wilkins"}' | jq -c '{name, owner_kind}'`
 Enter
 Wait
-Type `omniglass secret update wilkins-panel-login --fields '{"password":"which-one"}' 2>/dev/null | jq -r .detail || true`
+Type `omniglass secret update wilkins-panel-login --fields '{"password":"which-one"}' 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type `omniglass secret update '$platform/wilkins-panel-login' --fields '{"password":"rotated-again"}' | jq -c '{name, owner_kind}'`

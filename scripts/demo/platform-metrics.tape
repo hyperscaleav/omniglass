@@ -58,10 +58,10 @@ Show
 Type "# These rows are Omniglass's own: a rename is refused"
 Enter
 Wait
-Type `omniglass system rename platform --name my-platform 2>/dev/null | jq -r .detail || true`
+Type `omniglass system rename platform --name my-platform 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
-Type `omniglass component rename edge-hq --name my-outpost 2>/dev/null | jq -r .detail || true`
+Type `omniglass component rename edge-hq --name my-outpost 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type "# A relabel is the operator's to make"

@@ -60,7 +60,7 @@ func newAmbiguousFixture(t *testing.T) *ambiguousFixture {
 		}
 		f.compIDs[room] = comp.ID
 		f.compAddr[room] = "campus." + room + ".$comp.display-1"
-		f.c.do(owner, http.MethodPost, "/endpoints", map[string]any{"transport": "https", "component": f.compAddr[room]}, http.StatusCreated)
+		f.c.do(owner, http.MethodPost, "/endpoints", map[string]any{"transport": "https", "component": f.compAddr[room], "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusCreated)
 	}
 	return f
 }

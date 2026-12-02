@@ -446,7 +446,7 @@ func TestDuplicateNamesDoNotBreakGatewayReads(t *testing.T) {
 	_ = crep
 
 	// Interface create, by uuid.
-	it, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr(compA.ID)}, all)
+	it, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr(compA.ID), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create interface by id: %v", err)
 	}

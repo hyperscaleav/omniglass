@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { arrivedApart, fromEvent, fromLog, isFiltered, messageParts } from "./occurrence";
+import { arrivedApart, fromEvent, fromLog, isFiltered, keepRows, messageParts } from "./occurrence";
 import { uuidFor } from "./testids";
 
 const ALARM = uuidFor("al-1");
@@ -55,5 +55,27 @@ describe("normalizing", () => {
   it("reads a filter as narrowed only when a field is set", () => {
     expect(isFiltered({})).toBe(false);
     expect(isFiltered({ q: "x" })).toBe(true);
+  });
+});
+
+describe("keepRows (#2936)", () => {
+  const ev = (ts: string, key: string, message = "m") => fromEvent({ ts, key, event_type_id: "x", origin: "caught", message, provenance: "observed" }, 0);
+
+  it("hands back the previous object for an unchanged row, wherever a newer entry pushed it", () => {
+    const first = [ev("2026-12-02T10:00:00Z", "a")];
+    const kept = keepRows(first, [ev("2026-12-02T10:05:00Z", "b"), ev("2026-12-02T10:00:00Z", "a")]);
+    expect(kept[1]).toBe(first[0]);
+    expect(kept[0]).not.toBe(first[0]);
+  });
+
+  it("gives a repeated identical line its own id", () => {
+    const rows = keepRows([], [ev("t", "k"), ev("t", "k")]);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(2);
+  });
+
+  it("takes the new object when the row changed", () => {
+    const first = [ev("t", "k", "one")];
+    const next = [{ ...ev("t", "k", "one"), source: "now-set" }];
+    expect(keepRows(first, next)[0]).toBe(next[0]);
   });
 });

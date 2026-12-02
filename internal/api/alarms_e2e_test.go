@@ -64,7 +64,7 @@ func TestComponentAlarmsVerdictIsUnknownUntilSomethingObservesIt(t *testing.T) {
 	var ep struct {
 		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "cam-2"}, http.StatusCreated), &ep); err != nil {
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "cam-2", "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated), &ep); err != nil {
 		t.Fatalf("decode endpoint: %v", err)
 	}
 	if got := verdictOf("cam-2"); got != "unknown" {

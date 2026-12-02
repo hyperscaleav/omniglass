@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketLayout, chartLayout, nearestByTime, timeAtX, xAtTime } from "./chart";
+import { bucketLayout, chartLayout, nearestByTime, tickLabels, timeAtX, xAtTime } from "./chart";
 
 // The timeseries chart's pure core (#794): samples to plot geometry, no DOM.
 // X is time against the window's right-edge-now axis; Y is a padded nice
@@ -278,5 +278,36 @@ describe("a point's instant", () => {
       width: 640, height: 160, padLeft: 40, padRight: 12, padY: 18, now, windowMs: 6 * 3600_000, resolutionMs: 600_000,
     });
     expect(b.points[0].t).toBe(now - 2 * 3600_000 + 300_000);
+  });
+});
+
+// The y axis labels (#2454): the precision follows the domain's span, so three
+// ticks of a padded flat series never print the same number.
+describe("tickLabels", () => {
+  const opts = { width: 640, height: 160, padLeft: 40, padRight: 12, padY: 18, now, windowMs: 24 * 3600_000 };
+  const flat = (v: number) => chartLayout([at(3, v), at(1, v)], opts).yTicks;
+
+  it("keeps one decimal below 100 and none above when that already tells the ticks apart", () => {
+    expect(tickLabels([10, 20, 30])).toEqual(["10.0", "20.0", "30.0"]);
+    expect(tickLabels([100, 200, 300])).toEqual(["100", "200", "300"]);
+  });
+
+  it("adds decimals until a flat series' ticks differ", () => {
+    const labels = tickLabels(flat(2));
+    expect(new Set(labels).size).toBe(3);
+    expect(labels).toEqual(["1.97", "2.00", "2.03"]);
+  });
+
+  it("does the same for a narrow span above 100", () => {
+    expect(tickLabels([364.9, 365, 365.1])).toEqual(["364.9", "365.0", "365.1"]);
+  });
+
+  it("a wide span stays at the base precision", () => {
+    expect(tickLabels([0, 500, 1000])).toEqual(["0", "500", "1000"]);
+    expect(new Set(tickLabels(flat(0))).size).toBe(3);
+  });
+
+  it("stops at a cap rather than printing noise for identical ticks", () => {
+    expect(tickLabels([5, 5, 5])).toEqual(["5.0", "5.0", "5.0"]);
   });
 });

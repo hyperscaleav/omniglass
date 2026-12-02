@@ -27,10 +27,14 @@ import (
 // through that component (see componentInScope). NotFound doubles as the
 // non-disclosing "out of read scope"; Forbidden is readable-but-not-actionable.
 var (
-	ErrEndpointNotFound          = errors.New("storage: endpoint not found")
-	ErrEndpointForbidden         = errors.New("storage: action not permitted on this endpoint")
-	ErrEndpointExists            = errors.New("storage: endpoint name already exists on this component")
-	ErrUnknownTransport          = errors.New("storage: unknown transport")
+	ErrEndpointNotFound  = errors.New("storage: endpoint not found")
+	ErrEndpointForbidden = errors.New("storage: action not permitted on this endpoint")
+	ErrEndpointExists    = errors.New("storage: endpoint name already exists on this component")
+	ErrUnknownTransport  = errors.New("storage: unknown transport")
+	// ErrSimAddressTaken refuses a driver attach aimed at a simulated address
+	// another component's endpoint on the same outpost already targets (#2557).
+	// A refusal is a *SimAddressTakenError wrapping it.
+	ErrSimAddressTaken           = errors.New("storage: simulated address already taken")
 	ErrEndpointComponentNotFound = errors.New("storage: endpoint component not found")
 	ErrEndpointOutpostNotFound   = errors.New("storage: endpoint outpost not found")
 	// ErrEndpointPatchInvalid refuses an edit naming the field: a value the
@@ -54,7 +58,6 @@ var (
 // handshake (tls #1035, https #902), which a driver-attached one has checked
 // as an input instead.
 func checkBareParams(transportName string, params []byte) error {
-	// TODO(#2228): a create with no params at all is not yet held to this check.
 	if transport.IsDialed(transportName) && len(params) > 0 {
 		if err := checkTarget(transportName, params); err != nil {
 			return err
@@ -149,8 +152,8 @@ var portOptional = map[string]bool{"icmp": true, "snmp": true}
 // checkTarget refuses a dialed endpoint's params that carry no target the
 // outpost can dial (#1187): the outpost reads the one `target` key as host[:port]
 // and skips a task whose target is empty, forever, so the endpoint's
-// reachability would never read. Params left out are not this check's (an
-// unchanged edit carries none); a host or port key is the likely mistake, and
+// reachability would never read. A create with params left out is held to it
+// as {}, and an edit that carries none is held to the stored params; a host or port key is the likely mistake, and
 // the message names the key to use instead. The target needs a port on every
 // transport the outpost dials by host:port with no default: icmp dials no port,
 // and snmp falls back to 161 (collection/snmp.go), so those two take a bare host.
@@ -179,6 +182,17 @@ func checkTarget(transportName string, params []byte) error {
 		}
 	}
 	return nil
+}
+
+// namesTarget reports whether params carry a non-blank string target, the
+// least a dialed endpoint's probe needs to be dialed at all.
+func namesTarget(params []byte) bool {
+	var p map[string]any
+	if err := json.Unmarshal(params, &p); err != nil {
+		return false
+	}
+	target, ok := p[targetParam].(string)
+	return ok && strings.TrimSpace(target) != ""
 }
 
 // targetParam is the params key the outpost reads a dialed endpoint's address
@@ -557,8 +571,13 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 		return nil, ErrUnknownTransport
 	}
 	if plan == nil {
-		// The params as given, not the {} left out ones are stored as.
-		if err := checkBareParams(spec.Transport, spec.Params); err != nil {
+		// The params as given, not the {} left out ones are stored as; left out,
+		// a dialed endpoint is held to the check as {}, which names no target (#1886).
+		checked := spec.Params
+		if len(checked) == 0 && transport.IsDialed(spec.Transport) {
+			checked = []byte("{}")
+		}
+		if err := checkBareParams(spec.Transport, checked); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrEndpointParamsInvalid, err)
 		}
 	}
@@ -574,6 +593,11 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, fmt.Errorf("%w: component: a %s endpoint lands what it is sent on one component; name it", ErrEndpointParamsInvalid, spec.Transport)
 		case plan == nil && string(params) != "{}" && string(params) != "null":
 			return nil, fmt.Errorf("%w: params: a %s endpoint dials nothing, so it takes no params", ErrEndpointParamsInvalid, spec.Transport)
+		}
+	}
+	if plan != nil && outpostID != nil {
+		if err := claimSimAddress(ctx, tx, *outpostID, componentID, params); err != nil {
+			return nil, err
 		}
 	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
@@ -656,6 +680,25 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	if outpostID != nil && transport.IsPush(before.Transport) {
 		return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost", ErrEndpointPatchInvalid, before.Transport)
 	}
+	// An edit that moves a driver attach onto a simulated address another
+	// component's attach holds on the landing outpost is refused as a create
+	// would be (#2557): the address it lands on is the edited params' target,
+	// or the stored one when only the outpost moves.
+	if before.DriverID != nil && (params != nil || outpostID != nil) {
+		landing := outpostID
+		if landing == nil {
+			landing = before.OutpostID
+		}
+		claim := params
+		if claim == nil {
+			claim = before.Params
+		}
+		if landing != nil {
+			if err := claimSimAddress(ctx, tx, *landing, before.ComponentID, claim); err != nil {
+				return nil, err
+			}
+		}
+	}
 	// Both outposts hear an edit that moves the endpoint: the one it leaves
 	// (announced as placed now) and the one it lands on (after the update).
 	if outpostID != nil {
@@ -714,6 +757,13 @@ func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint,
 		}
 		if err := checkBareParams(before.Transport, patch.Params); err != nil {
 			return nil, nil, fmt.Errorf("%w: %v", ErrEndpointPatchInvalid, err)
+		}
+		// An edit that brings no params leaves the stored ones, so it is held to
+		// them: it may not leave a dialed endpoint with no target (#1886).
+		if len(patch.Params) == 0 && transport.IsDialed(before.Transport) && !namesTarget(before.Params) {
+			if err := checkTarget(before.Transport, before.Params); err != nil {
+				return nil, nil, fmt.Errorf("%w: %v", ErrEndpointPatchInvalid, err)
+			}
 		}
 		return patch.Params, nil, nil
 	}

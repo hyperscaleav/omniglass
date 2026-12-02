@@ -32,7 +32,7 @@ Show
 Type "# The same name again is taken"
 Enter
 Wait
-Type `omniglass standard createFromTemplate --template meeting-room --name hq-meeting 2>/dev/null | jq -r .detail || true`
+Type `omniglass standard createFromTemplate --template meeting-room --name hq-meeting 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type "# A variant hangs off a standard we hold, or is refused naming what to create first"
@@ -41,7 +41,7 @@ Wait
 Type `omniglass standard createFromTemplate --template mr55 --name hq-mr55 --parent hq-meeting | jq -c '{name, parent_standard}'`
 Enter
 Wait
-Type `omniglass standard createFromTemplate --template ds75 --name lobby-sign --parent nowhere 2>/dev/null | jq -r .detail || true`
+Type `omniglass standard createFromTemplate --template ds75 --name lobby-sign --parent nowhere 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type "# Nothing points back at the template, so the standard is ours to rename"

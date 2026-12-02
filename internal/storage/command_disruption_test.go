@@ -62,11 +62,11 @@ func TestDisruptiveDeliveryNamesItsHoldSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("attach: %v", err)
 	}
-	beside, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &near}, all)
+	beside, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &near, Params: []byte(`{"target":"127.0.0.1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create icmp endpoint: %v", err)
 	}
-	elsewhere, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: &comp, Outpost: &far}, all)
+	elsewhere, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: &comp, Outpost: &far, Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create far endpoint: %v", err)
 	}

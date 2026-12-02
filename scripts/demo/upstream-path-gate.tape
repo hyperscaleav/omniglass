@@ -68,7 +68,7 @@ Wait
 Type "# A run now on the panel is held, nothing is sent, and the 409 names the upstream"
 Enter
 Wait
-Type `omniglass endpoint poll run "$p/https" status 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass endpoint poll run "$p/https" status 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 

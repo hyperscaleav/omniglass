@@ -83,10 +83,10 @@ Wait
 Type "# A viewer cannot snooze, and a snooze lasts one minute to seven days"
 Enter
 Wait
-Type `OMNIGLASS_TOKEN=$vic omniglass component alarm snooze "$p" "$b" --duration 1h 2>/dev/null | jq -r .detail || true`
+Type `OMNIGLASS_TOKEN=$vic omniglass component alarm snooze "$p" "$b" --duration 1h 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
-Type `omniglass component alarm snooze "$p" "$b" --duration 30d 2>/dev/null | jq -r .detail || true`
+Type `omniglass component alarm snooze "$p" "$b" --duration 30d 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type "# Unsnooze ends it early: the touch condition is still raised, so ops is told again"

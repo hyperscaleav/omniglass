@@ -1437,6 +1437,9 @@ func (UnimplementedGateway) ClaimAssistantRun(context.Context, string, string, A
 func (UnimplementedGateway) ReleaseAssistantRun(context.Context, string, string, string) error {
 	return nil
 }
+func (UnimplementedGateway) TakeAssistantCall(context.Context, string, string, string, string, string, bool) error {
+	return ErrAssistantConversationNotFound
+}
 func (UnimplementedGateway) DeleteAssistantConversation(context.Context, string, string, string) error {
 	return ErrAssistantConversationNotFound
 }

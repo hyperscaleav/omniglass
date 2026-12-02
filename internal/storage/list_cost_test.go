@@ -281,7 +281,7 @@ func TestListInterfacesCostIsFlatInPageSize(t *testing.T) {
 		t.Helper()
 		name := fmt.Sprintf("dsp-%d", i)
 		mustCreateComponent(t, gw, storage.ComponentSpec{Name: name, LocationName: strptr(roomNames[i%rooms])}, all)
-		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr(name)}, all); err != nil {
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr(name), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all); err != nil {
 			t.Fatalf("create interface on %s: %v", name, err)
 		}
 	}
@@ -620,7 +620,7 @@ func TestNameRefCostIsFlatInCandidates(t *testing.T) {
 			t.Fatalf("create %s: %v", room, err)
 		}
 		c := mustCreateComponent(t, gw, storage.ComponentSpec{Name: "display-1", LocationName: strptr(room)}, all)
-		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "snmp", Component: strptr("boi." + room + ".$comp.display-1")}, all); err != nil {
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "snmp", Component: strptr("boi." + room + ".$comp.display-1"), Params: []byte(`{"target":"127.0.0.1"}`)}, all); err != nil {
 			t.Fatalf("endpoint in %s: %v", room, err)
 		}
 		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "core-snmp", SecretType: "snmp-community", OwnerKind: "location",

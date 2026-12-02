@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/solid-query";
 import { EVENTS_KEY, getEvents, eventQuery, type ComponentEvents } from "../lib/events";
 import { LOGS_KEY, OUTPOST_LOGS_KEY, getLogs, getOutpostLogs, type ComponentLog, type ComponentLogs, type OutpostLogs } from "../lib/logs";
 import { systemEvents, systemEventsKey, systemLogs, systemLogsKey, type SystemEvent, type SystemLog, type SystemLogs } from "../lib/system_activity";
-import { EMPTY_FILTER, fromEvent, fromLog, isFiltered, type Occurrence, type OccurrenceFilter } from "../lib/occurrence";
+import { EMPTY_FILTER, fromEvent, fromLog, isFiltered, keepRows, type Occurrence, type OccurrenceFilter } from "../lib/occurrence";
 import Eyebrow from "./Eyebrow";
 import OccurrenceFilters from "./OccurrenceFilters";
 import OccurrenceRow from "./OccurrenceRow";
@@ -66,7 +66,11 @@ export default function OccurrenceList(p: {
     // so the list does not flash empty between them.
     placeholderData: (prev: Raw | undefined) => prev,
   }));
-  const view = createMemo(() => normalize(p.kind, p.scope, q.data));
+  const view = createMemo<{ rows: Occurrence[]; sources: string[] }>((prev) => {
+    const v = normalize(p.kind, p.scope, q.data);
+    // A re-read keeps the rows it already built, so an open detail stays open (#2936).
+    return { rows: keepRows(prev?.rows ?? [], v.rows), sources: v.sources };
+  });
   const rows = () => view().rows;
   const noun = () => (p.kind === "events" ? "event" : "line");
   const what = () => (p.kind === "events" ? "events" : "log lines");

@@ -66,6 +66,14 @@ func TestSetupCommandIsTheCLICreate(t *testing.T) {
 	if want := `omniglass component alarm create 'hq.west.$comp.videobar-1' --message 'Video'\''s $feed lost'`; quoted != want {
 		t.Fatalf("got  %s\nwant %s", quoted, want)
 	}
+	// An object value is the JSON the CLI's flag takes, not Go's map spelling.
+	object, err := SetupCommand("/endpoints", map[string]any{"transport": "icmp", "params": map[string]any{"target": "127.0.0.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `omniglass endpoint create --params '{"target":"127.0.0.1"}' --transport icmp`; object != want {
+		t.Fatalf("got  %s\nwant %s", object, want)
+	}
 	for _, bad := range []string{"components", "/components/x", "/", "/auth/me/tokens", "/components//alarms", "/a/b/c/d"} {
 		if _, err := SetupCommand(bad, map[string]any{"name": "x"}); err == nil {
 			t.Errorf("SetupCommand(%q) made a command, want a refusal", bad)

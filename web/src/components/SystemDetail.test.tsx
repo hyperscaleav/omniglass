@@ -539,6 +539,24 @@ describe("the Activity tab follows the page's range (#2741)", () => {
     expect(window.location.search).not.toContain("range=");
   });
 
+  // #2943: the pill sets the health history only; the events and logs panels
+  // read a fixed 24 hours. On the tab rail it read as the whole tab's window, a
+  // 30-day pill over a "last 24 hours" empty state. It sits with the history it sets.
+  it("on Activity the range picker sits with the health history it sets, not on the tab rail above the events (#2943)", async () => {
+    stubHealth();
+    mountPage(`/web/systems/${SID}?tab=activity`, unseeded());
+    const trigger = await screen.findByTestId("time-range-trigger");
+    expect(trigger.textContent).toContain("Last 30 days");
+    expect(screen.getByTestId("tab-rail").contains(trigger)).toBe(false);
+    const scope = trigger.closest("[data-testid=history-range]") as HTMLElement;
+    expect(scope).toBeTruthy();
+    expect(scope.textContent).toMatch(/history range/i);
+    expect(scope.contains(screen.getByTestId("uptime-kpi"))).toBe(false);
+    // Overview keeps it on the rail: there it governs the whole tab.
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+    await waitFor(() => expect(screen.getByTestId("tab-rail").contains(screen.getByTestId("time-range-trigger"))).toBe(true));
+  });
+
   it("the history bar starts at the range's start, the carried-in health before the first edge", async () => {
     stubHealth();
     mountPage(`/web/systems/${SID}?tab=activity&range=1h`, unseeded());

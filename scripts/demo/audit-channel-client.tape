@@ -51,6 +51,6 @@ Wait
 Type "# And an unknown channel is refused, not silently empty"
 Enter
 Wait
-Type `omniglass audit-log list --channel smoke-signal | jq -c '{status, errors: [.errors[].message]}' || true`
+Type `omniglass audit-log list --channel smoke-signal 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c '{status, errors: [.errors[].message]}' || true`
 Enter
 Wait

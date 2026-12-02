@@ -55,7 +55,7 @@ func TestCLIAddressesByName(t *testing.T) {
 		t.Fatalf("component: %v", err)
 	}
 	panel := "hq.huddle.$comp.touch-panel-1"
-	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "https", Component: &panel}, all)
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "https", Component: &panel, Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("endpoint: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestCLIComponentDeleteNamesItsEndpoints(t *testing.T) {
 		t.Fatalf("component: %v", err)
 	}
 	keeper := "keeper"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &keeper}, all); err != nil {
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &keeper, Params: []byte(`{"target":"127.0.0.1:1"}`)}, all); err != nil {
 		t.Fatalf("endpoint: %v", err)
 	}
 	srv := httptest.NewServer(api.NewHandler(gw))

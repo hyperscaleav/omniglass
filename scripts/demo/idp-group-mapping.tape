@@ -35,6 +35,6 @@ Wait
 Type "# No provider group reaches an owner: mapping a group with an owner grant is refused"
 Enter
 Wait
-Type `omniglass user-group idp-mapping create it-owners --claim-value it-admins --issuer https://login.microsoftonline.com/contoso/v2.0 2>/dev/null | jq -r .detail || true`
+Type `omniglass user-group idp-mapping create it-owners --claim-value it-admins --issuer https://login.microsoftonline.com/contoso/v2.0 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait

@@ -49,12 +49,12 @@ Wait
 Type "# A script that typed the old name stops resolving"
 Enter
 Wait
-Type `omniglass vendor get acme 2>/dev/null | jq -r .detail || true`
+Type `omniglass vendor get acme 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type "# An official vendor keeps the name it ships with"
 Enter
 Wait
-Type `omniglass vendor rename kestrel --name kestrel-av 2>/dev/null | jq -r .detail || true`
+Type `omniglass vendor rename kestrel --name kestrel-av 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait

@@ -92,8 +92,15 @@ omniglass location get hq
 omniglass location rename hq --name hq-west          # needs location:rename, not location:update
 ```
 
-Output is JSON. A non-2xx response prints the server's error body and exits non-zero, so
-the CLI is safe in scripts.
+Output is JSON. A non-2xx response prints the server's error body to **stderr**, followed by an
+`error:` summary, and exits non-zero. Stdout carries only a successful response, so
+`omniglass system get x | jq .id` on a missing system reads nothing instead of an error document
+as data. To read the error body in a script, capture stderr and cut from the `error:` line to the
+end (an ambiguous name's candidates are listed on lines under it):
+
+```sh
+omniglass system get nosuch 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail
+```
 
 A collection lists and an item gets, so a health read follows the same two verbs: `omniglass system
 health list` reads every system's health in one call (no argument), and `omniglass system health get
