@@ -1,5 +1,5 @@
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
-import { bucketLayout, chartLayout, nearestByTime, timeAtX, xAtTime, type ChartBucket, type ChartPoint, type ChartSample } from "../lib/chart";
+import { bucketLayout, chartLayout, nearestByTime, tickLabels, timeAtX, xAtTime, type ChartBucket, type ChartPoint, type ChartSample } from "../lib/chart";
 import { useCursor } from "../lib/cursor";
 import { fmtClock, fmtTime } from "../lib/format";
 
@@ -65,6 +65,7 @@ export default function TimeseriesChart(props: {
       ? `${fmtV(p.value)}${props.unit ?? ""} avg, ${fmtV(p.min)} to ${fmtV(p.max)} (${p.count} sample${p.count === 1 ? "" : "s"}) · ${fmtTime(p.ts)}`
       : `${fmtV(p.value)}${props.unit ?? ""} · ${fmtTime(p.ts)}`;
   const fmtV = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1));
+  const tickText = createMemo(() => tickLabels(layout().yTicks));
   // The crosshair: at the shared cursor's instant, the sample nearest it, an
   // exact time and value where a sample exists, never an interpolation (#795
   // review). A bucketed series has no point further than a bucket from the
@@ -140,12 +141,12 @@ export default function TimeseriesChart(props: {
       >
         <Show when={!props.spark}>
           <For each={layout().yTicks}>
-            {(t) => {
+            {(t, i) => {
               const y = () => 20 + (1 - (t - layout().yMin) / (layout().yMax - layout().yMin)) * (H() - 40);
               return (
                 <>
                   <line x1="44" x2={W() - 16} y1={y()} y2={y()} class="stroke-base-content/10" stroke-width="1" />
-                  <text x="38" y={y() + 3} text-anchor="end" class="fill-base-content/40" font-size="9">{fmtV(t)}</text>
+                  <text x="38" y={y() + 3} text-anchor="end" class="fill-base-content/40" font-size="9">{tickText()[i()]}</text>
                 </>
               );
             }}
