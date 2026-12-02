@@ -8769,12 +8769,21 @@ export type SearchEntityBody = {
   label?: string;
   /** A system's address: the label (the name when it has none) of the location it sits at, when the caller may read that location. A company names its rooms (the system's label) and addresses them (the location), and the console shows both */
   location?: string;
+  /**
+     * A component's location chain as the words a person reads, outermost first, one for each segment of location_path: a location's label (its name when it has none) where the caller may read it, its name where the caller may not
+     * @nullable
+     */
+  location_labels?: string[] | null;
   /** The locations it sits under, outermost first, joined with ' / '. Empty for a component that has no location of its own and is in a system; its system field says where it is */
   location_path?: string;
   /** The entity's name; many components share one, the location_path tells them apart */
   name: string;
   /** A component's primary system, when it has one */
   system?: string;
+  /** A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system */
+  system_label?: string;
+  /** The label (the name when it has none) of the location a component's primary system sits at, when the caller may read both the system and that location */
+  system_location?: string;
 };
 
 export type SearchOutputBody = {
@@ -22098,7 +22107,7 @@ export const getSearchUrl = (params?: SearchParams,) => {
 }
 
 /**
- * The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
+ * The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
  * @summary Find locations, systems, components and catalog entries by name
  */
 export const search = async (params?: SearchParams, options?: Parameters<typeof ogFetch>[1]): Promise<searchResponse> => {

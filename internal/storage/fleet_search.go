@@ -23,6 +23,23 @@ type FleetSearchResult struct {
 	// with (#2757). Read through the location scope, so a location the caller
 	// cannot read is not in it.
 	SystemPlaces map[string]string
+	// ComponentPlaces is each component hit's location chain as labels,
+	// outermost first, by component id (#2842): the same chain its path names,
+	// one entry per location. A location the caller may read reads by its label
+	// (its name when it has none); one outside the caller's read scope reads by
+	// its name, which the path already gives, never its label.
+	ComponentPlaces map[string][]string
+	// ComponentSystems is each component hit's primary system by component id
+	// (#2842): the system's label (its name when it has none) and the label of
+	// the location it sits at, each only when the caller's scope reads it.
+	ComponentSystems map[string]ComponentSystemHit
+}
+
+// ComponentSystemHit is a component hit's primary system, read as a person
+// reads it: what it is called and where it sits.
+type ComponentSystemHit struct {
+	Label    string
+	Location string
 }
 
 // likePattern turns typed text into a LIKE pattern matching it anywhere, with
@@ -57,6 +74,12 @@ func (p *PG) SearchFleet(ctx context.Context, text string, limit int, locRead, s
 		return nil, err
 	}
 	if out.SystemPlaces, err = p.searchSystemPlaces(ctx, out.Systems, locRead); err != nil {
+		return nil, err
+	}
+	if out.ComponentPlaces, err = p.searchComponentPlaces(ctx, out.Components, locRead); err != nil {
+		return nil, err
+	}
+	if out.ComponentSystems, err = p.searchComponentSystems(ctx, out.Components, sysRead, locRead); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -97,6 +120,185 @@ func (p *PG) searchSystemPlaces(ctx context.Context, systems []System, read scop
 		out[id] = label
 	}
 	return out, rows.Err()
+}
+
+// searchComponentPlaces labels each component hit's location chain: the walk is
+// the one its path takes (from its plane root's location up to the root), so
+// the labels line up one for one with the path's segments. Labels are read
+// through the caller's location scope; an ancestor outside it keeps its name.
+func (p *PG) searchComponentPlaces(ctx context.Context, comps []Component, read scope.Set) (map[string][]string, error) {
+	if len(comps) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(comps))
+	for i, c := range comps {
+		ids[i] = c.ID
+	}
+	roots, err := planeRootLocationIDs(ctx, p.pool, componentTable, ids)
+	if err != nil {
+		return nil, err
+	}
+	var seeds []string
+	for _, loc := range roots {
+		if loc != nil {
+			seeds = append(seeds, *loc)
+		}
+	}
+	chains, err := p.locationChains(ctx, seeds, read)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, len(comps))
+	for _, c := range comps {
+		if loc := roots[c.ID]; loc != nil {
+			out[c.ID] = chains[*loc]
+		}
+	}
+	return out, nil
+}
+
+// locationChains reads, for each seed location, its chain from the outermost
+// ancestor down to itself as display words: the label where the caller's read
+// scope reaches the location and it has one, else the name.
+func (p *PG) locationChains(ctx context.Context, seeds []string, read scope.Set) (map[string][]string, error) {
+	seeds = distinctIDs(seeds)
+	if len(seeds) == 0 {
+		return nil, nil
+	}
+	type step struct{ id, name, label string }
+	rows, err := p.pool.Query(ctx, `
+		with recursive anc(origin, id, name, label, parent_id, depth) as (
+			select id, id, name, label, parent_id, 0 from `+string(locationTable)+` where id = any($1::uuid[])
+			union all
+			select anc.origin, t.id, t.name, t.label, t.parent_id, anc.depth + 1
+			from `+string(locationTable)+` t join anc on t.id = anc.parent_id
+		) cycle id set is_cycle using path
+		select origin::text, id::text, name, coalesce(label, '') from anc order by origin, depth desc`, seeds)
+	if err != nil {
+		return nil, fmt.Errorf("storage: walk the location chains of component hits: %w", err)
+	}
+	defer rows.Close()
+	chains := map[string][]step{}
+	var all []string
+	for rows.Next() {
+		var origin string
+		var st step
+		if err := rows.Scan(&origin, &st.id, &st.name, &st.label); err != nil {
+			return nil, fmt.Errorf("storage: scan a component hit's location chain: %w", err)
+		}
+		chains[origin] = append(chains[origin], st)
+		all = append(all, st.id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	readable, err := p.readableLocations(ctx, distinctIDs(all), read)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, len(chains))
+	for origin, steps := range chains {
+		words := make([]string, len(steps))
+		for i, st := range steps {
+			words[i] = st.name
+			if l := strings.TrimSpace(st.label); l != "" && readable[st.id] {
+				words[i] = l
+			}
+		}
+		out[origin] = words
+	}
+	return out, nil
+}
+
+// readableLocations is the subset of ids the read scope reaches.
+func (p *PG) readableLocations(ctx context.Context, ids []string, read scope.Set) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(ids) == 0 || read.Empty() {
+		return out, nil
+	}
+	args, ok := scopedListArgs(locationTable, read)
+	if !ok {
+		return out, nil
+	}
+	args = append(args, ids)
+	rows, err := p.pool.Query(ctx, fmt.Sprintf(
+		`select v.id::text from (%s) v where v.id = any($%d::uuid[])`,
+		scopedListSQL(locationTable, "id", read), len(args)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read which locations of component hits the caller reaches: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("storage: scan a readable location: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// searchComponentSystems reads each component hit's primary system as a label
+// and an address, through the caller's system and location read scopes.
+func (p *PG) searchComponentSystems(ctx context.Context, comps []Component, sysRead, locRead scope.Set) (map[string]ComponentSystemHit, error) {
+	var sysIDs []string
+	for _, c := range comps {
+		if c.PrimarySystemID != nil {
+			sysIDs = append(sysIDs, *c.PrimarySystemID)
+		}
+	}
+	sysIDs = distinctIDs(sysIDs)
+	if len(sysIDs) == 0 || sysRead.Empty() {
+		return nil, nil
+	}
+	args, ok := scopedListArgs(systemTable, sysRead)
+	if !ok {
+		return nil, nil
+	}
+	args = append(args, sysIDs)
+	rows, err := p.pool.Query(ctx, fmt.Sprintf(
+		`select v.id::text, coalesce(nullif(btrim(v.label), ''), v.name), v.location_id::text from (%s) v where v.id = any($%d::uuid[])`,
+		scopedListSQL(systemTable, "id, name, label, location_id", sysRead), len(args)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the primary systems of component hits: %w", err)
+	}
+	defer rows.Close()
+	labels := map[string]string{}
+	var placed []System
+	byID := map[string]*string{}
+	for rows.Next() {
+		var id, label string
+		var loc *string
+		if err := rows.Scan(&id, &label, &loc); err != nil {
+			return nil, fmt.Errorf("storage: scan a component hit's system: %w", err)
+		}
+		labels[id] = label
+		byID[id] = loc
+		placed = append(placed, System{LocationID: loc})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	places, err := p.searchSystemPlaces(ctx, placed, locRead)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]ComponentSystemHit, len(comps))
+	for _, c := range comps {
+		if c.PrimarySystemID == nil {
+			continue
+		}
+		label, ok := labels[*c.PrimarySystemID]
+		if !ok {
+			continue
+		}
+		h := ComponentSystemHit{Label: label}
+		if loc := byID[*c.PrimarySystemID]; loc != nil {
+			h.Location = places[*loc]
+		}
+		out[c.ID] = h
+	}
+	return out, nil
 }
 
 // scopedSearch is scopedList narrowed to a name search and a limit: the ids are

@@ -1,6 +1,6 @@
 import { uuidFor } from "./testids";
 import { describe, it, expect } from "vitest";
-import { askHit, displayLabel, entityDetail, fleetHref, layout, pageHit, readRecent, remember, searchHits, sections, type Hit } from "./palette";
+import { askHit, displayLabel, entityDetail, fleetHref, layout, pageHit, readRecent, remember, searchHits, sections, type Hit, type SearchEntity } from "./palette";
 
 const memory = (): Storage => {
   const m = new Map<string, string>();
@@ -47,6 +47,44 @@ describe("search hits", () => {
       ["Boardroom A (dev-board)", "dev / boardroom-a"],
       ["loose", undefined],
     ]);
+  });
+
+  // A component hit reads its place and its system by label (#2842), never the
+  // slugs the path and system fields hold.
+  describe("a component hit's place and system", () => {
+    const hit = (e: Partial<SearchEntity>) =>
+      searchHits({ locations: [], systems: [], catalog: [], components: [{ id: uuidFor("cc"), name: "branch-01-huddle-room-1-conf-bar-1", label: "Video Bar", ...e }] })[0];
+
+    it("reads the location chain and the system by label, not slug", () => {
+      const h = hit({
+        location_path: "branch-01 / branch-01-main",
+        location_labels: ["Branch 01", "Branch 01 Main"],
+        system: "branch-01-huddle-room-1",
+        system_label: "Huddle Room 1",
+        system_location: "Branch 01 Main 1 01",
+      });
+      expect(h.detail).toBe("Branch 01 / Branch 01 Main · in Huddle Room 1 · Branch 01 Main 1 01");
+      expect(h.detail).not.toMatch(/branch-01-/);
+    });
+
+    it("collapses a long chain to its first and last parts", () => {
+      const h = hit({
+        location_path: "a / b / c / d",
+        location_labels: ["Branch 01", "Branch 01 Main", "Branch 01 Main 1", "Branch 01 Main 1 01"],
+        system: "s",
+        system_label: "Huddle Room 1",
+        system_location: "Branch 01 Main 1 01",
+      });
+      expect(h.detail).toBe("Branch 01 / \u2026 / Branch 01 Main 1 01 · in Huddle Room 1");
+    });
+
+    it("says a system's address only when it is not the place the chain already ends at", () => {
+      expect(hit({ location_labels: ["Hq", "Hq Tower"], system: "s", system_label: "Curie", system_location: "Hq Tower" }).detail).toBe("Hq / Hq Tower · in Curie");
+    });
+
+    it("falls back to the path and the system name when the server sent no labels", () => {
+      expect(hit({ location_path: "hq / auditorium", system: "main-av" }).detail).toBe("hq / auditorium \u00b7 in main-av");
+    });
   });
 
   it("opens a catalog entry at its drawer address and drops a kind the console has no drawer for", () => {
