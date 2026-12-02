@@ -7886,6 +7886,8 @@ export const ReachEndpointBodyPending = {
 } as const;
 
 export type ReachReadingBody = {
+  /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason */
+  reason?: string;
   /** When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
   ts: string;
   /** The latest stored reachability value (up/down) */

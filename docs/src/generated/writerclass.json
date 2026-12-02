@@ -10,6 +10,7 @@
       "endpoint-rejection",
       "endpoint-rejection-reason",
       "endpoint-responsive",
+      "endpoint-responsive-reason",
       "hold-expiry-count",
       "http-response-time",
       "icmp-reachable",

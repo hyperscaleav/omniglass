@@ -307,6 +307,12 @@
    "description": "The layer-7 rung beside endpoint-reachable: the protocol itself answered (an HTTP request drew a response, an SSH exchange completed). A port that accepts but never answers is reachable and not responsive, which is the distinction this reachability exists to draw."
   },
   {
+   "name": "endpoint-responsive-reason",
+   "data_type": "string",
+   "label": "Endpoint Responsive Reason",
+   "description": "Why a udp or snmp endpoint's transport rung reads as it does, written beside endpoint-responsive on change: responded (a request was answered), timeout (silence, which proves nothing about the host) or refused (the port answered ICMP port-unreachable, so it is closed). The reading carries up or down alone; this is how the console tells a closed port from no answer."
+  },
+  {
    "name": "endpoint-authenticated",
    "data_type": "string",
    "label": "Endpoint Authenticated",
@@ -1881,6 +1887,7 @@
    ],
    "probe_keys": [
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "udp-response-time",
     "endpoint-reachable"
    ]
@@ -2016,6 +2023,7 @@
    ],
    "probe_keys": [
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "snmp-response-time",
     "endpoint-authenticated",
     "endpoint-reachable"

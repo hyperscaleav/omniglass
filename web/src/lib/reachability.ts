@@ -47,7 +47,10 @@ export type ReachEndpoint = {
   reachability: ReachState | null;
   // The layer-7 rungs (#812): responds (the protocol itself answered) and,
   // only when a credential was tried, auth. Absent until a probe climbs them.
-  responsive?: ReachState | null;
+  // The transport rung's reading, with the reason it landed down when one was
+  // stored (#2567): refused (a datagram port that answered ICMP port-unreachable)
+  // or timeout (silence).
+  responsive?: (ReachState & { reason?: string }) | null;
   authenticated?: ReachState | null;
   // The held session, when the endpoint has held one (#1059): its latest
   // state, when it changed, and why (lib/session reads it).
@@ -165,6 +168,11 @@ export function reason(iface: ReachEndpoint, now: number = Date.now()): string {
     // A gated request rung (#1037): the component answered with a refusal
     // retrying cannot fix, and the outpost sends nothing more under it.
     return `The component refused the endpoint's request in a way retrying cannot fix (${iface.rejection?.class ?? "refused"}): nothing is sent to it until the endpoint changes or someone retries it.`;
+  }
+  if (ping && layerUp(ping) && !port && iface.responsive?.value === "down" && iface.responsive.reason === "refused" && (iface.transport === "udp" || iface.transport === "snmp")) {
+    // A datagram port that answered ICMP port-unreachable (#2567): the host is up
+    // and nothing listens on the port, which silence cannot say.
+    return "Host answers ping, but the port is closed: the host answered the request with an ICMP port-unreachable, so nothing is listening on it. The service is stopped or listens on another port.";
   }
   if (ping && layerUp(ping) && !port && iface.responsive?.value === "down" && iface.transport === "snmp") {
     // An snmp endpoint (#821): its rung is a get, and v2c drops a wrong

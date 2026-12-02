@@ -307,6 +307,11 @@ not responsive and retryable, indistinguishable from a stopped agent. Only an ag
 request without the community, nothing more is sent under that fingerprint. Beneath that gate the rung
 reads up with the reason `held: auth since <ts>`, never a down it did not observe.
 
+A datagram rung (udp and snmp) stores why it read as it did beside its reachability reading, as
+`endpoint-responsive-reason`: `timeout` for silence, `refused` for a port that answered ICMP
+port-unreachable (a closed port, not a silent one), `responded` for an answer. The console reads
+`refused` as **port closed** and `timeout` as **no answer** (#2567).
+
 A poll reads scalars by `get` and a table by **`walk`** (#2853): the columns of one table, each walked
 by GETBULK from its column OID to the end of its subtree, `max_repetitions` OIDs a request (25 by
 default, 100 at most). Each row is an instance, named by a declared name column (`ifName`) else by its

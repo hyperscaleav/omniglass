@@ -90,7 +90,7 @@ func TestCapReason(t *testing.T) {
 // here. A new key read here that is not ruled outpost-only fails this test.
 func TestReachabilityReadsOnlyOutpostOnlyKeys(t *testing.T) {
 	t.Parallel()
-	keys := []string{verdictKey, responsiveKey, authKey, sessionStateKey, sessionReasonKey, rejectionKey,
+	keys := []string{verdictKey, responsiveKey, responsiveReasonKey, authKey, sessionStateKey, sessionReasonKey, rejectionKey,
 		tlsKeyKey, tlsExpiryKey, tlsDaysLeftKey, tlsHandshakeKey, udpResponseKey, snmpResponseKey}
 	for _, l := range reachLayers {
 		keys = append(keys, l.SignalKey, l.TimingKey)

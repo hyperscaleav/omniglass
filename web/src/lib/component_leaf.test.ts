@@ -27,6 +27,14 @@ describe("collectionState: silence over a datagram transport (#2296)", () => {
     expect(collectionState(down("snmp"), outpost(5), now).kind).toBe("no-answer");
     expect(collectionState(down("udp"), outpost(5), now).kind).toBe("no-answer");
   });
+  it("a refused datagram port reads port closed, a timeout still reads no answer (#2567)", () => {
+    const refused = (transport: string, reason?: string): ReachEndpoint =>
+      ({ ...down(transport), responsive: { value: "down", ts: iso(10), reason } }) as unknown as ReachEndpoint;
+    expect(collectionState(refused("snmp", "refused"), outpost(5), now).kind).toBe("port-closed");
+    expect(collectionState(refused("udp", "refused"), outpost(5), now).kind).toBe("port-closed");
+    expect(collectionState(refused("udp", "timeout"), outpost(5), now).kind).toBe("no-answer");
+    expect(collectionState(refused("snmp"), outpost(5), now).kind).toBe("no-answer");
+  });
   it("a timed-out tcp connect still reads down", () => {
     expect(collectionState(down("tcp"), outpost(5), now).kind).toBe("down");
   });

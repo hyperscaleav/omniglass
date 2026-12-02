@@ -10,7 +10,7 @@ import WebhookEndpointRow from "./WebhookEndpointRow";
 import EndpointDetail from "./EndpointDetail";
 import { AvailabilityStrip, PILL } from "./EndpointGate";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
-import { endpointNotice, silentDatagram, NO_ANSWER_CAUSES } from "../lib/session";
+import { endpointNotice, portClosedDatagram, silentDatagram, NO_ANSWER_CAUSES, PORT_CLOSED_WHAT } from "../lib/session";
 import { entityLabel } from "../lib/entities";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
 import { REACHABILITY_KEY, getReachability, endpointWord, pendingNotice, type ReachEndpoint } from "../lib/reachability";
@@ -42,7 +42,13 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
   const [open, setOpen] = createSignal(false);
   const now = createClock(CLOCK_TICK_MS);
   const word = createMemo(() => endpointWord(p.iface, now()));
-  const pill = createMemo(() => (word() === "down" && silentDatagram(p.iface) ? { cls: "badge-warning", label: "no answer" } : PILL[word()]));
+  const pill = createMemo(() =>
+    word() === "down" && portClosedDatagram(p.iface)
+      ? { cls: PILL.down.cls, label: "port closed" }
+      : word() === "down" && silentDatagram(p.iface)
+        ? { cls: "badge-warning", label: "no answer" }
+        : PILL[word()],
+  );
   const canManage = () => !!(p.manageId && p.onManage);
   return (
     <div class="overflow-hidden">
@@ -87,7 +93,7 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
               a probe endpoint no session). */}
           <div class="w-72"><ReachLadder iface={p.iface} /></div>
           <div class="w-36"><SessionPill iface={p.iface} now={now()} /></div>
-          <Tooltip as="span" tabIndex={0} class={`badge badge-soft badge-sm shrink-0 ${pill().cls}`} content={pill().label === "no answer" ? NO_ANSWER_CAUSES : undefined}>{pill().label}</Tooltip>
+          <Tooltip as="span" tabIndex={0} class={`badge badge-soft badge-sm shrink-0 ${pill().cls}`} content={pill().label === "no answer" ? NO_ANSWER_CAUSES : pill().label === "port closed" ? PORT_CLOSED_WHAT : undefined}>{pill().label}</Tooltip>
         </div>
         <Show when={canManage()}>
           <Tooltip

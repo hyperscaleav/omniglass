@@ -427,6 +427,33 @@ func appendVerdict(dps []collection.Sample, taskID string, verdicts map[string]s
 // the protocol answer, and a second dial would be refused by gear that admits
 // one telnet client, reading not responsive beside an up session.
 func collectProbe(ctx context.Context, runner *collection.Runner, task collection.TaskSpec, sessions *sessionManager) ([]collection.Sample, error) {
+	dps, err := collectProbeRung(ctx, runner, task, sessions)
+	if err != nil || (task.Transport != "udp" && task.Transport != "snmp") {
+		return dps, err
+	}
+	return withResponsiveReason(dps), nil
+}
+
+// withResponsiveReason stores why a datagram endpoint's transport rung read as
+// it did (#2567). The verdict carries up or down alone and the reason rides the
+// sample only as a label, so the console could not tell a port that answered
+// ICMP port-unreachable (refused) from silence (timeout); the reason now lands
+// beside the verdict as its own text sample.
+func withResponsiveReason(dps []collection.Sample) []collection.Sample {
+	for _, d := range dps {
+		if d.Name != collection.SignalEndpointResponsive || !d.IsText {
+			continue
+		}
+		reason := d.Labels[collection.ReasonLabel]
+		if reason == "" {
+			return dps
+		}
+		return append(dps, collection.Sample{Name: collection.SignalEndpointResponsiveReason, Text: reason, IsText: true, TS: d.TS})
+	}
+	return dps
+}
+
+func collectProbeRung(ctx context.Context, runner *collection.Runner, task collection.TaskSpec, sessions *sessionManager) ([]collection.Sample, error) {
 	if transport.ProbeYieldsToSession(task.Transport) && sessions.isUp(task.EndpointID) {
 		now := time.Now().UTC()
 		return []collection.Sample{
