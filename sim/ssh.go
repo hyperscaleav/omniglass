@@ -310,6 +310,15 @@ func (d *Component) SSHHostKey() ssh.PublicKey {
 	return d.sshHostKey.PublicKey()
 }
 
+// SSHAddr is the address the SSH face bound, nil before it starts: a test that
+// restarts the face on a port the kernel picks reads the new port here.
+func (d *Component) SSHAddr() net.Addr {
+	if d.sshListener == nil {
+		return nil
+	}
+	return d.sshListener.Addr()
+}
+
 // sshPort derives the port number the SSH listener bound to. This is a
 // best-effort read off the listener address.
 func (d *Component) sshPort() int {
