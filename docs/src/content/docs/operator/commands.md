@@ -33,9 +33,9 @@ countdown beside it reads "delivery window closes in", and its arc's third step 
 where another command's reads **Answered**). The list refreshes every second while anything is in flight.
 
 The arrow at a row's end opens the command in place: its **arc**, the issue's time and each later
-step (delivered to its outpost, answered, settled) as how long after the issue it came; **why** it
-settled, failed or timed out; how it **settles** (from the component's reply or an observation of
-what it sets), its window, the **endpoint**, **outpost** and **driver** that carried it, and who
+step (delivered to its outpost, answered or, for a fire-and-forget command, carried out, then settled) as how long after the issue it came; **why** it
+settled, failed or timed out; how it **settles** (from the component's reply, an observation of
+what it sets, or for a fire-and-forget command its outpost's report), its window, the **endpoint**, **outpost** and **driver** that carried it, and who
 **issued** it; and the **evidence**: the component's **reply** (the endpoint's login and anything it labels a
 credential masked before it was stored, or withheld when that login could not be read), or the **observed** sample that matched. A timed-out command says where it stopped:
 queued for an outpost that never took it, delivered with no answer, or answered with nothing observed
