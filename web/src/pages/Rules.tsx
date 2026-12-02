@@ -799,7 +799,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // and properties head the Reads list: the question is usually about them.
   const watched = createMemo(() => (d.components.length === 1 ? componentById().get(d.components[0]) : undefined));
   // Both read by id (#2909, ADR-0062): a component's name is unique only
-  // within its place, and two of the same name answer 409.
+  // within its location, and two of the same name answer 409.
   const ownMetrics = useQuery(() => ({ queryKey: effectiveMetricsKey(watched()?.id ?? ""), queryFn: () => effectiveMetrics(watched()!.id), enabled: !!watched() }));
   const ownProperties = useQuery(() => ({ queryKey: ownerPropertiesKey("component", watched()?.id ?? ""), queryFn: () => ownerProperties("component", watched()!.id), enabled: !!watched() }));
   const readsChoices = createMemo(() => {
