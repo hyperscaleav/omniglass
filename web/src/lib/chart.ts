@@ -108,6 +108,22 @@ export function chartLayout(samples: ChartSample[], o: ChartOpts): ChartLayout {
 
 const f2 = (n: number) => n.toFixed(2);
 
+const MAX_TICK_DECIMALS = 6;
+
+// tickLabels formats the y ticks for the axis (#2454). The base precision is
+// one decimal below 100 and none above; when that prints two ticks the same
+// (a padded flat series, a span narrower than the rounding), decimals are
+// added until every tick reads differently, up to a cap so identical ticks do
+// not print noise.
+export function tickLabels(ticks: number[]): string[] {
+  const base = ticks.some((t) => Math.abs(t) >= 100) ? 0 : 1;
+  let labels = ticks.map((t) => t.toFixed(base));
+  for (let d = base + 1; d <= MAX_TICK_DECIMALS && new Set(labels).size < ticks.length; d++) {
+    labels = ticks.map((t) => t.toFixed(d));
+  }
+  return new Set(labels).size < ticks.length ? ticks.map((t) => t.toFixed(base)) : labels;
+}
+
 function emptyLayout(xTicks: ChartLayout["xTicks"]): ChartLayout {
   return { points: [], yMin: 0, yMax: 1, yTicks: [], linePath: "", areaPath: "", bandPath: "", endLabel: { x: 0, y: 0 }, endDot: { x: 0, y: 0 }, xTicks };
 }

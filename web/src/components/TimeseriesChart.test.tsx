@@ -167,3 +167,18 @@ describe("TimeseriesChart on a shared cursor (#2424)", () => {
     expect(hairs[1].querySelector("[data-testid=cursor-value]")).toBeNull();
   });
 });
+
+describe("TimeseriesChart y axis (#2454)", () => {
+  const yLabels = (svg: Element) => [...svg.querySelectorAll("text")].filter((t) => t.getAttribute("x") === "38").map((t) => t.textContent);
+
+  it.each([2, 365, 0])("a flat series at %s labels its three y ticks with distinct numbers", (v) => {
+    const flat = [
+      { ts: "2026-08-20T05:00:00Z", value: v },
+      { ts: "2026-08-20T16:00:00Z", value: v },
+    ];
+    const { getByTestId } = render(() => <TimeseriesChart samples={flat} now={now} windowMs={3600_000 * 24} />);
+    const labels = yLabels(getByTestId("timeseries-chart"));
+    expect(labels).toHaveLength(3);
+    expect(new Set(labels).size).toBe(3);
+  });
+});
