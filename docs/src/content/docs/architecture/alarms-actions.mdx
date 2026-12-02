@@ -261,8 +261,21 @@ criteria that already hold start their sustain at once instead of waiting for a 
 never send.
 
 A component can also move into or out of a rule's selection without the rule changing, when it changes
-type. The storage step for that (`reselectComponentRules`, #2475) primes the rules it came into and ends
-the firings of the rules it left. No component, product or type write calls it yet (#941, #1920).
+type. Two writes move it, and each re-judges in its own transaction (`reselectComponentRules`, #2475):
+
+- **A component's product edit** (#941) that lands it on a product of another type.
+- **A product's type edit** (#1920), for every component of that product.
+
+A rule the component came into judges its newest sample at once, so an endpoint already down opens the
+condition (and its alarm, after the sustain, through the sweep) with no new sample arriving. A rule it left
+ends its condition there and clears the alarm, as narrowing the selector does. A rule that selects it on
+both sides, and every rule across a swap between two products of one type, is left alone: no second
+condition, no second fire event. Only the rules naming a type in the old or new lineage are read, so a
+retype never re-judges every rule. A type's parent moves the components beneath it too, but no operator
+write moves it (a component type's patch has no parent, so #1921 closed with nothing to wire). Only the
+boot seed's upsert of an official type sets its parent, and it does not call the step: a release that
+moves an official type under another parent leaves its components' conditions as they were until the
+next sample.
 
 A **reconcile pass** (#928) heals the narrow races left: a rule enabled while a batch carrying its key is
 uncommitted, or a judgement Postgres aborts on a deadlock. Once a minute, on a loop of its own, it

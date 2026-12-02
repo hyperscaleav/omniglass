@@ -39,7 +39,11 @@ import (
 // that next mark while it waits on the deleted one. Postgres breaks that
 // cycle with a deadlock error (40P01), and the ingest retries its whole
 // transaction (sampleWriteAttempts), so a batch is never lost to it; a tick
-// that loses defers its mark.
+// that loses defers its mark. A retype (UpdateComponent's product change,
+// UpdateProduct's type change) enters the same order: the event rules it
+// re-judges FOR UPDATE (lockReselect), then its marks, then the series and
+// health locks its judging takes (applyReselect). It crosses the tick the
+// way an ingest does, and retries whole on the abort (retryDeadlock).
 
 // calcMarks is a write's owners and the keys each sample on them carried,
 // each key as lane:name (a property and a metric may share a name).
