@@ -220,9 +220,9 @@ Health is read in two shapes, and which one a surface takes is a rule: **a list 
 explanation it does not render**.
 
 - **The explanation**, one owner at a time: `GET /systems/{name}/health`, `GET /locations/{name}/health`
-  and `GET /components/{name}/health` (`omniglass component health list <name>` from the CLI). It is
+  and `GET /components/{name}/health` (`omniglass component health get <name>` from the CLI). It is
   what a panel opens into, and it is expensive by design, because explaining is the job.
-- **The bulk health**: `GET /systems:health` returns one `{system, health}` entry per system in the
+- **The bulk health**: `GET /systems:health` (`omniglass system health list` from the CLI) returns one `{system, health}` entry per system in the
   caller's read scope, in one statement whatever the fleet size, and is what a list paints its health
   column from (#653). A system with nothing recorded reads `healthy`, which is not a guess: health is
   written only on a transition, and a system that has never been recomputed has no impaired slot. The

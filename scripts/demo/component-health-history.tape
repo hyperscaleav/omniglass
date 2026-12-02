@@ -27,18 +27,18 @@ Wait
 Type "# Its health and the edges that got it there, over the default last 30 days"
 Enter
 Wait
-Type `omniglass component health list hq-mr86-1-touch-control-1 | jq -c '{owner_kind, health, edges: [.transitions[].health]}'`
+Type `omniglass component health get hq-mr86-1-touch-control-1 | jq -c '{owner_kind, health, edges: [.transitions[].health]}'`
 Enter
 Wait
 Type "# A range that ended an hour ago holds no edge"
 Enter
 Wait
-Type `omniglass component health list hq-mr86-1-touch-control-1 --until "$(date -u -d '1 hour ago' +%FT%TZ)" | jq -c '{health, edges: [.transitions[].health]}'`
+Type `omniglass component health get hq-mr86-1-touch-control-1 --until "$(date -u -d '1 hour ago' +%FT%TZ)" | jq -c '{health, edges: [.transitions[].health]}'`
 Enter
 Wait
 Type "# A range that ends before it starts is refused"
 Enter
 Wait
-Type `omniglass component health list hq-mr86-1-touch-control-1 --since "$(date -u +%FT%TZ)" --until "$(date -u -d '1 day ago' +%FT%TZ)" 2>/dev/null | jq -r .detail || true`
+Type `omniglass component health get hq-mr86-1-touch-control-1 --since "$(date -u +%FT%TZ)" --until "$(date -u -d '1 day ago' +%FT%TZ)" 2>/dev/null | jq -r .detail || true`
 Enter
 Wait
