@@ -85,7 +85,7 @@ for (const [label, viewport] of [["desktop", { width: 1320, height: 860 }], ["ph
         JSON.stringify(h, (k, v) => (k === "alarms" && Array.isArray(v) ? (v.forEach((a: Json) => ids.add(String(a.id))), v) : v));
         if (!target || ids.size > target.alarms) target = { id: s.id, alarms: ids.size };
       }
-      // The degraded lab scenario (`omniglass lab run --scenario degraded`) carries
+      // The default lab (`omniglass lab run`, the training scene's planted faults) carries
       // alarms; a fleet with none has nothing to open, so there is nothing to hold.
       test.skip(!target || target.alarms < 2, "the fleet has no system with at least 2 open alarms");
       const path = `/web/systems/${target!.id}`;

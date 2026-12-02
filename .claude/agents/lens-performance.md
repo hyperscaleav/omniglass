@@ -13,10 +13,10 @@ You judge speed and waste, as the persona would feel it.
   findings. Re-measure what matters for the mission with `curl -w '%{time_total} %{size_download}'`
   (three runs, report the median) so a finding never rests on one sample.
 - **Payload:** a list response that carries far more than its page shows (whole rows where a
-  page renders names), or an unpaginated list on the large scenario.
+  page renders names), or an unpaginated list on a large `corporate` lab (`systems:` on the mission).
 - **Request counts:** a page that calls the same route many times for one render (the digest's
   per-route `count` against the surfaces it was seen on); the #953 storm class.
-- **Scale:** on the large scenario, compare a route's time against the dev scenario's figure
+- **Scale:** on a large `corporate` lab, compare a route's time against the default size's figure
   if the notes have it; a route that grows with fleet size where it should not is a bug.
 - A timing within budget is not a finding unless the persona waits on it repeatedly.
 

@@ -51,9 +51,9 @@ command -v docker >/dev/null 2>&1 || {
   echo "tapes: docker is required (the lab and the recorder run in containers)" >&2
   exit 2
 }
-# The demos need the example fleet; a fresh install (STACK_SCENARIO=empty) has none.
+# The demos need the world; a fresh install (STACK_SCENARIO=empty) has none.
 if [ "${STACK_SCENARIO:-}" = empty ]; then
-  echo "$(basename "$0"): STACK_SCENARIO=empty has no example fleet to demo against" >&2
+  echo "$(basename "$0"): STACK_SCENARIO=empty has no world to demo against" >&2
   exit 2
 fi
 

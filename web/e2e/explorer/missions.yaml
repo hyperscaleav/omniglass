@@ -2,7 +2,9 @@
 # scenario, the lenses that goal wants, and the repo paths it exercises (so a
 # change under them sends the next run there first). The /explore skill takes
 # one a day by the order in explorerlib.mjs pickMission. `scenario: corporate`
-# is the lab's default world with its training scene (ADR-2863). `user` is a
+# is the lab's default world with its training scene (ADR-2863); `systems`, when
+# a mission has it, sizes that world up (the scene still layers on), and
+# `scenario: empty` is a fresh install. `user` is a
 # seeded user (password `dev`; the training scene's on corporate), never the owner, so a missing permission or a
 # scope leak shows up as a finding instead of being masked by owner rights;
 # the fresh-install mission is the one exception, since a fresh install has
@@ -21,19 +23,20 @@ missions:
     done: The new device's reachability panel shows a verdict.
 
   - id: alarm-storm-triage
-    persona: A NOC operator on a night shift with many rooms failing at once.
+    persona: A NOC operator on a night shift with rooms failing at once.
     user: operator
     goal: Find which rooms are down, which device in each is the cause, and acknowledge each alarm.
-    scenario: degraded
+    scenario: corporate
     lenses: [ux, performance]
     surfaces: [web/src/pages/Explore.tsx, web/src/pages/SystemZoom.tsx, internal/api/alarms.go, internal/api/health.go, internal/rules]
     done: Every room the fleet reads as down has its causing alarm acknowledged, and the acknowledgement shows.
 
   - id: enterprise-scale
-    persona: A regional manager browsing a five-thousand-device estate.
+    persona: A regional manager browsing a several-hundred-system estate.
     user: viewer-hq
-    goal: Find the busiest building, drill to one of its rooms, and read that room's health and history.
-    scenario: large
+    goal: Find the busiest site, drill to one of its rooms, and read that room's health and history.
+    scenario: corporate
+    systems: 300
     lenses: [performance, ux]
     surfaces: [web/src/pages/Explore.tsx, web/src/pages/LocationZoom.tsx, web/src/pages/Locations.tsx, internal/api/views.go, internal/storage/locations.go]
     done: A room's health and its recent history are on screen, and every list on the way loaded.
@@ -51,7 +54,7 @@ missions:
     persona: An automation engineer scripting Omniglass from a pipeline, never opening the console.
     user: operator
     goal: Using only the CLI and the API, list the fleet's failing systems as JSON and raise then clear an alarm on one device.
-    scenario: degraded
+    scenario: corporate
     lenses: [ai-friendliness, performance]
     surfaces: [internal/cli, internal/api, docs/src/content/docs/developer/cli.md, docs/src/content/docs/reference]
     done: The failing systems came out as parseable JSON and the alarm was raised and cleared without reading source code.

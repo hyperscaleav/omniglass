@@ -142,18 +142,15 @@ Write each test before the code it needs; watch it fail for the right reason.
    row), and web codegen runs too. Commit what it writes.
 2. Then run the alignment and coverage gates: `go test ./sim/ ./sim/component/ ./internal/seed/
    ./internal/devseed/ ./internal/build/ ./internal/simfacts/ ./internal/cli/ ./internal/lab/... -count=1`
-   (`TestEveryComponentProfileNamesASeededProduct`, `TestEverySeededComponentIsSimulatedOrAccountedFor`).
+   (`TestEveryComponentProfileNamesASeededProduct`; the plan itself refuses a placed product the simulator does not serve unless it is passive).
    The last two are in the list because a corporate manifest change moves the scale-lab preflight numbers.
 3. **Place it in a room.** Add the product to a standard's `products:` slot in
    `internal/lab/scenario/manifests/corporate.yaml` (the slot must be one the standard's template in
    `internal/template/catalog/standards.yaml` declares, else validation says `standard "x" declares no
-   slot`; `control:` lists slots that also get a second face), or to `internal/devseed/fixtures.yaml` for
-   the dev fleet. Lab layout reference: [lab.mdx](../../../docs/src/content/docs/developer/lab.mdx).
+   slot`; `control:` lists slots that also get a second face). Lab layout reference: [lab.mdx](../../../docs/src/content/docs/developer/lab.mdx).
    Prefer a product class an existing slot already accepts. **Placing in a shared standard:** a new slot
    on a shared standard makes every system of it incomplete until it is filled, so also:
-   - add the component and its slot assignment in `internal/devseed/fixtures.yaml`;
-   - add the slot to the `quorums` map and the staffing expectations
-     (`TestSeededStaffingLandsOnTheRightDevices`) in `internal/devseed/devseed_test.go`;
+   - add the slot to the plan's expectations in `internal/devseed/plan_test.go`;
    - move the lab component counts: `TestLabRunScenarioPlanPreflight` in `internal/cli/lab_test.go` and the
      preflight numbers in `docs/src/content/docs/developer/lab.mdx`.
 4. **Live pass.** `make lab`, find the component in its room, hit each route and command, watch a tick
