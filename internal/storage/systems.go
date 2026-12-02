@@ -31,6 +31,13 @@ var (
 	// would send an operator to the wrong picker.
 	ErrUnknownSystemType = errors.New("storage: unknown system_type")
 
+	// ErrSystemRootForbidden and ErrParentSystemForbidden are the system
+	// tier's twins of ErrComponentRootForbidden and ErrParentComponentForbidden
+	// (#1499): a root create no grant admits, and a parent the caller can read
+	// but not write under. Each wraps ErrSystemForbidden.
+	ErrSystemRootForbidden   = fmt.Errorf("storage: a root system needs an all-scoped create grant or a location the create grants reach: %w", ErrSystemForbidden)
+	ErrParentSystemForbidden = fmt.Errorf("storage: the parent system is readable but outside the write scope: %w", ErrSystemForbidden)
+
 	// ErrSystemBindForbidden is a component create naming a system the caller may
 	// READ but not UPDATE. It is separate from ErrSystemForbidden because it is
 	// about a reference in a create's BODY rather than about the row the request
@@ -667,6 +674,20 @@ func (p *PG) CreateSystem(ctx context.Context, actorID string, spec SystemSpec, 
 	return s, nil
 }
 
+// resolveSystemParent is resolveComponentParent on the system tier:
+// ErrParentSystemForbidden for a readable parent outside write, and
+// ErrParentSystemNotFound for an unreadable or absent one (#1964).
+func resolveSystemParent(ctx context.Context, q querier, ref string, read, write scope.Set) (*System, error) {
+	parent, err := resolveCreateParentRef(ctx, q, systemConfig, ref, "system", read, write)
+	switch {
+	case errors.Is(err, ErrSystemNotFound):
+		return nil, ErrParentSystemNotFound
+	case errors.Is(err, ErrSystemForbidden):
+		return nil, ErrParentSystemForbidden
+	}
+	return parent, err
+}
+
 // createSystemTx is CreateSystem inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once. A composite passes a
 // non-nil deferred to record the opening verdict once, at its own end (#915); nil recomputes here.
@@ -689,17 +710,12 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	if spec.ParentName == nil {
 		// A root is placed by its location alone (see createComponentTx).
 		if !create.All && (spec.LocationName == nil || len(create.LocationIDs) == 0) {
-			return nil, ErrSystemForbidden
+			return nil, ErrSystemRootForbidden
 		}
 	} else {
-		// resolveScopedRef, not systemByName-then-inScopeTree: ruling 2
-		// (#627) requires ambiguity judged inside create, not fleet-wide.
-		// A parent that exists only outside create scope stays
-		// ErrSystemForbidden (preserved, not collapsed into not-found).
-		parent, err := resolveScopedRef(ctx, tx, systemConfig, *spec.ParentName, "system", create)
-		if errors.Is(err, ErrSystemNotFound) {
-			return nil, ErrParentSystemNotFound
-		} else if err != nil {
+		// The three-way split on the parent (#1964), as createComponentTx.
+		parent, err := resolveSystemParent(ctx, tx, *spec.ParentName, read, create)
+		if err != nil {
 			return nil, err
 		}
 		// The platform system takes no child system (#1625).
@@ -726,7 +742,7 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 			if ok, err := placeAdmits(ctx, tx, loc.ID, create); err != nil {
 				return nil, err
 			} else if !ok {
-				return nil, ErrSystemForbidden
+				return nil, ErrSystemRootForbidden
 			}
 		}
 		locationID = &loc.ID
@@ -1287,10 +1303,11 @@ func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMo
 		}
 	}
 	// The parent is a reparent within the system tree: resolve within the
-	// caller's action scope (resolveScopedRef, ruling 2), which both
-	// requires the new parent inside that scope and judges ambiguity inside
-	// it too, and cycle-guard against moving the system under itself or a
-	// descendant. nil leaves the parent untouched.
+	// caller's action scope (resolveSystemParent, the create's own split),
+	// which requires the new parent inside that scope, judges ambiguity inside
+	// it too, and refuses a parent outside read as if it did not exist; then
+	// cycle-guard against moving the system under itself or a descendant. nil
+	// leaves the parent untouched.
 	parentPatch := move.ParentName
 	if move.ParentName != nil {
 		if *move.ParentName == "" {
@@ -1303,10 +1320,8 @@ func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMo
 				return nil, ErrSystemForbidden
 			}
 		} else {
-			parent, err := resolveScopedRef(ctx, tx, systemConfig, *move.ParentName, "system", action)
-			if errors.Is(err, ErrSystemNotFound) {
-				return nil, ErrParentSystemNotFound
-			} else if err != nil {
+			parent, err := resolveSystemParent(ctx, tx, *move.ParentName, read, action)
+			if err != nil {
 				return nil, err
 			}
 			if err := refusePlatformSystem(ctx, tx, parent.ID); err != nil {

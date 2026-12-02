@@ -992,42 +992,19 @@ func (p *PG) CreateLocation(ctx context.Context, actorID string, spec LocationSp
 	return l, nil
 }
 
-// resolveCreateParent resolves a location create's parent reference: under the
-// create scope first, and, only when that refuses, under the caller's read
-// scope to decide which refusal the caller may be told (#1343, revising ruling
-// 2 of #627 for the create path).
-//
-//   - Inside create: the parent. Ambiguity is judged inside create, so an
-//     *ErrAmbiguousName's Candidates never name a location outside it.
-//   - Outside create but inside read: ErrLocationForbidden (403). The caller
-//     can already see the location, so saying it exists discloses nothing.
-//   - Outside read, or nowhere at all: ErrParentNotFound (404), one answer for
-//     both, so a location:create holder cannot probe location names it cannot
-//     read. This is the three-way split a targeted write already makes, and
-//     what POST /locations:instantiate answers for its target location.
-func resolveCreateParent(ctx context.Context, q querier, ref string, read, create scope.Set) (*Location, error) {
-	parent, err := resolveScopedRef(ctx, q, locationConfig, ref, "location", create)
-	if err == nil {
-		return parent, nil
-	}
-	if !errors.Is(err, ErrLocationNotFound) && !errors.Is(err, ErrLocationForbidden) {
-		return nil, err
-	}
-	// Not creatable here. Whether the caller may hear that the location exists is
-	// a read question, asked with the non-disclosing resolve.
-	_, rerr := scopedByNameInScope(ctx, q, locationConfig, ref, "location", read)
-	var ambig *ErrAmbiguousName
-	switch {
-	case rerr == nil, errors.As(rerr, &ambig):
-		// Readable (once, or more than once: either way none of it is
-		// creatable, and naming the readable candidates would only invite a
-		// retry that is refused the same).
-		return nil, ErrLocationForbidden
-	case errors.Is(rerr, ErrLocationNotFound):
+// resolveCreateParent resolves a location create's or move's parent reference
+// by the three-way split (#1343, resolveCreateParentRef): inside write, the
+// parent; readable but outside write, ErrLocationForbidden (403); unreadable or
+// nowhere at all, ErrParentNotFound (404), one answer for both, so a
+// location:create or location:move holder cannot probe location names it
+// cannot read. This is what POST /locations:instantiate answers for its target
+// location, and what the :renderLabel draft answers for the same parent.
+func resolveCreateParent(ctx context.Context, q querier, ref string, read, write scope.Set) (*Location, error) {
+	parent, err := resolveCreateParentRef(ctx, q, locationConfig, ref, "location", read, write)
+	if errors.Is(err, ErrLocationNotFound) {
 		return nil, ErrParentNotFound
-	default:
-		return nil, rerr
 	}
+	return parent, err
 }
 
 // createLocationTx is CreateLocation inside the caller's transaction: the
@@ -1333,8 +1310,8 @@ func resolveLocationTypeID(ctx context.Context, q querier, ref *string) (*string
 // reason.
 //
 // MoveLocation does NOT gain a clear-to-root capability: an explicit empty
-// ParentName resolves nothing (ErrParentNotFound, 422), the same 422 an empty
-// string already produced under the old UpdateLocation patch. Component and
+// ParentName resolves nothing (ErrParentNotFound, a 404 since #1343, the same
+// answer as any parent that does not exist). Component and
 // system DO gain a guarded clear-to-root under their own :move (see
 // MoveComponent); this is the one deliberate asymmetry the ADR documents rather
 // than closes, because adding clear-to-root to locations is a product capability
@@ -1353,12 +1330,11 @@ func (p *PG) MoveLocation(ctx context.Context, actorID, name string, move Locati
 
 	parentID := before.ParentID
 	if move.ParentName != nil {
-		// resolveScopedRef, not locationByName-then-inScope: ruling 2
-		// (#627), ambiguity judged inside action rather than fleet-wide.
-		newParent, err := resolveScopedRef(ctx, tx, locationConfig, *move.ParentName, "location", action)
-		if errors.Is(err, ErrLocationNotFound) {
-			return nil, ErrParentNotFound
-		} else if err != nil {
+		// The create's own resolver (#1964): ambiguity judged inside action
+		// (ruling 2, #627), and a parent outside read answers what a parent
+		// that does not exist answers, so a move cannot probe names either.
+		newParent, err := resolveCreateParent(ctx, tx, *move.ParentName, read, action)
+		if err != nil {
 			return nil, err
 		}
 		if err := p.validatePlacement(ctx, tx, before.LocationType, &newParent.LocationType); err != nil {

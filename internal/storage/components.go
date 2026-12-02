@@ -36,6 +36,24 @@ var (
 	ErrComponentExistsUnderParent = fmt.Errorf("storage: a component with this name already exists under this parent: %w", ErrComponentExists)
 	ErrComponentExistsInLocation  = fmt.Errorf("storage: a component with this name already exists at this location: %w", ErrComponentExists)
 	ErrComponentExistsUnplaced    = fmt.Errorf("storage: an unplaced component with this name already exists: %w", ErrComponentExists)
+
+	// ErrComponentRootForbidden and ErrParentComponentForbidden split the
+	// create's 403 by its cause (#1499), so the API can say what would have
+	// admitted the row rather than a bare "forbidden". Each wraps
+	// ErrComponentForbidden, so errors.Is on the generic one still matches.
+	//
+	// ErrComponentRootForbidden is a create that names no parent and holds no
+	// grant that admits a root: neither an all-scoped component:create nor a
+	// location grant reaching the location it names. It mentions no row.
+	//
+	// ErrParentComponentForbidden is a parent the caller can READ but not
+	// write under (a create's component:create, a move's component:move). It
+	// is only ever returned once the parent resolved inside the caller's
+	// component:read (resolveCreateParentRef), so naming it discloses nothing;
+	// a parent outside read is ErrParentComponentNotFound, the same as one that
+	// does not exist (#1964).
+	ErrComponentRootForbidden   = fmt.Errorf("storage: a root component needs an all-scoped create grant or a location the create grants reach: %w", ErrComponentForbidden)
+	ErrParentComponentForbidden = fmt.Errorf("storage: the parent component is readable but outside the write scope: %w", ErrComponentForbidden)
 )
 
 // ComponentHasEndpointsError is the delete refusal for a component that still
@@ -392,6 +410,22 @@ func (p *PG) CreateComponent(ctx context.Context, actorID string, spec Component
 	return c, nil
 }
 
+// resolveComponentParent is resolveCreateParentRef on the component tier, with
+// the parent-specific sentinels a create, a draft and a move answer: inside
+// write, the parent; readable but outside write, ErrParentComponentForbidden
+// (403, naming the scope); unreadable or nowhere, ErrParentComponentNotFound
+// (404), one answer for both (#1964).
+func resolveComponentParent(ctx context.Context, q querier, ref string, read, write scope.Set) (*Component, error) {
+	parent, err := resolveCreateParentRef(ctx, q, componentConfig, ref, "component", read, write)
+	switch {
+	case errors.Is(err, ErrComponentNotFound):
+		return nil, ErrParentComponentNotFound
+	case errors.Is(err, ErrComponentForbidden):
+		return nil, ErrParentComponentForbidden
+	}
+	return parent, err
+}
+
 // createComponentTx is CreateComponent inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once.
 func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
@@ -415,19 +449,14 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 		// nor a location named under a location grant there is nothing that
 		// could admit it, so it is refused before any reference resolves.
 		if !create.All && (spec.LocationName == nil || len(create.LocationIDs) == 0) {
-			return nil, ErrComponentForbidden
+			return nil, ErrComponentRootForbidden
 		}
 	} else {
-		// resolveScopedRef, not scopedByName-then-inScopeTree: ruling 2
-		// (#627) requires ambiguity judged inside create, not fleet-wide,
-		// and Candidates on a collision must never name a component the
-		// caller cannot reach. A parent that exists only outside create
-		// scope stays ErrComponentForbidden (preserved, not collapsed into
-		// not-found: the caller supplied this reference itself).
-		parent, err := resolveScopedRef(ctx, tx, componentConfig, *spec.ParentName, "component", create)
-		if errors.Is(err, ErrComponentNotFound) {
-			return nil, ErrParentComponentNotFound
-		} else if err != nil {
+		// The three-way split on the parent (#1964): inside create it is
+		// used, readable but outside create is the 403 that names the scope,
+		// and unreadable answers what a parent that does not exist answers.
+		parent, err := resolveComponentParent(ctx, tx, *spec.ParentName, read, create)
+		if err != nil {
 			return nil, err
 		}
 		// An outpost's platform component takes no child (#1625).
@@ -477,7 +506,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 			if ok, err := placeAdmits(ctx, tx, loc.ID, create); err != nil {
 				return nil, err
 			} else if !ok {
-				return nil, ErrComponentForbidden
+				return nil, ErrComponentRootForbidden
 			}
 		}
 		locationID = &loc.ID
@@ -866,10 +895,11 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 		}
 	}
 	// The parent is a reparent within the component tree: resolve within the
-	// caller's action scope (resolveScopedRef, ruling 2), which both
-	// requires the new parent inside that scope and judges ambiguity inside
-	// it too, and cycle-guard against moving the component under itself or a
-	// descendant. nil leaves the parent untouched.
+	// caller's action scope (resolveComponentParent, the create's own split),
+	// which requires the new parent inside that scope, judges ambiguity inside
+	// it too, and refuses a parent outside read as if it did not exist; then
+	// cycle-guard against moving the component under itself or a descendant.
+	// nil leaves the parent untouched.
 	parentPatch := move.ParentName
 	if move.ParentName != nil {
 		if *move.ParentName == "" {
@@ -880,10 +910,8 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 				return nil, ErrComponentForbidden
 			}
 		} else {
-			parent, err := resolveScopedRef(ctx, tx, componentConfig, *move.ParentName, "component", action)
-			if errors.Is(err, ErrComponentNotFound) {
-				return nil, ErrParentComponentNotFound
-			} else if err != nil {
+			parent, err := resolveComponentParent(ctx, tx, *move.ParentName, read, action)
+			if err != nil {
 				return nil, err
 			}
 			// Nor does it take a child.

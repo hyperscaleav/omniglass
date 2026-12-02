@@ -690,6 +690,45 @@ func resolveScopedRef[T any](ctx context.Context, q querier, cfg scopedConfig[T]
 	return resolveRef(ctx, q, cfg, ref, resource, set, refPolicyForbid)
 }
 
+// resolveCreateParentRef resolves the parent a create, a draft or a move names
+// for a row on the same tier: under the write scope first (a create's
+// <resource>:create, a move's <resource>:move), and, only when that refuses,
+// under the caller's read scope to decide which refusal the caller may be told
+// (ADR-1343, applied to every tier and to the draft and the move by #1964).
+//
+//   - Inside write: the parent. Ambiguity is judged inside write (ruling 2 of
+//     #627), so an *ErrAmbiguousName's Candidates never name a row outside it.
+//   - Outside write but inside read: cfg.forbidden. The caller can already GET
+//     the row, so saying it exists discloses nothing, and the caller learns
+//     its grant, not its spelling, is what is wrong (#1499).
+//   - Outside read, or nowhere at all: cfg.notFound, one answer for both, so a
+//     write permission cannot be used to probe names the caller cannot read.
+//
+// The read set grants nothing: it only picks the refusal. A name readable more
+// than once (and creatable nowhere) is cfg.forbidden too, without candidates:
+// none of them is a parent this caller may use, so naming them would only
+// invite a retry refused the same way. Each caller maps the two sentinels to
+// its own parent-specific pair.
+func resolveCreateParentRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref, resource string, read, write scope.Set) (*T, error) {
+	parent, err := resolveScopedRef(ctx, q, cfg, ref, resource, write)
+	if err == nil {
+		return parent, nil
+	}
+	if !errors.Is(err, cfg.notFound) && !errors.Is(err, cfg.forbidden) {
+		return nil, err
+	}
+	_, rerr := scopedByNameInScope(ctx, q, cfg, ref, resource, read)
+	var ambig *ErrAmbiguousName
+	switch {
+	case rerr == nil, errors.As(rerr, &ambig):
+		return nil, cfg.forbidden
+	case errors.Is(rerr, cfg.notFound):
+		return nil, cfg.notFound
+	default:
+		return nil, rerr
+	}
+}
+
 // resolvePlacementRef resolves a write's CROSS-TIER placement reference (a
 // component's or a system's location, a component's system) within the caller's
 // READ scope on the referenced tier. It is the one seam the create and the move

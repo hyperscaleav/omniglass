@@ -167,7 +167,9 @@ func (p *PG) RenderComponentDraftLabel(ctx context.Context, d ComponentLabelDraf
 	// lowest free one among the siblings in this exact bucket, so a draft that
 	// resolved the placement after minting would be answering about a different
 	// bucket than the create writes into.
-	parentID, err := draftParentID(ctx, p.pool, componentConfig, d.ParentName, "component", create, ErrComponentNotFound, ErrParentComponentNotFound)
+	parentID, err := draftParentID(componentConfig, d.ParentName, create, func(ref string) (*Component, error) {
+		return resolveComponentParent(ctx, p.pool, ref, read, create)
+	})
 	if err != nil {
 		return DraftLabel{}, err
 	}
@@ -252,7 +254,9 @@ func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, rea
 	if err != nil {
 		return DraftLabel{}, err
 	}
-	parentID, err := draftParentID(ctx, p.pool, systemConfig, d.ParentName, "system", create, ErrSystemNotFound, ErrParentSystemNotFound)
+	parentID, err := draftParentID(systemConfig, d.ParentName, create, func(ref string) (*System, error) {
+		return resolveSystemParent(ctx, p.pool, ref, read, create)
+	})
 	if err != nil {
 		return DraftLabel{}, err
 	}
@@ -329,7 +333,9 @@ func (p *PG) RenderLocationDraftLabel(ctx context.Context, d LocationLabelDraft,
 	if err != nil {
 		return DraftLabel{}, err
 	}
-	parentID, err := draftParentID(ctx, p.pool, locationConfig, d.ParentName, "location", create, ErrLocationNotFound, ErrParentNotFound)
+	parentID, err := draftParentID(locationConfig, d.ParentName, create, func(ref string) (*Location, error) {
+		return resolveCreateParent(ctx, p.pool, ref, read, create)
+	})
 	if err != nil {
 		return DraftLabel{}, err
 	}
@@ -355,8 +361,12 @@ func (p *PG) RenderLocationDraftLabel(ctx context.Context, d LocationLabelDraft,
 }
 
 // draftParentID resolves the parent reference a drafted name's bucket is read
-// from, within the caller's CREATE scope on that tier, and answers the
-// parent-specific sentinel a create answers rather than the generic not-found.
+// from, within the caller's CREATE scope on that tier, through resolve: the
+// create's own parent resolver (resolveComponentParent, resolveSystemParent,
+// resolveCreateParent), so the draft answers every parent case with the
+// sentinel its create answers (#1964). That includes the read half: a parent
+// the caller cannot read is the same not-found as one that does not exist, so
+// the draft is no more a probe of names than the create is.
 //
 // The create scope, not a read scope, and the difference matters: the reference
 // is resolved here for the same reason CreateComponent resolves it, to decide
@@ -385,17 +395,14 @@ func (p *PG) RenderLocationDraftLabel(ctx context.Context, d LocationLabelDraft,
 // the same reason the create's is: what a caller cannot create, a form has no
 // business rehearsing. The permission to ASK is still the route's gate; this is
 // the scope, which is the other layer and enforced separately.
-func draftParentID[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref, resource string, create scope.Set, notFound, parentNotFound error) (*string, error) {
+func draftParentID[T any](cfg scopedConfig[T], ref string, create scope.Set, resolve func(ref string) (*T, error)) (*string, error) {
 	if ref == "" {
 		if !create.All {
 			return nil, cfg.forbidden
 		}
 		return nil, nil
 	}
-	parent, err := resolveScopedRef(ctx, q, cfg, ref, resource, create)
-	if errors.Is(err, notFound) {
-		return nil, parentNotFound
-	}
+	parent, err := resolve(ref)
 	if err != nil {
 		return nil, err
 	}

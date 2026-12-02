@@ -116,9 +116,13 @@ func TestSystemScopeCRUD(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "bad-loc", LocationName: strptr("nope")}, all, all, all); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("unknown location = %v, want ErrLocationNotFound", err)
 	}
-	// Create under out-of-scope parent forbidden.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "x", ParentName: strptr("lab")}, readAV, readAV, all); !errors.Is(err, storage.ErrSystemForbidden) {
-		t.Errorf("create under out-of-scope parent = %v, want ErrSystemForbidden", err)
+	// Create under an out-of-scope parent: forbidden when the caller can read
+	// it, the not-found of an absent parent when it cannot (#1964).
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "x", ParentName: strptr("lab")}, all, readAV, all); !errors.Is(err, storage.ErrParentSystemForbidden) {
+		t.Errorf("create under readable out-of-scope parent = %v, want ErrParentSystemForbidden", err)
+	}
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "x", ParentName: strptr("lab")}, readAV, readAV, all); !errors.Is(err, storage.ErrParentSystemNotFound) {
+		t.Errorf("create under unreadable parent = %v, want ErrParentSystemNotFound", err)
 	}
 
 	// Audit rows for systems: 5 create + 1 update + 1 delete = 7.

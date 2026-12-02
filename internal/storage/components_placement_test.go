@@ -414,8 +414,10 @@ func TestComponentProductSwapKeepsSetValues(t *testing.T) {
 }
 
 // TestComponentReparentScope proves the new parent is scope-injected: a reparent onto
-// a parent outside the caller's action scope is forbidden even when the moved
-// component is itself in scope, and a reparent onto an in-scope parent succeeds.
+// a parent outside the caller's action scope is refused even when the moved
+// component is itself in scope (forbidden when the caller can read that parent, the
+// not-found of an absent one when it cannot, #1964), and a reparent onto an
+// in-scope parent succeeds.
 func TestComponentReparentScope(t *testing.T) {
 	t.Parallel()
 	gw := storagetest.NewDB(t)
@@ -433,10 +435,14 @@ func TestComponentReparentScope(t *testing.T) {
 	// but not the separate root sc-root-b).
 	actorA := scope.Set{IDs: []string{rootA.ID}}
 
-	// Onto an out-of-scope parent (sc-root-b): forbidden, even though sc-move itself
-	// is in scope. The new parent is gated too.
-	if _, err := gw.MoveComponent(ctx, "", "sc-move", storage.ComponentMove{ParentName: strptr("sc-root-b")}, actorA, actorA, all); !errors.Is(err, storage.ErrComponentForbidden) {
-		t.Fatalf("reparent onto out-of-scope parent err = %v, want ErrComponentForbidden", err)
+	// Onto an out-of-scope parent (sc-root-b) the caller can read: forbidden, even
+	// though sc-move itself is in scope. The new parent is gated too.
+	if _, err := gw.MoveComponent(ctx, "", "sc-move", storage.ComponentMove{ParentName: strptr("sc-root-b")}, all, actorA, all); !errors.Is(err, storage.ErrParentComponentForbidden) {
+		t.Fatalf("reparent onto readable out-of-scope parent err = %v, want ErrParentComponentForbidden", err)
+	}
+	// The same parent outside read too: refused as if it did not exist.
+	if _, err := gw.MoveComponent(ctx, "", "sc-move", storage.ComponentMove{ParentName: strptr("sc-root-b")}, actorA, actorA, all); !errors.Is(err, storage.ErrParentComponentNotFound) {
+		t.Fatalf("reparent onto unreadable parent err = %v, want ErrParentComponentNotFound", err)
 	}
 	// Onto an in-scope parent (sc-in-a, under root-a): allowed.
 	if _, err := gw.MoveComponent(ctx, "", "sc-move", storage.ComponentMove{ParentName: strptr("sc-in-a")}, actorA, actorA, all); err != nil {

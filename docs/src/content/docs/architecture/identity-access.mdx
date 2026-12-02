@@ -374,9 +374,20 @@ pushing telemetry on `telemetry:push`
 The read set is always the caller's own `<resource>:read`, because the truthful 403 names a row and
 may only reach someone who could have read it.
 
-A **create** has no target yet, so the split is made on the row it is placed under. A location
-created under a parent the caller cannot read answers the same 404 as a parent that does not exist
-([ADR-1343](/architecture/decisions/#adr-1343-a-location-create-resolves-its-parent-under-read-before-create)).
+A **create** has no target yet, so the split is made on the row it is placed under, and a
+`:renderLabel` draft and a `:move` make it on the parent they name the same way, on every tier: a
+parent the caller cannot read answers the same 404 as a parent that does not exist, byte for byte
+([ADR-1343](/architecture/decisions/#adr-1343-a-location-create-resolves-its-parent-under-read-before-create),
+[ADR-1964](/architecture/decisions/#adr-1964-every-parent-a-write-names-takes-the-three-way-split)).
+The read set only picks the refusal; it never admits the write. Where the caller can read what it
+named, the 403 says what is wrong and what to do next rather than a bare `forbidden`:
+
+- **A parent it can read but not write under.** A component or system create, draft or move is told
+  the parent is readable but outside the scope it may create or move rows under
+  (`component:create` for a create, `component:move` for a move), and the recovery: name a parent
+  inside that scope, or ask for a grant covering it. A location's keeps the bare `forbidden`.
+- **A root no grant admits.** A component or system created with no parent needs an all-scoped
+  create grant, or a location inside a location-scoped one; the refusal says so and names no row.
 
 ### A reference resolves within a scope
 

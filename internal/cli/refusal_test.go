@@ -82,3 +82,61 @@ func TestARefusalReachesTheOperatorBeforeTheStatus(t *testing.T) {
 		t.Errorf("stdout carried detail %q, want the API's own %q", shown.Detail, api.ErrSystemBindNeedsUpdate)
 	}
 }
+
+// TestAScopedCreateRefusalReachesTheOperator is #1499's CLI half: the four
+// reasons a scoped component or system create is refused (a root no grant
+// admits, a readable parent outside the write scope) each reach the operator's
+// stdout whole, through `component create` and `system create`, so the next
+// step the API names is the one they read. Canned for the reason the test above
+// is; the API side is TestAScopedRootCreateSaysWhatWouldAdmitIt and
+// TestAParentOutsideReadIsNotDisclosedOnAnyCreateDraftOrMove.
+func TestAScopedCreateRefusalReachesTheOperator(t *testing.T) {
+	cases := []struct {
+		path, detail string
+		body         map[string]any
+	}{
+		{"/components", api.ErrComponentRootOutOfScope, map[string]any{"name": "panel", "product": "generic-device"}},
+		{"/components", api.ErrComponentParentOutOfScope, map[string]any{"name": "panel", "product": "generic-device", "parent": "rack-west"}},
+		{"/systems", api.ErrSystemRootOutOfScope, map[string]any{"name": "av"}},
+		{"/systems", api.ErrSystemParentOutOfScope, map[string]any{"name": "av", "parent": "av-west"}},
+	}
+	for _, c := range cases {
+		body, err := json.Marshal(map[string]any{"title": "Forbidden", "status": http.StatusForbidden, "detail": c.detail})
+		if err != nil {
+			t.Fatalf("encode the refusal body: %v", err)
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write(body)
+		}))
+		var out bytes.Buffer
+		root := &cobra.Command{Use: "omniglass"}
+		addClientFlags(root)
+		root.AddCommand(&cobra.Command{
+			Use: "create",
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return runAPICommand(cmd, http.MethodPost, c.path, c.body)
+			},
+		})
+		root.SetOut(&out)
+		root.SetErr(&out)
+		root.SetArgs([]string{"create", "--server", srv.URL})
+		err = root.ExecuteContext(context.Background())
+		srv.Close()
+		if err == nil {
+			t.Errorf("%s: a 403 returned no error, so the command would exit 0", c.path)
+			continue
+		}
+		var shown struct {
+			Detail string `json:"detail"`
+		}
+		if err := json.NewDecoder(bytes.NewReader(out.Bytes())).Decode(&shown); err != nil {
+			t.Errorf("%s: stdout does not open with the problem document: %v (%q)", c.path, err, out.String())
+			continue
+		}
+		if shown.Detail != c.detail {
+			t.Errorf("%s: stdout carried detail %q, want the API's own %q", c.path, shown.Detail, c.detail)
+		}
+	}
+}

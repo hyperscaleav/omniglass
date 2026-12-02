@@ -145,7 +145,10 @@ and for validation an `errors` array of `{location, message, value}`
 The 403 and 404 split by where the target sits in the caller's
 [scope](/architecture/identity-access/): a target the caller cannot read is a 404, so the API never
 confirms a row exists outside what the caller can see; a target it can read but not act on is a 403,
-which leaks nothing it could not already read.
+which leaks nothing it could not already read. A create, a draft or a move splits on the parent it
+names the same way, so a parent outside read is the 404 of a parent that does not exist, and the
+403s it can earn name their cause: a parent it can read but not place a row under, and a root create
+no grant admits ([the three-way split](/architecture/identity-access/#the-three-way-status-split)).
 
 ## Every route is stamped and scoped
 
