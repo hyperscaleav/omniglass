@@ -187,6 +187,17 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 				return nil, huma.Error409Conflict("no call by that id waits in this conversation; read it again")
 			}
 			approved = r.Status == "resolved" && approvedIn(r.Payload)
+			// Take the call before anything runs it: an approved call is spent
+			// here, so a run that cannot store its transcript after the write
+			// ran leaves nothing a later resume can run again (#2132). A decline
+			// runs nothing and is only checked, so it stays answerable.
+			if err := gw.TakeAssistantCall(ctx, actorID(ctx), callerID(ctx), conv.Name, claim.Run, r.InterruptID, approved); err != nil {
+				revoke()
+				if errors.Is(err, storage.ErrAssistantCallNotWaiting) || errors.Is(err, storage.ErrAssistantConversationBusy) {
+					return nil, mapAssistantErr(err)
+				}
+				return nil, huma.Error500InternalServerError("take the waiting call")
+			}
 		} else if open {
 			revoke()
 			return nil, huma.Error409Conflict("a call waits in this conversation; answer it with a resume first")
