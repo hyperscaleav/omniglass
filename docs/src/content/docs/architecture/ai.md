@@ -90,7 +90,10 @@ The `assistant` settings name an OpenAI-compatible provider (OpenRouter by defau
 `key_secret`, the name of a `$platform` secret. One adapter speaks chat completions with tool calls, so
 the same settings reach a hosted provider or a local one by `base_url`, and the call leaves through the
 egress guard like any outbound request. The server unseals the key in process for each run and sends it
-only as that call's bearer. With no provider, a server plays a recorded conversation where one is
+only as that call's bearer. A model call that fails in a way that may pass (a 429, a 500, 502, 503 or
+504, a dropped connection) is retried up to four attempts with a growing, jittered wait, honouring
+`Retry-After`, so one blip does not end a long run; a refused key or a bad request is not retried, and the
+error that ends a run names the attempts made. With no provider, a server plays a recorded conversation where one is
 configured, and says so; otherwise a run is a 503.
 
 **A person hands omnibot a credential by name.** In the CLI's chat, `/secret` reads the value with the
