@@ -622,7 +622,7 @@ defined, with an annotated example, at the top of
 The format is validated strictly: an unknown key or kind fails, naming the file and the step, and so does a
 script that ends on an action rather than a wait for its result. An optional `setup` makes, through the
 API and off camera, what the scene needs that the walkthrough does not teach (set-up-monitoring's
-display in Bay 2, which nothing collects from yet); one that already exists counts as made.
+display in the signage room, which nothing collects from yet); one that already exists counts as made.
 
 ```yaml
 title: Read a simulated component's status
