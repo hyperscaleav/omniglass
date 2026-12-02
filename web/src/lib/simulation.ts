@@ -83,7 +83,7 @@ export function simulatorConnected(me: Me | null | undefined, f: SimFleet | unde
 export type SimComponentPlan = S.PlanSimComponentOutputBody;
 export const simComponentPlanKey = (outpost: string, product: string) => ["simulation", "component-plan", outpost, product] as const;
 export async function planSimComponent(outpost: string, product: string): Promise<SimComponentPlan> {
-  const { data, error } = await api.GET("/outposts/{name}/simulation/components:plan", { params: { path: { name: outpost }, query: { product } } });
+  const { data, error } = await api.GET("/outposts/{outpost}/simulation/components:plan", { params: { path: { outpost }, query: { product } } });
   if (error) throw error;
   return data as SimComponentPlan;
 }
@@ -118,7 +118,7 @@ export async function fireSim(id: string, body: FireInput): Promise<SimResult> {
 }
 
 export async function addSimComponent(outpost: string, body: AddSimComponent): Promise<AddSimComponentResult> {
-  const { data, error } = await api.POST("/outposts/{name}/simulation/components", { params: { path: { name: outpost } }, body });
+  const { data, error } = await api.POST("/outposts/{outpost}/simulation/components", { params: { path: { outpost } }, body });
   if (error) throw error;
   return data as AddSimComponentResult;
 }
