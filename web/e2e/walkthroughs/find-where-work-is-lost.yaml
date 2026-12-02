@@ -9,7 +9,7 @@
 # is on the panel reading down, not on a poll failure count: once the probe
 # reads the panel unreachable its polls are held, never run, so a failure
 # lands only when a poll happened to be in flight as it went dark, which is
-# chance. Last it follows the outpost's row in the outpost hop to its
+# chance. Last it follows the headquarters outpost's row in the outpost hop to its
 # component, where each delivery series lives.
 #
 # The figures are a report window's (collection.report_seconds); a
@@ -27,8 +27,8 @@ steps:
   - click: '[data-testid=pipeline-hop-ingest]'
     caption: Open the ingest hop. It says what counts as lost there and the keys it is read from, one series per kind, so one rule reads every hop.
     hold: 500
-  - goto: /components/panel-2
-    caption: Touch Panel 2 is simulated, so it can be broken on purpose.
+  - goto: /components/hq-mr86-1-touch-control-1
+    caption: The Hubble room's touch panel is simulated, so it can be broken on purpose.
   - click: { role: button, name: Open simulation }
     caption: Open its simulation.
   - click: { role: tab, name: Impairments }
@@ -48,9 +48,9 @@ steps:
     poster: true
     hold: 500
   - click: '[data-testid=pipeline-hop-outpost]'
-    caption: Open the outpost hop. Each outpost's own share is a row.
-  - click: '[data-testid=pipeline-hop-detail] [data-testid^=pipeline-component-] a'
-    caption: Follow the outpost's row to its platform component.
+    caption: Open the outpost hop. Each outpost's own share is a row, one per site.
+  - click: '[data-testid=pipeline-hop-detail] [data-testid=pipeline-component-edge-hq] a'
+    caption: Follow the headquarters outpost's row to its platform component.
   - wait: { selector: '[data-testid=vital-delivery-loss-ratio]' }
     caption: The outpost's delivery series live on its component, one per kind, like any other metric.
     hold: 500

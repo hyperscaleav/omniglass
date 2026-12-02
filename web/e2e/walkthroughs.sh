@@ -190,9 +190,7 @@ lab_init ogwalk
 lab_flags=()
 if [ "$mode" = record ] && grep -qE '^lab:.*\bsso\b' "${files[@]}"; then lab_flags+=(--sso); fi
 if [ "$mode" = record ]; then LAB_UP_LOG="$OUT/lab-up.log"; fi
-# The walkthroughs still play on the dev fleet until they are re-pointed to
-# the default world (#2933's second half), as the docs shots do (capture.sh).
-STACK_SCENARIO=${STACK_SCENARIO:-dev} lab_up ${lab_flags[@]+"${lab_flags[@]}"} || {
+lab_up ${lab_flags[@]+"${lab_flags[@]}"} || {
   [ "$mode" != record ] || lab_note_infra "$OUT/infra" "$OUT/lab-up.log"
   exit 1
 }
