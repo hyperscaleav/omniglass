@@ -473,10 +473,17 @@ line says how many. At the learner's 20 systems the plan has all of it:
 The learner's lab (`omniglass lab run` with no `--systems`) carries the training scene; a perf or
 scale lab names none, so it measures the fleet and not a planted fault. With a scene the lab waits on neither the planted faults nor the impaired components,
 and with `--no-outpost` (a throwaway scale lab with nothing collecting, for a capture) each fault
-lands as the reading an outpost would have, so its rule still judges it. A kept lab with its scene
-re-runs cleanly: the people, rules and telemetry it holds are found, not created again. The room's
-temperature and occupancy series are not in the scene: the world's rooms derive both from their members
-through the plan's room rules.
+lands as the reading an outpost would have, so its rule still judges it. So do the training room's
+members' worked series (`member_series`, #2934): the people counter's head-count and the control
+processor's sensor temperature over a morning, landed as their outpost would have, so each member's
+metrics chart a series and the plan's room rules carry the newest up to the room on the server's
+first calc tick. The room's own temperature and occupancy are never written by the scene: a rule's
+output takes no other writer, so the room holds the one value its rules computed from its members,
+and only a lab whose outposts collect charts the room's own series over time. A no-outpost scale lab
+also enrolls and claims the first site's outpost (`edge-hq`) with no process behind it, so the
+server's check-in timer ages it and the outpost-silent rule raises on it once it has missed three
+heartbeats, about 90 seconds after the seed claimed it. A kept lab with its scene re-runs cleanly: the people, rules
+and telemetry it holds are found, not created again.
 
 ```sh
 omniglass lab run                                                   # the learner's lab: this, kept in omniglass-lab
@@ -1371,6 +1378,7 @@ standards:
     room_name: Huddle           # optional: its rooms are named for what they are, "Huddle 3" (#2757)
     members:                    # optional: components in the room filling no slot, name -> product (#2932)
       unclassified: generic-device
+    shares_room_with: divisible-conference   # optional: its k-th system at a site sits in the k-th room of this standard (#2934)
 archetypes:
   - name: hq
     label: Headquarters
@@ -1455,7 +1463,17 @@ identity, named for the system. A standard's `control` names the slots whose dev
 commands: each is wired with its product's control face beside the driver that reads it (the Boreal
 displays' web admin beside their SNMP agent, behind the simulated login), so a demo can fix a fault
 from the console. Name few: each is one more endpoint polling every such device across every site.
-A slot under `control` must be one the standard fills. A standard's `feeds` (#2915) say what its
+A slot under `control` must be one the standard fills. A standard's `shares_room_with` (#2934) binds
+its systems in another standard's rooms: the k-th system of it at a site sits in the room of that
+site's k-th system of the named standard, and takes a room of its own once the site has no more of
+them. The named standard must be declared, must not be the standard itself and must keep its own
+rooms, and an archetype placing both must place it first, so a system that shares a room never moves
+another's. The corporate signage shares the divisible conference rooms: a site's first signs are the
+room booking signs at their doors, so at the learner's 20 systems the headquarters' sign (`hq-ds55-1`,
+Signage) sits with the conference room (`hq-divisible-conference-1`) in `hq-tower-12-01`, a room
+holding two systems. Each system keeps its own entry in the simulator's world, and the room's calendar
+is the room's, so the sign reads the conference room's meetings, and a problem scoped to the conference
+standard lands on the conference system's slots alone. A standard's `feeds` (#2915) say what its
 power source powers, one line an outlet: `{ from: power, outlet: 1, slots: [main-display, codec] }`
 names the slot the PDU fills (its first component when the slot holds several), the outlet as the PDU
 numbers it from 1, and the slots whose every component that outlet powers. It is the room's one
@@ -1575,8 +1593,11 @@ Each site's systems are then placed in its archetype's standard order, round-rob
 (buildings in order, floors bottom up), so system `j` of a site with `F` floors sits in room
 `j ÷ F + 1` of floor `j mod F`: every floor fills evenly. A system is named `<site>-<standard>-<k>`,
 its room `<site>-<building>-<floor>-<room>`, and it takes the name a company would give the room as
-its label (#2757): the location stays the address ("Hq Tower 12 01") and the system's label is the
-name ("Curie"), and the console shows both. A site names its rooms after one theme, a word list the
+its label (#2757). Every location takes the label the site calls it by, generated from the plan (#2934),
+while its name stays the address: a building its manifest name in words ("Tower", "Annex", "Main"),
+a floor its number ("Floor 12"), and a room the label of the system it holds ("Curie"; the first the
+plan puts there when a room holds two), so the room `hq-tower-12-01` reads "Auditorium", and the
+console shows the system's label alone where the room's would repeat it. A site names its rooms after one theme, a word list the
 scenario package holds in one place (`scientists`, `peaks`, `rivers`, `parks`, `lakes`, `bridges`), the
 archetype's `room_names` giving the theme (a repeated archetype's sites take its themes in turn: the
 headquarters after scientists, the regional offices after peaks, rivers and parks), each word taken

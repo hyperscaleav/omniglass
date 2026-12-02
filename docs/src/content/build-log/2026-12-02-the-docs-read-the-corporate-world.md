@@ -11,8 +11,9 @@ training scene, on a lab with no outpost: the capture waits on the scene's two d
 their rules, the inbox shot reads the dev user's Fleet alarms subscription, and every shot that
 named a dev-fleet room now names the world's (the Hall, the divisible conference room's power
 conditioner, the headquarters campus, the branch office's huddle room). A lab with no outpost
-enrolls none, so the platform health outposts shots show the table's empty state. The shot of a
-room holding two systems is gone: no room of the world holds two. The lab guide's generated
+enrolls only the headquarters' outpost, silent, with no process behind it. The world's places read
+as the site calls them, and the headquarters' sign shares the conference room, a room holding two
+systems. The lab guide's generated
 topology is the learner's lab's, an outpost per site, and the collection-method table renders the
 training scene's endpoints on the world, keyed by room. The prose that taught with the dev fleet's
 rooms, components and outpost teaches with the world's.
