@@ -13,7 +13,8 @@ may read a key at several instances. An empty instance reads every instance, as 
 rule changes what it computes. A one-time backfill (`20261202200100`) then rewrites each calc input on
 a shipped `outlet-N-state` to `outlet-state` at `N`, bumps and audits the rule, rebuilds its state and
 marks, and deletes the old types nothing else names. The console's calc rule form gains an Instance
-field per input and shows a held input as `outlet-state[3]`. Tests: `TestOutletCalcRulesSurviveTheBackfill`
+field per input and shows a held input as `outlet-state[3]`, and an edit of a rule's inputs now carries a
+windowed input's window through rather than dropping it (the form has no window field yet). Tests: `TestOutletCalcRulesSurviveTheBackfill`
 (the same values before and after both backfills, on real Postgres, and a re-run changes nothing),
 `TestCalcInputReadsANamedInstance`, `TestCalcWindowedInputReadsANamedInstance`, and the draft and page
 tests in `calc_rules.test.ts` and `CalcRules.test.tsx`.

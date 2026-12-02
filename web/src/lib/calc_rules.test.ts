@@ -154,6 +154,22 @@ describe("calc rules", () => {
     expect(boundInputs(d.inputs)).toEqual([{ alias: "video", key: "outlet-state", instance: "1" }, { alias: "amp", key: "outlet-state", instance: "3" }]);
   });
 
+  // A windowed input (written from the CLI or the API; the form has no
+  // window field) keeps its window through an edit of its inputs, so giving
+  // it an instance or renaming its alias never turns it into a current-value
+  // read.
+  it("keeps an input's window through an edit of its inputs", () => {
+    const windowed: CalcRule = {
+      ...rule, owner_kind: "component", selector: {},
+      inputs: [{ alias: "t", key: "room-temperature", key_id: "22222222-2222-7222-8222-222222222222", lane: "metric", window_seconds: 300 }],
+    };
+    const d = draftFromCalcRule(windowed);
+    expect(updateCalcBody({ ...d, label: "Mean" }, windowed)).toEqual({ label: "Mean" });
+    expect(updateCalcBody({ ...d, inputs: [{ ...d.inputs[0], instance: "north" }] }, windowed)).toEqual({
+      inputs: [{ alias: "t", key: "room-temperature", window_seconds: 300, instance: "north" }],
+    });
+  });
+
   // The starters: each list function with its slot, the cursor
   // placed in the slot, and on a system the count over members.
   it("offers starters with the cursor in the slot", () => {

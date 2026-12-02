@@ -165,10 +165,11 @@ export function suggestAlias(key: string, taken: string[]): string {
 // ---- the form draft -------------------------------------------------------
 
 // A draft input: its alias and key, the one instance of the key it reads when
-// it holds one (#2905; absent or empty reads every instance), and whether the
-// author has edited the alias (until then, choosing a key fills it from the
-// key's name).
-export type DraftInput = { alias: string; key: string; instance?: string; aliasEdited: boolean };
+// it holds one (#2905; absent or empty reads every instance), the window it
+// reads over when the rule was written with one (the form has no window field,
+// #1143, so it only carries it through an edit), and whether the author has
+// edited the alias (until then, choosing a key fills it from the key's name).
+export type DraftInput = { alias: string; key: string; instance?: string; window_seconds?: number; aliasEdited: boolean };
 
 // inputKeyLabel names an input's key as the server tells it apart from the
 // same key at another instance: the key, then the instance it holds in
@@ -178,10 +179,14 @@ export function inputKeyLabel(i: { key: string; instance?: string | null }): str
   return n ? `${i.key}[${n}]` : i.key;
 }
 
-// inputOut is an input as a body sends it: its instance only when it holds one.
-function inputOut(i: { alias: string; key: string; instance?: string | null }): CalcInput {
+// inputOut is an input as a body sends it: its window and its instance only
+// when it has them.
+function inputOut(i: { alias: string; key: string; instance?: string | null; window_seconds?: number | null }): CalcInput {
+  const out: CalcInput = { alias: i.alias, key: i.key };
+  if (i.window_seconds) out.window_seconds = i.window_seconds;
   const n = i.instance?.trim();
-  return n ? { alias: i.alias, key: i.key, instance: n } : { alias: i.alias, key: i.key };
+  if (n) out.instance = n;
+  return out;
 }
 
 export type CalcDraft = {
@@ -216,7 +221,7 @@ export function draftFromCalcRule(r: CalcRule): CalcDraft {
     components: [...(r.selector?.components ?? [])],
     systemTypes: [...(r.selector?.system_types ?? [])],
     systems: [...(r.selector?.systems ?? [])],
-    inputs: (r.inputs ?? []).map((i) => (i.instance ? { alias: i.alias, key: i.key, instance: i.instance, aliasEdited: true } : { alias: i.alias, key: i.key, aliasEdited: true })),
+    inputs: (r.inputs ?? []).map((i) => ({ ...inputOut(i), aliasEdited: true })),
     expr: r.reduce.expr ?? "",
     outputKey: r.output_key,
     enabled: r.enabled,
