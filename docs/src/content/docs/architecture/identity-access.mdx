@@ -207,7 +207,8 @@ The five official roles, their inheritance and their **effective** permissions, 
 `viewer` reads every operator-facing resource in scope, but no secret and no IAM directory. `operator`
 runs the fleet and holds the device secrets in its scope, never an admin-sensitive platform
 credential. `deploy` is the integrator's role, usually granted with the `subtree_excl_root` operator
-([below](#scopes-and-scope-operators)). `admin` adds `platform:*` and the IAM directories but cannot
+([below](#scopes-and-scope-operators)): it builds out the places under its location and attaches the
+endpoints of the devices it places there, so they collect. `admin` adds `platform:*` and the IAM directories but cannot
 grant a role above its own. `owner` is `>`, break-glass, and cannot be impersonated.
 
 A role row carries a namespace (`og` for the shipped five) and an `official` flag. Roles are
@@ -269,7 +270,11 @@ Operators combine by union across grants, an inclusive grant winning over an exc
 ([ADR-1498](/architecture/decisions/#adr-1498-a-location-grant-reads-and-creates-the-systems-and-components-placed-in-it)).
 A subtree location grant carrying `system:read` or `component:read` also reaches the systems and
 components whose placement is in that subtree, and their create. Every read derived from a
-component's scope (its alarms, notifications, dependencies) follows through the same filter.
+component's scope (its alarms, notifications, dependencies) follows through the same filter. The
+same reach covers the **endpoints** on those components, for read and create, so the device a
+location grant places can be commissioned to collect
+([ADR-2687](/architecture/decisions/#adr-2687-a-location-grant-attaches-the-endpoints-of-the-components-placed-in-it));
+editing, retrying or running an endpoint stays on the component tier.
 
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
 tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component and

@@ -321,10 +321,19 @@ func TestResolveInterfaceTaskCascade(t *testing.T) {
 		if len(r.IDs) != 1 || r.IDs[0] != "comp-a" {
 			t.Fatalf("%s read floor via component grant = %+v, want [comp-a]", resource, r)
 		}
-		// A location- or system-tier grant does NOT confer interface/task scope: the
-		// cascade is exactly through the component, no wider.
+		// A location- or system-tier grant confers no same-tier interface/task
+		// scope: the cascade is exactly through the component, no wider. The one
+		// cross-tier reach is a location grant's read and create of the
+		// endpoints on the components placed under it (#2687), which rides in
+		// LocationIDs, never in IDs.
 		for _, kind := range []string{"location", "system"} {
 			w := scope.Resolve([]scope.Grant{{Role: "owner", ScopeKind: kind, ScopeID: "x"}}, idx, resource, "read")
+			if resource == "endpoint" && kind == "location" {
+				if w.All || len(w.IDs) != 0 || len(w.SelfIDs) != 0 || len(w.LocationIDs) != 1 {
+					t.Fatalf("endpoint via location grant = %+v, want the cross-tier root alone", w)
+				}
+				continue
+			}
 			if !w.Empty() {
 				t.Fatalf("%s via %s grant = %+v, want empty (cascade is component-only)", resource, kind, w)
 			}
@@ -490,19 +499,21 @@ func deployIndex() rbac.RoleIndex {
 			"location:create,update,rename,move",
 			"system:create,update,rename,move",
 			"component:create,update,rename,move",
+			"endpoint:create,update",
 		}},
 	})
 }
 
-// A location-kind grant reaches the systems and components placed beneath it
-// for read and create (#1498): the set carries the location root as a
-// cross-tier root, never as a same-tier id, so the tree walk on the system or
-// component table still matches only its own tier's roots.
+// A location-kind grant reaches the systems and components placed beneath it,
+// and the endpoints on those components (#2687), for read and create (#1498):
+// the set carries the location root as a cross-tier root, never as a same-tier
+// id, so the tree walk on the system or component table still matches only its
+// own tier's roots.
 func TestResolveLocationGrantReachesSystemsAndComponentsForReadAndCreate(t *testing.T) {
 	idx := deployIndex()
 	for _, op := range []string{scope.OpSubtree, scope.OpSubtreeExclRoot, ""} {
 		g := []scope.Grant{{Role: "deploy", ScopeKind: "location", ScopeID: "east", ScopeOp: op}}
-		for _, resource := range []string{"system", "component"} {
+		for _, resource := range []string{"system", "component", "endpoint"} {
 			for _, action := range []string{"read", "create"} {
 				set := scope.Resolve(g, idx, resource, action)
 				if set.Empty() || set.All || len(set.IDs) != 0 || len(set.SelfIDs) != 0 ||
@@ -515,12 +526,13 @@ func TestResolveLocationGrantReachesSystemsAndComponentsForReadAndCreate(t *test
 }
 
 // The modify actions keep today's reach (#1498, #10): a location grant
-// updates, renames, moves, or deletes no system or component.
+// updates, renames, moves, or deletes no system, component or endpoint, and
+// retries or runs no endpoint.
 func TestResolveLocationGrantModifiesNoSystemOrComponent(t *testing.T) {
 	idx := rbac.NewRoleIndex([]rbac.Role{{ID: "owner", Permissions: []string{"*:*"}}})
 	g := []scope.Grant{{Role: "owner", ScopeKind: "location", ScopeID: "east"}}
-	for _, resource := range []string{"system", "component"} {
-		for _, action := range []string{"update", "rename", "move", "delete"} {
+	for _, resource := range []string{"system", "component", "endpoint"} {
+		for _, action := range []string{"update", "rename", "move", "delete", "retry", "run"} {
 			if set := scope.Resolve(g, idx, resource, action); !set.Empty() {
 				t.Errorf("%s:%s from a location grant = %+v, want empty", resource, action, set)
 			}
@@ -533,7 +545,7 @@ func TestResolveLocationGrantModifiesNoSystemOrComponent(t *testing.T) {
 func TestResolveSelfLocationGrantReachesNoSystemOrComponent(t *testing.T) {
 	idx := deployIndex()
 	g := []scope.Grant{{Role: "deploy", ScopeKind: "location", ScopeID: "room", ScopeOp: scope.OpSelf}}
-	for _, resource := range []string{"system", "component"} {
+	for _, resource := range []string{"system", "component", "endpoint"} {
 		for _, action := range []string{"read", "create"} {
 			if set := scope.Resolve(g, idx, resource, action); !set.Empty() {
 				t.Errorf("%s:%s from a self location grant = %+v, want empty", resource, action, set)
@@ -561,13 +573,14 @@ func TestResolveLocationRootsFollowTheAction(t *testing.T) {
 	}
 }
 
-// Only the system and component tiers expand: the resources that hang off a
-// component (endpoint, task, alarm, command, notification) and telemetry keep
-// their own tier, and a system-kind grant still confers no location access.
+// Only the system and component tiers expand, and the endpoints on placed
+// components (#2687): the other resources that hang off a component (task,
+// alarm, command, notification) and telemetry keep their own tier, and a
+// system-kind grant still confers no location access.
 func TestResolveCrossTierStopsAtSystemsAndComponents(t *testing.T) {
 	idx := rbac.NewRoleIndex([]rbac.Role{{ID: "owner", Permissions: []string{"*:*"}}})
 	loc := []scope.Grant{{Role: "owner", ScopeKind: "location", ScopeID: "east"}}
-	for _, resource := range []string{"endpoint", "task", "alarm", "command", "notification", "telemetry"} {
+	for _, resource := range []string{"task", "alarm", "command", "notification", "telemetry"} {
 		if set := scope.Resolve(loc, idx, resource, "read"); !set.Empty() {
 			t.Errorf("%s:read from a location grant = %+v, want empty", resource, set)
 		}

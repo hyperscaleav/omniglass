@@ -227,11 +227,15 @@ func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 
 // crossTierLocation reports whether a location grant reaches resource for
 // action across tiers (#1498): the systems and components placed under the
-// location, for read and create only. The modify actions, the resources that
-// hang off a component, and the group scope kind stay on their own tier until
-// the rest of the cross-tier expansion lands (#10).
+// location, and the endpoints on those components (#2687, so the device a
+// location grant places can be commissioned to collect), for read and create
+// only. An endpoint resolves on the component tier, so its roots match the
+// components placed under the location exactly as a component's do. The modify
+// actions, the other resources that hang off a component, and the group scope
+// kind stay on their own tier until the rest of the cross-tier expansion lands
+// (#10).
 func crossTierLocation(resource, action string) bool {
-	return (resource == "system" || resource == "component") && (action == "read" || action == "create")
+	return (resource == "system" || resource == "component" || resource == "endpoint") && (action == "read" || action == "create")
 }
 
 // Covers reports whether a scope RESOLVED for resource (Resolve's own

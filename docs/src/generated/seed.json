@@ -85,7 +85,7 @@
   {
    "id": "deploy",
    "label": "Deploy",
-   "description": "Integrator or field tech: create, update, rename, and move on locations, systems, and components, and no delete. Granted at a location with the \"under only\" operator, it builds out and edits the rooms under that location, never the location itself, plus the secrets those locations own. The same grant reads the systems and components placed in that location and creates new ones there, but does not edit, rename, or move them: that takes a system-scoped or component-scoped grant of this role, until a location grant's scope spans the modify actions too. Inherits Viewer, whose read floor is scoped the same way.",
+   "description": "Integrator or field tech: create, update, rename, and move on locations, systems, and components, create and update their endpoints, and no delete. Granted at a location with the \"under only\" operator, it builds out and edits the rooms under that location, never the location itself, plus the secrets those locations own. The same grant reads the systems and components placed in that location and creates new ones there, and attaches the endpoint that makes a device it placed collect, but does not edit, rename, or move them: that takes a system-scoped or component-scoped grant of this role, until a location grant's scope spans the modify actions too. Inherits Viewer, whose read floor is scoped the same way.",
    "inherits": [
     "viewer"
    ],
@@ -93,6 +93,7 @@
     "location:create,update,rename,move",
     "system:create,update,rename,move",
     "component:create,update,rename,move",
+    "endpoint:create,update",
     "secret:read,reveal,bind,create,update",
     "file:create"
    ],
@@ -109,6 +110,8 @@
     "component:update",
     "component:rename",
     "component:move",
+    "endpoint:create",
+    "endpoint:update",
     "secret:read",
     "secret:reveal",
     "secret:bind",

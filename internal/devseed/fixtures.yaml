@@ -394,7 +394,8 @@ users:
         scope_ref: hq
         scope_op: subtree
   # A field tech scoped to the East campus, who builds out rooms under it (and creates
-  # and reads the systems and components placed in them, #1498) but cannot
+  # and reads the systems and components placed in them, #1498, and attaches their
+  # endpoints, #2687) but cannot
   # touch the campus root itself (exercises subtree_excl_root, on a different site than
   # the viewer, so the seed shows per-site scoping).
   - username: tech-east
