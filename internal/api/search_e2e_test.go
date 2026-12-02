@@ -30,6 +30,10 @@ type searchEntityWire struct {
 	LocationPath string `json:"location_path"`
 	System       string `json:"system"`
 	Location     string `json:"location"`
+	// The place and system a component hit reads by label (#2842).
+	LocationLabels []string `json:"location_labels"`
+	SystemLabel    string   `json:"system_label"`
+	SystemLocation string   `json:"system_location"`
 }
 
 func names(es []searchEntityWire) []string {
@@ -45,6 +49,7 @@ func names(es []searchEntityWire) []string {
 // caller has a location to be kept out of.
 type searchFixture struct {
 	c      *apiClient
+	dsn    string
 	owner  string
 	viewer string // viewer role at the east campus only
 }
@@ -74,7 +79,7 @@ func newSearchFixture(t *testing.T) *searchFixture {
 
 	eastID := entityID(t, c, owner, "/locations", "east")
 	viewer := userWithGrants(t, ctx, dsn, "viewer-east", []grant{{role: "viewer", scopeKind: "location", scopeID: eastID}})
-	return &searchFixture{c: c, owner: owner, viewer: viewer}
+	return &searchFixture{c: c, dsn: dsn, owner: owner, viewer: viewer}
 }
 
 func (f *searchFixture) search(tok, q string, limit int, want int) searchWire {
@@ -219,5 +224,41 @@ func TestSearchSystemHitsCarryTheirLocationsLabel(t *testing.T) {
 	got := f.search(f.owner, "av-east", 0, http.StatusOK)
 	if len(got.Systems) != 1 || got.Systems[0].Location != want {
 		t.Fatalf("systems = %+v, want av-east at the location %q", got.Systems, want)
+	}
+}
+
+// A component hit reads its place and its system by label (#2842): the label of
+// each location in its chain, its primary system's label, and that system's
+// address, so the palette never has to show the slugs. A caller who cannot read
+// an ancestor location gets its name in that slot (the path already names it),
+// never its label.
+func TestSearchComponentHitsCarryTheirPlaceAndSystemLabels(t *testing.T) {
+	t.Parallel()
+	f := newSearchFixture(t)
+	f.c.do(f.owner, http.MethodPatch, "/locations/east", map[string]any{"label": "East Campus"}, http.StatusOK)
+	f.c.do(f.owner, http.MethodPatch, "/locations/east-auditorium", map[string]any{"label": "East Auditorium"}, http.StatusOK)
+	f.c.do(f.owner, http.MethodPatch, "/systems/av-east", map[string]any{"label": "Board East"}, http.StatusOK)
+	f.c.do(f.owner, http.MethodPost, "/components", map[string]any{"name": "codec-1", "system": "av-east", "location": "east-auditorium", "product": "generic-device"}, http.StatusCreated)
+
+	got := f.search(f.owner, "codec-1", 0, http.StatusOK)
+	if len(got.Components) != 1 {
+		t.Fatalf("components = %v, want codec-1", names(got.Components))
+	}
+	c := got.Components[0]
+	if want := []string{"East Campus", "East Auditorium"}; len(c.LocationLabels) != 2 || c.LocationLabels[0] != want[0] || c.LocationLabels[1] != want[1] {
+		t.Errorf("location_labels = %v, want %v", c.LocationLabels, want)
+	}
+	if c.SystemLabel != "Board East" || c.SystemLocation != "East Auditorium" {
+		t.Errorf("system = %q at %q, want Board East at East Auditorium", c.SystemLabel, c.SystemLocation)
+	}
+
+	auditoriumID := entityID(t, f.c, f.owner, "/locations", "east-auditorium")
+	narrow := userWithGrants(t, f.c.ctx, f.dsn, "viewer-east-auditorium", []grant{{role: "viewer", scopeKind: "location", scopeID: auditoriumID}})
+	got = f.search(narrow, "codec-1", 0, http.StatusOK)
+	if len(got.Components) != 1 {
+		t.Fatalf("narrow components = %v, want codec-1", names(got.Components))
+	}
+	if l := got.Components[0].LocationLabels; len(l) != 2 || l[0] != "east" || l[1] != "East Auditorium" {
+		t.Errorf("narrow location_labels = %v, want the unreadable ancestor by name, the readable one by label", l)
 	}
 }

@@ -6,7 +6,18 @@ import type { Command } from "../components/CommandPalette";
 // (GET /search) and what the person opened recently are laid out in the palette's
 // groups here; the fetching, debouncing and rendering live elsewhere.
 
-export type SearchEntity = { id: string; name: string; label?: string; location_path?: string; system?: string; location?: string };
+export type SearchEntity = {
+  id: string;
+  name: string;
+  label?: string;
+  location_path?: string;
+  system?: string;
+  location?: string;
+  // A component hit's place and system as people read them (#2842).
+  location_labels?: string[];
+  system_label?: string;
+  system_location?: string;
+};
 export type SearchCatalog = { kind: string; name: string; label?: string; detail?: string };
 export type SearchResult = {
   locations: SearchEntity[];
@@ -42,8 +53,25 @@ export function entityDetail(e: SearchEntity): string | undefined {
   // name; where that is the name already (a system named for its room) the
   // path of names tells same-named hits apart as it always did.
   if (e.location && e.location !== entityLabel(e)) return e.location;
-  const parts = [e.location_path, e.system ? `in ${e.system}` : ""].filter(Boolean);
+  const labels = e.location_labels ?? [];
+  const chain = labels.length ? collapseChain(labels) : e.location_path;
+  // The system reads as its label, then the address it sits at, unless the
+  // chain already ends there.
+  let system = "";
+  if (e.system) {
+    system = `in ${entityLabel({ name: e.system, label: e.system_label })}`;
+    if (e.system_location && e.system_location !== labels[labels.length - 1]) system += ` · ${e.system_location}`;
+  }
+  const parts = [chain, system].filter(Boolean);
   return parts.length ? parts.join(" · ") : undefined;
+}
+
+// A long chain of places collapses to its first and last parts rather than
+// wrapping the row.
+const CHAIN_MAX = 3;
+export function collapseChain(labels: readonly string[]): string {
+  if (labels.length <= CHAIN_MAX) return labels.join(" / ");
+  return `${labels[0]} / … / ${labels[labels.length - 1]}`;
 }
 
 // The words a row reads: the label alone when it is only the name spelled for people

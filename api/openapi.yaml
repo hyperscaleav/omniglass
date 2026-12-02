@@ -12088,6 +12088,13 @@ components:
         location:
           description: "A system's address: the label (the name when it has none) of the location it sits at, when the caller may read that location. A company names its rooms (the system's label) and addresses them (the location), and the console shows both"
           type: string
+        location_labels:
+          description: "A component's location chain as the words a person reads, outermost first, one for each segment of location_path: a location's label (its name when it has none) where the caller may read it, its name where the caller may not"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         location_path:
           description: The locations it sits under, outermost first, joined with ' / '. Empty for a component that has no location of its own and is in a system; its system field says where it is
           type: string
@@ -12096,6 +12103,12 @@ components:
           type: string
         system:
           description: A component's primary system, when it has one
+          type: string
+        system_label:
+          description: "A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system"
+          type: string
+        system_location:
+          description: The label (the name when it has none) of the location a component's primary system sits at, when the caller may read both the system and that location
           type: string
       required:
         - id
@@ -24133,7 +24146,7 @@ paths:
       x-omniglass-permission: role:read:admin
   /search:
     get:
-      description: The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
+      description: The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
       operationId: search
       parameters:
         - description: The text to find, matched case-insensitively anywhere in a name or label
