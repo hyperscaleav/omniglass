@@ -45,12 +45,12 @@ export const EMPTY_FILTER: OccurrenceFilter = {};
 
 export const isFiltered = (f: OccurrenceFilter) => Boolean(f.severity || f.key || f.source || f.q);
 
-export function fromEvent(e: ComponentEvent | SystemEvent, i: number, component?: string): Occurrence {
+export function fromEvent(e: ComponentEvent | SystemEvent, _i: number, component?: string): Occurrence {
   const sys = e as Partial<SystemEvent>;
   const alarmComponent = sys.owner_kind ? (sys.owner_kind === "component" ? sys.owner_id : undefined) : component;
   return {
     kind: "event",
-    id: `e:${i}:${e.ts}:${e.key}`,
+    id: `e:${e.ts}:${e.key}:${e.message}`,
     ts: e.ts,
     badge: e.key,
     badgeClass: "badge-ghost",
@@ -66,11 +66,11 @@ export function fromEvent(e: ComponentEvent | SystemEvent, i: number, component?
   };
 }
 
-export function fromLog(l: ComponentLog | SystemLog, i: number): Occurrence {
+export function fromLog(l: ComponentLog | SystemLog, _i: number = 0): Occurrence {
   const sys = l as Partial<SystemLog>;
   return {
     kind: "log",
-    id: `l:${i}:${l.ts}`,
+    id: `l:${l.ts}:${l.message}`,
     ts: l.ts,
     badge: l.severity || "log",
     badgeClass: severityVariant(l.severity),
@@ -121,4 +121,22 @@ export function messageParts(message: string): MessagePart[] {
   }
   if (last < message.length) parts.push({ text: message.slice(last) });
   return parts;
+}
+
+// keepRows carries an open row through a re-read (#2936). A poll answers with
+// fresh objects, and a list keyed by object identity would rebuild every row,
+// closing a detail the operator opened. A row's id names it by what it says (not
+// by its position, which a newer entry shifts); an identical line repeated gets
+// a running suffix so ids stay unique. A row equal to the one the previous read
+// held under that id is that same object again, so the list keeps its DOM.
+export function keepRows(prev: Occurrence[], next: Occurrence[]): Occurrence[] {
+  const before = new Map(prev.map((o) => [o.id, o]));
+  const seen = new Map<string, number>();
+  return next.map((o) => {
+    const n = seen.get(o.id) ?? 0;
+    seen.set(o.id, n + 1);
+    const row = n === 0 ? o : { ...o, id: `${o.id}#${n}` };
+    const old = before.get(row.id);
+    return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+  });
 }
