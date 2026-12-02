@@ -1222,10 +1222,13 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 // the database in its terms.
 func checkKeptScaleLab(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan, worlds map[string]*world.World, recorded storage.LabPlan, prefix, startOver string) error {
 	all := scope.Set{All: true}
+	keptAs := "run it at the scenario and size it was kept at"
+	if recorded.Recorded() {
+		keptAs = fmt.Sprintf("run it with --scenario %s --systems %d", recorded.Scenario, recorded.Systems)
+	}
 	notThisPlan := func(why string) error {
-		return fmt.Errorf("%s: this kept lab's fleet is not scenario %s at %d systems (%s); "+
-			"run it at the scenario and size it was kept at (a lab kept before the corporate world became the default holds the dev fleet: --scenario dev), "+
-			"or %s", prefix, plan.Scenario, plan.Totals.Systems, why, startOver)
+		return fmt.Errorf("%s: this kept lab's fleet is not scenario %s at %d systems (%s); %s, or %s",
+			prefix, plan.Scenario, plan.Totals.Systems, why, keptAs, startOver)
 	}
 	// A lab that remembers the plan it was seeded with is judged by that
 	// record alone, not by where its systems sit now (#2938): a learner who

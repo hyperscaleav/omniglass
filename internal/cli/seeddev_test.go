@@ -82,7 +82,7 @@ func TestSeedDevRefusesADatabaseHoldingTheDevFleet(t *testing.T) {
 		t.Fatalf("seed-dev --scenario dev: %v", err)
 	}
 	err := runSeedDev(ctx, &out, seedDevFlags{scenario: lab.DefaultScenario, scene: lab.DefaultScene, simFleet: true})
-	if err == nil || !strings.Contains(err.Error(), "--scenario dev") {
-		t.Fatalf("a bare seed-dev over the dev fleet = %v, want a refusal naming --scenario dev", err)
+	if err == nil || strings.Contains(err.Error(), "--scenario dev") || !strings.Contains(err.Error(), "seed an empty database") {
+		t.Fatalf("a bare seed-dev over the dev fleet = %v, want a refusal that starts over and does not name --scenario dev", err)
 	}
 }

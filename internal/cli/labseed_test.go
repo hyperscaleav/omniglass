@@ -967,8 +967,29 @@ func TestLabScaleSeedRefusesALabKeptWithTheDevFleet(t *testing.T) {
 	_, tokens := scalePusherTokens(t, plan)
 	err = runLabScaleSeed(ctx, io.Discard, lab.DefaultScenario, lab.DefaultSystems, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), tokens,
 		scaleSeedFlags{keep: true, scene: lab.DefaultScene})
-	if err == nil || !strings.Contains(err.Error(), "--scenario dev") || !strings.Contains(err.Error(), "--fresh") {
-		t.Fatalf("the default lab's seed over a kept dev fleet = %v, want a refusal naming --scenario dev and --fresh", err)
+	if err == nil || strings.Contains(err.Error(), "--scenario dev") || !strings.Contains(err.Error(), "--fresh") {
+		t.Fatalf("the default lab's seed over a kept dev fleet = %v, want a refusal naming --fresh and not --scenario dev", err)
+	}
+}
+
+// A kept lab that recorded the plan it was seeded with (#2938) is refused at
+// another size with a hint naming that lab's own scenario and size and
+// --fresh, never the retired dev fleet (#2987).
+func TestKeptScaleLabRefusalNamesItsOwnScenario(t *testing.T) {
+	plan := corporateScalePlan(t, 20)
+	recorded := storage.LabPlan{Scenario: "corporate", Systems: 30}
+	err := checkKeptScaleLab(context.Background(), nil, plan, nil, recorded, "lab seed", "start over with --fresh")
+	if err == nil {
+		t.Fatal("a lab kept at another size was not refused")
+	}
+	msg := err.Error()
+	for _, want := range []string{"--scenario corporate --systems 30", "--fresh"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal %q does not name %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "--scenario dev") {
+		t.Errorf("refusal %q names --scenario dev", msg)
 	}
 }
 
