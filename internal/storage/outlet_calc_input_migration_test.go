@@ -72,7 +72,7 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 		t.Fatalf("create system type: %v", err)
 	}
 	rackType := "rack"
-	if _, err := d.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "rack-1", SystemTypeID: &rackType}, all, all); err != nil {
+	if _, err := d.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "rack-1", SystemTypeID: &rackType}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if _, err := d.gw.SetSystemSlot(ctx, "", "system", "rack-1", storage.SystemSlotSpec{Name: "power", Label: "Power", Quorum: 1, Impact: "none"}); err != nil {
