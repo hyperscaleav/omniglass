@@ -235,6 +235,15 @@ writes each lane as set inserts
 A value only Postgres refuses (an overflow, a CHECK) sends the batch through an isolate pass, one
 savepoint per group, to find the group to drop; the batch then lands without it.
 
+A batch takes its locks in one order. After the receipt it takes the **instance-cap lock** of every
+component its complete table reads land on (an advisory lock keyed on the component's id, sorted, in
+one statement), because the [instance cap](/architecture/properties/) counts what a component holds
+and admits new rows in one compare-then-act; two outposts landing on one component at once would
+otherwise each see room. Only a landing takes it, and before any other, so its holder never waits on
+a lock whose holder waits on it. Then come the event rule rows reading its keys (`FOR SHARE`), the
+calc marks, the property series' transition locks, and the series and health locks its judging
+takes. A deadlock abort still retries the whole batch.
+
 :::design[The two-lane data plane, tracked in #2611]
 The samples tables become an asynchronous sink behind a persistence consumer, and every row born in
 a Postgres transaction is fanned onto the bus by a leader-elected CDC publisher reading the WAL

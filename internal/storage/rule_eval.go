@@ -71,8 +71,10 @@ type ruleOwner struct {
 // Lock order, the same on every path that acts on a rule's alarms: the
 // rule's row first (FOR SHARE here and in the sweep, FOR UPDATE in a rule
 // write), then the series lock (ruleSeriesLockKey), then the health locks a
-// raise or clear takes. The row lock is the first lock an ingest takes, so
-// it never waits on a rule while holding a series or health lock. A severity
+// raise or clear takes. The row lock is the first lock an ingest takes
+// after its receipt and its instance-cap locks (lockInstanceCaps, which only
+// a landing takes), so it never waits on a rule while holding a series or
+// health lock. A severity
 // level write (UpdateSeverityLevel) enters the same order at its top: the
 // rules naming the level FOR UPDATE, then the level's row, then health.
 //
