@@ -90,9 +90,10 @@ type CommandDelivery struct {
 	HoldEndpoints []string
 	// Watch is the command's settle watch (#2891): each task that reads its
 	// target on the component's endpoints on this outpost, which the outpost
-	// reads every EveryMs until Until (issue plus the settle window) beside
-	// its own cadence, so a change as short as a reboot's off is seen. Empty
-	// for a command with no target or no window.
+	// reads every EveryMs for ForMs (the settle window left, issue plus the
+	// window less now, on the server's clock) beside its own cadence, so a
+	// change as short as a reboot's off is seen. Empty for a command with no
+	// target or no window, or whose window has closed.
 	Watch []CommandWatch
 }
 
@@ -100,7 +101,7 @@ type CommandDelivery struct {
 type CommandWatch struct {
 	TaskID  string
 	EveryMs int64
-	Until   time.Time
+	ForMs   int64
 }
 
 // commandCandidates is the one resolution of which outpost actuates a command
@@ -886,8 +887,10 @@ const DefaultWatchEvery = time.Second
 // command's component's endpoints on its delivering outpost whose poll emits
 // the command's target (by its bare key, so a static instance's `key[x]` emit
 // counts), read every second or at the poll's min_interval when slower, until
-// issue plus the settle window. A command with no target or no window has
-// none.
+// the window's end, issue plus the settle window, delivered as the time left
+// at the read (a duration, never a timestamp the outpost would compare to its
+// own clock, #2912). A command with no target or no window, or whose window
+// has closed, has none.
 func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (map[int64][]CommandWatch, error) {
 	out := map[int64][]CommandWatch{}
 	if len(ids) == 0 {
@@ -899,7 +902,8 @@ func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (ma
 					(select mt.name from metric_type mt where mt.id = ct.target_metric_type_id), '') as target
 			from command c join command_type ct on ct.id = c.command_type_id
 			where c.id = any($1::bigint[]) and ct.settle_window_seconds > 0)
-		select c.id, c.ts, c.window, t.id::text, coalesce(t.spec->>'function', ''), coalesce(dr.spec, '{}'::jsonb)
+		select c.id, (extract(epoch from (c.ts + make_interval(secs => c.window) - clock_timestamp())) * 1000)::bigint,
+			t.id::text, coalesce(t.spec->>'function', ''), coalesce(dr.spec, '{}'::jsonb)
 		from c join endpoint e on e.component = c.component_id
 			and e.outpost_id = (select user_id from outpost where name = $2)
 		join task t on t.endpoint_id = e.id
@@ -914,12 +918,14 @@ func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (ma
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		var issued time.Time
-		var window int
+		var left int64
 		var task, function string
 		var spec []byte
-		if err := rows.Scan(&id, &issued, &window, &task, &function, &spec); err != nil {
+		if err := rows.Scan(&id, &left, &task, &function, &spec); err != nil {
 			return nil, err
+		}
+		if left <= 0 {
+			continue
 		}
 		every := DefaultWatchEvery
 		var sp driver.Spec
@@ -930,8 +936,7 @@ func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (ma
 				}
 			}
 		}
-		out[id] = append(out[id], CommandWatch{TaskID: task, EveryMs: every.Milliseconds(),
-			Until: issued.Add(time.Duration(window) * time.Second)})
+		out[id] = append(out[id], CommandWatch{TaskID: task, EveryMs: every.Milliseconds(), ForMs: left})
 	}
 	return out, rows.Err()
 }
