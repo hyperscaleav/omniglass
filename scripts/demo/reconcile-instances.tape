@@ -38,7 +38,7 @@ Show
 Type "# A source naming a transport the display has no endpoint of is refused"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --source tcp --properties '[{"name":"video-input","value":"hdmi3"}]' 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
+Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$d\"}" --source tcp --properties '[{"name":"video-input","value":"hdmi3"}]' 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 

@@ -73,7 +73,7 @@ Wait
 Type "# The same preview waits on that lane, reads the gate, and is held: a 409 naming the refusal, nothing sent"
 Enter
 Wait
-Type `omniglass driver preview --outpost edge-hq --driver boreal-edge-web --polls '["identity"]' --inputs "$inputs" 2>&1 >/dev/null | sed '/^error:/d' | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass driver preview --outpost edge-hq --driver boreal-edge-web --polls '["identity"]' --inputs "$inputs" 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 

@@ -74,7 +74,7 @@ Wait
 Type `OMNIGLASS_TOKEN="$tok" omniglass mcp call create-location --args '{"name":"oauth-demo","location_type":"campus"}' 2>/dev/null | jq -c '{status, detail}' || true`
 Enter
 Wait
-Type `OMNIGLASS_TOKEN="$tok" omniglass command-type list 2>&1 >/dev/null | sed '/^error:/d' | jq -c '{status, detail}' || true`
+Type `OMNIGLASS_TOKEN="$tok" omniglass command-type list 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c '{status, detail}' || true`
 Enter
 Wait
 

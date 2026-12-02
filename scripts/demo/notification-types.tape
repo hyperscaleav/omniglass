@@ -14,7 +14,7 @@ Wait
 Type "# Official means read-only, even to an admin"
 Enter
 Wait
-Type `omniglass notification-type update alarm-raised --subject mine 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
+Type `omniglass notification-type update alarm-raised --subject mine 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 
@@ -26,7 +26,7 @@ Show
 Type "# An operator's own type: the sandbox refuses printf when the rule is written"
 Enter
 Wait
-Type `omniglass notification-type create --name page-oncall --subject '{{printf "%s" .Message}}' --text x 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
+Type `omniglass notification-type create --name page-oncall --subject '{{printf "%s" .Message}}' --text x 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type `omniglass notification-type create --name page-oncall --label 'Page on-call' --subject '{{.SeverityLabel | upper}} {{.Component}}{{if .Location}} at {{.Location}}{{end}}' --text '{{.Message}} since {{.RaisedAt}}' | jq -c '{name, official}'`

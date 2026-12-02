@@ -115,6 +115,6 @@ Wait
 Type "# The group cannot be deleted while a target notifies it; the refusal names the target"
 Enter
 Wait
-Type `omniglass user-group delete on-call 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
+Type `omniglass user-group delete on-call 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait

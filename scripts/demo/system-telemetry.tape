@@ -78,12 +78,12 @@ Show
 Type "# A system has no endpoints: an observation naming one is refused"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"system\",\"ref\":\"$s\"}" --metrics '[{"name":"booking-count","value":4,"instance":"https"}]' 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
+Type `omniglass telemetry push --owner "{\"kind\":\"system\",\"ref\":\"$s\"}" --metrics '[{"name":"booking-count","value":4,"instance":"https"}]' 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type "# And a log line is a component's own words, so a system batch carrying one is refused"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"system\",\"ref\":\"$s\"}" --logs '[{"message":"booking sync ok"}]' 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
+Type `omniglass telemetry push --owner "{\"kind\":\"system\",\"ref\":\"$s\"}" --logs '[{"message":"booking sync ok"}]' 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait

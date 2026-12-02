@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/spf13/cobra"
 )
 
@@ -94,5 +96,41 @@ func TestANonJSONErrorBodyIsStillShownOnStderr(t *testing.T) {
 	}
 	if stderr != "upstream unavailable\n" {
 		t.Errorf("stderr = %q, want the body as written", stderr)
+	}
+}
+
+// The documented script idiom drops the summary with `sed '/^error:/,$d'`, from
+// the first line starting `error:` to the end. An ambiguous name's 409 prints
+// its candidates on indented lines under that summary, so a one-line delete
+// would leave them for jq to choke on; cutting at the first `error:` line must
+// leave exactly the body.
+func TestTheErrorSummaryCutLeavesOnlyTheBodyOnAnAmbiguousName(t *testing.T) {
+	body, _ := json.Marshal(map[string]any{
+		"title": "Conflict", "status": http.StatusConflict, "detail": "secret \"x\" is ambiguous",
+		"errors": []map[string]any{{"location": api.AmbiguousRefLocation, "message": "x",
+			"value": api.AmbiguousRefValue{Count: 2, Candidates: []string{
+				"a.$sec.x (11111111-1111-1111-1111-111111111111)",
+				"b.$sec.x (22222222-2222-2222-2222-222222222222)"}}}},
+	})
+	stdout, stderr, err := runOneCommand(t, http.StatusConflict, string(body))
+	if err == nil || stdout != "" {
+		t.Fatalf("stdout = %q, err = %v, want empty stdout and an error", stdout, err)
+	}
+	// What the binary writes: the body, then "error: <err>" with the candidates
+	// on following lines.
+	all := stderr + "error: " + err.Error() + "\n"
+	if !strings.Contains(all, "\n  a.$sec.x") {
+		t.Fatalf("the error does not carry indented candidate lines, so this test checks nothing: %q", all)
+	}
+	kept := all[:strings.Index(all, "\nerror:")+1]
+	var shown struct {
+		Detail string `json:"detail"`
+	}
+	dec := json.NewDecoder(strings.NewReader(kept))
+	if jerr := dec.Decode(&shown); jerr != nil || shown.Detail == "" {
+		t.Fatalf("cut at the first error: line, %q does not open with the body: %v", kept, jerr)
+	}
+	if rest := strings.TrimSpace(kept[dec.InputOffset():]); rest != "" {
+		t.Errorf("text left after the body for jq to choke on: %q", rest)
 	}
 }

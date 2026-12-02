@@ -63,7 +63,7 @@ Show
 Type "# Her rule is hers alone: jon cannot read it, and the platform's rule list does not show it"
 Enter
 Wait
-Type `OMNIGLASS_TOKEN=$jon omniglass auth me action-rule get everything 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
+Type `OMNIGLASS_TOKEN=$jon omniglass auth me action-rule get everything 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 Type `omniglass action-rule list | jq -c '[.action_rules[].name]'`

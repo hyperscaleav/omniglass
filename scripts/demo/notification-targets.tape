@@ -33,7 +33,7 @@ Wait
 Type "# The receiver is plain http on an internal address: refused until the egress allow list names it"
 Enter
 Wait
-Type `omniglass notification-target create --name ops-chat --kind webhook --url "http://$rx:8618/hook" --secret ops-chat-signing 2>&1 >/dev/null | sed '/^error:/d' | jq -r .detail || true`
+Type `omniglass notification-target create --name ops-chat --kind webhook --url "http://$rx:8618/hook" --secret ops-chat-signing 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 

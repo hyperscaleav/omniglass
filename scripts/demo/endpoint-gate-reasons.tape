@@ -60,13 +60,13 @@ Wait
 Type "# A run now is held, nothing is sent, and the 409 says why and what reopens it"
 Enter
 Wait
-Type `omniglass endpoint poll run "$s/http" occupancy 2>&1 >/dev/null | sed '/^error:/d' | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass endpoint poll run "$s/http" occupancy 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 Type "# So is a preview against the sensor's address, through the same outpost"
 Enter
 Wait
-Type `omniglass driver preview --outpost edge-hq --driver tessellate-census-http --polls '["occupancy"]' --inputs "$inputs" 2>&1 >/dev/null | sed '/^error:/d' | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass driver preview --outpost edge-hq --driver tessellate-census-http --polls '["occupancy"]' --inputs "$inputs" 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 
