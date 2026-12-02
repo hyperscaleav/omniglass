@@ -20,10 +20,10 @@ steps:
     caption: Edit the location. Moving it is its own permission, location:move.
   - click: '[data-testid="configure-face-location"] >> role=button[name=/^Parent/]'
     caption: The parent is picked from the location tree, the same picker every location field uses.
-  - wait: { selector: '[role=option]:has(.tree-path[data-path="Headquarters / Annex"]:text-is("Floor 9"))' }
+  - wait: { selector: "xpath=//*[@role='option'][normalize-space()='Annex']/following-sibling::*[@role='option'][normalize-space()='Floor 9'][1]" }
     caption: Each place sits under its parent. Rooms are muted, since a room cannot hold a room, but they keep the tree readable.
     hold: 1500
-  - click: '[role=option]:has(.tree-path[data-path="Headquarters / Annex"]:text-is("Floor 9"))'
+  - click: "xpath=//*[@role='option'][normalize-space()='Annex']/following-sibling::*[@role='option'][normalize-space()='Floor 9'][1]"
     caption: Choose a floor of the headquarters annex.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Save"s]'
     caption: Save. The move re-scopes who can see the room and what it holds.
