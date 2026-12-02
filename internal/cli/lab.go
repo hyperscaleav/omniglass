@@ -1114,7 +1114,11 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		if err != nil {
 			return err
 		}
-		if err := checkKeptScaleLab(ctx, gw, plan, worlds, "lab seed", "start over with --fresh"); err != nil {
+		recorded, err := gw.LabPlan(ctx)
+		if err != nil {
+			return err
+		}
+		if err := checkKeptScaleLab(ctx, gw, plan, worlds, recorded, "lab seed", "start over with --fresh"); err != nil {
 			return err
 		}
 		if ok, err := gw.SetPassword(ctx, user, pwHash); err != nil {
@@ -1135,6 +1139,15 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	seeded, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: !f.noOutpost, OutpostFor: labscenario.SiteOutpost,
 		InduceUnregistered: f.induce && !kept, Scene: f.scene})
 	if err != nil {
+		return err
+	}
+	// The plan this lab was seeded with, kept on the lab itself (#2938): a
+	// later run compares it, so a learner's own moves survive a re-run.
+	digest, err := lab.PerfPlanDigest(plan.Scenario, plan.Totals.Systems)
+	if err != nil {
+		return fmt.Errorf("lab seed: %w", err)
+	}
+	if err := gw.RecordLabPlan(ctx, storage.LabPlan{Scenario: plan.Scenario, Systems: plan.Totals.Systems, Scene: f.scene, Digest: digest}); err != nil {
 		return err
 	}
 	if !f.noOutpost {
@@ -1204,12 +1217,21 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 // a newer release adds) is no refusal: the seed reconciles it.
 // prefix names the caller in the refusal, and startOver says how to discard
 // the database in its terms.
-func checkKeptScaleLab(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan, worlds map[string]*world.World, prefix, startOver string) error {
+func checkKeptScaleLab(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan, worlds map[string]*world.World, recorded storage.LabPlan, prefix, startOver string) error {
 	all := scope.Set{All: true}
 	notThisPlan := func(why string) error {
 		return fmt.Errorf("%s: this kept lab's fleet is not scenario %s at %d systems (%s); "+
 			"run it at the scenario and size it was kept at (a lab kept before the corporate world became the default holds the dev fleet: --scenario dev), "+
 			"or %s", prefix, plan.Scenario, plan.Totals.Systems, why, startOver)
+	}
+	// A lab that remembers the plan it was seeded with is judged by that
+	// record alone, not by where its systems sit now (#2938): a learner who
+	// moved a system is not mistaken for another size.
+	if recorded.Recorded() {
+		if recorded.Scenario != plan.Scenario || recorded.Systems != plan.Totals.Systems {
+			return notThisPlan(fmt.Sprintf("it was kept at scenario %s at %d systems", recorded.Scenario, recorded.Systems))
+		}
+		return checkKeptOutposts(ctx, gw, plan, worlds, notThisPlan)
 	}
 	room := map[string]string{}
 	standards := map[string]bool{}
@@ -1243,6 +1265,14 @@ func checkKeptScaleLab(ctx context.Context, gw storage.Gateway, plan *labscenari
 			}
 		}
 	}
+	return checkKeptOutposts(ctx, gw, plan, worlds, notThisPlan)
+}
+
+// checkKeptOutposts is the half of the kept-lab check that does not depend on
+// where a learner put things: each site outpost the database holds simulates
+// only components the plan's world names.
+func checkKeptOutposts(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan, worlds map[string]*world.World, notThisPlan func(string) error) error {
+	all := scope.Set{All: true}
 	for _, site := range plan.Sites {
 		outpost := labscenario.SiteOutpost(site.Name)
 		devices, err := gw.OutpostSimDevices(ctx, outpost, all)

@@ -443,7 +443,10 @@ that picks it up again: the same scenario, size and `--keep` (and its `--project
 finishes and a re-run of a lab you have not touched changes nothing; a property value, contract line
 or identity binding the seed writes is set back to the seed's if you changed it, while what you added
 stays), and enrolls each site's outpost afresh; a kept lab started
-at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. Add `--plan` to
+at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. The lab
+remembers the scenario, size and scene it was seeded with, and the next run compares that record, not
+where your systems sit, so a system you moved to another room stays where you put it. A lab kept
+before the record existed is judged by where its systems sit, as it was. Add `--plan` to
 print what a size would build without starting anything: three tables (each archetype's sites,
 floors per site, systems of each standard and totals; each site's systems and components; the
 components of each product) and the [preflight](#how-big-a-lab-your-machine-can-run). Without

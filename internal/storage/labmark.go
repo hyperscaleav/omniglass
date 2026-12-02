@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The lab mark (#1195). `omniglass lab` marks the database it creates and
@@ -77,6 +79,62 @@ func (p *PG) LabState(ctx context.Context) (LabState, error) {
 func (p *PG) MarkLab(ctx context.Context) error {
 	if _, err := p.pool.Exec(ctx, `insert into lab_mark default values on conflict (singleton) do nothing`); err != nil {
 		return fmt.Errorf("storage: mark lab: %w", err)
+	}
+	return nil
+}
+
+// LabPlan is the plan a lab was seeded with (#2938): the record a kept lab's
+// later run compares, in place of where the learner left the systems. The zero
+// value is no record.
+type LabPlan struct {
+	Scenario string
+	Systems  int
+	Scene    string
+	// Digest is a digest of the plan the seed laid down.
+	Digest string
+}
+
+// Recorded reports whether the lab carries a plan record.
+func (l LabPlan) Recorded() bool { return l.Scenario != "" }
+
+// LabPlan reads the plan the lab was seeded with; the zero LabPlan when the
+// lab was marked before the record existed or holds none.
+func (p *PG) LabPlan(ctx context.Context) (LabPlan, error) {
+	var scenario, scene, digest *string
+	var systems *int
+	err := p.pool.QueryRow(ctx, `
+		select seeded_scenario, seeded_systems, seeded_scene, seeded_plan_digest from lab_mark`).Scan(&scenario, &systems, &scene, &digest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LabPlan{}, nil
+	}
+	if err != nil {
+		return LabPlan{}, fmt.Errorf("storage: lab plan: %w", err)
+	}
+	var out LabPlan
+	if scenario != nil && systems != nil {
+		out = LabPlan{Scenario: *scenario, Systems: *systems}
+		if scene != nil {
+			out.Scene = *scene
+		}
+		if digest != nil {
+			out.Digest = *digest
+		}
+	}
+	return out, nil
+}
+
+// RecordLabPlan writes the plan the lab was seeded with onto its mark,
+// marking the database when it is not marked yet. Each seed writes it again,
+// so the record names the plan last reconciled.
+func (p *PG) RecordLabPlan(ctx context.Context, plan LabPlan) error {
+	if _, err := p.pool.Exec(ctx, `
+		insert into lab_mark (seeded_scenario, seeded_systems, seeded_scene, seeded_plan_digest)
+		values ($1, $2, nullif($3, ''), nullif($4, ''))
+		on conflict (singleton) do update set
+			seeded_scenario = excluded.seeded_scenario, seeded_systems = excluded.seeded_systems,
+			seeded_scene = excluded.seeded_scene, seeded_plan_digest = excluded.seeded_plan_digest`,
+		plan.Scenario, plan.Systems, plan.Scene, plan.Digest); err != nil {
+		return fmt.Errorf("storage: record lab plan: %w", err)
 	}
 	return nil
 }

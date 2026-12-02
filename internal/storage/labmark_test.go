@@ -101,6 +101,49 @@ func TestLabMarkRoundTrip(t *testing.T) {
 	}
 }
 
+// A lab remembers the plan it was seeded with (#2938): a mark written before
+// the record reads as none, recording marks and keeps the mark's time, and a
+// later record replaces the earlier one.
+func TestLabPlanRecordRoundTrip(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if got, err := gw.LabPlan(ctx); err != nil || got.Recorded() {
+		t.Fatalf("an unmarked database: %+v (%v), want no record", got, err)
+	}
+	if err := gw.MarkLab(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gw.LabPlan(ctx); err != nil || got.Recorded() {
+		t.Fatalf("a mark without a record: %+v (%v), want no record", got, err)
+	}
+	first, err := gw.LabState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := storage.LabPlan{Scenario: "corporate", Systems: 20, Scene: "training", Digest: "abc"}
+	if err := gw.RecordLabPlan(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gw.LabPlan(ctx); err != nil || got != want {
+		t.Fatalf("after recording: %+v (%v), want %+v", got, err, want)
+	}
+	next := storage.LabPlan{Scenario: "corporate", Systems: 30}
+	if err := gw.RecordLabPlan(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gw.LabPlan(ctx); err != nil || got != next {
+		t.Fatalf("after recording again: %+v (%v), want %+v with no scene", got, err, next)
+	}
+	if again, err := gw.LabState(ctx); err != nil || !again.MarkedAt.Equal(first.MarkedAt) {
+		t.Fatalf("recording moved the mark from %s to %s (%v)", first.MarkedAt, again.MarkedAt, err)
+	}
+}
+
 // The lab's seed reads the mark BEFORE it migrates, so it refuses a real
 // database without first moving it to the lab's schema: on a schema that
 // predates the mark (no lab_mark table), the state reads unmarked, and an
