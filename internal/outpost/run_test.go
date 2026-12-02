@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http/httptest"
 	"testing"
@@ -76,7 +77,9 @@ func TestOutpostRunOnce(t *testing.T) {
 	defer apiSrv.Close()
 
 	// Run the outpost once: claim, pull, heartbeat.
+	stop := chatter()
 	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: token, Once: true})
+	stop()
 	if err != nil {
 		t.Fatalf("outpost run: %v", err)
 	}
@@ -98,18 +101,55 @@ func TestOutpostRunOnce(t *testing.T) {
 	// and the ingest consumer wrote them to outpost_log (#589: the origin-true
 	// self-log home, not any component's log_line). This closes the raw-log-lane
 	// producer loop end to end.
+	//
+	// The wait counts the line in outpost_log itself instead of reading the
+	// newest rows through ListOutpostLogs: the outpost installs its sink as the
+	// process default logger, so every other test's slog line (a parallel test's
+	// server logs) rides this outpost's lane too, and a newest-first list capped
+	// at 50 pushes the line out of its window once enough of them land after it
+	// (#2940). The line landing is the condition; how many other lines landed is
+	// not.
+	check, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer check.Close(ctx)
 	awaitLanded(t, "the outpost self-log 'worklist pulled' in outpost_log", func() bool {
-		logs, err := gw.ListOutpostLogs(ctx, "site-a", time.Hour, 50)
-		if err != nil {
-			t.Fatalf("list outpost logs: %v", err)
+		var n int
+		if err := check.QueryRow(ctx, `select count(*) from outpost_log
+			where outpost_id = (select user_id from outpost where name = 'site-a')
+			  and message = 'worklist pulled' and facility = 'collection'`).Scan(&n); err != nil {
+			t.Fatalf("count outpost logs: %v", err)
 		}
-		for _, l := range logs {
-			if l.Message == "worklist pulled" && l.Facility == "collection" {
-				return true
+		return n > 0
+	})
+}
+
+// chatter stands in for the rest of the process: the outpost's sink is the
+// process default logger while Run is live, so the lines other tests in the
+// package log meanwhile are captured and shipped as this outpost's self-logs.
+// A busy full run lands dozens of them after "worklist pulled"; this makes that
+// the usual case instead of a matter of what else is running. It stops at
+// chatterLines, well under the sink's cap (maxBufferedLogs), because a line the
+// cap drops is a different, documented loss that no wait could see land. stop
+// ends it.
+const chatterLines = 400
+
+func chatter() (stop func()) {
+	done, fin := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(fin)
+		for range chatterLines {
+			select {
+			case <-done:
+				return
+			default:
+				slog.Info("chatter", "facility", "other")
+				time.Sleep(500 * time.Microsecond)
 			}
 		}
-		return false
-	})
+	}()
+	return func() { close(done); <-fin }
 }
 
 // patience and pushWindow are the waits' ceilings (patience_test.go): patience
