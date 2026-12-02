@@ -47,3 +47,43 @@ describe("the page title is not repeated in the top bar", () => {
     expect(within(screen.getByRole("banner")).getByRole("heading", { level: 1 }).textContent).toBe("Roles");
   });
 });
+
+// The shell has one phone breakpoint (#1879): below it the rail is not a column
+// beside the page (it squeezed the main area to ~150px at 390px wide) but a
+// drawer the top bar opens, so the page body gets the viewport. jsdom has no
+// layout, so this pins the structure; web/e2e/phone-shell.spec.ts measures it.
+function stubMedia(phone: boolean) {
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: phone && q.includes("max-width"),
+    media: q,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+describe("the nav rail at a phone width", () => {
+  beforeEach(() => {
+    // A real caller, so the rail and the palette have permissions to read.
+    const me = { user: { id: "u-me", kind: "person" }, person: { username: "ada", label: "Ada" }, permissions: [">"], grants: [] };
+    vi.mocked(globalThis.fetch).mockImplementation(async () => new Response(JSON.stringify(me), { headers: { "Content-Type": "application/json" } }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("leaves the page: no inline rail, a top bar button opens it as a drawer", async () => {
+    stubMedia(true);
+    shell(() => <p>bare</p>);
+    expect(document.querySelector("[data-app-shell] > aside")).toBeNull();
+    const open = within(screen.getByRole("banner")).getByRole("button", { name: "Open navigation" });
+    open.click();
+    const drawer = await screen.findByRole("dialog", { name: "Navigation" });
+    expect(within(drawer).getByRole("link", { name: "Home" })).toBeTruthy();
+    expect(within(drawer).getByRole("button", { name: "Close navigation" })).toBeTruthy();
+  });
+
+  it("stays a column beside the page at desktop width, with no open button", () => {
+    stubMedia(false);
+    shell(() => <p>bare</p>);
+    expect(document.querySelector("[data-app-shell] > aside")).not.toBeNull();
+    expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Open navigation" })).toBeNull();
+  });
+});

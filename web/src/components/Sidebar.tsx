@@ -15,7 +15,7 @@ import Tooltip from "./ui/Tooltip";
 // through the Solid router (`<A>` with activeClass), styled by daisyUI.
 const BASE = "/web";
 
-export default function Sidebar(props: { collapsed: boolean; onToggle: () => void }) {
+export default function Sidebar(props: { collapsed: boolean; onToggle: () => void; drawer?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const me = useMe();
@@ -61,7 +61,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
   return (
     <aside
       class="flex flex-none flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200"
-      classList={{ "w-16": props.collapsed, "w-60": !props.collapsed }}
+      classList={{ "w-16": props.collapsed, "w-60": !props.collapsed, "h-full max-w-[85vw]": props.drawer }}
     >
       {/* The brand mark stays in this h-14 row in both states (vertically centered,
           horizontally centered when collapsed to match the nav icons): collapsing
@@ -70,7 +70,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
       <div class="flex h-14 items-center gap-2" classList={{ "justify-center": props.collapsed, "justify-between px-4 pr-2": !props.collapsed }}>
         <Show when={!props.collapsed} fallback={<BrandMark />}><Lockup /></Show>
         <Show when={!props.collapsed}>
-          <Button square icon={PanelLeft} onClick={props.onToggle} title="Collapse" label="Toggle sidebar" class="text-base-content/50" />
+          <Button square icon={PanelLeft} onClick={props.onToggle} title={props.drawer ? "Close navigation" : "Collapse"} label={props.drawer ? "Close navigation" : "Toggle sidebar"} class="text-base-content/50" />
         </Show>
       </div>
       <Show when={props.collapsed}>
