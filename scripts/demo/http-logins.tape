@@ -61,7 +61,7 @@ Wait
 Type `reach "$panel" https; reach "$display" http`
 Enter
 Wait
-Type `omniglass component property sample list "$panel" model-number --limit 5 | jq -c '[.samples[] | select(.instance == "https")][0] | {instance, value}'`
+Type `omniglass component property sample list "$panel" model-number --limit 5 | jq -c '[.samples[] | select(.source == "https")][0] | {source, value}'`
 Enter
 Wait
 Type `grep 'msg="http login"' /stack/logs/outpost.log | grep "$panel_ep" | grep -o 'why=.*'`

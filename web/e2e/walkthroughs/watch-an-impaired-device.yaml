@@ -13,7 +13,8 @@
 # waits for the 10s window to slide past, so the only impairment on this
 # outpost is the one the walkthrough applies.
 #
-# The device is hq-auditorium-1-projection-1, the auditorium's projector,
+# The device is hq-auditorium-1-projection-1, the auditorium's projector, on the
+# headquarters outpost (edge-hq), whose card the steps read, and it is
 # polled over snmp only. Snmp rides udp, so a dropped request is gone:
 # the outpost counted it sent and the simulator never saw it. A tcp device would
 # not show this gap: the kernel retransmits, or the connect never completes and
@@ -36,9 +37,9 @@ description: Drop a simulated device's packets from its drawer, watch Platform h
 steps:
   - goto: /platform?open=simulation
     caption: With a simulator connected, Platform health closes the loop. Every gap reads 0 and every device is drawing its polls.
-  - type: { target: '[data-testid=platform-sim-device-filter]', text: hq-auditorium-1-projection-1 }
+  - type: { target: '[data-testid=platform-sim-edge-hq] [data-testid=platform-sim-device-filter]', text: hq-auditorium-1-projection-1 }
     caption: The device table is a page of rows behind a filter. Find the auditorium projector by name.
-  - click: '[data-testid=platform-sim-device] >> role=link[name="hq-auditorium-1-projection-1"s]'
+  - click: '[data-testid=platform-sim-edge-hq] [data-testid=platform-sim-device] >> role=link[name="hq-auditorium-1-projection-1"s]'
     caption: The projector is polled over snmp. Open it in its drawer on the Simulation page, on its Impairments tab.
   - type: { target: { role: textbox, name: Loss (%), exact: true }, text: '100' }
     caption: Drop every packet toward it, in the kernel, before the simulated device sees it.
@@ -46,14 +47,14 @@ steps:
     caption: Save. The simulator applies it on its next pull.
   - goto: /platform?open=simulation
     caption: Back on Platform health, the loop runs on. The window is the last 10 seconds on this lab.
-  - wait: { selector: 'body:has([data-testid=platform-sim-gap][data-gap=sent-not-received][data-protocol=snmp][data-tone=expected]):has([data-testid=platform-sim-device]:has(a:text-is("hq-auditorium-1-projection-1")) .badge-info)', timeout: 30000 }
+  - wait: { selector: '[data-testid=platform-sim-edge-hq]:has([data-testid=platform-sim-gap][data-gap=sent-not-received][data-protocol=snmp][data-tone=expected]):has([data-testid=platform-sim-device]:has(a:text-is("hq-auditorium-1-projection-1")) .badge-info)', timeout: 30000 }
     caption: The outpost sent snmp requests the simulator never received. The gap opens, read as impaired, not lost, and the projector reads impaired below.
     poster: true
-  - click: '[data-testid=platform-sim-device] >> role=link[name="hq-auditorium-1-projection-1"s]'
+  - click: '[data-testid=platform-sim-edge-hq] [data-testid=platform-sim-device] >> role=link[name="hq-auditorium-1-projection-1"s]'
     caption: Open the projector again.
   - click: { role: button, name: Repair }
     caption: Repair it. Every request reaches it again.
   - goto: /platform?open=simulation
     caption: The window still holds the change, so the gap still reads impaired.
-  - wait: { selector: '[data-testid=platform-sim-gap][data-gap=sent-not-received][data-protocol=snmp][data-tone=calm]', timeout: 40000 }
+  - wait: { selector: '[data-testid=platform-sim-edge-hq] [data-testid=platform-sim-gap][data-gap=sent-not-received][data-protocol=snmp][data-tone=calm]', timeout: 40000 }
     caption: Once the window slides past the change, the gap reads 0 and its row loses its tint.
