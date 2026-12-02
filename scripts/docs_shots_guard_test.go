@@ -67,3 +67,23 @@ func TestDocsShotsGuardDoesNotExemptAFork(t *testing.T) {
 		t.Fatal("a branch with no repo facts skipped the guard")
 	}
 }
+
+// A PR that retires a shot removes its frontmatter entry and both its PNGs
+// (#2934): a deleted PNG whose id no docs page declares any more is the
+// retirement, not an edit of a live shot, and docs-shots-verify would refuse
+// the orphan if it stayed. A deleted PNG whose id a page still declares is
+// still refused.
+func TestDocsShotsGuardAllowsDeletingARetiredShot(t *testing.T) {
+	diff := "D\tdocs/public/screenshots/no-page-declares-this-id.png\nD\tdocs/screenshots/baseline/no-page-declares-this-id.png\n"
+	if out, code := docsShotsGuard(t, "claude/feat-x", diff); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	for _, diff := range []string{
+		"D\tdocs/screenshots/baseline/fleet.png\n",
+		"M\tdocs/public/screenshots/no-page-declares-this-id.png\n",
+	} {
+		if _, code := docsShotsGuard(t, "claude/feat-x", diff); code == 0 {
+			t.Errorf("diff %q passed the guard, want a refusal", diff)
+		}
+	}
+}
