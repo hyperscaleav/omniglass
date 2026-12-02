@@ -496,6 +496,7 @@ func (h *harness) measureWindow(ctx context.Context, cfg ScaleConfig, s scaleSes
 	if run.Lane, err = h.consumerLane(ctx, l.server, db0.At, db1.At); err != nil {
 		return time.Time{}, err
 	}
+	run.Backlog = h.ingestBacklog(ctx, db0.At, db1.At, run.Sites)
 	if endpointErr == nil {
 		run.Endpoints, endpointErr = h.endpointBrackets(ctx, l, start, stop)
 	}
@@ -975,6 +976,18 @@ func (h *harness) redeliveries(ctx context.Context, server string, since time.Ti
 		return Redeliveries{}, err
 	}
 	return CountRedeliveries(strings.NewReader(log))
+}
+
+// ingestBacklog reads the telemetry stream's backlog at each report the
+// server gauged it in across the window (#1896), with one batch an outpost
+// as the slack a backlog in flight may rise by. A read that fails leaves the
+// trend not measured, with why; the run's other figures still print.
+func (h *harness) ingestBacklog(ctx context.Context, from, to time.Time, outposts int) BacklogTrend {
+	out, err := h.psql(ctx, BacklogQuery(from))
+	if err != nil {
+		return BacklogTrend{Reason: "the stream's backlog did not read: " + err.Error()}
+	}
+	return BacklogTrendOf(ParseBacklog(out), from, to, float64(outposts))
 }
 
 // consumerLane reads the lane tallies the server logged since the window

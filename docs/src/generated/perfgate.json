@@ -36,11 +36,26 @@
       "about": "each outpost's worst share of worklist pulls refused or unreadable (#1868), per outpost"
     },
     {
+      "family": "ingest_backlog_growth",
+      "class": "exact",
+      "tolerance": 0,
+      "two_sided": false,
+      "about": "the telemetry stream's backlog growth in batches when it rose at every report across the window by more than one batch an outpost (#1896): ingest behind its arrivals"
+    },
+    {
       "family": "delivery_unsettled_boots",
       "class": "exact",
       "tolerance": 0,
       "two_sided": false,
       "about": "outpost boots whose batches had not all settled when the read ran out"
+    },
+    {
+      "family": "consumer_lane_busy",
+      "class": "ceiling",
+      "tolerance": 0.5,
+      "two_sided": false,
+      "unit": "share",
+      "about": "the busiest ingest lane's share of the window spent landing batches (#1896); past the ceiling a lane has less than twice the throughput its arrivals need"
     },
     {
       "family": "metric_rows_per_minute_per_system",
