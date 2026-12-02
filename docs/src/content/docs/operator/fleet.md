@@ -417,8 +417,9 @@ and the arrow keys step its buckets (Home and End jump to the ends, Escape clear
 
 ::screenshot{#fleet-data}
 
-The **time range** at the end of the tab rail sets that window for every chart on the page and
-for Activity's health history: the last 1 hour, 6 hours, 24 hours, 7 days or 30 days, each
+The **time range** at the end of the tab rail sets that window for every chart on the page; on
+Activity it sits above the history instead, beside the label "History range", because it sets only
+that history (the events and logs there read a fixed last 24 hours, and say so): the last 1 hour, 6 hours, 24 hours, 7 days or 30 days, each
 sliding to now, or a custom range with a fixed start and end in your local time. With no range
 picked, Overview and the Timeline open on the last 24 hours and Activity on the last 30 days, the
 window a status page leads with; the picker on each tab shows the window that tab reads. Pick a
