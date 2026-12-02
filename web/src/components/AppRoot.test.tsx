@@ -59,6 +59,16 @@ describe("AppRoot", () => {
     expect(queryByTestId("lab-banner")).toBeNull();
   });
 
+  it("renders the screen bare when the status read throws", async () => {
+    const { api } = await import("../api/client");
+    vi.mocked(api.GET).mockImplementationOnce(async () => {
+      throw new Error("network down");
+    });
+    const { findByTestId, queryByTestId } = mount(() => <div data-testid="screen">screen</div>);
+    expect(await findByTestId("screen", {}, { timeout: 1000 })).toBeTruthy();
+    expect(queryByTestId("lab-banner")).toBeNull();
+  });
+
   it("renders the banner once", async () => {
     const { findAllByTestId } = mount(() => <div />);
     await waitFor(async () => expect((await findAllByTestId("lab-banner")).length).toBe(1));
