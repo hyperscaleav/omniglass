@@ -31,7 +31,13 @@ const AppRoot: ParentComponent = (props) => {
       <Show when={me.data}>
         <ImpersonationBanner />
       </Show>
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col">{props.children}</div>
+      {/* The screen waits on the status this root's own banner reads, so the strip and the
+          screen are drawn in one frame: a screen drawn first and the strip inserted above
+          it moved the whole shell 24 px down on every lab page (#1973). A failed read is
+          settled too, and lets the screen in with no strip. */}
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <Show when={!authStatus.isPending}>{props.children}</Show>
+      </div>
       <ConfirmHost navigate={(href) => navigate(href)} />
     </div>
   );
