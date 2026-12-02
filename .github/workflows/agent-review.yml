@@ -134,6 +134,8 @@ jobs:
       contents: read
       # Only for the wait on the PR's other checks and its mergeable state.
       checks: read
+      # And for the review runs in flight on the head, which a verdict-only run waits for.
+      actions: read
       pull-requests: read
     env:
       REPO: ${{ github.repository }}
@@ -344,10 +346,10 @@ jobs:
           done
 
       # Only to learn the reviewer App's login, when one is set up, so its
-      # last review can be found.
+      # last review can be found (and, for a verdict-only run, waited for).
       - name: Mint the reviewer App token
         id: reviewer
-        if: steps.what.outputs.mode == 'review' && vars.REVIEWER_APP_CLIENT_ID != ''
+        if: (steps.what.outputs.mode == 'review' || steps.what.outputs.mode == 'verdict') && vars.REVIEWER_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.REVIEWER_APP_CLIENT_ID }}
@@ -355,6 +357,52 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-pull-requests: read
+
+      # A run that only re-reads the verdict (a plain label such as run:demo,
+      # added seconds after the PR opens) is its own concurrency group, so it
+      # starts while the head's first review is still being written. Read at
+      # once, it finds no review and fails the check, and that red run stays on
+      # the head after the review goes green (#2839). So wait for the review run
+      # already in flight on this head, 40 minutes at most, then read: a head
+      # with no review and no run on the way to one still fails. Only an earlier
+      # run is waited on (scripts/agent-trust.sh settle), so two label runs never
+      # wait on each other.
+      - name: Wait for the review in flight
+        if: steps.what.outputs.mode == 'verdict'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RUNS_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.what.outputs.number }}
+          HEAD_SHA: ${{ steps.what.outputs.head_sha }}
+          POSTER: ${{ steps.reviewer.outputs.app-slug && format('{0}[bot]', steps.reviewer.outputs.app-slug) || steps.who.outputs.bot_name }}
+        run: |
+          set -euo pipefail
+          script=$GITHUB_WORKSPACE/trusted/scripts/agent-trust.sh
+          if ! grep -q '^  settle)' "$script" 2>/dev/null; then
+            # Only until #2839 lands: main's copy cannot tell a review in flight.
+            echo "::warning::the default branch's agent-trust.sh has no settle; reading the verdict now"
+            exit 0
+          fi
+          deadline=$((SECONDS + 40 * 60))
+          while :; do
+            reviews=$(gh api "repos/${REPO}/pulls/${NUMBER}/reviews" --paginate \
+              --jq '.[] | {user: .user.login, state, commit_id}' | jq -s -c .)
+            runs=$(GH_TOKEN=$RUNS_TOKEN gh api "repos/${REPO}/actions/workflows/agent-review.yml/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+              --jq '[.workflow_runs[] | {id, status}]')
+            said=$(jq -cn --arg bot "$POSTER" --arg sha "$HEAD_SHA" --argjson run "$GITHUB_RUN_ID" \
+                --argjson r "$reviews" --argjson runs "$runs" \
+                '{app_bot: $bot, head_sha: $sha, run_id: $run, reviews: $r, runs: $runs}' | bash "$script" settle)
+            echo "settle: $said"
+            case "$said" in
+              wait:*) ;;
+              *) break ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::warning::the review was still running after 40 minutes; reading the verdict"
+              break
+            fi
+            sleep 30
+          done
 
       # What to review: the PR's own changes since the reviewer's last review
       # when that review can anchor one, the whole PR otherwise. The diff picks
