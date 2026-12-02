@@ -71,11 +71,11 @@ Type `omniglass component simulation fire "$bar" --surface http-api --method POS
 Enter
 Wait
 Hide
-Type `demo_until 5 'omniglass component metric sample list "$bar" volume --limit 5 | jq -e "[.samples[] | select(.instance == \"wss\")][0].value == 0.37"'`
+Type `demo_until 5 'omniglass component metric sample list "$bar" volume --limit 5 | jq -e "[.samples[] | select(.source == \"wss\")][0].value == 0.37"'`
 Enter
 Wait@10s
 Show
-Type `vols() { omniglass component metric sample list "$bar" volume --limit 20 | jq -c '[.samples[] | select(.instance == "wss") | .value][:4] | reverse'; }`
+Type `vols() { omniglass component metric sample list "$bar" volume --limit 20 | jq -c '[.samples[] | select(.source == "wss") | .value][:4] | reverse'; }`
 Enter
 Wait
 Type `vols`
@@ -88,7 +88,7 @@ Type `omniglass component command issue "$bar" --command-type set-volume --value
 Enter
 Wait
 Hide
-Type `demo_until 20 'omniglass component metric sample list "$bar" volume --limit 5 | jq -e "[.samples[] | select(.instance == \"wss\")][0].value == 0.42"'`
+Type `demo_until 20 'omniglass component metric sample list "$bar" volume --limit 5 | jq -e "[.samples[] | select(.source == \"wss\")][0].value == 0.42"'`
 Enter
 Wait@30s
 Show
@@ -156,7 +156,7 @@ Type `omniglass component simulation fire "$bar" --surface http-api --method POS
 Enter
 Wait
 Hide
-Type `demo_until 10 'omniglass component metric sample list "$bar" volume --limit 5 | jq -e "[.samples[] | select(.instance == \"wss\")][0].value == 0.44"'`
+Type `demo_until 10 'omniglass component metric sample list "$bar" volume --limit 5 | jq -e "[.samples[] | select(.source == \"wss\")][0].value == 0.44"'`
 Enter
 Wait@20s
 Show
