@@ -38,7 +38,11 @@ export const TRAIL_BUDGET = 72;
 export function trailBudget(widthPx: number): number {
   return widthPx > 0 ? Math.max(12, Math.floor(widthPx / 7)) : TRAIL_BUDGET;
 }
-export function collapseTrail(crumbs: Crumb[], budget = TRAIL_BUDGET): { head: Crumb[]; hidden: Crumb[]; tail: Crumb[] } {
+// On a phone (#2592) the bar has no room to judge by characters: the last crumb
+// (the parent, ellipsised by the bar when long) is always shown and every crumb
+// before it folds into the menu, so the tail and the menu button both stay in view.
+export function collapseTrail(crumbs: Crumb[], budget = TRAIL_BUDGET, phone = false): { head: Crumb[]; hidden: Crumb[]; tail: Crumb[] } {
+  if (phone && crumbs.length >= 2) return { head: [], hidden: crumbs.slice(0, -1), tail: crumbs.slice(-1) };
   const chars = crumbs.reduce((n, c) => n + c.label.length + 3, 0);
   if (crumbs.length < 3 || chars <= budget) return { head: crumbs, hidden: [], tail: [] };
   return { head: crumbs.slice(0, 1), hidden: crumbs.slice(1, -1), tail: crumbs.slice(-1) };

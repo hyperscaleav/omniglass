@@ -82,7 +82,7 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   `Systems / System ABC`, `Locations / Room 201`). Line 2 is the muted hint on a list page, and on a
   detail page the location path, each crumb a link (`HQ / Floor 2 / Room 201`), folding its middle
   crumbs into an ellipsis menu by the measured width (`collapseTrail`, `trailBudget`,
-  `lib/breadcrumb.ts`). On a narrow window the controls stay on line 1, the `h1` truncates with an
+  `lib/breadcrumb.ts`); below `sm` (640px) it keeps only the last crumb (ellipsised when long) and folds every one before it into the menu. On a narrow window the controls stay on line 1, the `h1` truncates with an
   ellipsis before anything wraps, and line 2 stays one line. `Page` feeds the bar its title, hint,
   `kind`, `system` and `trail`; a route with no `Page` (Explore, Home, Profile) gets its nav label as
   the same `h1`, so every page has exactly one `h1`, in the same place, and the body starts directly
