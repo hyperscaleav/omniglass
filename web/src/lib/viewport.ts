@@ -6,6 +6,10 @@ import { createSignal, onCleanup, type Accessor } from "solid-js";
 // `md:` and the script that says "phone" cannot drift apart.
 export const PHONE_QUERY = "(max-width: 767.98px)";
 
+// The top bar's own small breakpoint (Tailwind `sm`, 640px): below it the path
+// line shows only its last crumb and folds the rest into the menu (#2592).
+export const SMALL_QUERY = "(max-width: 639.98px)";
+
 // createPhone tracks whether the viewport is below the phone breakpoint. A host
 // with no matchMedia (a test DOM) is a desktop, so the rail stays inline.
 export function createPhone(query: string = PHONE_QUERY): Accessor<boolean> {

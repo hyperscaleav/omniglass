@@ -60,4 +60,15 @@ describe("collapseTrail", () => {
     expect(collapseTrail(t, trailBudget(1000)).hidden).toEqual([]);
     expect(collapseTrail(t, trailBudget(100)).hidden.map((x) => x.label)).toEqual(["Floor 2"]);
   });
+  it("on a phone keeps only the last crumb and folds every crumb before it (#2592)", () => {
+    const r = collapseTrail([c("Explore"), c("HQ"), c("Floor 2")], TRAIL_BUDGET, true);
+    expect(r.head).toEqual([]);
+    expect(r.hidden.map((x) => x.label)).toEqual(["Explore", "HQ"]);
+    expect(r.tail.map((x) => x.label)).toEqual(["Floor 2"]);
+  });
+  it("on a phone a one-crumb trail has nothing to fold", () => {
+    const r = collapseTrail([c("Explore")], TRAIL_BUDGET, true);
+    expect(r.head.map((x) => x.label)).toEqual(["Explore"]);
+    expect(r.hidden).toEqual([]);
+  });
 });

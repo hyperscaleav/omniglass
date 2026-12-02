@@ -3,6 +3,7 @@ import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { hostPlatform, shortcutModifier, shortcutHint } from "../lib/platform";
 import { A } from "@solidjs/router";
 import { For } from "solid-js";
+import { createPhone, SMALL_QUERY } from "../lib/viewport";
 import { collapseTrail, trailBudget, type Crumb } from "../lib/breadcrumb";
 import { Bot, MoreHorizontal, PanelLeft, Search } from "./icons";
 import Popover from "./ui/Popover";
@@ -41,16 +42,17 @@ function Trail(props: { crumbs: Crumb[]; lead?: Crumb }) {
     setWidth(node.clientWidth);
     onCleanup(() => ro.disconnect());
   });
-  const parts = () => collapseTrail(props.crumbs, trailBudget(width()));
+  const small = createPhone(SMALL_QUERY);
+  const parts = () => collapseTrail(props.crumbs, trailBudget(width()), small());
   const sep = () => <span class="flex-none text-base-content/30">/</span>;
   return (
     <nav ref={(node) => (el = node)} aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-xs text-base-content/60">
       <Show when={props.lead}>
-        {(l) => <span data-testid="lead-system" class="flex flex-none items-baseline gap-1.5 sm:hidden"><TrailLink crumb={l()} /><span class="text-base-content/30">·</span></span>}
+        {(l) => <span data-testid="lead-system" class="flex min-w-0 max-w-[30%] flex-none items-baseline gap-1.5 sm:hidden"><TrailLink crumb={l()} class="min-w-0 truncate" /><span class="text-base-content/30">·</span></span>}
       </Show>
       <For each={parts().head}>{(c, i) => <>{i() > 0 && sep()}<TrailLink crumb={c} class={parts().tail.length === 0 && i() === parts().head.length - 1 ? "min-w-0 truncate" : ""} /></>}</For>
       <Show when={parts().hidden.length > 0}>
-        {sep()}
+        {parts().head.length > 0 && sep()}
         <Popover class="btn btn-quiet btn-xs btn-square h-4 min-h-0 w-4 flex-none self-center" aria-label="Show hidden path" title="Show hidden path" placement="bottom-start" contentClass="menu z-50 w-56 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl focus:outline-none" content={
           <ul data-testid="trail-menu" class="flex flex-col">
             <For each={parts().hidden}>{(c) => <li><TrailLink crumb={c} /></li>}</For>

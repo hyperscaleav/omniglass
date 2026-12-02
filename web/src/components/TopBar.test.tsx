@@ -112,6 +112,26 @@ describe("TopBar two-line header (#2575)", () => {
   });
 });
 
+describe("TopBar path on a phone (#2592)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("shows only the last crumb and the fold menu, the earlier crumbs in the menu", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("639"), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    const trail = Array.from({ length: 3 }, (_, i) => ({ key: `c${i}`, label: `Place ${i}`, href: `/locations/c${i}` }));
+    render(() => (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Router>
+          <Route path="*" component={() => <TopBar section="" title="Amp" trail={trail} onOpenPalette={() => {}} />} />
+        </Router>
+      </QueryClientProvider>
+    ));
+    const nav = screen.getByTestId("breadcrumb");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Place 2"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show hidden path" }));
+    const menu = await screen.findByTestId("trail-menu");
+    expect(within(menu).getAllByRole("link").map((a) => a.textContent)).toEqual(["Place 0", "Place 1"]);
+  });
+});
+
 describe("TopBar list page shape", () => {
   it("keeps Group / Title on line 1 and the hint on line 2", () => {
     render(() => (
