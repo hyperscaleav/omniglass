@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -29,14 +28,24 @@ func TestADeliveredCommandCarriesASettleWatchOnThePollThatEmitsItsTarget(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	var issued time.Time
-	if err := conn.QueryRow(ctx, `select ts from command where id = $1`, cmd.ID).Scan(&issued); err != nil {
-		t.Fatal(err)
-	}
 	d := r.deliveryOf(t, cmd.ID)
+	// The window is delivered as the time left (#2912), never a timestamp: a
+	// fresh command has nearly all of its 90 s.
 	if len(d.Watch) != 1 || d.Watch[0].TaskID != outlets || d.Watch[0].EveryMs != 1000 ||
-		!d.Watch[0].Until.Equal(issued.Add(90*time.Second)) {
-		t.Fatalf("set-outlet's watch = %+v, want the outlets walk %s every 1000 ms until issue plus its 90 s window", d.Watch, outlets)
+		d.Watch[0].ForMs > 90_000 || d.Watch[0].ForMs < 60_000 {
+		t.Fatalf("set-outlet's watch = %+v, want the outlets walk %s every 1000 ms for what is left of its 90 s window", d.Watch, outlets)
+	}
+
+	// Delivered as a duration, the watch is what is left on the server's clock
+	// at each pull: a command issued 60 s ago has about 30 s of its 90 s, and
+	// one whose window has closed has no watch.
+	mustExec(t, conn, `update command set ts = ts - interval '60 seconds', dispatched_at = null where id = $1`, cmd.ID)
+	if d := r.deliveryOf(t, cmd.ID); len(d.Watch) != 1 || d.Watch[0].ForMs > 30_000 || d.Watch[0].ForMs < 1_000 {
+		t.Fatalf("the watch of a command issued 60 s ago = %+v, want what is left of its 90 s window (under 30 s)", d.Watch)
+	}
+	mustExec(t, conn, `update command set ts = ts - interval '60 seconds', dispatched_at = null where id = $1`, cmd.ID)
+	if d := r.deliveryOf(t, cmd.ID); len(d.Watch) != 0 {
+		t.Fatalf("the watch of a command whose window closed = %+v, want none", d.Watch)
 	}
 
 	// A poll declaring a min_interval floors the watch.

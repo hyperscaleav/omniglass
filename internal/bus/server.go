@@ -865,7 +865,7 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 func settleWatches(ws []storage.CommandWatch) []collection.SettleWatch {
 	var out []collection.SettleWatch
 	for _, w := range ws {
-		out = append(out, collection.SettleWatch{TaskID: w.TaskID, EveryMs: w.EveryMs, Until: w.Until})
+		out = append(out, collection.SettleWatch{TaskID: w.TaskID, EveryMs: w.EveryMs, ForMs: w.ForMs})
 	}
 	return out
 }

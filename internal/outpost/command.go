@@ -74,9 +74,9 @@ func newCommandState() *commandState {
 // A delivered command's settle watch (#2891) is armed after it runs, on the
 // dispatcher (watch, nil for none), so the poll that emits its target reads
 // fast while it is unsettled; the outpost learns nothing of settlement, so
-// each watch reads to its until.
+// each watch reads for the window it carries, counted on this outpost's clock.
 func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState, self *outpostReport,
-	watch func(id string, every time.Duration, until time.Time)) {
+	watch func(w collection.SettleWatch)) {
 	now := time.Now()
 	pruneCommandMemory(st.executed, now)
 	msg, err := nc.Request(collection.CommandSubject(name), nil, worklistTimeout)
@@ -115,7 +115,7 @@ func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collec
 		}
 		if watch != nil && outcome == "" {
 			for _, w := range d.Watch {
-				watch(w.TaskID, time.Duration(w.EveryMs)*time.Millisecond, w.Until)
+				watch(w)
 			}
 		}
 		report, err := json.Marshal(collection.CommandStatus{ID: d.ID, Error: outcome, Reply: reply})

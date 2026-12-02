@@ -462,7 +462,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if cfg.Once {
 		d.settle()
 	}
-	runCommands(ctx, nc, cfg.Name, runner, sessions, d.pool, executedCommands, self, d.watch)
+	runCommands(ctx, nc, cfg.Name, runner, sessions, d.pool, executedCommands, self, d.armWatch)
 	// A heartbeat the connection cannot take right now (a reconnect in
 	// flight, with no reconnect buffer) is retried next tick, as in the loop
 	// below; it never ends the outpost (#1577).
@@ -580,7 +580,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 			if commandsBusy.CompareAndSwap(false, true) {
 				commands.Go(func() {
 					defer commandsBusy.Store(false)
-					runCommands(ctx, nc, cfg.Name, runner, sessions, d.pool, executedCommands, self, d.watch)
+					runCommands(ctx, nc, cfg.Name, runner, sessions, d.pool, executedCommands, self, d.armWatch)
 				})
 			}
 			// The dispatcher's account of the heartbeat window just ended

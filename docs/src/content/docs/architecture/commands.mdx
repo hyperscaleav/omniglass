@@ -252,7 +252,9 @@ delivering outpost, which the outpost reads every second (never faster than the 
 its schedule. One watch reads a poll however many commands ask for it, the later end and the faster
 interval holding, and a watch read and a scheduled one never fall at one instant: a slot that comes
 while a watch read runs is read the moment it ends, never skipped for it, and a poll its gate holds
-waits for the gate as it would with no watch. An emit carrying a static instance (`key[x]`) is
+waits for the gate as it would with no watch. The window is delivered as the time left when the server
+answers the pull, never a timestamp, so the outpost counts it on its own clock and a clock that is minutes
+away from the server's neither ends the watch before it starts nor lets it run past its window (#2912). An emit carrying a static instance (`key[x]`) is
 watched as its key. Its reads are
 complete reads like any other, landing through the same batch, so the shipped 30 s walk sees a 5 s
 reboot's off and settles it within seconds. The outpost learns nothing of settlement, so a watch
