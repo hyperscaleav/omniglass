@@ -654,12 +654,14 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 			matches[i] = newViewMatch(b, ents, after)
 		}
 		var follow *topicMatch
+		var goneTopics []string
 		resetTopics := false
 		if len(topics) > 0 {
-			byOwner, err := resolveTopics(ctx, a, gw, topics)
+			byOwner, gone, err := resolveTopics(ctx, a, gw, topics)
 			if err != nil {
 				return nil, viewReadErr(ctx, log, err)
 			}
+			goneTopics = gone
 			follow = &topicMatch{byOwner: byOwner}
 			// The topics resume from the client's position; one this boot's
 			// tail cannot order (another boot's, or malformed) may have missed
@@ -698,7 +700,7 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 			defer startSSE(hctx, "no-store")()
 			w := newSSEWriter(hctx.BodyWriter())
 			stands := func() bool { return a.callerStands(ctx) }
-			streamViews(hctx.Context(), hub, w, viewStream{matches: matches, topics: follow, reset: reset, resetTopics: resetTopics},
+			streamViews(hctx.Context(), hub, w, viewStream{matches: matches, topics: follow, reset: reset, resetTopics: resetTopics, gone: goneTopics},
 				viewWatchClock{life: life, beat: limits.heartbeat, stands: stands, shutdown: shutdown.Done(), every: changeTopicEvery})
 		}}, nil
 	})
@@ -722,6 +724,7 @@ type viewStream struct {
 	topics      *topicMatch
 	reset       []int
 	resetTopics bool
+	gone        []string
 }
 
 // streamViews follows the tail for a watch's bindings and topics until the
@@ -772,6 +775,11 @@ func streamViews(ctx context.Context, hub *tail.Hub, w *sseWriter, s viewStream,
 	}
 	if err := w.send(cursor, "mark", viewMarkEvent{Cursor: cursor}); err != nil {
 		return
+	}
+	if len(s.gone) > 0 {
+		if err := w.send("", "gone", viewGoneEvent{Topics: s.gone}); err != nil {
+			return
+		}
 	}
 	done := time.NewTimer(clock.life)
 	defer done.Stop()
@@ -937,6 +945,7 @@ func viewWatchSchema(api huma.API) *huma.Schema {
 			msg("reset", viewResetEvent{}, "reset"),
 			msg("rows", viewRowsEvent{}, "rows"),
 			msg("changed", viewChangedEvent{}, "changed"),
+			msg("gone", viewGoneEvent{}, "gone"),
 		}}},
 	}
 }

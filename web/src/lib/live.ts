@@ -14,7 +14,7 @@
 import { createEffect, createMemo, on, onCleanup } from "solid-js";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/solid-query";
 import { sendRaw } from "../api/client";
-import type { ViewBindingBody, ViewChangedEvent, ViewMarkEvent, ViewResetEvent, ViewRowsEvent, ViewTailBindingBody } from "../api/api.gen";
+import type { ViewBindingBody, ViewChangedEvent, ViewGoneEvent, ViewMarkEvent, ViewResetEvent, ViewRowsEvent, ViewTailBindingBody } from "../api/api.gen";
 
 type ViewBinding = ViewBindingBody;
 type ViewTail = ViewTailBindingBody;
@@ -98,6 +98,11 @@ export type ViewListener = {
 export type TopicListener = {
   // changed says a write moved the topic's entity: refetch what shows it.
   changed: (topic: string) => void;
+  // gone says the stream dropped the topic because it no longer resolves (the
+  // entity is deleted, its name ambiguous, or out of scope): refetch what
+  // shows it once, its route answers why, and the hub stops following it
+  // (#2734). A listener with no gone is told changed instead.
+  gone?: (topic: string) => void;
   // refresh says changes may have been missed (a reset, a stream newly
   // opened, the fallback refresh): refetch what was read before since, or
   // everything when since is unset.
@@ -348,6 +353,16 @@ export class ViewHub {
       } else if (ev.event === "changed") {
         const body = JSON.parse(ev.data) as ViewChangedEvent;
         for (const l of this.topics.get(body.topic) ?? []) l.changed(body.topic);
+      } else if (ev.event === "gone") {
+        // The other topics stay on this stream; the dropped ones leave the
+        // set, so no reconnect names them again.
+        const body = JSON.parse(ev.data) as ViewGoneEvent;
+        for (const topic of body.topics ?? []) {
+          const set = this.topics.get(topic);
+          if (!set) continue;
+          this.topics.delete(topic);
+          for (const l of set) (l.gone ?? l.changed)(topic);
+        }
       } else if (ev.event === "reset") {
         reset = true;
         const body = JSON.parse(ev.data) as ViewResetEvent;
@@ -434,6 +449,10 @@ export function liveQuery<TData>(
       const refetch = () => void qc.invalidateQueries({ queryKey, exact: true });
       const off = (hub ?? viewHub()).watch(topics, {
         changed: () => {
+          clearTimeout(timer);
+          timer = setTimeout(refetch, LIVE_DEBOUNCE_MS);
+        },
+        gone: () => {
           clearTimeout(timer);
           timer = setTimeout(refetch, LIVE_DEBOUNCE_MS);
         },

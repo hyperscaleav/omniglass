@@ -32,7 +32,7 @@ refs: [2731, 2724, 1830, 2732]
      recomputes), whether or not the verdict moved: a slot assigned to a healthy member changes the
      page without changing the health.
   4. **Scope at connect, never a fleet-sized set.** Each topic needs its kind's read and resolves inside
-     that read's scope at connect, as a binding's literal ref does: one out of scope is the same 404 as
+     that read's scope at connect, as a binding's literal ref does: one out of scope reads the same as
      one that does not exist, so a stream never names an entity its caller cannot read. A stream holds
      the topics it named, not its caller's scope.
   5. **Coalesced per topic.** A stream names a topic at most once each 250 ms: the first notice goes
@@ -67,6 +67,16 @@ refs: [2731, 2724, 1830, 2732]
      ring because it keeps one cursor per stream (point 2); while someone does follow topics, a storm still
      shares the ring, bounded by the one-notice-per-topic-per-window coalescing on the send side only.
      A notice dropped is remembered (`ChangesDroppedSince`), so a topics cursor resumed across one, the gap of a reconnect with no other page open, resets and the client refetches instead of trusting a silence.
+  11. **A topic that stops resolving is dropped, not a refusal (#2734).** Resolving a topic at connect
+     first refused the whole stream with that topic's 404, so a system deleted (or its name made
+     ambiguous) while a page followed it dropped every other topic and binding on the tab to the hub's
+     30 s fallback until the page left. The watch now drops a topic that does not resolve and names it in
+     one `gone` event (`{"topics":["system:<ref>"]}`) after the opening `mark`, and the stream stays open.
+     An absent, an ambiguous and an out-of-scope topic are the one answer, so nothing leaks. We chose this
+     over the hub inferring the refused topic from a 404 because the stream, not the client, holds the
+     scope. `liveQuery` refetches a gone topic's query once (its route answers the 404 the page already
+     shows) and the hub leaves it off every later connection. A topics-only watch whose topics all drop
+     opens and carries nothing. Bindings keep the 404: a binding's ref is part of what a chart reads.
 - **Divergence from the issue:** the issue drew the change hub as a sibling of the tail ring; one ring
   keeps one cursor per stream (point 2). Collection topics (a scoped list, at most once a second) are not
   in this slice: the system page needs entity topics only, and #2732 tracks them.

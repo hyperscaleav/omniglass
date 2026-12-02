@@ -10091,6 +10091,14 @@ export type ViewChangedEvent = {
   v: number;
 };
 
+export type ViewGoneEvent = {
+  /**
+     * The topics, as the watch named them, that do not resolve for the caller: the entity is gone, its name is ambiguous, or it is out of scope, and the stream cannot say which. They are dropped from this stream and the rest stay live
+     * @nullable
+     */
+  topics: string[] | null;
+};
+
 export type ViewMarkEvent = {
   /** The stream's position: every binding has every row up to it */
   cursor: string;
@@ -10712,6 +10720,12 @@ export type WatchViews200Item = {
   data: ViewChangedEvent;
   /** The event name */
   event: 'changed';
+  /** The cursor after the event, the resume point; absent on reset */
+  id?: string;
+} | {
+  data: ViewGoneEvent;
+  /** The event name */
+  event: 'gone';
   /** The cursor after the event, the resume point; absent on reset */
   id?: string;
 };

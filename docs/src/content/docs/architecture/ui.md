@@ -126,7 +126,9 @@ Two kinds of read ride it, both through the tab's one hub (`web/src/lib/live.ts`
 - **A read of state** (a system's health, its slots, its members) is `liveQuery`: `useQuery` with the
   `topics` it shows, such as `system:<id>`. A `changed` notice for a topic refetches the query through
   the route it already reads, debounced 250 ms, so a burst of writes is one request; a `reset` (the
-  stream could not resume) refetches everything the topics show.
+  stream could not resume) refetches everything the topics show. A topic the stream names `gone` (its
+  entity was deleted, or no longer resolves for the caller) refetches its query once, so the page shows
+  the route's answer, and is left off every later connection; the page's other topics stay live.
 - **A chart of samples** is a view binding (`createViewBinding`), which folds the stream's rows into
   the history it read.
 
