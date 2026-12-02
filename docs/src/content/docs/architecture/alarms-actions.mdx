@@ -255,6 +255,19 @@ streak has held for its sustain, the action takes effect on a later sample or on
 re-judges the series' newest sample first. Sustains are timed by the **server's receipt** of each
 sample, never the sample's own timestamp, so an outpost whose clock lags neither skips nor stretches one.
 
+**A planned disruption holds a reachability fire.** A disruptive command (a reboot, an outlet cut)
+closes the gate of each endpoint it takes down with a `disrupted` reason, held until the endpoint's own
+first up reading ([commands](/architecture/commands/#the-hold-set-follows-dependency-edges)). The probe
+still runs through it, so a device that boots for longer than the quiet reads `down`, and those readings
+land. While the endpoint's published gate holds the disruption, a rule on its `endpoint-reachable` does
+not fire: its streak waits, and the sweep leaves it for later. When the hold ends with the endpoint still
+down (the backstop passed, or the outpost no longer publishes it), the fire takes effect on the next
+reading or sweep, its sustain already served. The server bounds the hold by its own record, the
+command's last delivery plus its type's `hold_seconds`, so an outpost gone silent mid-hold never holds
+an alarm past the backstop. Nothing else is held: a refusal beside the disruption (the device answered
+and refused), every other key, every other endpoint, and a clear
+([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)).
+
 Only a **material** edit (key, criteria, selector, sustains) restarts a rule's streaks. Creating,
 enabling or materially editing a rule **primes** it from each selected series' newest sample, so
 criteria that already hold start their sustain at once instead of waiting for a change the input may
@@ -334,7 +347,9 @@ The platform ships official rules, rendered here from the seed:
 
 - `reachability-lost` closes the monitoring loop with no operator: an endpoint reading `down` for the
   sustain opens a `high` alarm on its component, which goes to outage and stops filling its slots, and
-  reading `up` clears it. Whether that takes a system out is the slot's impact and quorum.
+  reading `up` clears it. Whether that takes a system out is the slot's impact and quorum. An endpoint
+  a planned disruption holds does not raise it while it boots
+  ([above](#judged-as-samples-land)).
 - `outpost-silent` opens a `high` alarm on a claimed outpost's own component once its `checkin-age`,
   which the server writes every 15 s, passes 90 s ([outposts](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 - `ingest-lag-high`, `disk-nearly-full`, `retention-behind` and `rule-sweep-stalled` watch the server's

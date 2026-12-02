@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
@@ -76,5 +78,84 @@ func TestNetlinkARebootOfAnOutletDarkensWhatItFeedsUntilItBootsAndSettles(t *tes
 	}
 	if got.holdEnded < got.back-time.Second {
 		t.Errorf("the sensor's hold ended %v after issue, before it answered again at %v", got.holdEnded, got.back)
+	}
+}
+
+// TestNetlinkARebootOfAnOutletRaisesNoReachabilityAlarmWhileItsFedDeviceBoots
+// (#2927, the NET_ADMIN lane): the people counter set-outlet's reboot darkens
+// reads down for far longer than reachability-lost's sustain (cut to 1 s here,
+// against a 15 s dark and a 2 s quiet, so without the hold it fires many
+// times over), the server's sweep running as it does, and no reachability
+// alarm is raised on it: its gate's planned disruption holds the rule's fire
+// until its own up reading ends it. The downs are real and land; only the
+// alarm waits. Run through make test-netadmin.
+func TestNetlinkARebootOfAnOutletRaisesNoReachabilityAlarmWhileItsFedDeviceBoots(t *testing.T) {
+	// Serial: it owns the namespace's one firewall table and root qdisc, which
+	// a parallel impairing test would overwrite.
+	if os.Getenv("OMNIGLASS_NETADMIN") != "1" {
+		t.Fatal("this test rewrites the network it runs in; run it through make test-netadmin")
+	}
+	ap := impair.NewNetlink()
+	t.Cleanup(func() { _ = ap.Clear() })
+	sink := &netlinkSink{ap: ap, t: t}
+	var stack *httpStack
+	got := rebootAFedOutlet(t, "edge-fed-alarm", sink, func(s *httpStack, sensor string) bool {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(s.ips[sensor], strconv.Itoa(s.httpPort(sensor))), 300*time.Millisecond)
+		if err == nil {
+			c.Close()
+		}
+		return err != nil
+	}, func(s *httpStack) {
+		stack = s
+		conn, err := pgx.Connect(s.ctx, s.dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close(s.ctx)
+		if _, err := conn.Exec(s.ctx, `update event_rule set fire_sustain = interval '1 second' where name = 'reachability-lost'`); err != nil {
+			t.Fatal(err)
+		}
+		stop, done := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				case <-time.After(250 * time.Millisecond):
+					_ = s.gw.SweepEventRules(s.ctx, time.Now())
+				}
+			}
+		}()
+		t.Cleanup(func() { close(stop); <-done })
+	})
+	if got.cmd.Status != "settled" {
+		t.Fatalf("set-outlet reboot = %+v, want settled", got.cmd)
+	}
+	if dark := got.back - got.dark; dark < 13*time.Second {
+		t.Fatalf("the sensor was dark %v, want the 5 s cycle and its 10 s boot", dark)
+	}
+	// Two sweeps past its up reading, for any fire still pending.
+	time.Sleep(time.Second)
+	conn, err := pgx.Connect(stack.ctx, stack.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(stack.ctx)
+	var downs, alarms int
+	if err := conn.QueryRow(stack.ctx, `select count(*) from property p join property_type pt on pt.id = p.property_type_id
+		join component c on c.id = p.component_id
+		where c.name = 'sensor-1' and pt.name = 'endpoint-reachable' and p.value #>> '{}' = 'down'`).Scan(&downs); err != nil {
+		t.Fatal(err)
+	}
+	if downs == 0 {
+		t.Fatal("the sensor never read down through its reboot: the test proves nothing about the alarm")
+	}
+	if err := conn.QueryRow(stack.ctx, `select count(*) from alarm a join event_rule er on er.id = a.raised_by_rule_id
+		join component c on c.id = a.component_id where c.name = 'sensor-1' and er.name = 'reachability-lost'`).Scan(&alarms); err != nil {
+		t.Fatal(err)
+	}
+	if alarms != 0 {
+		t.Errorf("a reboot its fed sensor came back from (dark %v, %d down readings): want no reachability alarm, got %d", got.back-got.dark, downs, alarms)
 	}
 }

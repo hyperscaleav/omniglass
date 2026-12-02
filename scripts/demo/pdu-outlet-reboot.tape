@@ -5,7 +5,8 @@
 # the outlet, stays dark for the PDU's 5 s cycle and the bar's own 30 s boot, and answers again after. The
 # reboot holds the bar's endpoints while it is dark, past the quiet a down verdict releases nothing, and
 # the bar's first up reading after its boot reopens them. The PDU itself stays powered, so the command
-# settles on its own walk.
+# settles on its own walk. Read down for longer than the reachability rule's 15 s sustain, the bar still
+# raises no Reachability lost: the reboot's hold holds the rule's fire until its own up reading (#2927).
 
 Type "# The conference room's PDU, and what each of its outlets feeds"
 Enter
@@ -76,5 +77,18 @@ Enter
 Wait@180s
 Show
 Type `omniglass component reachability list "$b" | jq -c '.endpoints[] | {endpoint, gate_reasons}'`
+Enter
+Wait
+
+Type "# Its probe read it down through the boot, longer than the reachability rule's 15 s sustain"
+Enter
+Wait
+Type `omniglass component property sample list "$b" endpoint-reachable --hours 1 | jq -c '[.samples[:4][] | "\(.instance) \(.value)"]'`
+Enter
+Wait
+Type "# Yet the bar raised no Reachability lost: the reboot's hold held the rule's fire until it was back"
+Enter
+Wait
+Type `omniglass alarm list --state all --limit 200 | jq -c --arg b "$b" '{alarms_on_the_bar: [.alarms[] | select(.component == $b)] | length}'`
 Enter
 Wait

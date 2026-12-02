@@ -450,6 +450,9 @@ set is empty
   reopens on its own first up reading, and the type's `hold_seconds` backstop reopens the rest, counted
   as `hold-expiry-count`, so a device that never came back is seen
   ([ADR-1651](/architecture/decisions/#adr-1651-a-disruptive-command-closes-its-endpoints-gates)).
+  The server reads the published reason too: while it stands, the endpoint's reachability rule does
+  not fire on the downs its boot reads
+  ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)).
 - **Upstream.** A component reached through another (a `path`
   [dependency edge](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits))
   is held while any endpoint of its upstream has a closed gate, so a gateway going down raises one
