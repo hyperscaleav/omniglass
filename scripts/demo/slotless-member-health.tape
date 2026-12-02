@@ -36,18 +36,18 @@ Wait
 Type "# The system shows the alarm, marks the member outside a slot, and its health does not move"
 Enter
 Wait
-Type `omniglass system health list branch-rack | jq -c '{health, reason, members: [.members[] | {name, health, outside_slot, alarms: [.alarms[].message]}]}'`
+Type `omniglass system health get branch-rack | jq -c '{health, reason, members: [.members[] | {name, health, outside_slot, alarms: [.alarms[].message]}]}'`
 Enter
 Wait
 Type "# Nor does the place above it"
 Enter
 Wait
-Type `omniglass location health list branch-01-main-2-01 | jq -c '{health, systems: [.systems[] | select(.name == "branch-rack")]}'`
+Type `omniglass location health get branch-01-main-2-01 | jq -c '{health, systems: [.systems[] | select(.name == "branch-rack")]}'`
 Enter
 Wait
 Type "# Power back: the alarm clears"
 Enter
 Wait
-Type `omniglass component alarm delete branch-amp "$a" && omniglass system health list branch-rack | jq -c '{health, members: [.members[] | {name, alarms: (.alarms | length)}]}'`
+Type `omniglass component alarm delete branch-amp "$a" && omniglass system health get branch-rack | jq -c '{health, members: [.members[] | {name, alarms: (.alarms | length)}]}'`
 Enter
 Wait

@@ -16,7 +16,7 @@ import (
 )
 
 // TestComponentHealthReadsItsHistoryFromTheAPI: against a real server, `omniglass
-// component health list` returns a component's verdict and the transitions
+// component health get` returns a component's verdict and the transitions
 // recorded for it, and --since bounds them (#2305). Skipped under -short.
 func TestComponentHealthReadsItsHistoryFromTheAPI(t *testing.T) {
 	if testing.Short() {
@@ -59,10 +59,10 @@ func TestComponentHealthReadsItsHistoryFromTheAPI(t *testing.T) {
 	}
 	read := func(extra ...string) report {
 		t.Helper()
-		args := append([]string{"component", "health", "list", "bar-1", "--server", srv.URL, "--token", tok}, extra...)
+		args := append([]string{"component", "health", "get", "bar-1", "--server", srv.URL, "--token", tok}, extra...)
 		out, err := runCLI(t, args...)
 		if err != nil {
-			t.Fatalf("omniglass component health list: %v\n%s", err, out)
+			t.Fatalf("omniglass component health get: %v\n%s", err, out)
 		}
 		var r report
 		if err := json.Unmarshal([]byte(out), &r); err != nil {

@@ -1740,12 +1740,12 @@ omniglass component get <name>
 
 Commands for the health resource
 
-#### `omniglass component health list`
+#### `omniglass component health get`
 
 Read a component's health
 
 ```
-omniglass component health list <name> [flags]
+omniglass component health get <name> [flags]
 ```
 
 The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
@@ -1761,7 +1761,7 @@ Arguments:
 Example:
 
 ```sh
-omniglass component health list 'hq.west.level-2.boardroom-a.$comp.videobar-1'
+omniglass component health get 'hq.west.level-2.boardroom-a.$comp.videobar-1'
 ```
 
 ### `omniglass component identity-binding`
@@ -3678,12 +3678,12 @@ omniglass location get <name>
 
 Commands for the health resource
 
-#### `omniglass location health list`
+#### `omniglass location health get`
 
 Read a location's health
 
 ```
-omniglass location health list <name> [flags]
+omniglass location health get <name> [flags]
 ```
 
 The location's current health, worst-wins over every system placed anywhere beneath it, with those systems and their health as the drill-down (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
@@ -3699,7 +3699,7 @@ Arguments:
 Example:
 
 ```sh
-omniglass location health list <name>
+omniglass location health get <name>
 ```
 
 ### `omniglass location list`
@@ -6679,26 +6679,14 @@ omniglass system get <name>
 
 ### `omniglass system health`
 
-Read every system's health
+Commands for the health resource
 
-```
-omniglass system health
-```
-
-The current health for every system in the caller's read scope, in one call: the bulk counterpart of the per-system health read, carrying the one fact a list's health column renders and none of the explanation. A console painting a page of systems reads this once instead of resolving every slot, occupant, alarm and transition per row. A system that has never been recomputed reads healthy. Gated by system:read; an empty scope is an empty list, not a 403.
-
-Example:
-
-```sh
-omniglass system health
-```
-
-#### `omniglass system health list`
+#### `omniglass system health get`
 
 Read a system's health
 
 ```
-omniglass system health list <name> [flags]
+omniglass system health get <name> [flags]
 ```
 
 The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
@@ -6714,7 +6702,23 @@ Arguments:
 Example:
 
 ```sh
-omniglass system health list <name>
+omniglass system health get <name>
+```
+
+#### `omniglass system health list`
+
+Read every system's health
+
+```
+omniglass system health list
+```
+
+The current health for every system in the caller's read scope, in one call: the bulk counterpart of the per-system health read, carrying the one fact a list's health column renders and none of the explanation. A console painting a page of systems reads this once instead of resolving every slot, occupant, alarm and transition per row. A system that has never been recomputed reads healthy. Gated by system:read; an empty scope is an empty list, not a 403.
+
+Example:
+
+```sh
+omniglass system health list
 ```
 
 ### `omniglass system list`

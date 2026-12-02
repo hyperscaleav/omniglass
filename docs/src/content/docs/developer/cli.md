@@ -95,6 +95,15 @@ omniglass location rename hq --name hq-west          # needs location:rename, no
 Output is JSON. A non-2xx response prints the server's error body and exits non-zero, so
 the CLI is safe in scripts.
 
+A collection lists and an item gets, so a health read follows the same two verbs: `omniglass system
+health list` reads every system's health in one call (no argument), and `omniglass system health get
+<name>` explains one system, with `location health get` and `component health get` beside it. To list
+the systems that are not healthy:
+
+```sh
+omniglass system health list | jq -r '.systems[] | select(.health != "healthy") | .system'
+```
+
 ### A flag carries the schema's own type
 
 The commands are generated from the [API](/reference/api/), so a request field's type is a fact the
