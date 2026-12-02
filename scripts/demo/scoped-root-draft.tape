@@ -36,6 +36,6 @@ Wait
 Type "# A root placed nowhere: the draft refuses it as the create does"
 Enter
 Wait
-Type `omniglass system renderLabel --name loose 2>/dev/null | jq -r '.status, .detail' | fold -s -w 110 || true`
+Type `omniglass system renderLabel --name loose 2>&1 >/dev/null | jq -r '.status, .detail' 2>/dev/null | fold -s -w 110 || true`
 Enter
 Wait
