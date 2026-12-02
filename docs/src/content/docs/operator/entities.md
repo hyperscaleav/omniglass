@@ -62,6 +62,9 @@ its [detail view](/operator/fleet/#one-view-per-system), an identity entity its 
 shareable and bookmarkable. A row opened on a list page (any catalog page, users, roles,
 secrets, variables, outposts, files, alarms) is addressed too: its drawer puts
 `?open=<the row's name or id>` in the URL, so you can [link a colleague to it](#link-a-colleague-to-an-open-drawer).
+A component's page can also be addressed by its name. A name is unique only within where the component
+sits, so when more than one component answers to the name typed, the page says so and lists them, each by
+its label with the location it sits at, each linking to its own page.
 Rows are keyboard-operable: Tab to a row and press
 Enter to open it.
 

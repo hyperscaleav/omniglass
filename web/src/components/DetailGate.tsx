@@ -14,18 +14,24 @@ export default function DetailGate(props: {
   retrying?: boolean;
   onRetry: () => void;
   ambiguous?: boolean;
+  // What the ambiguous face lists beneath its message: the entities the name
+  // could mean, each a link to its own page (#2858).
+  candidates?: JSX.Element;
   children: JSX.Element;
 }) {
   return (
     <Show
       when={!props.missing && !props.ambiguous}
       fallback={
-        <div role="alert" class="alert alert-warning alert-soft text-sm">
-          <span>
-            {props.ambiguous
-              ? `More than one ${props.noun} has this name; open it from Explore.`
-              : `No ${props.noun} answers this address. It may have been deleted, or the link is stale.`}
-          </span>
+        <div class="flex flex-col gap-2">
+          <div role="alert" class="alert alert-warning alert-soft text-sm">
+            <span>
+              {props.ambiguous
+                ? `More than one ${props.noun} has this name; ${props.candidates ? "pick the one you mean" : "open it from Explore"}.`
+                : `No ${props.noun} answers this address. It may have been deleted, or the link is stale.`}
+            </span>
+          </div>
+          <Show when={props.ambiguous && props.candidates}>{props.candidates}</Show>
         </div>
       }
     >

@@ -264,6 +264,22 @@ describe("the component leaf", () => {
     expect(screen.getByText(/More than one component/i)).toBeTruthy();
   });
 
+  // The ambiguous face lists the candidates (#2858): each by label, with the
+  // location it sits at in that location's label, linking to its own id.
+  it("lists each candidate of an ambiguous name, linked to its own page, with its location", () => {
+    const mic = (key: string, label: string): Component =>
+      ({ id: uuidFor(key), name: "mic-1", label, location: "boardroom-a", location_id: uuidFor("cf-room"), product: "kestrel-vroom" }) as unknown as Component;
+    const a = mic("cf-c-mic1-a", "Mic 1 A");
+    const b = mic("cf-c-mic1-b", "Mic 1 B");
+    mount(`/web/components/mic-1`, undefined, a, me, undefined, undefined, [a, b]);
+    const list = screen.getByTestId("ambiguous-candidates");
+    const links = within(list).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual(["Mic 1 A", "Mic 1 B"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([`/web/components/${uuidFor("cf-c-mic1-a")}`, `/web/components/${uuidFor("cf-c-mic1-b")}`]);
+    expect(list.textContent).toContain("Headquarters / Boardroom A");
+    expect(list.textContent).not.toContain("boardroom-a");
+  });
+
   it("a name-shaped address with one component named mic-1 redirects to its id", async () => {
     const mic1: Component = {
       id: uuidFor("cf-c-mic1"),
