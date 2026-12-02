@@ -11,7 +11,7 @@ title: Add and remove a dependency
 description: Read what a power device feeds, try an edge that would close a cycle and read the server's refusal, then add a real upstream and remove it again.
 steps:
   - goto: /systems/hq-divisible-conference-1
-    caption: The headquarters conference room holds one system. Its power device feeds the video bar, the displays and the rest of the rack.
+    caption: The headquarters conference room's system. Its power device feeds the video bar, the displays and the rest of the rack.
   - click: 'button:has([data-label]:text-is("Power Device"))'
     caption: Open the power device.
   - click: 'aside[data-blade] button[aria-label=Expand]'

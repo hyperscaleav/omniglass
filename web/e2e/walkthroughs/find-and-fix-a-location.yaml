@@ -10,19 +10,19 @@ steps:
   - click: { role: treeitem, name: Mille Lacs }
     caption: The room holds one system, Mille Lacs, so opening the location opens that system.
   - wait: { role: dialog, name: Mille Lacs }
-    caption: The system's panel is named by what the site calls the room, with the place it sits in beside it.
+    caption: The system's panel is named by what the site calls the room.
   - click: { role: button, name: Expand, exact: true }
     caption: Expand the panel to the system's full view.
-  - wait: { selector: '[data-testid="page-header"]:has(h1 [data-system-label]:text-is("Mille Lacs"))' }
-    caption: A location holding one system has no page of its own. The system's view is titled by the room, the location beside it as its address.
+  - wait: { selector: '[data-testid="page-header"] h1:text-is("Mille Lacs")' }
+    caption: A location holding one system has no page of its own. The system's view is titled by the room, the floor it sits on in its path.
   - click: { role: tab, name: Configure }
     caption: Configure holds the location's form first, then the system's.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Edit"]'
-    caption: Edit the location, apart from its system. Its label was rendered by a label rule from its name.
+    caption: Edit the location, apart from its system. Its label is the name the site gives the room, set when the room was made.
   - click: '[data-testid="configure-face-location"] >> role=textbox[name="Label"]'
-    caption: Click the label to take it over from the rule.
+    caption: Click the label to change it.
   - wait: { text: Labelled by you. }
-    caption: The label is yours now; the rule no longer rewrites it.
+    caption: A label someone set is theirs; no label rule rewrites it.
   - type: { target: '[data-testid="configure-face-location"] >> role=textbox[name="Label"]', text: ' East Wing' }
     caption: Say what the site calls it, so operators find it by that word.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Save"s]'

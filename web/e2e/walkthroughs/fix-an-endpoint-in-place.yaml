@@ -14,7 +14,7 @@ setup:
     body: { name: signage-spare-display, label: Signage Spare Display, product: boreal-edge-55, location: hq-tower-12-01 }
 steps:
   - goto: /components/signage-spare-display?tab=configure
-    caption: A spare display in the signage room, with no endpoint yet.
+    caption: A spare display in the headquarters conference room, with no endpoint yet.
   - click: { role: button, name: Add endpoint }
     caption: Add an endpoint, the way an outpost reaches the display.
   - click: { role: tab, name: Attach a driver }
