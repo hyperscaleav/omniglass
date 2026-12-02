@@ -491,3 +491,50 @@ describe("which keys are drawn as instance tables", () => {
     expect(screen.queryByTestId("instances-link-state")).toBeNull();
   });
 });
+
+// The Driver row (#2901) names what the component actually runs: the drivers
+// its endpoints were attached with, not the one its product merely suggests.
+describe("the identity card's Driver row", () => {
+  const attached = (driver: string, component_id = CID) => ({ id: uuidFor(`cd-e-${driver}`), name: "http", transport: "http", component: "videobar-1", component_id, driver });
+  const driverRow = async () => {
+    const card = await screen.findByTestId("leaf-identity");
+    return within(card).getByText("Driver").nextElementSibling as HTMLElement;
+  };
+
+  it("shows the driver the endpoint runs, not the product's", async () => {
+    const qc = seed();
+    qc.setQueryData([...ENDPOINTS_KEY], [attached("kestrel-web")]);
+    mountPage(`/web/components/${CID}`, qc);
+    await waitFor(async () => expect((await driverRow()).textContent).toContain("kestrel-web"));
+    expect((await driverRow()).textContent).not.toContain("kestrel-http");
+  });
+
+  it("ignores another component's endpoint", async () => {
+    const qc = seed();
+    qc.setQueryData([...ENDPOINTS_KEY], [attached("other-driver", uuidFor("cd-other"))]);
+    mountPage(`/web/components/${CID}`, qc);
+    expect((await driverRow()).textContent).not.toContain("other-driver");
+  });
+
+  it("does not claim none is attached when the endpoints list was refused", async () => {
+    const qc = seed();
+    qc.removeQueries({ queryKey: [...ENDPOINTS_KEY] });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = (input as Request).url;
+      if (url.endsWith("/endpoints")) return new Response(JSON.stringify({ title: "Forbidden", status: 403 }), { status: 403, headers: { "Content-Type": "application/json" } });
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    mountPage(`/web/components/${CID}`, qc);
+    const row = await driverRow();
+    await waitFor(() => expect(qc.getQueryState([...ENDPOINTS_KEY])?.status).toBe("error"));
+    expect(row.textContent).toContain("kestrel-http");
+    expect(row.textContent).not.toContain("none attached");
+  });
+
+  it("offers the product's driver as a suggestion when none is attached", async () => {
+    mountPage();
+    const row = await driverRow();
+    expect(row.textContent).toContain("kestrel-http");
+    expect(row.textContent).toContain("suggested");
+  });
+});

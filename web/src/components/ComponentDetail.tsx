@@ -54,7 +54,8 @@ import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, useHostTimeRange, type TimeRange } from "../lib/time_range";
 import { getOutpost, outpostKey } from "../lib/outposts";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, membershipRows, spreadSummary, vitalRows, vitalValueText } from "../lib/component_leaf";
+import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
+import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, instanceName, runningDrivers, leafAlarmSince, membershipRows, spreadSummary, vitalRows, vitalValueText } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { createToggles } from "../lib/toggles";
@@ -139,6 +140,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
   const component = createMemo<FleetComponent | undefined>(() => (components.data ?? []).find((c) => c.id === id()));
+  // The endpoints list is the cache the commands panel and the endpoint blade
+  // also read; the Driver row reads which drivers this component runs.
+  const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: !!component() }));
+  const drivers = createMemo(() => runningDrivers(endpointsQ.data ?? [], component()?.id ?? id()));
 
   const memberships = useQuery(() => ({
     queryKey: componentSystemsKey(id()),
@@ -445,9 +450,28 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     <dt class="text-base-content/50">Vendor</dt>
                     <dd>{product()!.vendor}</dd>
                   </Show>
-                  <Show when={product()?.driver}>
+                  {/* What runs: the drivers its endpoints were attached with
+                      (#2901). The product's driver is only a suggestion, shown
+                      as one while nothing is attached. */}
+                  <Show
+                    when={drivers().length > 0}
+                    fallback={
+                      <Show when={product()?.driver}>
+                        <dt class="text-base-content/50">Driver</dt>
+                        <dd class="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
+                          <span>{product()!.driver}</span>
+                          {/* Said only once the endpoints list has answered: a
+                              reader who cannot list endpoints, or a read still
+                              in flight, has not learned that none is attached. */}
+                          <Show when={endpointsQ.isSuccess}>
+                            <span class="font-sans text-base-content/45">suggested by the product, none attached</span>
+                          </Show>
+                        </dd>
+                      </Show>
+                    }
+                  >
                     <dt class="text-base-content/50">Driver</dt>
-                    <dd class="font-mono text-xs">{product()!.driver}</dd>
+                    <dd class="font-mono text-xs">{drivers().join(", ")}</dd>
                   </Show>
                   {/* The resolved properties with a value: serial, firmware,
                       model, whatever the contract answered. The RMA facts. */}

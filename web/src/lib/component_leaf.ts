@@ -120,6 +120,14 @@ export function membershipRows(members: Member[], view: FleetView): MembershipRo
 // row is, when one is (#999, #1018).
 export type IdentityRow = { name: string; label: string; value: unknown; sourceRule?: string; sourceRuleId?: string };
 
+// runningDrivers names the drivers a component's endpoints were attached with
+// (#2901), each once, in the order its endpoints list them. The product's
+// driver is only the suggestion an attach starts from; this is what runs.
+export function runningDrivers(endpoints: { component_id?: string; driver?: string }[], componentId: string): string[] {
+  const names = endpoints.filter((e) => e.component_id === componentId && !!e.driver).map((e) => e.driver!);
+  return [...new Set(names)];
+}
+
 // identityRows keeps every property that resolves to a value (an explicit
 // set, a calc rule's value, or the contract default), and otherwise what the
 // component reports for it: a property only observed (a polled input, a

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, membershipRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
+import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDrivers, membershipRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
 import type { FleetView } from "./fleet";
 import type { Outpost } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
@@ -381,5 +381,21 @@ describe("the leaf's dispatch facts (#786)", () => {
     } as never;
     expect(dotHealth(v, uuidFor("cl-dv-c9"))).toBe("outage");
     expect(dotHealth(v, "cX")).toBeNull();
+  });
+});
+
+describe("runningDrivers (#2901)", () => {
+  const eps = [
+    { component_id: "a", driver: "web" },
+    { component_id: "a", driver: "snmp" },
+    { component_id: "a", driver: "web" },
+    { component_id: "a" },
+    { component_id: "b", driver: "other" },
+  ];
+  it("lists the component's endpoint drivers once each, in order", () => {
+    expect(runningDrivers(eps, "a")).toEqual(["web", "snmp"]);
+  });
+  it("is empty when the component has no driver endpoint", () => {
+    expect(runningDrivers(eps, "z")).toEqual([]);
   });
 });
