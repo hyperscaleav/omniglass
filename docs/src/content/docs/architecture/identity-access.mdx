@@ -207,8 +207,8 @@ The five official roles, their inheritance and their **effective** permissions, 
 `viewer` reads every operator-facing resource in scope, but no secret and no IAM directory. `operator`
 runs the fleet and holds the device secrets in its scope, never an admin-sensitive platform
 credential. `deploy` is the integrator's role, usually granted with the `subtree_excl_root` operator
-([below](#scopes-and-scope-operators)): it builds out the places under its location and attaches the
-endpoints of the devices it places there, so they collect. `admin` adds `platform:*` and the IAM directories but cannot
+([below](#scopes-and-scope-operators)): it builds out the locations beneath its own and attaches the
+endpoints of the devices it puts there, so they collect. `admin` adds `platform:*` and the IAM directories but cannot
 grant a role above its own. `owner` is `>`, break-glass, and cannot be impersonated.
 
 A role row carries a namespace (`og` for the shipped five) and an `official` flag. Roles are
@@ -272,7 +272,7 @@ A subtree location grant carrying `system:read` or `component:read` also reaches
 components whose placement is in that subtree, and their create. Every read derived from a
 component's scope (its alarms, notifications, dependencies) follows through the same filter. The
 same reach covers the **endpoints** on those components, for read and create, so the device a
-location grant places can be commissioned to collect
+location grant creates can be commissioned to collect
 ([ADR-2687](/architecture/decisions/#adr-2687-a-location-grant-attaches-the-endpoints-of-the-components-placed-in-it));
 editing, retrying or running an endpoint stays on the component tier.
 

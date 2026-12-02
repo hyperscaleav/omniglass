@@ -1,5 +1,5 @@
 ---
-title: "A field tech commissions the device it places (#2687)"
+title: "A field tech commissions the device it adds (#2687)"
 date: 2026-12-02
 refs: [2687]
 ---
