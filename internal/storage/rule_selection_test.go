@@ -57,6 +57,12 @@ func (f *healthFixture) moveBarTo(t *testing.T, componentType string) {
 // firing there began ("" for none).
 func ruleEpisode(t *testing.T, f *healthFixture, rule string) (fires, firings int, since string) {
 	t.Helper()
+	return ruleEpisodeOn(t, f, "bar-1", rule)
+}
+
+// ruleEpisodeOn is ruleEpisode on any component.
+func ruleEpisodeOn(t *testing.T, f *healthFixture, component, rule string) (fires, firings int, since string) {
+	t.Helper()
 	if err := f.conn.QueryRow(context.Background(), `select
 			(select count(*) from event e join event_rule r on r.id = e.derived_by_rule_id
 				join event_type et on et.id = e.event_type_id
@@ -64,7 +70,7 @@ func ruleEpisode(t *testing.T, f *healthFixture, rule string) (fires, firings in
 			(select count(*) from event_rule_firing x join event_rule r on r.id = x.rule_id where r.name = $1 and x.component_id = c.id),
 			coalesce((select x.since::text from event_rule_firing x join event_rule r on r.id = x.rule_id
 				where r.name = $1 and x.component_id = c.id), '')
-		from component c where c.name = 'bar-1'`, rule).Scan(&fires, &firings, &since); err != nil {
+		from component c where c.name = $2`, rule, component).Scan(&fires, &firings, &since); err != nil {
 		t.Fatal(err)
 	}
 	return fires, firings, since
@@ -212,5 +218,194 @@ func TestReselectWaitsForAnIngestHoldingTheRule(t *testing.T) {
 	}
 	if n := openRuleAlarms(t, f, "on-bars"); n != 0 {
 		t.Errorf("bar-1 left on-bars, which still holds %d alarms on it", n)
+	}
+}
+
+// retypeBar moves bar-1 to a fresh product of componentType through the write
+// an operator makes, UpdateComponent with a product.
+func (f *healthFixture) retypeBar(t *testing.T, componentType string) {
+	t.Helper()
+	ctx := context.Background()
+	p := storagetest.MintProduct(t, ctx, f.gw, componentType)
+	if _, err := f.gw.UpdateComponent(ctx, "", "bar-1", storage.ComponentPatch{ProductName: &p.Name}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A component's product change re-judges its event rules in the same write
+// (#941): a rule it comes into judges its newest sample with no new sample
+// arriving, so a transition-only input already down opens the condition
+// once the sustain holds; a rule it leaves ends its condition and clears the
+// alarm; a rule that selects it before and after, including every rule
+// across a swap between two products of one type, is not primed again.
+func TestUpdateComponentRetypeJudgesRules(t *testing.T) {
+	t.Parallel()
+	f := newReselectRig(t)
+	ctx := context.Background()
+	_, _, barsSince := ruleEpisode(t, f, "on-bars")
+	_, _, bothSince := ruleEpisode(t, f, "on-both")
+
+	f.retypeBar(t, "video-bar")
+	if fires, firings, since := ruleEpisode(t, f, "on-bars"); fires != 1 || firings != 1 || since != barsSince {
+		t.Fatalf("a swap to another video bar re-judged on-bars: %d fire events, %d firings since %q (was %q), want one of each unchanged",
+			fires, firings, since, barsSince)
+	}
+
+	f.retypeBar(t, "interactive-display")
+	if n := openRuleAlarms(t, f, "on-bars"); n != 0 {
+		t.Errorf("bar-1 left on-bars, which still holds %d alarms on it", n)
+	}
+	if _, firings, _ := ruleEpisode(t, f, "on-bars"); firings != 0 {
+		t.Errorf("bar-1 left on-bars, which still holds %d firings on it", firings)
+	}
+	if n := openRuleAlarms(t, f, "on-displays"); n != 0 {
+		t.Fatalf("bar-1 came into on-displays inside its sustain: %d alarms, want 0 yet", n)
+	}
+	if err := f.gw.SweepEventRules(ctx, time.Now().Add(11*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n := openRuleAlarms(t, f, "on-displays"); n != 1 {
+		t.Errorf("bar-1 came into on-displays, down an hour, past the sustain: %d alarms, want 1", n)
+	}
+	fires, firings, since := ruleEpisode(t, f, "on-both")
+	if n := openRuleAlarms(t, f, "on-both"); n != 1 || fires != 1 || firings != 1 || since != bothSince {
+		t.Errorf("on-both held bar-1 before and after: %d alarms, %d fire events, %d firings since %q (was %q), want one of each unchanged",
+			n, fires, firings, since, bothSince)
+	}
+	if n := openRuleAlarms(t, f, "on-cameras"); n != 0 {
+		t.Errorf("on-cameras selects bar-1 neither before nor after, yet holds %d alarms", n)
+	}
+
+	f.retypeBar(t, "video-bar")
+	if n := openRuleAlarms(t, f, "on-bars"); n != 1 {
+		t.Errorf("bar-1 returned to on-bars, down: %d alarms, want 1 at once", n)
+	}
+	if fires, _, _ := ruleEpisode(t, f, "on-bars"); fires != 2 {
+		t.Errorf("bar-1 returned to on-bars: %d fire events, want 2 (one each episode)", fires)
+	}
+	if n := openRuleAlarms(t, f, "on-displays"); n != 0 {
+		t.Errorf("bar-1 left on-displays, which still holds %d alarms on it", n)
+	}
+	if _, firings, _ := ruleEpisode(t, f, "on-displays"); firings != 0 {
+		t.Errorf("bar-1 left on-displays: %d firings, want 0", firings)
+	}
+}
+
+// A retype through UpdateComponent waits for an ingest judging by a rule it
+// re-judges, and the two do not deadlock: the retype has already written the
+// component row when it asks for the rule, and the ingest, holding the rule,
+// still takes the key-share lock its sample's foreign key needs on that row,
+// which a write that changes no key column does not block.
+func TestUpdateComponentRetypeWaitsForAnIngest(t *testing.T) {
+	t.Parallel()
+	f := newReselectRig(t)
+	ctx := context.Background()
+	batch, err := f.conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = batch.Rollback(ctx) }()
+	if _, err := batch.Exec(ctx, `select 1 from event_rule where name = 'on-bars' for share`); err != nil {
+		t.Fatal(err)
+	}
+	p := storagetest.MintProduct(t, ctx, f.gw, "interactive-display")
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.gw.UpdateComponent(ctx, "", "bar-1", storage.ComponentPatch{ProductName: &p.Name}, f.all, f.all)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the retype finished (err %v) while an ingest still held on-bars", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if _, err := batch.Exec(ctx, `select 1 from component where name = 'bar-1' for key share`); err != nil {
+		t.Fatalf("the ingest's sample could not take bar-1 while the retype waited: %v", err)
+	}
+	if err := batch.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the retype never finished after the ingest committed")
+	}
+	if n := openRuleAlarms(t, f, "on-bars"); n != 0 {
+		t.Errorf("bar-1 left on-bars, which still holds %d alarms on it", n)
+	}
+}
+
+// A product's type change re-judges the event rules of every component of
+// the product in the same write (#1920), as a component's own product change
+// does: bar-1 and bar-2 share a video-bar product, both down, and moving the
+// product to interactive-display ends on-bars on both, opens on-displays on
+// both once its sustain holds, and leaves on-both as it was; moving it back
+// reverses that.
+func TestUpdateProductRetypeJudgesRules(t *testing.T) {
+	t.Parallel()
+	f := newReselectRig(t)
+	ctx := context.Background()
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &f.bar.Name}, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertProperties(ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-2",
+		Key: "endpoint-reachable", Instance: "tcp", Value: "down", TS: time.Now().UTC().Add(-time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	bars := []string{"bar-1", "bar-2"}
+	bothSince := map[string]string{}
+	for _, c := range bars {
+		if n := openRuleAlarmsOn(t, f, c, "on-bars"); n != 1 {
+			t.Fatalf("before the retype, on-bars holds %d alarms on %s, want 1", n, c)
+		}
+		_, _, bothSince[c] = ruleEpisodeOn(t, f, c, "on-both")
+	}
+	retype := func(componentType string) {
+		t.Helper()
+		if _, err := f.gw.UpdateProduct(ctx, "", f.bar.Name, storage.ProductPatch{ComponentType: &componentType}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	retype("interactive-display")
+	for _, c := range bars {
+		if n := openRuleAlarmsOn(t, f, c, "on-bars"); n != 0 {
+			t.Errorf("%s left on-bars, which still holds %d alarms on it", c, n)
+		}
+		if _, firings, _ := ruleEpisodeOn(t, f, c, "on-bars"); firings != 0 {
+			t.Errorf("%s left on-bars, which still holds %d firings on it", c, firings)
+		}
+		if n := openRuleAlarmsOn(t, f, c, "on-displays"); n != 0 {
+			t.Fatalf("%s came into on-displays inside its sustain: %d alarms, want 0 yet", c, n)
+		}
+	}
+	if err := f.gw.SweepEventRules(ctx, time.Now().Add(11*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range bars {
+		if n := openRuleAlarmsOn(t, f, c, "on-displays"); n != 1 {
+			t.Errorf("%s came into on-displays, down an hour, past the sustain: %d alarms, want 1", c, n)
+		}
+		fires, firings, since := ruleEpisodeOn(t, f, c, "on-both")
+		if n := openRuleAlarmsOn(t, f, c, "on-both"); n != 1 || fires != 1 || firings != 1 || since != bothSince[c] {
+			t.Errorf("on-both held %s before and after: %d alarms, %d fire events, %d firings since %q (was %q), want one of each unchanged",
+				c, n, fires, firings, since, bothSince[c])
+		}
+	}
+
+	retype("video-bar")
+	for _, c := range bars {
+		if n := openRuleAlarmsOn(t, f, c, "on-bars"); n != 1 {
+			t.Errorf("%s returned to on-bars, down: %d alarms, want 1 at once", c, n)
+		}
+		if fires, _, _ := ruleEpisodeOn(t, f, c, "on-bars"); fires != 2 {
+			t.Errorf("%s returned to on-bars: %d fire events, want 2 (one each episode)", c, fires)
+		}
+		if n := openRuleAlarmsOn(t, f, c, "on-displays"); n != 0 {
+			t.Errorf("%s left on-displays, which still holds %d alarms on it", c, n)
+		}
 	}
 }

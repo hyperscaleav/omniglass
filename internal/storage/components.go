@@ -694,6 +694,14 @@ func (p *PG) UpdateComponent(ctx context.Context, actorID, name string, patch Co
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
+	// A product patch can move the component between types, so the event rules
+	// that select it by type are re-judged below against its selection before.
+	var selectionBefore componentSelection
+	if patch.ProductName != nil {
+		if selectionBefore, err = readComponentSelection(ctx, tx, before.ID); err != nil {
+			return nil, err
+		}
+	}
 	setLabel, labelVal := labelPatch(patch.Label)
 	after, err := scanComponent(tx.QueryRow(ctx, `
 		update component set
@@ -751,8 +759,22 @@ func (p *PG) UpdateComponent(ctx context.Context, actorID, name string, patch Co
 	// A product swap no longer moves health (see the doc comment above): a
 	// component's verdict is its own active alarms, unaffected by what it is
 	// classified as. The next AssignSlot is where a changed product matters.
-	// It does move which component calc rules select it (#1015).
+	// It does move which event rules select it (#941): a rule it came into
+	// judges its newest sample now, and one it left ends its conditions here,
+	// so neither waits on a sample a transition-only input may never send.
+	// This runs before the calc marks below, keeping the lock order a sample
+	// write takes (the event rule rows, then the marks).
+	// And it moves which component calc rules select it (#1015).
 	if before.ProductID == nil || after.ProductID == nil || *before.ProductID != *after.ProductID {
+		if patch.ProductName != nil {
+			selectionAfter, err := readComponentSelection(ctx, tx, after.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := p.reselectComponentRules(ctx, tx, actorID, selectionBefore, selectionAfter); err != nil {
+				return nil, err
+			}
+		}
 		if err := p.markComponentCalcRules(ctx, tx, after.ID); err != nil {
 			return nil, err
 		}

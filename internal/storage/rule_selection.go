@@ -26,22 +26,40 @@ type componentSelection struct {
 // names a selector's names resolve to (component_type_in_effect), so a name
 // is in the lineage exactly when pick would accept it.
 func readComponentSelection(ctx context.Context, tx pgx.Tx, componentID string) (componentSelection, error) {
-	rows, err := tx.Query(ctx, `with recursive up(id, parent_id) as (
-			select ct.id, ct.parent_id from component c join product p on p.id = c.product_id
-				join component_type ct on ct.id = p.component_type_id where c.id = $1::uuid
-			union all
-			select ct.id, ct.parent_id from component_type ct join up on ct.id = up.parent_id
-		) cycle id set is_cycle using path
-		select distinct t.name from up join component_type_in_effect() t on t.id = up.id where not up.is_cycle
-		order by t.name`, componentID)
-	if err != nil {
-		return componentSelection{}, fmt.Errorf("storage: rule selection of %s: %w", componentID, err)
-	}
-	lineage, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	lineage, err := readTypeLineage(ctx, tx, `select p.component_type_id from component c join product p on p.id = c.product_id
+		where c.id = $1::uuid`, componentID)
 	if err != nil {
 		return componentSelection{}, fmt.Errorf("storage: rule selection of %s: %w", componentID, err)
 	}
 	return componentSelection{componentID: componentID, lineage: lineage}, nil
+}
+
+// readProductLineage reads the type lineage every component of a product
+// shares, in the write's transaction: a product write that moves its type
+// moves all of them at once (#1920).
+func readProductLineage(ctx context.Context, tx pgx.Tx, productID string) ([]string, error) {
+	lineage, err := readTypeLineage(ctx, tx, `select component_type_id from product where id = $1::uuid`, productID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: rule selection of product %s: %w", productID, err)
+	}
+	return lineage, nil
+}
+
+// readTypeLineage walks up component_type.parent_id from the type typeOf
+// (a scalar query on $1 = arg) selects, keeping the in-effect names in name
+// order: the walk the evaluator's matcher (pick) takes.
+func readTypeLineage(ctx context.Context, tx pgx.Tx, typeOf, arg string) ([]string, error) {
+	rows, err := tx.Query(ctx, `with recursive up(id, parent_id) as (
+			select ct.id, ct.parent_id from component_type ct where ct.id = (`+typeOf+`)
+			union all
+			select ct.id, ct.parent_id from component_type ct join up on ct.id = up.parent_id
+		) cycle id set is_cycle using path
+		select distinct t.name from up join component_type_in_effect() t on t.id = up.id where not up.is_cycle
+		order by t.name`, arg)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // selectedBy reports whether a rule's selector takes the component: every
@@ -125,9 +143,16 @@ func reselectCandidates(ctx context.Context, tx pgx.Tx, names []string) ([]Event
 // actorID is the writer the ends' alarm audit rows name ("" the system).
 // Nothing is published: the step's writes are the evaluator's own, so a lab
 // run with no bus sees them.
+//
+// A write that leaves the lineage as it was (a swap between two products of
+// one type) selects the component by every rule as before, so it returns at
+// once, taking no rule lock.
 func (p *PG) reselectComponentRules(ctx context.Context, tx pgx.Tx, actorID string, before, after componentSelection) error {
 	if before.componentID != after.componentID {
 		return fmt.Errorf("storage: reselect rules across two components (%s, %s)", before.componentID, after.componentID)
+	}
+	if slices.Equal(before.lineage, after.lineage) {
+		return nil
 	}
 	candidates, err := reselectCandidates(ctx, tx, reselectNames(before, after))
 	if err != nil || len(candidates) == 0 {
@@ -137,6 +162,48 @@ func (p *PG) reselectComponentRules(ctx context.Context, tx pgx.Tx, actorID stri
 	if err != nil {
 		return err
 	}
+	return p.reselectAmong(ctx, tx, actorID, candidates, before, after, now)
+}
+
+// reselectProductRules re-judges the event rules of every component of a
+// product whose type moved (#1920), inside the write's transaction: the
+// component step (reselectComponentRules) for each, in id order, with the
+// candidate rules read and locked once, since every component of the product
+// shares the lineage before and the lineage after. A component a rule lists
+// by id stays selected by it on both sides, as for one component.
+func (p *PG) reselectProductRules(ctx context.Context, tx pgx.Tx, actorID, productID string, before, after []string) error {
+	if slices.Equal(before, after) {
+		return nil
+	}
+	candidates, err := reselectCandidates(ctx, tx, reselectNames(componentSelection{lineage: before}, componentSelection{lineage: after}))
+	if err != nil || len(candidates) == 0 {
+		return err
+	}
+	rows, err := tx.Query(ctx, `select id::text from component where product_id = $1::uuid order by id`, productID)
+	if err != nil {
+		return fmt.Errorf("storage: components of product %s: %w", productID, err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: components of product %s: %w", productID, err)
+	}
+	now, err := dbNow(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := p.reselectAmong(ctx, tx, actorID, candidates,
+			componentSelection{componentID: id, lineage: before}, componentSelection{componentID: id, lineage: after}, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reselectAmong is the component step on rules already read and locked
+// (reselectCandidates): it primes those the component came into and
+// releases those it left.
+func (p *PG) reselectAmong(ctx context.Context, tx pgx.Tx, actorID string, candidates []EventRule, before, after componentSelection, now time.Time) error {
 	m := newRuleMatcher(p, nil)
 	o, err := m.ownerFacts(ctx, tx, after.componentID)
 	if err != nil {

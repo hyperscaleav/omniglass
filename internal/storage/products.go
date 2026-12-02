@@ -490,11 +490,19 @@ func (p *PG) UpdateProduct(ctx context.Context, actorID, id string, patch Produc
 	setLabel, labelVal := labelPatch(patch.Label)
 	// The type before the write, to tell a reclassification from a patch that
 	// restates it (#1030).
-	var priorTypeID string
+	// The type lineage before it too, which the event rules select its
+	// components by (#1920).
+	var (
+		priorTypeID  string
+		priorLineage []string
+	)
 	if componentTypeID != nil {
 		if err := tx.QueryRow(ctx, `select component_type_id::text from product where id = $1::uuid`, auditImageID(before)).
 			Scan(&priorTypeID); err != nil {
 			return nil, fmt.Errorf("storage: read product component_type: %w", err)
+		}
+		if priorLineage, err = readProductLineage(ctx, tx, auditImageID(before)); err != nil {
+			return nil, err
 		}
 	}
 	m, err := scanProduct(tx.QueryRow(ctx, `
@@ -536,9 +544,19 @@ func (p *PG) UpdateProduct(ctx context.Context, actorID, id string, patch Produc
 		return nil, err
 	}
 	// A reclassification moves every component of the product into or out of
-	// the component rules that select by type, as a component's product change
-	// does (#1015): mark their rules, and the serve settles each.
+	// the rules that select by type, as a component's product change does.
+	// Each event rule a component came into judges its newest sample now, and
+	// each it left ends its conditions there (#1920), ahead of the calc marks
+	// to keep a sample write's lock order (the event rule rows, then the
+	// marks). The calc rules are marked, and the serve settles each (#1015).
 	if componentTypeID != nil && *componentTypeID != priorTypeID {
+		lineage, err := readProductLineage(ctx, tx, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.reselectProductRules(ctx, tx, actorID, m.ID, priorLineage, lineage); err != nil {
+			return nil, err
+		}
 		if err := markProductCalcRules(ctx, tx, m.ID); err != nil {
 			return nil, err
 		}
