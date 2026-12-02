@@ -2,21 +2,21 @@
 #
 # Each outpost's command queue lands on its platform component as plain metrics: how many commands
 # wait, how old the oldest is, how long a take and a run took, and how many a pull redelivered. A
-# command keeps its first delivery and its delivery count, so a held one tells its story. Here the
-# huddle bar answers one command at once; then, unplugged while its session is still connecting, it
+# command keeps its first delivery and its delivery count, so a held one tells its story. Here
+# Huddle 1's video bar answers one command at once; then, unplugged while its session is still connecting, it
 # holds the next. That command's 15 s settle window closes before the bar returns, so it settles
 # failed on what the bar still reports, and a settled command is never delivered again: the bar
 # comes back without acting on it late, and the queue drains to zero (#1626, ADR-1630).
 
 Hide
-Type `bar='hq.west.level-2.huddle.$comp.videobar-1'`
+Type `bar='hq-huddle-room-1-conf-bar-1'`
 Enter
 Wait
 Type "clear"
 Enter
 Wait
 Show
-Type "# The huddle bar is up: edge-hq takes a command, runs it and reports it"
+Type "# Huddle 1's bar is up: edge-hq takes a command, runs it and reports it"
 Enter
 Wait
 Type `omniglass component command issue "$bar" --command-type set-volume --value 0.3 | jq -c '{command_type, status, outpost}'`

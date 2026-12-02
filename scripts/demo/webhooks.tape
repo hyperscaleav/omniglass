@@ -11,7 +11,7 @@
 Type "# A meeting platform's account-wide service, added to the simulated fleet at headquarters"
 Enter
 Wait
-Type `ucc='hq.$comp.meetings-cloud'; huddle='hq.west.level-2.huddle.$sys.huddle'`
+Type `ucc='hq.$comp.meetings-cloud'; huddle='hq-huddle-room-1'`
 Enter
 Wait
 Type `omniglass simulation add-component edge-hq --name meetings-cloud --location hq --product ucc-platform | jq -c '{outpost, endpoints}'`

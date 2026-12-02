@@ -57,7 +57,7 @@ Wait
 Type `omniglass action-rule create --name mail-night --on '["raised"]' --when 'message == "no audio from the ceiling mics"' --targets '["night-page","ops-mailbox"]' | jq -c '{name, targets}'`
 Enter
 Wait
-Type `omniglass component alarm create panel-2 --severity high --message 'no audio from the ceiling mics' | jq -c '{component, severity, message}'`
+Type `omniglass component alarm create hq-mr86-1-touch-control-1 --severity high --message 'no audio from the ceiling mics' | jq -c '{component, severity, message}'`
 Enter
 Wait
 
@@ -84,7 +84,7 @@ Wait
 Type `echo down > /tmp/mail-mode`
 Enter
 Wait
-Type `omniglass component alarm create "depot.bay-1.\$comp.videobar-1" --severity high --message 'no audio from the ceiling mics' | jq -c '{component, message}'`
+Type `omniglass component alarm create hq-mr86-1-video-bar-1 --severity high --message 'no audio from the ceiling mics' | jq -c '{component, message}'`
 Enter
 Wait
 

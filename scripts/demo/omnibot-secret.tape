@@ -9,7 +9,7 @@
 # read it (#2112).
 
 Hide
-Type `demo_hush "printf '%s' '{\"turns\":[{\"tool_calls\":[{\"name\":\"create-endpoint\",\"arguments\":{\"component\":\"hq.west.level-4.meeting-405.\$comp.videobar-1\",\"driver\":\"snmp-generic\",\"inputs\":{\"host\":\"192.0.2.45\",\"community\":\"room-405-community\"}}}]},{\"text\":\"The meeting 405 video bar now polls over SNMP with room-405-community.\"}]}' > /tmp/bind.json"`
+Type `demo_hush "printf '%s' '{\"turns\":[{\"tool_calls\":[{\"name\":\"create-endpoint\",\"arguments\":{\"component\":\"hq-mr86-1-video-bar-1\",\"driver\":\"snmp-generic\",\"inputs\":{\"host\":\"192.0.2.45\",\"community\":\"hubble-community\"}}}]},{\"text\":\"The Hubble video bar now polls over SNMP with hubble-community.\"}]}' > /tmp/bind.json"`
 Enter
 Wait
 Show
@@ -20,13 +20,13 @@ Wait
 Type `omniglass omnibot --replay /tmp/bind.json`
 Enter
 Wait+Screen /never read\./
-Type "/secret room-405-community snmp-community"
+Type "/secret hubble-community snmp-community"
 Enter
 Wait+Screen /community:/
-Type "pub1ic-r0om-405"
+Type "pub1ic-hubb1e"
 Enter
 Wait+Screen /not its value/
-Type "poll the meeting 405 video bar over SNMP"
+Type "poll the Hubble video bar over SNMP"
 Enter
 Wait+Screen /Run it\?/
 Type "y"
@@ -46,6 +46,6 @@ Wait
 Type "# The endpoint holds the reference; the value never left the vault"
 Enter
 Wait
-Type `omniglass endpoint get 'hq.west.level-4.meeting-405.$comp.videobar-1/snmp' | jq -c '{driver, inputs}'`
+Type `omniglass endpoint get 'hq-mr86-1-video-bar-1/snmp' | jq -c '{driver, inputs}'`
 Enter
 Wait

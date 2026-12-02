@@ -1,14 +1,13 @@
-# The reachability demo DSP reports its mute and level
+# The conference room's DSP reports its mute and level
 #
-# The worked reachability check's boardroom DSP becomes a simulated Polaris DSP 16 in the lab, its
-# HTTP and line-protocol checks re-aimed at the simulator. It now also carries that product's own
-# driver, polaris-dsp-snmp, at the same address, so it reports its program mute and level like every
-# other Polaris DSP 16 in the fleet (#1507).
+# The headquarters conference room's DSP is a simulated Polaris DSP 16 on its product's own driver,
+# polaris-dsp-snmp, so it reports its program mute and level like every other Polaris DSP 16 in the
+# world (#1507; the dev fleet's worked reachability check DSP retired with the one world, #2933).
 
-Type "# The boardroom's DSP, named by its operator"
+Type "# The headquarters conference room's DSP"
 Enter
 Wait
-Type `dsp='hq.west.level-2.boardroom-a.$comp.dsp'`
+Type `dsp='hq-divisible-conference-1-dsp-1'`
 Enter
 Wait
 Hide
@@ -19,7 +18,7 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# Its two reach checks, and the driver its product is on, all at one simulated address"
+Type "# The driver its product is on, at its simulated address"
 Enter
 Wait
 Type `id=$(omniglass component get "$dsp" | jq -r .id); omniglass endpoint list | jq -c --arg id "$id" '.endpoints[] | select(.component_id == $id) | {name, transport, driver}'`

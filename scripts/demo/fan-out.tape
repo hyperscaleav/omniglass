@@ -10,26 +10,27 @@
 Type "# The meeting platform's account-wide service at headquarters: the conduit"
 Enter
 Wait
+Type `c='hq-meeting-1'; huddle='hq-huddle-room-1'; board_a='hq-divisible-conference-1'; board_b='hq-mr86-1'`
+Enter
+Wait
+
 Hide
-Type `demo_hush 'c="hq.\$comp.$(omniglass component list | jq -r ".components[] | select(.product == \"ucc-platform\") | .name")"'`
+Type `demo_hush 'omniglass component identity-binding delete "$c" ucc-room-id "$board_b"'`
 Enter
 Wait
 Show
-Type `echo "$c"`
+Type "# Its identity bindings: which system each of its room ids is (the Hubble room left unbound)"
 Enter
 Wait
-Type `huddle='hq.west.level-2.huddle.$sys.huddle'; board_a='hq.west.level-2.boardroom-a.$sys.board-meeting'; board_b='hq.west.level-2.boardroom-b.$sys.board-meeting'`
-Enter
-Wait
-Type "# Its identity bindings: which system each of its room ids is"
-Enter
-Wait
-Type `omniglass component identity-binding list "$c" | jq -c '.bindings[] | {key, value, owner: .owner_name}'`
+Type `omniglass component identity-binding list "$c" | jq -c '[.bindings[] | select(.key == "ucc-room-id")][:4][] | {key, value, owner: .owner_name}'`
 Enter
 Wait
 
 Hide
 Type `demo_until 120 'omniglass system property list "$huddle" | jq -e "[.properties[] | select(.property_type_name == \"call-state\" and .reconciliation.is != null)] | length > 0"'`
+Enter
+Wait@130s
+Type `demo_until 120 'omniglass component unbound-identity list "$c" | jq -e ".identities | length > 0"'`
 Enter
 Wait@130s
 Type "clear"
@@ -63,7 +64,7 @@ Wait
 Type "# Bind it to its system: this costs update on the conduit and on the system"
 Enter
 Wait
-Type `omniglass component identity-binding update "$c" ucc-room-id zr-boardroom-b --owner-kind system --owner "$board_b" | jq -c '{key, value, owner: .owner_name}'`
+Type `omniglass component identity-binding update "$c" ucc-room-id "$board_b" --owner-kind system --owner "$board_b" | jq -c '{key, value, owner: .owner_name}'`
 Enter
 Wait
 Type `omniglass component unbound-identity list "$c" | jq -c '.identities | length'`
@@ -71,14 +72,14 @@ Enter
 Wait
 
 Hide
-Type `demo_hush 'url="$OMNIGLASS_SERVER/api/v1/webhooks/$(omniglass secret reveal "$c/webhook-token" | jq -r .fields.token)"'`
+Type `demo_hush 'url="$OMNIGLASS_SERVER/api/v1/webhooks/$(omniglass secret reveal "$c/webhook-token" | jq -r .fields.token)"; key=$(omniglass secret reveal "$c-signing" | jq -r .fields.key)'`
 Enter
 Wait
 Show
 Type "# The same service's webhook: subscribe it (the token stays off screen) and post one report naming every room"
 Enter
 Wait
-Type `omniglass component simulation fire "$c" --surface http-api --method POST --path /api/webhooks --body "{\"url\":\"$url\",\"scheme\":\"hmac\",\"secret\":\"ucc-lab-signing-key\"}" | jq -c .status`
+Type `omniglass component simulation fire "$c" --surface http-api --method POST --path /api/webhooks --body "{\"url\":\"$url\",\"scheme\":\"hmac\",\"secret\":\"$key\"}" | jq -c .status`
 Enter
 Wait
 Type `omniglass component simulation fire "$c" --surface http-api --method POST --path /api/rooms/report --body '{}' | jq -c .status`

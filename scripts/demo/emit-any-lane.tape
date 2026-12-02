@@ -5,10 +5,10 @@
 # line with its severity, and a push nothing claims as a raw log line; kestrel-api lands a call
 # starting and ending as events carrying the call's id. Nothing is polled for any of it (#1145).
 
-Type "# A suite's touch panel and video bar, by their dotted addresses"
+Type "# The Curie room's touch panel and video bar, by their names"
 Enter
 Wait
-Type `panel='harbor.pavilion-b.suite-b4.$comp.panel-1'; bar='harbor.pavilion-b.suite-b4.$comp.videobar-1'`
+Type `panel='hq-mr65-2-touch-control-1'; bar='hq-mr65-2-video-bar-1'`
 Enter
 Wait
 Type "# The shipped driver: one push lands on several lanes, and what nothing claims lands as a log line"

@@ -202,7 +202,7 @@ if [ "$mode" = selftest ]; then
   # An unknown component is found once a lab is up, and before any capture: it
   # costs a lab, never a recording.
   lab_init ogmkt
-  STACK_SCENARIO=dev lab_up
+  lab_up
   log=$(lab_pw node e2e/marketing.mjs capture e2e/marketing/fixtures/unknown-component.yaml /tmp/marketing-selftest 2>&1) && fail "a setup naming an unknown component passed"
   echo "$log" | sed 's/^/  | /'
   grep -qF 'shot ghost: component "no-such-site.no-such-room.$comp.display-1" is not on this lab' <<<"$log" || fail "the unknown component was not named"
@@ -217,7 +217,8 @@ fi
 preflight
 read -r SCENARIO SYSTEMS HISTORY REPLAY < <(mk lab-args "$SHOTS_W")
 LABFLAGS=()
-# A scale scenario takes a size; a seeded fleet (dev) has its own.
+# A scale scenario takes a size (and with it no scene: a capture photographs
+# the bare world); a seeded fleet has its own.
 [ "$SCENARIO" != corporate ] || LABFLAGS+=(--systems "$SYSTEMS")
 # The scenario's health storyline (#2729): 30 days of health behind the fleet.
 [ "$HISTORY" != true ] || LABFLAGS+=(--health-history)

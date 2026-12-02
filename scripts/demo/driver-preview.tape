@@ -8,7 +8,7 @@
 Type "# A display behind HTTP digest, and a login for it"
 Enter
 Wait
-Type `display='hq.west.lobby.$comp.display-1'`
+Type `display='hq-mr75-2-main-display-1'`
 Enter
 Wait
 Hide
@@ -58,11 +58,11 @@ Type `omniglass endpoint poll run "$display/http" identity | jq -c '{stored, pol
 Enter
 Wait
 Hide
-Type `demo_until 60 'omniglass component property sample list "$display" model-number --limit 5 | jq -e "[.samples[] | select(.instance == \"http\")] | length > 0"'`
+Type `demo_until 60 'omniglass component property sample list "$display" model-number --limit 5 | jq -e "[.samples[] | select(.source == \"http\")] | length > 0"'`
 Enter
 Wait@90s
 Show
-Type `omniglass component property sample list "$display" model-number --limit 5 | jq -c '[.samples[] | select(.instance == "http")][0] | {instance, value}'`
+Type `omniglass component property sample list "$display" model-number --limit 5 | jq -c '[.samples[] | select(.source == "http")][0] | {source, value}'`
 Enter
 Wait
 

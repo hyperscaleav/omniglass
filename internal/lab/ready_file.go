@@ -68,6 +68,20 @@ func ReadyVars(lab *Lab, token string) [][2]string {
 	for _, k := range SortedKeys(labels) {
 		pairs = append(pairs, k+"="+labels[k])
 	}
+	// A scale lab (the learner's too, ADR-2863) runs an outpost per site:
+	// LAB_OUTPOST is the first site's, the headquarters' a script reads the
+	// logs of, and LAB_OUTPOSTS every one, for a script that guards them all.
+	outpost := s.Outpost.Container
+	var outposts []string
+	if outpost != "" {
+		outposts = append(outposts, outpost)
+	}
+	for _, o := range s.Outposts {
+		if outpost == "" {
+			outpost = o.Container
+		}
+		outposts = append(outposts, o.Container)
+	}
 	return [][2]string{
 		{"LAB_PROJECT", s.Project},
 		{"LAB_NETWORK", s.Network},
@@ -80,7 +94,8 @@ func ReadyVars(lab *Lab, token string) [][2]string {
 		{"LAB_DSN", DSN},
 		{"LAB_DB", s.DB.Container},
 		{"LAB_SERVER", s.Server.Container},
-		{"LAB_OUTPOST", s.Outpost.Container},
+		{"LAB_OUTPOST", outpost},
+		{"LAB_OUTPOSTS", strings.Join(outposts, " ")},
 		{"LAB_LABELS", strings.Join(pairs, " ")},
 		{"LAB_OWNER_PID", strconv.Itoa(s.Owner.PID)},
 	}

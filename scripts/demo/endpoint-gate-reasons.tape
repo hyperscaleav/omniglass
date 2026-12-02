@@ -9,7 +9,7 @@
 Type "# An occupancy sensor with an http endpoint; its edge outpost probes the sensor's address"
 Enter
 Wait
-Type `s='east.hall.mezzanine.class-202.$comp.sensor-1'`
+Type `s='hq-training-room-1-people-counter-1'`
 Enter
 Wait
 

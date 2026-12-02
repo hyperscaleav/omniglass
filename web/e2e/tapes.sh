@@ -52,7 +52,7 @@ command -v docker >/dev/null 2>&1 || {
   exit 2
 }
 # The demos need the example fleet; a fresh install (STACK_SCENARIO=empty) has none.
-if [ "${STACK_SCENARIO:-dev}" = empty ]; then
+if [ "${STACK_SCENARIO:-}" = empty ]; then
   echo "$(basename "$0"): STACK_SCENARIO=empty has no example fleet to demo against" >&2
   exit 2
 fi
@@ -169,7 +169,7 @@ reap_demo_images() {
 
 # The lab's container logs, followed into out/stack-logs/ for a tape to read
 # (mounted at /stack/logs/) and for the artifact to keep: the server's, and
-# the outpost's, which carries its in-process simulator's too.
+# the first site's outpost's (the headquarters', LAB_OUTPOST), which carries its in-process simulator's too.
 LOG_PIDS=()
 follow_logs() {
   local name

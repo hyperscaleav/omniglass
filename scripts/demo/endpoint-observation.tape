@@ -5,7 +5,7 @@
 # sent on each transport. One read brackets the outpost's tally between two simulator reads, so a
 # scale lab can show every request reached its endpoint and was answered (#1639).
 
-Type "# The dev lab's outpost, edge-hq, and the simulator beside it"
+Type "# The headquarters' outpost, edge-hq, and the simulator beside it"
 Enter
 Wait
 Hide

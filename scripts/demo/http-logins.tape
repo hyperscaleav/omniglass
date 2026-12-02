@@ -5,10 +5,10 @@
 # panel logs in exactly once more when it forgets its session, a wrong password
 # is refused after one attempt, and fixing the secret in place recovers (#1114).
 
-Type "# A touch panel behind a form login, and a display answering digest, by their dotted addresses"
+Type "# A touch panel behind a form login, and a display answering digest, by their names"
 Enter
 Wait
-Type `panel='hq.west.level-2.huddle.$comp.panel-1' display='airport.annex.briefing.$comp.display-1'`
+Type `panel='hq-mr75-2-touch-control-1' display='hq-mr55-1-main-display-1'`
 Enter
 Wait
 Type `omniglass component simulation get "$panel" | jq -c '{address, http: [.surface[] | select(.protocol == "http") | {port, tls, auth_type}]}'`
@@ -61,7 +61,7 @@ Wait
 Type `reach "$panel" https; reach "$display" http`
 Enter
 Wait
-Type `omniglass component property sample list "$panel" model-number --limit 5 | jq -c '[.samples[] | select(.instance == "https")][0] | {instance, value}'`
+Type `omniglass component property sample list "$panel" model-number --limit 5 | jq -c '[.samples[] | select(.source == "https")][0] | {source, value}'`
 Enter
 Wait
 Type `grep 'msg="http login"' /stack/logs/outpost.log | grep "$panel_ep" | grep -o 'why=.*'`

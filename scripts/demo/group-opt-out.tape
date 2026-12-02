@@ -43,7 +43,7 @@ Wait
 Type `OMNIGLASS_TOKEN=$kim omniglass action-rule optOut review-warnings | jq -c '{action_rule, opted_out}'`
 Enter
 Wait
-Type `omniglass component alarm create panel-2 --severity warning --message 'fan noise' | jq -c '{component, severity, message}'`
+Type `omniglass component alarm create hq-mr86-1-touch-control-1 --severity warning --message 'fan noise' | jq -c '{component, severity, message}'`
 Enter
 Wait
 Type "# kim opted out and was told nothing; lee was"

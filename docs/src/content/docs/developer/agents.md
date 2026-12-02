@@ -227,7 +227,7 @@ the prompt as the run's last user message:
 
 ```bash
 omniglass assistant conversation create --name lobby
-omniglass assistant conversation run lobby --messages '[{"role":"user","content":"tag the meeting 405 video bar with its asset id"}]'
+omniglass assistant conversation run lobby --messages '[{"role":"user","content":"tag the Hubble video bar with its asset id"}]'
 ```
 
 The answer is the event stream: `RUN_STARTED`, the model's text, each tool call and its result, and
@@ -246,7 +246,7 @@ run while another still holds the conversation is a 409, so a call the server ru
 many clients answer it; while a run holds the conversation, an append is a 409 too. A run lasts 30 minutes at most. Only you run your conversations, as yourself: an agent token or an impersonation session is
 refused. The server runs omnibot only with a model: the one [configured](#pointing-omnibot-at-a-model),
 else the recording `OMNIGLASS_OMNIBOT_REPLAY` names, and with neither a run is a 503. The lab's
-server plays one that tags the meeting 405 video bar, so the commands above run there as written.
+server plays one that tags the Hubble room's video bar, so the commands above run there as written.
 
 A recording for the server can hold `conversations` beside its turns, each a `match` (text its message
 must contain) or a `prompt` (the question it answers) and turns of its own. A run plays the first
@@ -262,18 +262,18 @@ touched, so a recording never plays an unrelated run. `GET /assistant/conversati
 applies: its `omnibot` object has a `mode` (`live`, `replay` or `none`) and, for a replay, the
 `prompts`, and nothing of a configured model. A recording with no top-level `prompt` plays its turns
 for any message, as before.
-The lab's recording triages the video bar's alarm for a [triage-alarm](#skills) skill run, matching
+The training scene's recording (`training`) triages the video bar's alarm for a [triage-alarm](#skills) skill run, matching
 the skill's heading:
 
 ```yaml
 turns:
-  - tool_calls: [{name: get-component, arguments: {name: 'hq.west.level-4.meeting-405.$comp.videobar-1'}}]
+  - tool_calls: [{name: get-component, arguments: {name: hq-mr86-1-video-bar-1}}]
   # ...
 conversations:
   - match: "# Triage an alarm"
     turns:
-      - tool_calls: [{name: list-component-alarms, arguments: {name: 'hq.west.level-4.meeting-405.$comp.videobar-1'}}]
-      - text: The meeting 405 video bar's alarm is still active ...
+      - tool_calls: [{name: list-component-alarms, arguments: {name: hq-mr86-1-video-bar-1}}]
+      - text: The Hubble video bar's alarm is still active ...
 ```
 
 A recorded turn can also carry `think`, how long the model works before the turn arrives (a duration
@@ -344,8 +344,9 @@ directory you run it from, so a lab with those five runs omnibot on Bedrock with
 shortcut for OpenRouter: it declares that variable's value as the lab server's env secret
 `lab-omnibot-key` and sets `provider` and `key_secret` to it, under any you set yourself; a scale lab
 (`--scenario corporate`) takes it too. Without either, the lab plays a recording, the one
-`--omnibot-replay` names, or else the one written for the lab's scenario (`corporate-outage` on a
-corporate lab, `default` on the seeded fleets).
+`--omnibot-replay` names, or else the one written for the lab: a lab carrying a scene plays that
+scene's recording (`training` on the default learner's lab), a bare corporate lab plays
+`corporate-outage`, and the seeded fleets play `default`.
 
 ### Giving omnibot a credential
 
