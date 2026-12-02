@@ -174,9 +174,16 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 		operate(t, d, "/api/rooms/report", "{}")
 	}
 	// The account's service seed binds its devices' ids beside every room's
-	// (#2790), so the platforms hold at least one identity for each system.
-	if rooms < plan.Totals.Systems {
-		t.Fatalf("the platforms speak for %d rooms, want every one of the plan's %d systems", rooms, plan.Totals.Systems)
+	// (#2790), so the platforms hold at least one identity for each room; a
+	// room a sign shares is one room (#2934).
+	planRooms := map[string]bool{}
+	for _, site := range plan.Sites {
+		for _, sys := range site.Systems {
+			planRooms[sys.Room] = true
+		}
+	}
+	if rooms < len(planRooms) {
+		t.Fatalf("the platforms speak for %d rooms, want every one of the plan's %d rooms", rooms, len(planRooms))
 	}
 	f.waitPushReceipts(t, srv, pushes+len(hooks))
 	hookTo := time.Now().UTC()
