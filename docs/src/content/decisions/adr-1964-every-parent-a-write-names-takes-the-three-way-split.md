@@ -2,7 +2,7 @@
 title: "Every parent a write names takes the three-way split"
 date: 2026-12-02
 status: "Accepted"
-summary: "ADR-1343's ruling reaches every same-tier parent reference: a component or system create, the three :renderLabel drafts, and the three :move routes resolve the parent under the write scope first and, on refusal, under the tier's own read scope to pick the refusal. A parent outside read and a parent that does not exist are one 404 on every route; a readable parent outside the write scope is a 403 that names the scope, and a root create no grant admits is a 403 that names what would admit it."
+summary: "ADR-1343's ruling reaches every same-tier parent reference: a component or system create, the three :renderLabel drafts, and the three :move routes resolve the parent under the write scope first and, on refusal, under the tier's own read scope to pick the refusal. A parent outside read and a parent that does not exist are one 404 on each of those routes; a readable parent outside the write scope is a 403 that names the scope, and a root create no grant admits is a 403 that names what would admit it."
 refs: [1964, 1499, 1343, 627]
 ---
 
@@ -33,4 +33,5 @@ refs: [1964, 1499, 1343, 627]
   nothing about a row it cannot read.
 - **Consequences:** A client that keyed on 422 for a missing parent component or system now sees
   404. A move to a parent outside the caller's read scope is a 404 where it was a 403. The draft of
-  a parentless row keeps its own all-scoped gate, unchanged here.
+  a parentless row keeps its own all-scoped gate, unchanged here (#3006). The `:checkName`
+  advisories still resolve a parent with no scope, so they are not yet under this split (#3008).

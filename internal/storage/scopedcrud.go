@@ -227,10 +227,10 @@ func loadByRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref s
 // unconditionally, so a dotted value reaching a request BODY field (a
 // create's parent/location/system, say, none of which carry a pattern tag)
 // gets path resolution whether the feature intended it there or not. A
-// caller resolving that reference (components.go's parent-resolve, for
-// example) already does `if errors.Is(err, ErrComponentNotFound) { return
-// ErrParentComponentNotFound }` to convert a generic miss into a
-// field-specific 422; without Unwrap that fold silently stopped firing for
+// caller resolving that reference (resolveComponentParent, for example)
+// already does `errors.Is(err, ErrComponentNotFound)` to convert a generic
+// miss into the field-specific ErrParentComponentNotFound; without Unwrap that
+// fold silently stopped firing for
 // every dotted body reference, producing a 404 that names the entity being
 // PATCHED rather than the reference that failed to resolve. With it, the
 // same thirteen existing folds (components.go, systems.go, locations.go,
@@ -752,9 +752,10 @@ func resolveCreateParentRef[T any](ctx context.Context, q querier, cfg scopedCon
 //
 // # Why the non-disclosing not-found rather than a forbidden
 //
-// resolveScopedRef's notFound-versus-forbidden split is right for a SAME-TIER
-// reference the caller's own grant covers (a parent component, a parent system),
-// and it stays there. It is wrong here: a 403 that separates "no such location"
+// resolveScopedRef's notFound-versus-forbidden split, taken alone, is wrong for
+// any reference a caller cannot read: a same-tier parent now resolves through
+// resolveCreateParentRef, which asks read before it may answer forbidden
+// (ADR-1343, ADR-1964). It is wrong here too: a 403 that separates "no such location"
 // from "a location you may not see" is precisely the disclosure this guard
 // closes, one level up, and the draft route answers the same non-disclosing
 // cfg.notFound (GetLocation/GetSystem) for both cases. Sharing that one refusal

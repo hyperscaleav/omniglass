@@ -218,8 +218,8 @@ type LocationPatch struct {
 // direct-gateway caller would pass one; the API requires it, since a location's
 // :move carries no other field). A named parent re-parents the location (a tree
 // move), cycle-guarded and placement-validated exactly like create. An explicit
-// empty string is refused (ErrParentNotFound, 422): MoveLocation does NOT gain a
-// clear-to-root capability locations have never had. UpdateLocation's old
+// empty string is refused (ErrParentNotFound, a 404 since #1343): MoveLocation
+// does NOT gain a clear-to-root capability locations have never had. UpdateLocation's old
 // ParentName patch never had a "" branch either (it always resolved the parent
 // unconditionally, so an empty string already 422'd before this split), so this
 // is a straight carry of existing behavior into its own act, not a new
