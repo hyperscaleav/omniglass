@@ -489,3 +489,52 @@ func TestAlarmQueueAtStormScale(t *testing.T) {
 		t.Errorf("paged the storm to %d alarms, want at least %d", total, devseed.StormFloor)
 	}
 }
+
+// Beside the simulator a hand-raised alarm on a simulated component is a lie:
+// the device collects healthy and no rule stands behind the alarm (#2468). The
+// scenario's alarms are kept only where nothing simulates the component, so
+// the degraded fleet beside the simulator raises none on a wired component and
+// the storm keeps its replica-copy alarms.
+func TestRunScenarioSimFleetRaisesNoHandAlarmOnASimulatedComponent(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	s, err := devseed.LookupScenario("degraded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := devseed.RunScenario(ctx, gw, "", s, devseed.Options{SimFleet: true}); err != nil {
+		t.Fatal(err)
+	}
+	var wiredAlarms int
+	if err := conn.QueryRow(ctx, `
+		select count(*) from alarm a
+		where a.dedup_key like 'degraded-%'
+		  and exists (select 1 from endpoint e where e.component = a.component_id)`).Scan(&wiredAlarms); err != nil {
+		t.Fatal(err)
+	}
+	if wiredAlarms != 0 {
+		t.Errorf("%d hand-raised degraded alarms sit on simulated components, which collect healthy", wiredAlarms)
+	}
+}
+
+func TestStormBesideTheSimulatorKeepsItsFloor(t *testing.T) {
+	t.Parallel()
+	base, err := devseed.Fixtures()
+	if err != nil {
+		t.Fatal(err)
+	}
+	storm := scenarioDoc(t, "storm")
+	got := devseed.WithoutSimulatedAlarms(storm, base, func(string) bool { return true })
+	if len(got.Alarms) < devseed.StormFloor {
+		t.Fatalf("storm beside the simulator keeps %d alarms, want at least %d", len(got.Alarms), devseed.StormFloor)
+	}
+	inBase := map[string]bool{}
+	for _, c := range base.Components {
+		inBase[c.Key] = true
+	}
+	for _, a := range got.Alarms {
+		if inBase[a.Component] {
+			t.Errorf("alarm on simulated component %q survived", a.Component)
+		}
+	}
+}

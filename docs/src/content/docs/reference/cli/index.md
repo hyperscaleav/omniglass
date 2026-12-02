@@ -5720,7 +5720,7 @@ Populate a fresh dev database with an example fleet so a dev stack comes up with
 By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20 systems with the training scene, its simulated endpoints on an outpost per site. --scenario picks a scale lab scenario (corporate, sized by --systems) or a seeded fleet:
   dev       the example fleet a lab comes up with
   empty     nothing beyond the boot seed: a fresh install's first run
-  degraded  the example fleet with an open alarm on one in every 3 components
+  degraded  the example fleet with an open alarm on one in every 3 components (beside the simulator, only on components it does not serve)
   storm     the large fleet with an open alarm on one in every 3 components: an alarm storm of 150 or more, for the alarm queue's scale checks
   large     the example fleet plus its self-contained rooms copied 6 times under each of 5 replica sites (only the example fleet is simulated)
 
