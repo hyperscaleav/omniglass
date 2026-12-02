@@ -13106,6 +13106,9 @@ components:
         answered:
           format: int64
           type: integer
+        challenged:
+          format: int64
+          type: integer
         dropped:
           format: int64
           type: integer

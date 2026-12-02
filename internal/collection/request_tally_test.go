@@ -172,7 +172,9 @@ func TestTalliedDigestHTTPFetchCountsTwoSentAndTwoConnections(t *testing.T) {
 		t.Fatalf("a digest exchange tallied %+v, want two sent on two connections, the challenge refused and the answer answered", c)
 	}
 	seen := simObservedEventually(t, dev, "http", func(o sim.ObservationCounters) bool { return o.Settled() == 2 && o.OpenConnections == 0 })
-	if seen.Received != c.Sent || seen.Accepted != c.Connections || seen.Refused != c.Refused || seen.Answered != c.Answered {
+	// The outpost tallies every 401 as refused; the sim tells the credential-free
+	// challenge (the digest's first request) from a credential it turned down.
+	if seen.Received != c.Sent || seen.Accepted != c.Connections || seen.Refused+seen.Challenged != c.Refused || seen.Challenged != 1 || seen.Answered != c.Answered {
 		t.Fatalf("the sim observed %+v against the outpost's %+v", seen, c)
 	}
 }
@@ -197,6 +199,29 @@ func TestTalliedHTTPProbeCountsOneRequest(t *testing.T) {
 	seen := simObservedEventually(t, dev, "http", func(o sim.ObservationCounters) bool { return o.Settled() == 1 })
 	if seen.Received != 1 || seen.Accepted != 1 {
 		t.Fatalf("the sim observed %+v", seen)
+	}
+}
+
+// The outpost's reachability probe carries no credential by design (#1113), so
+// a gated face challenges it; the sim counts that challenged, never refused
+// (#2867), where the outpost's own tally still reads a 401 as refused.
+func TestGatedHTTPProbeReadsChallengedNotRefusedAtTheSim(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real-socket integration test")
+	}
+	dev := newTallySimDevice(t, sim.HTTPAuth{Mode: sim.HTTPAuthBasic, User: "admin", Password: "boreal"})
+	if err := dev.StartHTTP(0, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(dev.StopHTTP)
+	tally := collection.NewRequestTally()
+	res, err := collection.NewTalliedHTTPProber(tally).Probe(context.Background(), collection.HTTPTask{Target: dev.HTTPAddrs()[0].String(), Timeout: 2 * time.Second})
+	if err != nil || !res.Responded {
+		t.Fatalf("probe = %+v, %v", res, err)
+	}
+	seen := simObservedEventually(t, dev, "http", func(o sim.ObservationCounters) bool { return o.Settled() == 1 })
+	if seen.Challenged != 1 || seen.Refused != 0 {
+		t.Fatalf("the sim observed %+v, want the probe challenged and nothing refused", seen)
 	}
 }
 

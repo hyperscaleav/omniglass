@@ -248,6 +248,9 @@ func (d *Component) digestChallenge(w http.ResponseWriter, stale bool) {
 	v := fmt.Sprintf(`Digest realm=%q, qop="auth", algorithm=%s, nonce=%q, opaque=%q`, realm, alg, d.digestNonce(), d.ComponentID)
 	if stale {
 		v += ", stale=true"
+		// A stale nonce is the protocol asking again, not a turned-down
+		// credential (#2867).
+		markChallenged(w)
 	}
 	w.Header().Set("WWW-Authenticate", v)
 	w.Header().Set("Content-Type", "application/json")

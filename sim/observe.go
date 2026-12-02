@@ -68,12 +68,17 @@ const (
 	// loss, a full source queue), apart from dropped so a planted fault never
 	// reads as loss.
 	OutcomeWithheld
+	// OutcomeChallenged: an http auth challenge to a request that carried none
+	// of the credential the face reads (#2867), the outpost's credential-free
+	// reachability probe by design. Apart from refused, so a credential the
+	// component turned down is not lost among expected challenges.
+	OutcomeChallenged
 	outcomeCount
 )
 
-var outcomeNames = [outcomeCount]string{"answered", "refused", "error", "dropped", "withheld"}
+var outcomeNames = [outcomeCount]string{"answered", "refused", "error", "dropped", "withheld", "challenged"}
 
-var allOutcomes = [outcomeCount]Outcome{OutcomeAnswered, OutcomeRefused, OutcomeError, OutcomeDropped, OutcomeWithheld}
+var allOutcomes = [outcomeCount]Outcome{OutcomeAnswered, OutcomeRefused, OutcomeError, OutcomeDropped, OutcomeWithheld, OutcomeChallenged}
 
 func (o Outcome) String() string { return outcomeNames[o] }
 
@@ -289,6 +294,7 @@ type ObservationCounters struct {
 	Error           int64 `json:"error"`
 	Dropped         int64 `json:"dropped"`
 	Withheld        int64 `json:"withheld"`
+	Challenged      int64 `json:"challenged"`
 	StreamsOpened   int64 `json:"streams_opened"`
 	OpenStreams     int64 `json:"open_streams"`
 	Overlapped      int64 `json:"overlapped"`
@@ -307,13 +313,15 @@ func (c ObservationCounters) Outcome(o Outcome) int64 {
 		return c.Dropped
 	case OutcomeWithheld:
 		return c.Withheld
+	case OutcomeChallenged:
+		return c.Challenged
 	}
 	return 0
 }
 
 // Settled is every outcome counted.
 func (c ObservationCounters) Settled() int64 {
-	return c.Answered + c.Refused + c.Error + c.Dropped + c.Withheld
+	return c.Answered + c.Refused + c.Error + c.Dropped + c.Withheld + c.Challenged
 }
 
 // IsZero reports a row nothing touched.
@@ -334,6 +342,7 @@ func (d *componentObservation) counters(p obsProtocol) ObservationCounters {
 	c.Error = r.outcomes[OutcomeError].Load()
 	c.Dropped = r.outcomes[OutcomeDropped].Load()
 	c.Withheld = r.outcomes[OutcomeWithheld].Load()
+	c.Challenged = r.outcomes[OutcomeChallenged].Load()
 	c.OpenStreams = r.openStreams.Load()
 	c.StreamsOpened = r.streamsOpened.Load()
 	c.Overlapped = r.overlapped.Load()

@@ -175,7 +175,9 @@ func Reconcile(b OutpostBracket) []ClosedLoopGap {
 		// end's first) holds only answers given after the outpost's start read
 		// and before its end read. Each one came back, is in flight, timed
 		// out at the outpost, or belongs to traffic the outpost does not tally.
-		replied := func(o collection.SimProtocolObservation) int64 { return o.Answered + o.Refused + o.Error }
+		replied := func(o collection.SimProtocolObservation) int64 {
+			return o.Answered + o.Refused + o.Challenged + o.Error
+		}
 		got := func(c collection.TallyCounters) int64 { return c.Answered + c.Refused + c.Error }
 		untallied := max(received-sent, 0)
 		residual := replied(s2b.Protocol(p)) - replied(s1a.Protocol(p)) - (got(n2) - got(n1)) - n2.InFlight - untallied
