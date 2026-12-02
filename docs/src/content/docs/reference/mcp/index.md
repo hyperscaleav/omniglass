@@ -300,7 +300,7 @@ Lists the component_type catalog (the taxonomy a product is classified under: mi
 
 List components in scope
 
-Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and limit caps the page while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
+Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
 
 - Route: `GET /api/v1/components`
 - Gate: `component:read`
@@ -311,7 +311,8 @@ Lists the components the caller may read, each filtered to its scope subtree. Op
 |---|---|---|---|
 | `component_type` | string | no | Only components of a product classified under exactly this component type (name or uuid) |
 | `driver` | string | no | Only components of a product this driver serves (name or uuid) |
-| `limit` | integer | no | Cap the page at this many rows; 0 or absent is no cap. total still counts every match. |
+| `limit` | integer | no | The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back. |
+| `page_token` | string | no | The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between |
 | `product` | string | no | Only components of this product (name or uuid) |
 
 ## `create-component`

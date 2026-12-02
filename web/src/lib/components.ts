@@ -48,10 +48,30 @@ export type Component = {
 
 export const COMPONENTS_KEY = ["components"] as const;
 
+// COMPONENTS_PAGE is the most rows the API returns for one read of /components
+// (#2942); a fleet larger than it is read a page at a time.
+export const COMPONENTS_PAGE = 1000;
+
+// listComponents reads every component the caller may see, a page at a time: the
+// API caps one read, and the console's pickers and outline need the whole set.
+// A page token names the last row read, so a row created or removed between two
+// pages cannot repeat or skip one; if the token itself goes stale (its row was
+// removed) the read starts over, a few times at most.
 export async function listComponents(): Promise<Component[]> {
-  const { data, error } = await api.GET("/components");
-  if (error) throw error;
-  return (data?.components ?? []) as Component[];
+  for (let attempt = 0; ; attempt++) {
+    const all: Component[] = [];
+    let token: string | undefined;
+    for (;;) {
+      const { data, error, response } = await api.GET("/components", { params: { query: { limit: COMPONENTS_PAGE, page_token: token } } });
+      if (error) {
+        if (attempt < 2 && token && response?.status === 400) break;
+        throw error;
+      }
+      all.push(...((data?.components ?? []) as Component[]));
+      token = data?.next_page_token;
+      if (!token) return all;
+    }
+  }
 }
 
 

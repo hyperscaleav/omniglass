@@ -89,6 +89,32 @@ func TestCatalogUsageFilters(t *testing.T) {
 	if got.Total != 3 || len(got.Components) != 2 {
 		t.Fatalf("limit=2 = total %d, %d rows; want 3 and 2", got.Total, len(got.Components))
 	}
+	// The page's token steps to the rest: the next page continues where the
+	// first stopped, with no row repeated, the total stays whole, and the last
+	// page carries no token (#2942).
+	var first struct {
+		Components []struct {
+			Name string `json:"name"`
+		} `json:"components"`
+		Next string `json:"next_page_token"`
+	}
+	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/components?product="+driven.Name+"&limit=2", nil, http.StatusOK), &first); err != nil || first.Next == "" || len(first.Components) != 2 {
+		t.Fatalf("first page = %+v, %v; want 2 rows and a next_page_token", first, err)
+	}
+	var rest struct {
+		Components []struct {
+			Name string `json:"name"`
+		} `json:"components"`
+		Total int    `json:"total"`
+		Next  string `json:"next_page_token"`
+	}
+	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/components?product="+driven.Name+"&limit=2&page_token="+first.Next, nil, http.StatusOK), &rest); err != nil {
+		t.Fatal(err)
+	}
+	if rest.Total != 3 || len(rest.Components) != 1 || rest.Next != "" || rest.Components[0].Name == first.Components[0].Name || rest.Components[0].Name == first.Components[1].Name {
+		t.Fatalf("second page = %+v after %+v; want the third row only, total 3, no token", rest, first.Components)
+	}
+	c.do(tok, http.MethodGet, "/components?limit=2&page_token=bm90LWEtcm93", nil, http.StatusBadRequest)
 	// By driver: every component of every product that driver serves.
 	got = get("/components?driver=" + driven.Driver)
 	if got.Total < 3 {

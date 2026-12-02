@@ -9141,6 +9141,10 @@
               "null"
             ]
           },
+          "next_page_token": {
+            "description": "Pass as page_token for the next page; absent on the last page",
+            "type": "string"
+          },
           "total": {
             "description": "How many components matched the filters, before limit capped the page. With no filter, how many the caller may read.",
             "format": "int64",
@@ -25136,7 +25140,7 @@
     },
     "/components": {
       "get": {
-        "description": "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and limit caps the page while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
+        "description": "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
         "operationId": "list-components",
         "parameters": [
           {
@@ -25170,15 +25174,27 @@
             }
           },
           {
-            "description": "Cap the page at this many rows; 0 or absent is no cap. total still counts every match.",
+            "description": "The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
-              "description": "Cap the page at this many rows; 0 or absent is no cap. total still counts every match.",
+              "default": 1000,
+              "description": "The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.",
               "format": "int64",
-              "minimum": 0,
+              "maximum": 1000,
+              "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between",
+            "explode": false,
+            "in": "query",
+            "name": "page_token",
+            "schema": {
+              "description": "The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between",
+              "type": "string"
             }
           }
         ],

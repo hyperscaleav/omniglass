@@ -52,7 +52,7 @@ the scope your grants reach, so a token sees exactly what its user does.
   it wrote carries as `from_batch`. A refused row is answered as its single create answers it, led by
   `requests[3]: `. See [creating in batches](/developer/cli/#creating-in-batches).
 - **Names address.** A resource you type the name of answers to it; the id it returns survives a rename.
-- **Lists** filter, order and page by cursor.
+- **Lists** filter and order, and the ones that can grow without bound page by cursor: `GET /components`, `/alarms` and `/audit-log`. `GET /components` takes `limit` (at most 1000, the default) and hands back a `next_page_token` to pass as `page_token`, in name order, with `total` counting every match, so a row created or removed between two pages neither repeats nor skips one. **BREAKING (#2942):** it used to return the whole fleet, and `limit=0` no longer means no cap.
 - **Errors** are one `problem+json` envelope, with the field a 422 refused named.
 - **Writes** are audited, and long-running work returns an action you read back rather than holding the
   request open.
