@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -34,8 +35,8 @@ import (
 // the shipped newtron-nvp-ssh driver attached to the simulator's panel. The
 // outpost's ssh session authenticates, trusts the panel's host key on first use
 // (ssh-host-key lands on the server, which delivers it back as the pin), and
-// polls over the shell. The panel is replaced (a new key at the same
-// address): the session reads rejected, class host-key, naming both keys,
+// polls over the shell. The panel is replaced (a new key, restarted on a port
+// the kernel picks while a neighbour holds the old one, #2898): the session reads rejected, class host-key, naming both keys,
 // and dials no more. The operator retries with the new key: the session
 // redials onto it and reads up.
 func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
@@ -162,8 +163,17 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	if err := panel.RotateSSHHostKey(); err != nil {
 		t.Fatal(err)
 	}
-	if err := panel.StartSSH(sshPort, "admin", "newtron", false); err != nil {
+	// The replacement binds a port the kernel picks and the endpoint is
+	// re-pointed at it: restarting on the old port races whatever else on a
+	// busy host takes it in the gap (#2898).
+	if err := panel.StartSSH(0, "admin", "newtron", false); err != nil {
 		t.Fatal(err)
+	}
+	newPort := panel.SSHAddr().(*net.TCPAddr).Port
+	if _, err := gw.UpdateEndpoint(ctx, "", ep.ID, storage.EndpointPatch{
+		Inputs: map[string]string{"port": fmt.Sprint(newPort)}, SecretRead: all, SecretBind: all, CanAdmin: true,
+	}, all, all); err != nil {
+		t.Fatalf("re-point the endpoint at the replacement panel: %v", err)
 	}
 	second := ssh.FingerprintSHA256(panel.SSHHostKey())
 	waitFor("session-state", is("rejected"), "rejected")
