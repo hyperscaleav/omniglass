@@ -74,7 +74,8 @@ tools in process through the same router an MCP call takes. An `ask` ends the ru
 naming the call; the next run's `resume` answers it. A run claims its conversation before any tool runs,
 so a second one is a 409 and a call runs once: an approved call is spent (the conversation stops waiting
 on it) before the run executes it, so if the run then fails to store its transcript, a later resume of that
-call is a 409 and the write does not run again. A declined call is not spent until its decline is stored.
+call is a 409 and the write does not run again. A declined call is not spent until its decline is stored. The next prompt in such a conversation records the
+spent call as interrupted, outcome unknown, and goes on; the call is never run again.
 Only the person, as themselves, runs their
 conversations: an agent token or an impersonation session is refused. The console's panel and
 `omniglass omnibot` on the CLI are both clients of this route.

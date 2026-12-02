@@ -174,6 +174,13 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 		}
 		l := &assistant.Loop{Provider: model, Tools: mcpserver.NewLocal(o.self, "Bearer "+tok), Pause: true}
 
+		// A call the transcript leaves open while the conversation holds no
+		// pending call was spent by a run that never stored its end (#2132): it
+		// is answered as interrupted, never run, so the person can go on. A
+		// resume of it stays refused by the take.
+		if len(in.Body.Resume) == 0 && conv.Pending == nil {
+			history = assistant.Abandon(history)
+		}
 		waiting, open, err := l.Waiting(ctx, history)
 		if err != nil {
 			revoke()

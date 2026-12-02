@@ -580,7 +580,11 @@ conversations:
 type storeFlaky struct {
 	storage.Gateway
 	failAppend atomic.Bool
-	creates    atomic.Int32
+	// breakToolsAfterTake makes the credential store fail once a call has been
+	// taken, so the run cannot list its tools; authDown is that state.
+	breakToolsAfterTake atomic.Bool
+	authDown            atomic.Bool
+	creates             atomic.Int32
 }
 
 func (s *storeFlaky) AppendAssistantMessages(ctx context.Context, actorID, ownerID, name string, in storage.AssistantAppend) (*storage.AssistantConversation, error) {
@@ -662,5 +666,88 @@ func TestOmnibotDeclinedCallStaysWaitingWhenItsTranscriptFailsToStore(t *testing
 	}
 	if got := fl.creates.Load(); got != 1 {
 		t.Fatalf("the write was tried %d times in all, want 1", got)
+	}
+}
+
+// A conversation whose approved call ran but whose transcript failed to store
+// is not stuck (#2972): the next prompt records the spent call as interrupted,
+// outcome unknown, and goes on, and the call is never run again.
+func TestOmnibotConversationContinuesAfterASpentCallWasNotStored(t *testing.T) {
+	t.Parallel()
+	p, fl := flakyRun(t, "recover")
+	fl.failAppend.Store(true)
+	p.run(p.toks["olga"], "recover", resume("call-2", "resolved", true))
+	fl.failAppend.Store(false)
+	status, evs := p.run(p.toks["olga"], "recover", prompt("what happened to the display?"))
+	if status != http.StatusOK || evs[len(evs)-1]["type"] != "RUN_FINISHED" {
+		t.Fatalf("a prompt after the failed store = %d %s, want a finished run", status, eventTypes(evs))
+	}
+	var conv struct {
+		Pending  json.RawMessage `json:"pending"`
+		Messages []struct {
+			Role string          `json:"role"`
+			Body json.RawMessage `json:"body"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(p.c.do(p.toks["olga"], http.MethodGet, "/assistant/conversations/recover", nil, http.StatusOK), &conv); err != nil {
+		t.Fatal(err)
+	}
+	var interrupted int
+	for _, m := range conv.Messages {
+		if m.Role == "tool" && strings.Contains(string(m.Body), "call-2") && strings.Contains(string(m.Body), "interrupted") {
+			interrupted++
+		}
+	}
+	if interrupted != 1 {
+		t.Fatalf("%d interrupted results for call-2 kept, want 1", interrupted)
+	}
+	if status, _ = p.run(p.toks["olga"], "recover", resume("call-2", "resolved", true)); status != http.StatusConflict {
+		t.Fatalf("a resume of the spent call = %d, want 409", status)
+	}
+	if got := fl.creates.Load(); got != 1 {
+		t.Fatalf("the write was tried %d times in all, want 1", got)
+	}
+}
+
+func (s *storeFlaky) TakeAssistantCall(ctx context.Context, actorID, ownerID, name, run, callID string, spend bool) error {
+	err := s.Gateway.TakeAssistantCall(ctx, actorID, ownerID, name, run, callID, spend)
+	if err == nil && spend && s.breakToolsAfterTake.Load() {
+		s.authDown.Store(true)
+	}
+	return err
+}
+
+func (s *storeFlaky) AuthenticateBearer(ctx context.Context, hash []byte) (*storage.User, error) {
+	if s.authDown.Load() {
+		return nil, errors.New("injected: the credential store is down")
+	}
+	return s.Gateway.AuthenticateBearer(ctx, hash)
+}
+
+// A run that took an approved call and then could not reach its tools (the
+// tool listing fails) never ran it, so the call is given back: it still waits,
+// and approving it again runs it exactly once.
+func TestOmnibotGivesBackACallItNeverReached(t *testing.T) {
+	t.Parallel()
+	p, fl := flakyRun(t, "giveback")
+	fl.breakToolsAfterTake.Store(true)
+	p.run(p.toks["olga"], "giveback", resume("call-2", "resolved", true))
+	fl.authDown.Store(false)
+	fl.breakToolsAfterTake.Store(false)
+	if got := fl.creates.Load(); got != 0 {
+		t.Fatalf("the write ran %d times though its tools were unreachable, want 0", got)
+	}
+	var conv struct {
+		Pending json.RawMessage `json:"pending"`
+	}
+	if err := json.Unmarshal(p.c.do(p.toks["olga"], http.MethodGet, "/assistant/conversations/giveback", nil, http.StatusOK), &conv); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(conv.Pending), "call-2") {
+		t.Fatalf("pending = %s, want the call given back", conv.Pending)
+	}
+	status, evs := p.run(p.toks["olga"], "giveback", resume("call-2", "resolved", true))
+	if status != http.StatusOK || evs[len(evs)-1]["type"] != "RUN_FINISHED" || fl.creates.Load() != 1 {
+		t.Fatalf("approving the given-back call = %d %s, creates = %d, want a finished run and one write", status, eventTypes(evs), fl.creates.Load())
 	}
 }

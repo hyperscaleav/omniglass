@@ -11,3 +11,6 @@ transaction and with an audit row, the pending call is cleared before the tool r
 afterwards leaves a conversation that no longer waits on the call, and a resume of it is a 409 that
 reaches no tool. A decline runs nothing, so it is only checked and the call keeps waiting until its
 decline is stored.
+A conversation whose spent call never stored its result is not stuck: the next prompt answers the open
+call as interrupted (outcome unknown) and goes on, and a run that took a call but could not reach its tools
+gives it back, still waiting (#2972).
