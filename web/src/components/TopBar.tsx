@@ -4,7 +4,7 @@ import { hostPlatform, shortcutModifier, shortcutHint } from "../lib/platform";
 import { A } from "@solidjs/router";
 import { For } from "solid-js";
 import { collapseTrail, trailBudget, type Crumb } from "../lib/breadcrumb";
-import { Bot, MoreHorizontal, Search } from "./icons";
+import { Bot, MoreHorizontal, PanelLeft, Search } from "./icons";
 import Popover from "./ui/Popover";
 import Button from "./Button";
 import InboxIndicator from "./InboxIndicator";
@@ -64,12 +64,15 @@ function Trail(props: { crumbs: Crumb[]; lead?: Crumb }) {
   );
 }
 
-export default function TopBar(props: { section: string; title?: string | JSX.Element; hint?: string; trail?: Crumb[]; kind?: Crumb; system?: Crumb; onOpenPalette: () => void; onOpenOmnibot?: () => void }) {
+export default function TopBar(props: { section: string; title?: string | JSX.Element; hint?: string; trail?: Crumb[]; kind?: Crumb; system?: Crumb; onOpenNav?: () => void; onOpenPalette: () => void; onOpenOmnibot?: () => void }) {
   // Label the palette shortcut with the host-native modifier (⌘ on mac, Ctrl else).
   const mod = shortcutModifier(hostPlatform());
   const hint = shortcutHint(hostPlatform(), "K");
   return (
-    <header class="navbar sticky top-0 z-20 min-h-14 gap-3 border-b border-base-300 bg-base-100/80 px-6 backdrop-blur">
+    <header class="navbar sticky top-0 z-20 min-h-14 gap-3 border-b border-base-300 bg-base-100/80 px-3 backdrop-blur md:px-6">
+      <Show when={props.onOpenNav}>
+        {(open) => <Button square icon={PanelLeft} onClick={open()} title="Open navigation" label="Open navigation" class="flex-none text-base-content/50" />}
+      </Show>
       <div data-testid="page-header" class="flex min-w-0 flex-1 flex-col justify-center overflow-hidden py-1">
         <div data-testid="header-line-1" class="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
           <Show when={props.kind} fallback={<Show when={props.section}>

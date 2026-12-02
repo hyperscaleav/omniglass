@@ -1,7 +1,8 @@
-import { type ParentComponent, Show, createMemo, createSignal, createEffect, onCleanup } from "solid-js";
+import { type ParentComponent, Show, createMemo, createSignal, createEffect, on, onCleanup } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import { pageHere, pageHeader, pendingTriage } from "./lib/handover";
 import Sidebar from "./components/Sidebar";
+import ModalDialog, { DialogHeading } from "./components/ui/ModalDialog";
 import TopBar from "./components/TopBar";
 import CommandPalette from "./components/CommandPalette";
 import { SendCommandHost } from "./components/SendCommandButton";
@@ -11,13 +12,14 @@ import { can, useMe } from "./lib/auth";
 import { sectionLabel, sectionTrail } from "./lib/nav";
 import { useTheme, applyTheme, themeFromMe } from "./lib/theme";
 import { useSettingsMe } from "./lib/settings";
+import { createPhone } from "./lib/viewport";
 
 // App is the authenticated shell (the data-app-shell root, which an open blade
 // makes inert; AppRoot gives it the viewport below the banner strips, and <main>
 // is the scroll region): the nav rail, the top bar, the routed
 // page, the global ⌘K command palette, omnibot's panel (#1167, for a person who
 // may run it, from the top bar, the palette or an alarm's troubleshoot button), and the toasts any surface raises. It
-// owns the rail collapse state, the theme effect (mirrors the mode onto
+// owns the rail collapse state (a column at md and up, a drawer below it, #1879), the theme effect (mirrors the mode onto
 // <html>), and the ⌘K keybinding.
 const App: ParentComponent = (props) => {
   const location = useLocation();
@@ -31,6 +33,15 @@ const App: ParentComponent = (props) => {
   const settingsMe = useSettingsMe();
 
   const [collapsed, setCollapsed] = createSignal(localStorage.getItem("og-collapsed") === "1");
+  // Below the phone breakpoint the rail is a drawer the top bar opens (it always
+  // shows expanded there; the persisted collapse choice is the wide-screen one),
+  // and a navigation closes it.
+  const phone = createPhone();
+  const [navOpen, setNavOpen] = createSignal(false);
+  createEffect(on(() => location.pathname, () => setNavOpen(false), { defer: true }));
+  createEffect(() => {
+    if (!phone()) setNavOpen(false);
+  });
   const [paletteOpen, setPaletteOpen] = createSignal(false);
   const [omnibotOpen, setOmnibotOpen] = createSignal(false);
   const [omnibotPrompt, setOmnibotPrompt] = createSignal<string>();
@@ -66,14 +77,22 @@ const App: ParentComponent = (props) => {
   return (
     <>
     <div data-app-shell class="flex min-h-0 flex-1 bg-base-100">
-      <Sidebar collapsed={collapsed()} onToggle={() => setCollapsed(!collapsed())} />
+      <Show when={!phone()}>
+        <Sidebar collapsed={collapsed()} onToggle={() => setCollapsed(!collapsed())} />
+      </Show>
       <div class="flex min-w-0 flex-1 flex-col">
-        <TopBar section={section()} title={title()} hint={pageHeader()?.hint} trail={pageHeader()?.trail} kind={pageHeader()?.kind} system={pageHeader()?.system} onOpenPalette={() => setPaletteOpen(true)} onOpenOmnibot={mayAsk() ? () => openOmnibot() : undefined} />
-        <main id="scroll-main" class="mx-auto w-full max-w-330 flex-1 overflow-y-auto px-8 pb-16 pt-7">
+        <TopBar onOpenNav={phone() ? () => setNavOpen(true) : undefined} section={section()} title={title()} hint={pageHeader()?.hint} trail={pageHeader()?.trail} kind={pageHeader()?.kind} system={pageHeader()?.system} onOpenPalette={() => setPaletteOpen(true)} onOpenOmnibot={mayAsk() ? () => openOmnibot() : undefined} />
+        <main id="scroll-main" class="mx-auto w-full max-w-330 flex-1 overflow-y-auto px-4 pb-16 pt-5 md:px-8 md:pt-7">
           {props.children}
         </main>
       </div>
     </div>
+    <Show when={phone()}>
+      <ModalDialog open={navOpen()} onClose={() => setNavOpen(false)} class="fixed inset-y-0 left-0 z-60 flex outline-none" initialFocus={(panel) => panel.querySelector<HTMLElement>("ul a")}>
+        <DialogHeading class="sr-only">Navigation</DialogHeading>
+        <Sidebar drawer collapsed={false} onToggle={() => setNavOpen(false)} />
+      </ModalDialog>
+    </Show>
     <CommandPalette open={paletteOpen()} onClose={() => setPaletteOpen(false)} onAsk={openOmnibot} />
     <Show when={mayAsk()}>
       <OmnibotPanel open={omnibotOpen()} onClose={() => setOmnibotOpen(false)} prompt={omnibotPrompt()} page={pageHere(location.pathname, location.search)} />

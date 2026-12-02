@@ -87,6 +87,12 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   `kind`, `system` and `trail`; a route with no `Page` (Explore, Home, Profile) gets its nav label as
   the same `h1`, so every page has exactly one `h1`, in the same place, and the body starts directly
   under the bar. A detail page spends no body row on its breadcrumb.
+- **The shell has one phone breakpoint: below `md` (768px) the nav rail is a drawer.** At `md` and up the
+  rail is a column beside the page and keeps its persisted collapse choice. Below it the rail leaves
+  the page: the top bar carries an "Open navigation" button, the rail opens from the left as a modal
+  drawer (always expanded, the collapse choice is the wide-screen one), a navigation or Esc closes
+  it, and the page body takes the whole viewport (`px-4`, not `px-8`). `lib/viewport.ts` holds the
+  one query (`PHONE_QUERY`) so the `md:` classes and the script agree.
 - **One drawer width rule.** A drawer is the narrow panel (`max-w-md`) unless its body carries a
   table or a timeline, which takes the wide one (`max-w-2xl`; `wide` on a `FlatList` detail or on
   `Drawer`). The alarm drawer (its timeline) and the audit drawer (its change table) are wide; a
