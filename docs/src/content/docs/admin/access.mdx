@@ -145,9 +145,11 @@ each commit becomes a `role @ operator scope` chip. The operator is one of **at 
 the entity and everything beneath it, the default), **under only** (`>`, the descendants but not
 the entity itself, for update and delete), or **just this** (`=`, exactly the one entity, no
 descendants and no adding children under it), so you can grant a field tech the rooms inside a
-building without letting them rename the building, or lock an operator to a single outpost. A scope
-kind reaches its own tier only, so a field tech who also works the systems and components in that
-building needs a grant on each of those tiers beside the location one. Removing an existing grant marks it (dimmed and
+building without letting them rename the building, or lock an operator to a single outpost. A
+location grant also reads and creates the systems and components placed in that building, and
+attaches the endpoints of those components, so a field tech can place a device and make it collect;
+editing those systems, components and endpoints still takes a grant on their own tier beside the
+location one. Removing an existing grant marks it (dimmed and
 struck, undoable), staging a new one shows it in green, and a pending-diff line ("+N to grant, -M
 to revoke") previews exactly what **Save** will do. A
 scope targets the entity by its internal id, so a grant survives a rename of that entity. One rule

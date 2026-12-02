@@ -438,24 +438,20 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 	if read.All {
 		rows, err = p.pool.Query(ctx, `select `+endpointCols+` from endpoint order by label nulls last, name`)
 	} else {
-		roots := uuidRoots(read.IDs)
-		selfIDs := uuidRoots(read.SelfIDs)
-		if len(roots) == 0 && len(selfIDs) == 0 {
-			return nil, nil
+		// The component tier's read filter (read never excludes a root), so the
+		// component subtree, the self roots, and the components placed under a
+		// location grant's root (#2687) match as they do on the component list,
+		// joined onto endpoint by its owning component; a component-less
+		// endpoint has no join match and stays hidden outside an all scope.
+		f := newReadFilter(componentTable, read, 1)
+		if f.With == "" {
+			return nil, nil // every scope root is malformed: nothing is in scope
 		}
-		// The component subtree walk (read never excludes a root, so no exclude arm),
-		// joined onto endpoint by its owning component; a component-less endpoint has
-		// no join match and stays hidden outside an all scope.
-		rows, err = p.pool.Query(ctx, `
-			with recursive sub(id) as (
-				select id from component where id = any($1::uuid[])
-				union all
-				select c.id from component c join sub on c.parent_id = sub.id
-			) cycle id set is_cycle using path
+		rows, err = p.pool.Query(ctx, f.With+`
 			select `+endpointColsJoin+` from endpoint i
 			join component c on c.id = i.component
-			where c.id in (select id from sub) or c.id = any($2::uuid[])
-			order by i.label nulls last, i.name`, roots, selfIDs)
+			where `+f.Pred("c.id")+`
+			order by i.label nulls last, i.name`, f.Args...)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: list endpoints: %w", err)
