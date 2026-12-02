@@ -20,7 +20,7 @@ and where each command stands, newest first. Each row says what was asked: a com
 value reads "to" it (`set-volume to 0.4`), and one whose type carries its value in a param reads
 that param as given, with the row it names by its table's noun (`set-outlet reboot, outlet 1`), so a
 power cycle reads as one and not as the "on" it settles on; its opened row repeats it as **Asked**. A command in flight wears its phase, **queued** (waiting
-for its outpost to take it), **delivered** (its outpost has it, and the next observation settles it),
+for its outpost to take it), **delivered** (its outpost has it; the next observation settles a command that sets a value, and the outpost's report a fire-and-forget one),
 **awaiting reply** or **awaiting observation**, with its settle window counting down beside it; a
 terminal one reads **settled**, **failed** or **timed out**, with why. Hover the phase for what it
 means for that command: one awaiting its observation says the value it waits to read, and one whose
