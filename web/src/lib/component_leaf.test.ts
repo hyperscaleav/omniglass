@@ -403,11 +403,16 @@ describe("probeRows (#1729)", () => {
     const rows = probeRows([probed("https", [
       { layer: "ping", check: "icmp-reachable", value: "up", ts: iso(12) },
       { layer: "port", check: "tcp-open", value: "closed", ts: iso(3) },
-    ])]);
+    ])], new Map([["icmp-reachable", "Ping Answers"], ["tcp-open", "Port Accepts"]]));
     expect(rows).toEqual([
-      { key: "https:icmp-reachable", check: "icmp-reachable", label: "ICMP Reachable", word: "up", up: true, ts: iso(12), endpoint: "https" },
-      { key: "https:tcp-open", check: "tcp-open", label: "TCP Port Open", word: "closed", up: false, ts: iso(3), endpoint: "https" },
+      { key: "https:icmp-reachable", check: "icmp-reachable", label: "Ping Answers", word: "up", up: true, ts: iso(12), endpoint: "https" },
+      { key: "https:tcp-open", check: "tcp-open", label: "Port Accepts", word: "closed", up: false, ts: iso(3), endpoint: "https" },
     ]);
+  });
+  it("takes the label from the catalog, and falls back to the check's name without it", () => {
+    const e = probed("https", [{ layer: "ping", check: "icmp-reachable", value: "up", ts: iso(1) }]);
+    expect(probeRows([e], new Map([["icmp-reachable", "Whatever The Catalog Says"]]))[0].label).toBe("Whatever The Catalog Says");
+    expect(probeRows([e])[0].label).toBe("icmp-reachable");
   });
   it("leaves out the layers that are not probe properties, and an endpoint with none", () => {
     expect(probeRows([probed("ssh", [{ layer: "request", check: "udp-response", value: "up", ts: iso(1) }]), probed("x", [])])).toEqual([]);

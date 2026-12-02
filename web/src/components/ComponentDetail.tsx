@@ -55,6 +55,7 @@ import { DEFAULT_RANGE, useHostTimeRange, type TimeRange } from "../lib/time_ran
 import { getOutpost, outpostKey } from "../lib/outposts";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
+import { PROPERTIES_KEY, listProperties } from "../lib/properties";
 import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, instanceName, runningDrivers, leafAlarmSince, membershipRows, probeRows, spreadSummary, vitalRows, vitalValueText } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
@@ -139,6 +140,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
+  // The property types' own labels name the probe rows in Vitals (#1729); a
+  // caller who cannot read the catalog sees the check's name.
+  const propertyTypes = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, enabled: can(me.data, "property", "read") }));
   const component = createMemo<FleetComponent | undefined>(() => (components.data ?? []).find((c) => c.id === id()));
   // The endpoints list is the cache the commands panel and the endpoint blade
   // also read; the Driver row reads which drivers this component runs.
@@ -240,7 +244,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const vitals = createMemo(() => vitalRows(metricsQ.data ?? []).filter((v) => !instanceKeys().has(v.name)));
   // A probe's up or down is a property, not a metric (#1595, #1729): it rides
   // the reachability read, so Vitals draws it beside the timings it explains.
-  const probes = createMemo(() => probeRows(reach.data?.endpoints ?? []));
+  const probeLabels = createMemo(() => new Map((propertyTypes.data ?? []).map((t) => [t.name, t.label])));
+  const probes = createMemo(() => probeRows(reach.data?.endpoints ?? [], probeLabels()));
   const probeEndpoints = createMemo(() => new Set(probes().map((p) => p.endpoint)).size);
   // The vitals rows are kept by metric name, never by the objects a poll
   // hands back (each poll is fresh), so an opened row and its tooltip survive

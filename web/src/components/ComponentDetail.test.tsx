@@ -17,6 +17,7 @@ import { PRODUCTS_KEY } from "../lib/products";
 import { LOCATIONS_KEY } from "../lib/locations";
 import { LOCATION_TYPES_KEY } from "../lib/location_types";
 import { TAGS_KEY } from "../lib/tags";
+import { PROPERTIES_KEY } from "../lib/properties";
 import { systemSlotsKey, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { ME_KEY, type Me } from "../lib/auth";
@@ -434,14 +435,19 @@ describe("which keys are drawn as instance tables", () => {
         history: [],
       }],
     });
+    // The labels are the catalog's, whatever it says: not constants of the console.
+    qc.setQueryData([...PROPERTIES_KEY], [
+      { name: "icmp-reachable", label: "Ping Answers", data_type: "string", official: true },
+      { name: "tcp-open", label: "Port Accepts", data_type: "string", official: true },
+    ]);
     mountPage(`/web/components/${CID}`, qc);
     const icmp = await screen.findByTestId("vital-icmp-reachable");
     expect(icmp.textContent).toContain("down");
     expect(screen.getByTestId("vital-probe-age-icmp-reachable").textContent).toBe("2 min ago");
     expect(screen.getByTestId("vital-tcp-open").textContent).toContain("open");
     expect(screen.getByTestId("vital-probe-age-tcp-open").textContent).toBe("7 s ago");
-    expect(screen.getByTestId("leaf-vitals").textContent).toContain("ICMP Reachable");
-    expect(screen.getByTestId("leaf-vitals").textContent).toContain("TCP Port Open");
+    expect(screen.getByTestId("leaf-vitals").textContent).toContain("Ping Answers");
+    expect(screen.getByTestId("leaf-vitals").textContent).toContain("Port Accepts");
   });
 
   it("keeps a probe key in Vitals, and draws the table key and the static key as tables", async () => {

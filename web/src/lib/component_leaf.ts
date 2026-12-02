@@ -192,16 +192,18 @@ export function vitalRows(metrics: EffectiveMetricBody[]): VitalRow[] {
 // A probe's result is a state kept on transition only (#1595), a property and
 // not a metric, so the Vitals card's metric lane never carries it. The
 // component's reachability read does: each endpoint's ping and port layers,
-// with the time of the last result. The labels are the seeded property types'.
-const PROBE_LABELS: Record<string, string> = { "icmp-reachable": "ICMP Reachable", "tcp-open": "TCP Port Open" };
+// with the time of the last result. The row's label is the property type's own,
+// read from the catalog (labels), and the check's name while the catalog has
+// not answered or the caller cannot read it.
+const PROBE_CHECKS = new Set(["icmp-reachable", "tcp-open"]);
 
 export type ProbeRow = { key: string; check: string; label: string; word: string; up: boolean; ts: string; endpoint: string };
 
-export function probeRows(endpoints: ReachEndpoint[]): ProbeRow[] {
+export function probeRows(endpoints: ReachEndpoint[], labels: ReadonlyMap<string, string | undefined> = new Map()): ProbeRow[] {
   return (endpoints ?? []).flatMap((e) =>
     (e.layers ?? [])
-      .filter((l) => l.check in PROBE_LABELS)
-      .map((l) => ({ key: `${e.endpoint}:${l.check}`, check: l.check, label: PROBE_LABELS[l.check], word: layerWord(l), up: layerUp(l), ts: l.ts, endpoint: e.endpoint })),
+      .filter((l) => PROBE_CHECKS.has(l.check))
+      .map((l) => ({ key: `${e.endpoint}:${l.check}`, check: l.check, label: entityLabel({ name: l.check, label: labels.get(l.check) }), word: layerWord(l), up: layerUp(l), ts: l.ts, endpoint: e.endpoint })),
   );
 }
 
