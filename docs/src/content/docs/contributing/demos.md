@@ -163,7 +163,7 @@ Write it the way an operator would work:
   comment's still below its animated preview); without it the last step is the poster.
 - **Stage what the flow does not teach in `setup`.** A walkthrough plays on the lab's default world (the corporate scenario with its training scene). When
   its scene needs one more thing the operator does not make on camera (set-up-monitoring's display
-  in the signage room that nothing collects from yet), a `setup` list makes it through the API before the
+  in the headquarters conference room that nothing collects from yet), a `setup` list makes it through the API before the
   title card, with the lab's owner token; one that already exists counts as made, so a replay on a
   lab the walkthrough already ran on works. Keep it to the scene: the flow itself stays on camera.
 - **Stage a moment, not only a thing.** A scene that needs something to have happened (an alarm
@@ -622,7 +622,7 @@ defined, with an annotated example, at the top of
 The format is validated strictly: an unknown key or kind fails, naming the file and the step, and so does a
 script that ends on an action rather than a wait for its result. An optional `setup` makes, through the
 API and off camera, what the scene needs that the walkthrough does not teach (set-up-monitoring's
-display in the signage room, which nothing collects from yet); one that already exists counts as made.
+display in the headquarters conference room, which nothing collects from yet); one that already exists counts as made.
 
 ```yaml
 title: Read a simulated component's status

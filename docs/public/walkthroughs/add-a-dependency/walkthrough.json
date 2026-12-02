@@ -30,7 +30,7 @@
     {
       "n": 5,
       "kind": "type",
-      "caption": "The picker holds the whole fleet; filter it to this room's system by name.",
+      "caption": "The picker holds the whole fleet; filter it to the conference system by name.",
       "still": "step-05.png"
     },
     {
@@ -109,8 +109,8 @@
   "poster": "step-17.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 57.4,
-    "bytes": 992121,
-    "previewBytes": 811974
+    "seconds": 58,
+    "bytes": 986070,
+    "previewBytes": 763414
   }
 }

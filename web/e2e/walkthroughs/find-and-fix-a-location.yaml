@@ -18,11 +18,9 @@ steps:
   - click: { role: tab, name: Configure }
     caption: Configure holds the location's form first, then the system's.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Edit"]'
-    caption: Edit the location, apart from its system. Its label is the name the site gives the room, set when the room was made.
-  - click: '[data-testid="configure-face-location"] >> role=textbox[name="Label"]'
-    caption: Click the label to change it.
-  - wait: { text: Labelled by you. }
-    caption: A label someone set is theirs; no label rule rewrites it.
+    caption: Edit the location, apart from its system. Its label is the name the site gave the room, labelled by a person, so no label rule rewrites it.
+  - wait: { selector: '[data-testid="configure-face-location"] >> text=Labelled by you.' }
+    caption: The label field says so beneath it, before anything is typed.
   - type: { target: '[data-testid="configure-face-location"] >> role=textbox[name="Label"]', text: ' East Wing' }
     caption: Say what the site calls it, so operators find it by that word.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Save"s]'
