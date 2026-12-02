@@ -1,12 +1,11 @@
 # Declare a first slot (#321): a one-off system conforms to no standard, so
 # nothing declares its slots but the system itself. Its setup locations
-# lectern-cart in the headquarters classroom (hq-tower-3-01) with no standard
-# and no slots, off camera.
+# lectern-cart in the Media Lab with no standard and no slots, off camera.
 title: Declare a first slot
 description: Give a one-off system its first slot from the console, name it, say what it accepts, and see the slot it opens.
 setup:
   - post: /systems
-    body: { name: lectern-cart, label: Lectern cart, location: hq-tower-3-01 }
+    body: { name: lectern-cart, label: Lectern cart, location: media-lab }
 steps:
   - goto: /systems/lectern-cart?tab=configure
     caption: A one-off system. No standard declares its slots, and it has none yet.

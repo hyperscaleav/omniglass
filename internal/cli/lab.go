@@ -122,7 +122,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// A live omnibot (#2109): the key stays in the host's env, named here,
 	// and reaches the server as an env secret (#2223), seeded or scale lab (#2298).
 	cmd.Flags().StringVar(&keyEnv, "omnibot-key-env", "", "run omnibot on a live model (OpenRouter by default) with the key in this environment variable, e.g. OPENROUTER_API_KEY, handed to the server as its env secret lab-omnibot-key; without it, or the shell's own OMNIGLASS_SETTING__ASSISTANT__ and OMNIGLASS_SECRET__ variables, omnibot plays the recording --omnibot-replay names")
-	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (default for a lab with a scene, the learner's; corporate-outage for the bare corporate world)")
+	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (training for a lab with the training scene, the learner's; corporate-outage for the bare corporate world; default for the seeded dev fleet)")
 	cmd.Flags().StringVar(&project, "project", lab.DefaultProject, "the Docker compose project name")
 	_ = cmd.Flags().MarkHidden("project")
 	// For scripts, not learners (the demo pipeline's recorders and the

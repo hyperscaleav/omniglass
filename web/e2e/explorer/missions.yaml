@@ -1,9 +1,8 @@
 # The synthetic user's missions (#966): one persona with one goal on one
 # scenario, the lenses that goal wants, and the repo paths it exercises (so a
 # change under them sends the next run there first). The /explore skill takes
-# one a day by the order in explorerlib.mjs pickMission. `scenario: corporate`
-# is the lab's default world with its training scene (ADR-2863). `user` is a
-# seeded user (password `dev`; the training scene's on corporate), never the owner, so a missing permission or a
+# one a day by the order in explorerlib.mjs pickMission. `user` is a seeded
+# dev user (password `dev`), never the owner, so a missing permission or a
 # scope leak shows up as a finding instead of being masked by owner rights;
 # the fresh-install mission is the one exception, since a fresh install has
 # only its owner. `done` is how the run knows the goal was reached.
@@ -40,9 +39,9 @@ missions:
 
   - id: scoped-field-tech
     persona: A field technician whose access is limited to one site.
-    user: tech-regional
+    user: tech-east
     goal: Commission a new device in a room at the site, and confirm nothing outside the site is visible or editable.
-    scenario: corporate
+    scenario: dev
     lenses: [ux, accessibility]
     surfaces: [internal/scope, internal/rbac, internal/api/components.go, web/src/pages/Components.tsx]
     done: The device is placed and collecting, and an attempt to read or edit outside the site is refused cleanly.
@@ -60,7 +59,7 @@ missions:
     persona: An operator onboarding a new room's devices for collection.
     user: operator
     goal: Give a device an endpoint, attach a driver, and watch real samples arrive.
-    scenario: corporate
+    scenario: dev
     lenses: [ux, design]
     surfaces: [web/src/pages/ComponentLeaf.tsx, web/src/pages/Drivers.tsx, internal/api/endpoints.go, internal/collection, internal/outpost]
     done: The device's view shows samples newer than the moment the endpoint was created.
@@ -69,7 +68,7 @@ missions:
     persona: A compliance reviewer with view-only access at one campus.
     user: viewer-hq
     goal: Find who changed what in the last day at the campus, and confirm no control writes anything.
-    scenario: corporate
+    scenario: dev
     lenses: [accessibility, ux]
     surfaces: [web/src/pages/Audit.tsx, internal/api/audit.go, internal/rbac]
     done: The day's changes at the campus are listed with who made them, and every write control is absent or refused.

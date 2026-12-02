@@ -5,7 +5,8 @@
 # it saw to web/e2e/probe/out/digest.json (web/e2e/digest.mjs). The raw events
 # stay beside it as raw.jsonl. The lab is torn down on every exit path.
 #
-#   probe.sh                probe a lab seeded with STACK_SCENARIO (default: the lab's default world)
+#   probe.sh                probe a lab seeded with STACK_SCENARIO (default dev, the fleet the
+#                           walkthroughs it replays play on until they move to the default world)
 #   probe.sh hold           probe it, then keep it up for an explorer (#966): the
 #                           console is published on a 127.0.0.1 port and
 #                           web/e2e/probe/out/stack.env says how to reach it, with a
@@ -116,8 +117,8 @@ mkdir -p "$OUT"
 lab_init ogprobe
 # The probe replays every walkthrough, the single sign-on one among them
 # (#2362), so its lab runs the identity provider.
-lab_up --sso
-# The walkthroughs were written against the default world; a fresh install
+STACK_SCENARIO=${STACK_SCENARIO:-dev} lab_up --sso
+# The walkthroughs were written against the dev fleet; a fresh install
 # has none of the places they drill into.
 walk=1
 [ "${STACK_SCENARIO:-}" != empty ] || walk=0

@@ -5,8 +5,8 @@
 title: Start a system from a template
 description: From a location, create a new system from a template instead of from scratch, read what the template creates, and land on a system that is yours, with nothing pointing back at the template.
 steps:
-  - goto: /locations/hq-tower-2
-    caption: Floor 2 of the headquarters tower, a floor of rooms. New systems start from the location they sit in.
+  - goto: /locations/level-2
+    caption: Level 2 of the West Building, a floor of rooms. New systems start from the location they sit in.
   - click: { role: button, name: New, exact: true }
     caption: New creates something here.
   - click: { role: button, name: System, exact: true }

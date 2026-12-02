@@ -2,10 +2,10 @@
 # page's tab rail sets the window for every chart on Overview, and the
 # address carries it, so a copied link opens on the same window.
 title: Pick the time range a system page charts
-description: Open the headquarters Huddle 1 room, open the time range on its tab rail, pick the last 7 days, and read the metrics grid redrawn over the week.
+description: Open the Huddle Room, open the time range on its tab rail, pick the last 7 days, and read the metrics grid redrawn over the week.
 steps:
-  - goto: /systems/hq-huddle-room-1
-    caption: Huddle 1, a huddle room at headquarters. Its charts read the last 24 hours until you pick another range.
+  - goto: /systems/huddle
+    caption: The Huddle Room. Its charts read the last 24 hours until you pick another range.
   - wait: { selector: '[data-testid=time-range-trigger]' }
     caption: The time range sits at the end of the tab rail and governs every chart on the page.
   - click: '[data-testid=time-range-trigger]'

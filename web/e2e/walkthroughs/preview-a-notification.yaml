@@ -1,13 +1,13 @@
-# Preview a notification against a real alarm (#618, #1319): the Hubble
-# room's touch panel (hq-mr86-1-touch-control-1) holds a High alarm, raised off camera, and an operator's
+# Preview a notification against a real alarm (#618, #1319): Touch Panel 2
+# (panel-2) holds a High alarm, raised off camera, and an operator's
 # page-oncall notification type turns it into a message. Its blade previews the type through the server's own
 # engine, the same render a delivery carries, beside every fact a rule
 # can read; then a draft of the subject is previewed before it is saved,
 # which is how an author tries a rule without sending anything.
 title: Preview a notification
-description: Open an operator's notification type, preview it against a touch panel's open alarm, and try a draft subject before saving it.
+description: Open an operator's notification type, preview it against Touch Panel 2's open alarm, and try a draft subject before saving it.
 setup:
-  - post: /components/hq-mr86-1-touch-control-1/alarms
+  - post: /components/panel-2/alarms
     body: { severity: high, message: No touch input, dedup_key: walkthrough-notification }
   - post: /notification-types
     body:
@@ -21,8 +21,8 @@ steps:
     caption: Notifications says what a message about an alarm says. Two ship with Omniglass; Page on-call is an operator's own.
   - click: 'text=Page on-call'
     caption: Open it. A subject and a text, each a rule over the alarm's facts.
-  - select: { target: 'aside[data-blade] select >> nth=0', value: Touch Panel (hq-mr86-1-touch-control-1) }
-    caption: Preview it against a real component, the Hubble room's touch panel. Its most recent alarm is the one rendered.
+  - select: { target: 'aside[data-blade] select >> nth=0', value: Touch Panel (panel-2) }
+    caption: Preview it against a real component, Touch Panel 2. Its most recent alarm is the one rendered.
   - click: 'aside[data-blade] button:has-text("Preview")'
     caption: Preview renders through the same engine a delivery uses, and writes nothing.
   - wait: { text: No touch input since }

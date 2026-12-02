@@ -1,8 +1,8 @@
 # Add a component (#2460): the whole life of a new device in one flow, from
 # the Simulation page to values on the component's own page. A second Boreal
-# Edge 55 joins the headquarters' Signage system (hq-ds55-1) in its panel slot
-# (the slot is unbounded, so a replay on the same stack adds another), takes the
-# signage room as its location from the system, and answers as a new simulated device at the free
+# Edge 55 joins the Bay 1 signage system in its panel slot (the slot is
+# unbounded, so a replay on the same stack adds another), takes Bay 1 as its
+# location from the system, and answers as a new simulated device at the free
 # address the server plans for it. Nothing is created until Create and test,
 # which creates the component and its endpoint and runs the driver's poll
 # through the outpost; Open the component lands on its Overview, where the
@@ -22,8 +22,8 @@ steps:
     caption: Next, where it sits.
   - click: '[data-step=where] >> role=button[name=/^System/]'
     caption: The system it serves.
-  - click: { role: option, name: Signage }
-    caption: The headquarters' Signage system.
+  - click: { role: option, name: Bay 1 }
+    caption: The Bay 1 signage system.
   - select: { target: '[data-step=where] select', value: panel }
     caption: It fills the system's panel slot. Only the slots a display may fill are offered, and its location comes from the system.
   - click: { role: button, name: Next }

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
-	"github.com/hyperscaleav/omniglass/internal/lab"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 )
 
@@ -193,9 +192,7 @@ func frontmatter(text string) string {
 	return fm
 }
 
-// The docs shots run on the dev fleet until the docs re-point to the one
-// world (#2863); the walkthroughs ride the default world
-// (TestWalkthroughsNameOnlyLabelsTheDefaultWorldShows).
+// The walkthroughs and the docs shots run on the dev fleet.
 func TestDevFleetScriptsNameOnlyLabelsTheFleetShows(t *testing.T) {
 	t.Parallel()
 	ctx, conn, _ := seededFleet(t)
@@ -238,7 +235,7 @@ func TestDevFleetScriptsNameOnlyLabelsTheFleetShows(t *testing.T) {
 		t.Fatal(err)
 	}
 	re := componentLabelPattern()
-	files := map[string]string{}
+	files := repoFiles(t, "web/e2e/walkthroughs/*.yaml")
 	for p, text := range repoFiles(t, "docs/src/content/docs/*/*.md*") {
 		files[p] = frontmatter(text)
 	}
@@ -252,44 +249,11 @@ func TestDevFleetScriptsNameOnlyLabelsTheFleetShows(t *testing.T) {
 			}
 		}
 	}
-	if checked == 0 {
-		t.Fatal("no component label was named in any dev script: the guard reads nothing")
-	}
-}
-
-// The walkthroughs ride the default world (#2933, ADR-2863): the corporate
-// scenario at the default size, read from its resolved plan, each script held
-// to the labels of the rooms, systems and components it names.
-func TestWalkthroughsNameOnlyLabelsTheDefaultWorldShows(t *testing.T) {
-	t.Parallel()
-	plan := corporatePlan(t, lab.DefaultSystems)
-	f := newFleetLabels()
-	for _, c := range devseed.PlannedComponentLabels(plan) {
-		f.add(c.Label, c.Room, c.System, c.Component)
-	}
-	systems := map[string]bool{}
-	for _, site := range plan.Sites {
-		for _, s := range site.Systems {
-			systems[s.Label] = true
-		}
-	}
-	re := componentLabelPattern()
-	files := repoFiles(t, "web/e2e/walkthroughs/*.yaml")
-	checked := 0
-	for p, text := range files {
-		checked += checkScript(t, re, lab.DefaultScenario, f, p, text)
-		for label, line := range namedSystems(text) {
-			checked++
-			if !systems[label] {
-				t.Errorf("%s:%d names the system %q, which the default world does not show", p, line, label)
-			}
-		}
-	}
 	if len(namedSystems(files["web/e2e/walkthroughs/watch-a-rule-raise-an-alarm.yaml"])) == 0 {
 		t.Fatal("the guard reads no system a walkthrough names")
 	}
 	if checked == 0 {
-		t.Fatal("no component label was named in any walkthrough: the guard reads nothing")
+		t.Fatal("no component label was named in any dev script: the guard reads nothing")
 	}
 }
 

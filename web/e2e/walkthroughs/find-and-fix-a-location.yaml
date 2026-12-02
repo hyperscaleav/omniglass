@@ -5,16 +5,16 @@ description: Drill Explore down to a location, open the system it holds, and ren
 steps:
   - goto: /explore
     caption: Explore is the outline of every location in the fleet, with what each one holds.
-  - click: { role: button, name: Expand Branch 01 Main, exact: true }
-    caption: Open a site, folded into its one building. Each location inside reads its type, and the standard its system is built to.
-  - click: { role: treeitem, name: Branch 01 Main 2 01 }
-    caption: The room holds one system, Mille Lacs, so opening the location opens that system.
-  - wait: { role: dialog, name: Branch 01 Main 2 01 }
-    caption: The system's panel is named by what the site calls the room, with the place it sits in beside it.
+  - click: { role: button, name: Expand Service Depot, exact: true }
+    caption: Open a building. Each location inside reads its type, and the standard its system is built to.
+  - click: { role: treeitem, name: Bay 3 }
+    caption: Bay 3 holds one system, so opening the location opens that system.
+  - wait: { role: dialog, name: Bay 3 }
+    caption: The system's panel names the place it sits in, above its own facts.
   - click: { role: button, name: Expand, exact: true }
     caption: Expand the panel to the system's full view.
-  - wait: { selector: '[data-testid="page-header"]:has(h1 [data-system-address]:text-is("Branch 01 Main 2 01"))' }
-    caption: A location holding one system has no page of its own. The system's view is titled by the room, the location beside it as its address.
+  - wait: { selector: '[data-testid="page-header"]:has(h1:text-is("Bay 3"))' }
+    caption: A location holding one system has no page of its own. The system's view is titled by it, with the location as a card below.
   - click: { role: tab, name: Configure }
     caption: Configure holds the location's form first, then the system's.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Edit"]'
@@ -23,15 +23,15 @@ steps:
     caption: Click the label to take it over from the rule.
   - wait: { text: Labelled by you. }
     caption: The label is yours now; the rule no longer rewrites it.
-  - type: { target: '[data-testid="configure-face-location"] >> role=textbox[name="Label"]', text: ' East Wing' }
+  - type: { target: '[data-testid="configure-face-location"] >> role=textbox[name="Label"]', text: ' Loading Dock' }
     caption: Say what the site calls it, so operators find it by that word.
   - click: '[data-testid="configure-face-location"] >> role=button[name="Save"s]'
     caption: Save the location.
   - click: { role: tab, name: Overview }
-    caption: Saved. Back on the system's overview, its address already reads the new label.
+    caption: Saved. Back on the system's overview, its title already reads the new label.
   - click: '[data-testid="breadcrumb"] >> role=link[name="Explore" s]'
     caption: Back to Explore, opened down to the location you were on.
-  - wait: { role: treeitem, name: Branch 01 Main 2 01 East Wing }
+  - wait: { role: treeitem, name: Bay 3 Loading Dock }
     caption: The outline reads the new label too. One location, one label, wherever it is read.
     hold: 1500
     poster: true

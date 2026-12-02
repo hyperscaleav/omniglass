@@ -11,8 +11,9 @@ with the training scene, stated once in `lab.DefaultScenario`, `DefaultSystems` 
 With no `--systems` the lab is the learner's: kept between runs in its own project, an outpost per
 site, back with a bare `lab run`; `--systems` still makes a bare, throwaway scale lab, and the
 perf, measure and marketing labs stay bare. The recorders' lab takes the binary's default, so the
-walkthroughs, the tapes, the probe, the browser tests' simulator run and the explorer's missions ride
-the world, and every walkthrough and tape now names the world's rooms and components (a test refuses
-a name the default world does not place). A lab with a scene plays the default omnibot recording,
-which now reads the Hubble room's video bar. The dev fleet stays selectable with `--scenario dev`
-until it is deleted; the docs screenshots still photograph it until the docs re-point.
+tapes and the browser tests' simulator run ride the world, and every tape now names the world's rooms
+and components (a test refuses a name the default world does not place). A lab with a scene plays
+its scene's omnibot recording, `training`, which reads the Hubble room's video bar. The walkthroughs
+and the probe that replays them stay on the dev fleet until they are re-pointed, as the docs
+screenshots do until the docs re-point; the dev fleet stays selectable with `--scenario dev` until
+it is deleted.

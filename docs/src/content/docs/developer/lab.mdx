@@ -311,11 +311,12 @@ command itself; here is when you would reach for each:
   an older lab sealed is removed. A scale lab takes the flag too, so omnibot answers against a
   corporate-size fleet.
 - `--omnibot-replay <name>` picks the recording omnibot plays when no live model is configured, on a
-  seeded or a scale lab: `default` (reads and tags the world's Hubble room video bar, `hq-mr86-1-video-bar-1`)
-  or `corporate-outage` (triages the corporate world's `hq-mr86-1` room after its main display is
-  unplugged, the scene the marketing captures stage). Without the flag a lab plays the one written for
-  its world, so its calls resolve: `default` on a lab with a scene (the learner's) and on the seeded
-  fleets, `corporate-outage` on the bare corporate world. A recording scripts only omnibot's words; its tool calls run for real
+  seeded or a scale lab: `training` (reads and tags the world's Hubble room video bar,
+  `hq-mr86-1-video-bar-1`), `default` (the dev fleet's meeting 405) or `corporate-outage` (triages the
+  corporate world's `hq-mr86-1` room after its main display is unplugged, the scene the marketing
+  captures stage). Without the flag a lab plays the one written for its world, so its calls resolve:
+  a lab with a scene plays the scene's own (`training` on the learner's), the bare corporate world
+  `corporate-outage`, and the seeded fleets `default`. A recording scripts only omnibot's words; its tool calls run for real
   against the lab, so a demo shows real data and costs no model.
 - Every `OMNIGLASS_SETTING__<NAMESPACE>__<KEY>` and `OMNIGLASS_SECRET__<NAME>` variable in your shell
   reaches the lab's server as its [environment settings](/admin/settings/) and
