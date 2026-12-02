@@ -534,7 +534,9 @@ and hovering it shows the exact value. A metric collected through more
 than one endpoint (a connect time both the http and the tcp endpoint measure) shows the newest
 sample and says so, **latest of 2 endpoints (tcp)**: click it for each endpoint's latest value and
 its age. An endpoint you deleted is left out, so its last reading never stands in for the
-component. Each section's explainer is
+component. A reachability probe's result is a state, not a measurement, so Vitals also lists it
+beside the timings it explains: **ICMP Reachable** (`up` or `down`) and **TCP Port Open** (`open` or
+`closed`) for each endpoint that is probed, with a dot and the age of the last result. Each section's explainer is
 on its label's tooltip.
 
 ::screenshot{#fleet-component}
