@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 )
 
 // Facts is what the lab guide renders (docs/src/generated/lab.json, via
@@ -138,13 +140,51 @@ func collection(seg string) bool {
 	return seg != "" && strings.HasSuffix(seg, "s") && !strings.ContainsAny(seg, "/:{}")
 }
 
+// learnerOptions is a bare lab run's plan options, the learner's lab: the
+// default world resolved at its default size, one outpost per site, the
+// site's pushers on it, and the default scene. A token is minted per run, so
+// the table says so where one would be.
+func learnerOptions() (Options, error) {
+	const minted = "(minted per run)"
+	o := Options{Image: "omniglass", Port: DefaultPort, Scenario: DefaultScenario, Systems: DefaultSystems,
+		Scene: DefaultScene, Learner: true}
+	m, err := scenario.Shipped(DefaultScenario)
+	if err != nil {
+		return Options{}, err
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		return Options{}, err
+	}
+	p, err := scenario.Resolve(m, cat, DefaultSystems)
+	if err != nil {
+		return Options{}, err
+	}
+	o.Systems = p.Totals.Systems
+	for _, site := range p.Sites {
+		outpost := scenario.SiteOutpost(site.Name)
+		o.SiteOutposts = append(o.SiteOutposts, SiteOutpost{Name: outpost, Token: minted, TokenHash: minted, Components: site.Simulated()})
+		for _, ps := range site.Pushers {
+			if ps.IsComponent() {
+				continue
+			}
+			o.Pushers = append(o.Pushers, Pusher{Name: ps.Name, Profile: ps.Profile, Outpost: outpost, Token: minted, TokenHash: minted, TokenPrefix: minted})
+		}
+	}
+	return o, nil
+}
+
 // FactsJSON renders the facts for the default lab, reading the walkthrough
 // manifests from walkthroughs (the web/e2e/walkthroughs directory).
 func FactsJSON(walkthroughs fs.FS) ([]byte, error) {
-	// The topology the lab guide renders is the seeded dev lab's until the docs
-	// re-point to the one world (TODO(#2863): render the learner's lab, an
-	// outpost per site, with the docs re-point).
-	spec, err := Plan(Options{Image: "omniglass", Port: DefaultPort, OutpostToken: "(minted per run)", Scenario: "dev"})
+	// The topology the lab guide renders is the learner's lab's (ADR-2863):
+	// the default world at its default size with its scene, an outpost per
+	// site and the site's pushers, each token minted per run.
+	o, err := learnerOptions()
+	if err != nil {
+		return nil, err
+	}
+	spec, err := Plan(o)
 	if err != nil {
 		return nil, err
 	}

@@ -421,17 +421,9 @@ func BuildSceneFacts(name string) (SceneFacts, error) {
 	if err != nil {
 		return SceneFacts{}, err
 	}
-	m, err := scenario.Shipped(k.Scenario)
+	p, err := scenarioPlan(k.Scenario, SceneFactsSystems)
 	if err != nil {
 		return SceneFacts{}, fmt.Errorf("devseed: scene %s: %w", name, err)
-	}
-	cat, err := scenario.ShippedCatalog()
-	if err != nil {
-		return SceneFacts{}, err
-	}
-	p, err := scenario.Resolve(m, cat, SceneFactsSystems)
-	if err != nil {
-		return SceneFacts{}, err
 	}
 	at := func(role string, comp bool) string {
 		r, err := scenario.ParseRole(role)
@@ -532,6 +524,33 @@ func BuildSceneFacts(name string) (SceneFacts, error) {
 	}
 	add("telemetry", "a healed alarm", t.Breadth.HealedAlarm, true)
 	return out, nil
+}
+
+// scenarioPlan is the shipped scenario of that name resolved at systems.
+func scenarioPlan(name string, systems int) (*scenario.Plan, error) {
+	m, err := scenario.Shipped(name)
+	if err != nil {
+		return nil, err
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		return nil, err
+	}
+	return scenario.Resolve(m, cat, systems)
+}
+
+// sceneFactsPlan is the plan of the scenario a shipped scene layers onto, at
+// SceneFactsSystems: the learner's world, where the docs read a scene.
+func sceneFactsPlan(name string) (*scenario.Plan, error) {
+	raw, err := scenario.ShippedScene(name)
+	if err != nil {
+		return nil, err
+	}
+	k, err := parseScene(raw)
+	if err != nil {
+		return nil, err
+	}
+	return scenarioPlan(k.Scenario, SceneFactsSystems)
 }
 
 // SceneFactsJSON is BuildScenesFacts rendered as the committed file.

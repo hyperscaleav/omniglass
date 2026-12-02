@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -27,13 +28,60 @@ func TestLabFactsMatchCommitted(t *testing.T) {
 	if string(committed) != string(fresh) {
 		t.Error("docs/src/generated/lab.json drifted from the planner or the walkthroughs: run make gen and commit the result")
 	}
-	if !strings.Contains(string(fresh), `"outpost"`) || !strings.Contains(string(fresh), "NET_ADMIN") {
-		t.Fatal("the facts lack the outpost and its NET_ADMIN")
-	}
 	for _, want := range []string{`"cadences"`, `"walkthrough"`, `"probe_every"`, `"30s"`} {
 		if !strings.Contains(string(fresh), want) {
 			t.Fatalf("the facts lack the cadence profiles (%s)", want)
 		}
+	}
+}
+
+// The topology table is the learner's lab's (ADR-2863): the seed lays down
+// the default world at its default size with its scene, and each site of
+// that world has its outpost, with the NET_ADMIN its impairments need.
+func TestLabFactsAreTheLearnersLab(t *testing.T) {
+	b, err := FactsJSON(fstest.MapFS{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f Facts
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	m, err := scenario.Shipped(DefaultScenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := scenario.Resolve(m, cat, DefaultSystems)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]FactService{}
+	for _, c := range f.Containers {
+		rows[c.Name] = c
+	}
+	seed := rows["seed"].Command
+	for _, want := range []string{"--scenario " + DefaultScenario, "--systems " + strconv.Itoa(DefaultSystems), "--scene " + DefaultScene} {
+		if !strings.Contains(seed, want) {
+			t.Errorf("the seed row %q lacks %q", seed, want)
+		}
+	}
+	for _, site := range p.Sites {
+		name := scenario.SiteOutpost(site.Name)
+		row, ok := rows[name]
+		if !ok {
+			t.Errorf("the topology lacks the outpost %s of the site %s", name, site.Name)
+			continue
+		}
+		if !slices.Contains(row.Caps, "NET_ADMIN") {
+			t.Errorf("the outpost %s carries caps %v, want NET_ADMIN", name, row.Caps)
+		}
+	}
+	if _, ok := rows["outpost"]; ok {
+		t.Error("the topology still lists the dev fleet's one outpost")
 	}
 }
 

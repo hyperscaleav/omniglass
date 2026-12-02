@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 )
 
@@ -34,17 +34,18 @@ var MethodGaps = map[string]MethodGap{
 
 // MethodFacts is what the docs render of the collection-method coverage
 // (docs/src/generated/methods.json, via cmd/labgen on make gen, #1419): the
-// healthy and planted endpoints the dev fleet attaches beyond the plan's own,
-// and the methods it does not exercise. Read from the fixture and MethodGaps
-// the coverage test holds, so a moved endpoint or a closed gap changes the
-// page and a stale one fails the drift test.
+// healthy and planted endpoints the training scene attaches beyond the plan's
+// own, on the learner's world (the corporate scenario at SceneFactsSystems,
+// ADR-2863), and the methods no lab exercises. Read from the scene and
+// MethodGaps, so a moved endpoint or a closed gap changes the page and a stale
+// one fails the drift test.
 type MethodFacts struct {
 	Methods []MethodRow `json:"methods"`
 	Gaps    []GapRow    `json:"gaps"`
 }
 
 // MethodRow is one sim_endpoints entry: a driver attached, or a transport
-// probed bare, on a fixture component.
+// probed bare, on a component of the learner's world.
 type MethodRow struct {
 	Method string `json:"method"`
 	// Kind is "driver" or "transport".
@@ -52,10 +53,11 @@ type MethodRow struct {
 	// Transport is the wire a driver rides; empty on a transport row.
 	Transport string `json:"transport,omitempty"`
 	Component string `json:"component"`
-	// PlaceKey is the raw location key from the fixture (stable; use for filtering).
+	// PlaceKey is the name of the room the component sits in (stable; use for
+	// filtering).
 	PlaceKey string `json:"placeKey"`
-	// Place is the display name of the location: its label if one is set, else
-	// the name in title case (e.g. "boardroom-a" → "Boardroom A").
+	// Place is how the room reads: the label of the system it holds, then the
+	// room's name ("Auditorium (hq-tower-12-01)").
 	Place string `json:"place"`
 	Label string `json:"label"`
 	// Planted marks an endpoint broken on purpose: it does not count as the
@@ -71,32 +73,39 @@ type GapRow struct {
 	Why     string `json:"why"`
 }
 
-// BuildMethodFacts derives the facts from the embedded fixture, the shipped
-// driver specs and MethodGaps.
+// MethodFactsScene is the scene whose endpoints the method table renders: the
+// learner's lab's.
+const MethodFactsScene = "training"
+
+// BuildMethodFacts derives the facts from the training scene resolved on its
+// scenario at SceneFactsSystems, the shipped driver specs and MethodGaps.
 func BuildMethodFacts() (MethodFacts, error) {
-	doc, err := Fixtures()
+	p, err := sceneFactsPlan(MethodFactsScene)
 	if err != nil {
 		return MethodFacts{}, err
 	}
-	type locationEntry struct {
-		key     string
-		display string
+	k, err := shippedSceneDoc(MethodFactsScene, p.Scenario)
+	if err != nil {
+		return MethodFacts{}, err
 	}
-	placeByKey := map[string]locationEntry{}
-	for _, l := range doc.Locations {
-		placeByKey[l.Key] = locationEntry{key: l.Key, display: locationDisplay(l.Label, l.Name, l.Key)}
-	}
-	siteOf := map[string]locationEntry{}
-	for _, c := range append(append([]Component{}, doc.Components...), doc.SimComponents...) {
-		siteOf[c.Key] = placeByKey[c.Location]
+	labelOf := map[string]string{}
+	for _, site := range p.Sites {
+		for _, sys := range site.Systems {
+			labelOf[sys.Name] = firstNonEmpty(sys.Label, sys.Name)
+		}
 	}
 	facts := MethodFacts{Methods: []MethodRow{}, Gaps: []GapRow{}}
-	for _, se := range doc.SimEndpoints {
-		loc, ok := siteOf[se.Component]
-		if !ok || loc.key == "" {
-			return MethodFacts{}, fmt.Errorf("devseed: sim endpoint %q is on component %q, which has no place in the fixture", se.Label, se.Component)
+	for _, se := range k.SimEndpoints {
+		r, err := scenario.ParseRole(se.Component)
+		if err != nil {
+			return MethodFacts{}, fmt.Errorf("devseed: sim endpoint %q: %w", se.Label, err)
 		}
-		row := MethodRow{Component: se.Component, PlaceKey: loc.key, Place: loc.display, Label: se.Label, Planted: se.PlantedFault != ""}
+		got, ok := p.Pick(r)
+		if !ok || got.Component == "" || got.System == "" {
+			return MethodFacts{}, fmt.Errorf("devseed: sim endpoint %q names %q, which the learner's world does not place", se.Label, se.Component)
+		}
+		row := MethodRow{Component: got.Component, PlaceKey: got.Room, Place: labelOf[got.System] + " (" + got.Room + ")",
+			Label: se.Label, Planted: se.PlantedFault != ""}
 		if se.Driver != "" {
 			spec, err := seed.ShippedDriverSpec(se.Driver)
 			if err != nil {
@@ -126,23 +135,6 @@ func MethodFactsJSON() ([]byte, error) {
 		return nil, fmt.Errorf("devseed: method facts: %w", err)
 	}
 	return append(out, '\n'), nil
-}
-
-// locationDisplay returns the display name for a location: its label if set,
-// else the name in title case (hyphens become spaces: "boardroom-a" → "Boardroom A").
-func locationDisplay(label, name, key string) string {
-	if label != "" {
-		return label
-	}
-	s := firstNonEmpty(name, key)
-	s = strings.ReplaceAll(s, "-", " ")
-	words := strings.Fields(s)
-	for i, w := range words {
-		if len(w) > 0 {
-			words[i] = strings.ToUpper(w[:1]) + w[1:]
-		}
-	}
-	return strings.Join(words, " ")
 }
 
 func firstNonEmpty(ss ...string) string {
