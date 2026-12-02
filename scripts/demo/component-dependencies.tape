@@ -25,13 +25,13 @@ Wait
 Type "# An edge that would close a loop is refused: the panel cannot host the bar that hosts it"
 Enter
 Wait
-Type `omniglass component dependency create "$b" --upstream "$p" --kind host 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass component dependency create "$b" --upstream "$p" --kind host 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 Type "# A power edge names the outlet it hangs off"
 Enter
 Wait
-Type `omniglass component dependency create "$p" --upstream "$pdu" --kind power 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass component dependency create "$p" --upstream "$pdu" --kind power 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 

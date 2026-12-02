@@ -39,6 +39,6 @@ Wait
 Type "# A floor cannot sit under a room: the types refuse the pair"
 Enter
 Wait
-Type `omniglass location createFromTemplate --template meeting-floor --parent hq.hq-tower.hq-tower-35.mr-1 --name hq-tower-36 2>/dev/null | jq -r .detail || true`
+Type `omniglass location createFromTemplate --template meeting-floor --parent hq.hq-tower.hq-tower-35.mr-1 --name hq-tower-36 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait

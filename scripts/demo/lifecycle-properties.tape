@@ -47,6 +47,6 @@ Wait
 Type "# A date that is not a date is refused"
 Enter
 Wait
-Type `omniglass component property update "$c" warranty-end --value 'next spring' 2>/dev/null | jq -r .detail || true`
+Type `omniglass component property update "$c" warranty-end --value 'next spring' 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait

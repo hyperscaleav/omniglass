@@ -38,6 +38,6 @@ Wait
 Type "# An unknown name is not in the catalog"
 Enter
 Wait
-Type `omniglass template get boardroom 2>/dev/null | jq -r .detail || true`
+Type `omniglass template get boardroom 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait

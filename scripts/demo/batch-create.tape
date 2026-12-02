@@ -19,7 +19,7 @@ Wait
 Type `omniglass location batchCreate --validate-only --requests "$LOCS" | jq -c '{validate_only, locations: [.locations[] | {name, parent}]}'`
 Enter
 Wait
-Type `omniglass location get hq.hq-tower.hq-tower-31 2>/dev/null | jq -r .detail || true`
+Type `omniglass location get hq.hq-tower.hq-tower-31 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 
@@ -43,9 +43,9 @@ Wait
 Type "# A bad row refuses the whole batch, named by its position"
 Enter
 Wait
-Type `omniglass location batchCreate --requests '[{"name":"hq-tower-32","location_type":"floor","parent":"hq.hq-tower"},{"name":"oops","location_type":"no-such-type","parent":"hq.hq-tower"}]' 2>/dev/null | jq -r .detail || true`
+Type `omniglass location batchCreate --requests '[{"name":"hq-tower-32","location_type":"floor","parent":"hq.hq-tower"},{"name":"oops","location_type":"no-such-type","parent":"hq.hq-tower"}]' 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
-Type `omniglass location get hq.hq-tower.hq-tower-32 2>/dev/null | jq -r .detail || true`
+Type `omniglass location get hq.hq-tower.hq-tower-32 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
