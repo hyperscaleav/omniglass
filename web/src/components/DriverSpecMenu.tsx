@@ -1,5 +1,5 @@
 import { For, Show, type JSX } from "solid-js";
-import type { DriverSpec, DriverEmit } from "../lib/drivers";
+import { emitLabel, listenerClaim, type DriverSpec, type DriverEmit } from "../lib/drivers";
 
 // DriverSpecMenu renders a driver's declarative spec as the menu it is (#813):
 // the transport it rides, the inputs an attach must supply, and the three
@@ -11,7 +11,7 @@ import type { DriverSpec, DriverEmit } from "../lib/drivers";
 function emitChips(emits: DriverEmit[]): JSX.Element {
   return (
     <div class="flex flex-wrap gap-1">
-      <For each={emits}>{(em) => <span class="badge badge-outline badge-sm font-data">{em.name}</span>}</For>
+      <For each={emits}>{(em) => <span data-testid="emit-chip" class="badge badge-outline badge-sm font-data">{emitLabel(em)}</span>}</For>
     </div>
   );
 }
@@ -79,7 +79,7 @@ export default function DriverSpecMenu(props: { spec: DriverSpec }): JSX.Element
                   <div class="flex items-center gap-2">
                     <span class="font-data text-xs">{listener.name}</span>
                     <span class="text-[11px] text-base-content/50">
-                      {listener.match.prefix !== undefined ? `claims lines starting "${listener.match.prefix}"` : `claims lines matching ${listener.match.regex}`}
+                      {listenerClaim(props.spec.transport, listener.match)}
                     </span>
                   </div>
                   {emitChips(listener.emits)}

@@ -43,12 +43,44 @@ export function emitKey(name: string): { key: string; instance: string } {
   return { key: name, instance: "" };
 }
 
+// emitLabel is the chip an emit draws (#2904): its name, or, for a log line
+// emit (no name since ADR-2877), what it is. Never empty.
+export function emitLabel(em: DriverEmit): string {
+  if (em.name) return em.name;
+  return em.log ? "log line" : "emit";
+}
+
+export type DriverMatch = {
+  prefix?: string;
+  regex?: string;
+  event?: string;
+  field?: { path: string; equals?: string; regex?: string };
+  header?: { name: string; equals?: string; regex?: string };
+};
+
+// listenerClaim words what a listener claims, on the transport it rides
+// (#2904): a line transport reads lines, a websocket frames, an http push or
+// stream messages. Each rule the match carries adds a clause; a rule it lacks
+// is never printed.
+export function listenerClaim(transport: string, m: DriverMatch): string {
+  const unit = transport === "websocket" || transport === "wss" ? "frames" : ["http", "https", "webhook", "sse"].includes(transport) ? "messages" : "lines";
+  const is = (what: string, equals?: string, regex?: string) => (equals !== undefined && equals !== "" ? `${what} equals "${equals}"` : regex ? `${what} matches ${regex}` : what);
+  const clauses: string[] = [];
+  if (m.prefix) clauses.push(`starting "${m.prefix}"`);
+  if (m.regex) clauses.push(`matching ${m.regex}`);
+  if (m.event) clauses.push(`of event "${m.event}"`);
+  if (m.field) clauses.push(`whose ${is(m.field.path, m.field.equals, m.field.regex)}`);
+  if (m.header) clauses.push(`whose header ${is(m.header.name, m.header.equals, m.header.regex)}`);
+  if (clauses.length === 0) return "claims what arrives";
+  return `claims ${unit} ${clauses.join(" and ")}`;
+}
+
 export type DriverSpec = {
   version: number;
   transport: string;
   inputs?: DriverSpecInput[];
   polls?: { name: string; schedule: { every: string }; request: Record<string, unknown>; emits: DriverEmit[] }[];
-  listeners?: { name: string; arm?: string[]; match: { prefix?: string; regex?: string }; emits: DriverEmit[] }[];
+  listeners?: { name: string; arm?: string[]; match: DriverMatch; emits: DriverEmit[] }[];
   commands?: { command_type: string; request: Record<string, unknown> }[];
 };
 
