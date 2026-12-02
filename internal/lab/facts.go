@@ -141,7 +141,10 @@ func collection(seg string) bool {
 // FactsJSON renders the facts for the default lab, reading the walkthrough
 // manifests from walkthroughs (the web/e2e/walkthroughs directory).
 func FactsJSON(walkthroughs fs.FS) ([]byte, error) {
-	spec, err := Plan(Options{Image: "omniglass", Port: DefaultPort, OutpostToken: "(minted per run)"})
+	// The topology the lab guide renders is the seeded dev lab's until the docs
+	// re-point to the one world (TODO(#2863): render the learner's lab, an
+	// outpost per site, with the docs re-point).
+	spec, err := Plan(Options{Image: "omniglass", Port: DefaultPort, OutpostToken: "(minted per run)", Scenario: "dev"})
 	if err != nil {
 		return nil, err
 	}

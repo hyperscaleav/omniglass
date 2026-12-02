@@ -32,10 +32,16 @@ import (
 
 // Defaults for the options a user does not set.
 const (
-	DefaultProject  = "omniglass-lab"
-	DefaultPort     = 8080
-	DefaultListen   = "127.0.0.1"
-	DefaultScenario = "dev"
+	DefaultProject = "omniglass-lab"
+	DefaultPort    = 8080
+	DefaultListen  = "127.0.0.1"
+	// The learner's lab (ADR-2863): the one simulated world, the corporate
+	// scenario, at the smoke rung's size with the training scene layered on.
+	// `lab run`, `make lab`, `seed-dev` and the recorders' lab (web/e2e/lib/lab.sh)
+	// all read these, so the default is stated once.
+	DefaultScenario = MeasureScenario
+	DefaultSystems  = SmokeSystems
+	DefaultScene    = "training"
 	// The outpost the dev seed places every simulated component on.
 	OutpostName = "edge-hq"
 	// ServerName is the server's fixed identity: a container's hostname is
@@ -258,7 +264,8 @@ type Options struct {
 	Port   int
 	// Image is the omniglass image the server, outpost and seed run.
 	Image string
-	// Scenario is the dev seed's fleet.
+	// Scenario is the fleet the seed lays down: a scale lab scenario's world
+	// (the default, ADR-2863) or a seeded fleet (devseed.LookupScenario).
 	Scenario string
 	// OutpostToken is the outpost's enrollment token, minted per run: the lab
 	// re-enrolls its outpost every time, so it stores no outpost secret.
@@ -337,6 +344,12 @@ type Options struct {
 	// people, rules, faults, method zoo and worked telemetry a learner's lab
 	// carries. A perf or scale lab names none, so it measures the fleet.
 	Scene string
+	// Learner marks the learner's lab (ADR-2863): a lab run with no --systems,
+	// the default world at the default size, kept unless it is a script's
+	// throwaway. It is a scale lab in shape (a plan, an outpost per site), but
+	// it comes back with a bare `omniglass lab run` and points at the
+	// walkthroughs recorded on it.
+	Learner bool
 	// InduceUnregistered makes one simulated device of a scale lab answer a
 	// property key no driver registers (#1698), so the delivery table reads
 	// a property loss caused by refused-unregistered. Off by default; the
@@ -695,7 +708,7 @@ func Plan(o Options) (Spec, error) {
 	}
 	replay := o.OmnibotReplay
 	if replay == "" {
-		replay = OmnibotReplayFor(o.Scenario)
+		replay = OmnibotReplayFor(o.Scenario, o.Scene)
 	}
 	seedCmd = append(seedCmd, "--omnibot-replay", replay)
 	pusherTokens := PusherTokensEnv + "=" + FormatPusherTokens(o.Pushers)
@@ -1013,10 +1026,28 @@ func SortedKeys[V any](m map[string]V) []string {
 // kept scale lab (#1633) needs its own scenario, size and --keep (and its
 // cadence, when not the lab's own, and its project, when not the scale lab's
 // own, since the data lives in that project's volumes), or a bare run would
-// start the dev fleet.
+// start the learner's lab (ADR-2863), which names only what it changed of
+// the default.
 func RestartCommand(o Options) string {
 	cmd := "omniglass lab run"
 	if !o.Scale() {
+		// A seeded fleet's lab (the dev fleet, until it retires) names its
+		// scenario, or a bare run would start the default world on its volumes.
+		if o.Scenario != "" && o.Scenario != DefaultScenario {
+			cmd += " --scenario " + o.Scenario
+		}
+		return cmd
+	}
+	if o.Learner {
+		if o.Scenario != DefaultScenario {
+			cmd += " --scenario " + o.Scenario
+		}
+		if o.Scene != "" && o.Scene != DefaultScene {
+			cmd += " --scene " + o.Scene
+		}
+		if o.Project != "" && o.Project != DefaultProject {
+			cmd += " --project " + o.Project
+		}
 		return cmd
 	}
 	cmd += " --scenario " + o.Scenario + " --systems " + strconv.Itoa(o.Systems)

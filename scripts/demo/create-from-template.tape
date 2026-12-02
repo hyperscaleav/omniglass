@@ -5,17 +5,17 @@
 # its own audit row, and nothing points back at the template (#1326, #1327,
 # #1328).
 
-Type "# A floor of meeting rooms under the West Building, systems and all"
+Type "# A floor of meeting rooms under the headquarters tower, systems and all"
 Enter
 Wait
-Type `omniglass location createFromTemplate --template meeting-floor --parent hq.west --name level-7 --label 'Level 7' | jq -c '{locations: [.locations[] | "\(.parent)/\(.location) (\(.type))"], systems: [.systems[] | "\(.location): \(.standard)"]}'`
+Type `omniglass location createFromTemplate --template meeting-floor --parent hq.hq-tower --name hq-tower-35 --label 'Tower 35' | jq -c '{locations: [.locations[] | "\(.parent)/\(.location) (\(.type))"], systems: [.systems[] | "\(.location): \(.standard)"]}'`
 Enter
 Wait
 
 Type "# One more system, at a room, with its touch panel attached on the outpost"
 Enter
 Wait
-Type `omniglass system createFromTemplate --template mr55-system --location hq.west.level-7.mr-1 --name mr-1-b --outpost edge-hq --attach '{"touch-control":[{"host":"127.0.0.9"}]}' | jq -c '{system, standard, standards_created, components: [.components[] | "\(.slot) \(.attached)"]}'`
+Type `omniglass system createFromTemplate --template mr55-system --location hq.hq-tower.hq-tower-35.mr-1 --name mr-1-b --outpost edge-hq --attach '{"touch-control":[{"host":"127.0.0.9"}]}' | jq -c '{system, standard, standards_created, components: [.components[] | "\(.slot) \(.attached)"]}'`
 Enter
 Wait
 
@@ -33,12 +33,12 @@ Wait
 Type "# A single component, unattached until it is given an address"
 Enter
 Wait
-Type `omniglass component createFromTemplate --template boreal-edge-55 --location hq.west.level-7 | jq -c '{component, product, attached}'`
+Type `omniglass component createFromTemplate --template boreal-edge-55 --location hq.hq-tower.hq-tower-35 | jq -c '{component, product, attached}'`
 Enter
 Wait
 Type "# A floor cannot sit under a room: the types refuse the pair"
 Enter
 Wait
-Type `omniglass location createFromTemplate --template meeting-floor --parent hq.west.level-7.mr-1 --name level-9 2>/dev/null | jq -r .detail || true`
+Type `omniglass location createFromTemplate --template meeting-floor --parent hq.hq-tower.hq-tower-35.mr-1 --name hq-tower-36 2>/dev/null | jq -r .detail || true`
 Enter
 Wait

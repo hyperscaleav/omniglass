@@ -21,8 +21,8 @@ command, its flags, and an example, see the **[CLI reference](/reference/cli/)**
 
 `omniglass lab run` (or `make lab`, the short form from a checkout) brings up the whole stack
 for a browser session on Docker: Postgres, the server with the operator console at
-`http://127.0.0.1:8080/web`, and the edge outpost `edge-hq` running the simulator in its own
-process, serving and collecting from the seeded dev fleet. The login is `dev` / `dev`. Ctrl-C
+`http://127.0.0.1:8080/web`, and an edge outpost per site running the simulator in its own
+process, serving and collecting from the corporate world at 20 systems with its training scene. The login is `dev` / `dev`. Ctrl-C
 removes the containers and keeps the data for the next run; `--fresh` starts over from the seed.
 The [lab guide](/developer/lab/) covers what runs, its safety rails and its flags. `make` itself
 only builds (`make lab` is `make`, then `./bin/omniglass lab run`). Tests never touch the lab: they spin their own

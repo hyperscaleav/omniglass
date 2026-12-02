@@ -1,16 +1,16 @@
 # Rebooting a PDU outlet darkens what it feeds until each boots, and the command still settles
 #
 # A simulated PDU's outlet powers what it feeds (#2915). The simulator is handed each component's power
-# dependencies, so the boardroom's video bar, on outlet 1, goes dark the moment set-outlet's reboot cuts
+# dependencies, so the conference room's video bar, on outlet 1, goes dark the moment set-outlet's reboot cuts
 # the outlet, stays dark for the PDU's 5 s cycle and the bar's own 30 s boot, and answers again after. The
 # reboot holds the bar's endpoints while it is dark, past the quiet a down verdict releases nothing, and
 # the bar's first up reading after its boot reopens them. The PDU itself stays powered, so the command
 # settles on its own walk.
 
-Type "# The boardroom's PDU, and what each of its outlets feeds"
+Type "# The conference room's PDU, and what each of its outlets feeds"
 Enter
 Wait
-Type `d='hq.west.level-2.boardroom-a.$comp'; p="$d.power-1"; b="$d.videobar-1"`
+Type `p=hq-divisible-conference-1-power-1; b=hq-divisible-conference-1-video-bar-1`
 Enter
 Wait
 Type `omniglass component dependency list "$p" | jq -c '.dependents[] | select(.kind == "power") | {component, outlet}'`

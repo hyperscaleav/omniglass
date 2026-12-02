@@ -223,8 +223,9 @@ The two are becoming one world
 the corporate scenario carries the dev fleet's planted faults, its every-method room, its faults and
 its people as the **training scene**, content layered onto the world and declared by room role
 ([scenes](/developer/lab/#scenes-the-training-scene)), and places every product the dev
-fleet placed. Until the default lab moves onto it, the dev fleet below is what `omniglass lab run`
-seeds; `--scenario corporate --systems 20 --scene training` brings up the same lessons on the one world, where
+fleet placed. The default lab is that world: `omniglass lab run` seeds corporate at 20 systems with
+the training scene (#2933), and the dev fleet below stays selectable with `--scenario dev` until it
+retires. On the one world
 `TestEveryCollectionMethodRunsOnAHealthyCorporateComponent` holds every collection method healthy.
 
 A component's identity is a function of its id wherever it is listed: `fleet.Enrich` fills the hostname,

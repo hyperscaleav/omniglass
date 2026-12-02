@@ -22,7 +22,7 @@ Wait
 Type "# An occupancy sensor whose driver carries the reboot, collected by its edge outpost"
 Enter
 Wait
-Type `s='east.hall.mezzanine.class-202.$comp.sensor-1'`
+Type `s='hq-training-room-1-people-counter-1'`
 Enter
 Wait
 

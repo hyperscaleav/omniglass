@@ -46,7 +46,7 @@ Either way the simulator runs unprivileged, and each privilege it is given buys 
   them; in Kubernetes, set the safe sysctl `net.ipv4.ip_unprivileged_port_start=0` on the pod. A bare
   binary needs `sudo setcap cap_net_bind_service=+ep ./omniglass`. Without any of these, lift the ports
   with `--port-offset 10000` and aim the endpoints at the lifted ports
-  (`omniglass seed-dev --sim-port-offset 10000` seeds the dev fleet that way).
+  (`omniglass seed-dev --sim-port-offset 10000` seeds the world that way).
 - **Ping.** The outpost's pinger is unprivileged: the kernel must let its group send ICMP echo through
   `net.ipv4.ping_group_range` (with Docker, `--sysctl net.ipv4.ping_group_range="0 65535"`). Keep the
   range inside the groups the container's user namespace maps: rootless Docker maps 65537 of them, and
@@ -68,11 +68,15 @@ A sidecar in the outpost's pod, offered by the Helm chart.
 
 ## Seed a different fleet
 
-The lab seeds the example fleet, but `omniglass seed-dev --scenario
-<name>` can stand up other fleets: a fresh install with nothing in it, the example fleet having a bad
-day, or the example fleet at enterprise size. The list, with what each one holds, is the command's own help, rendered in the
-[CLI reference](/reference/cli/#omniglass-seed-dev).
-Every scenario except the fresh install is the example fleet plus a generated expansion of it, so a
+The lab and `omniglass seed-dev` both seed the one simulated world by default
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+the `corporate` scenario at 20 systems with the training scene, its simulated endpoints on an outpost
+per site (`seed-dev` makes `edge-hq`, `edge-regional-01` and `edge-branch-01` when they are missing).
+`--systems` sizes the world and `--scene` names the scene (empty for none). `--scenario <name>` stands
+up a seeded fleet instead: a fresh install with nothing in it, the example fleet, the example fleet
+having a bad day, or the example fleet at enterprise size. The list, with what each one holds, is the
+command's own help, rendered in the [CLI reference](/reference/cli/#omniglass-seed-dev).
+Every seeded fleet except the fresh install is the example fleet plus a generated expansion of it, so a
 scenario never drifts from the fleet it grows from, and like the example fleet every one is
 idempotent. The degraded fleet is a scale fixture for the alarm queue: its extra alarms are raised by
 hand from templates, not by a rule (the example fleet's own alarms are all raised by rules), and they

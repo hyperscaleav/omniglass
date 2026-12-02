@@ -6,7 +6,7 @@
 # Switching an outlet off closes the gate of every endpoint of the component that outlet feeds, so the
 # outpost holds its polls instead of reading the cut as failures, while the PDU itself and what its other
 # outlets feed stay open. The simulated outlet really powers the amplifier (#2915), so the amplifier goes dark with
-# the cut. The outlet reads off over SNMP (outlet-state at instance 2, #2891), and switching it back on, the
+# the cut. The outlet reads off over SNMP (outlet-state at instance 3, #2891), and switching it back on, the
 # amplifier's first up verdict after its boot reopens the gate (#1653).
 
 Type "# set-outlet holds what the outlet feeds when its state is off, and its outlet parameter is the power marker"
@@ -19,10 +19,10 @@ Type `omniglass command-type get set-outlet | jq -c '{instance_param, value_para
 Enter
 Wait
 
-Type "# The rack's PDU, and what each of its outlets feeds"
+Type "# The conference room's PDU, and what each of its outlets feeds"
 Enter
 Wait
-Type `d='hq.west.level-2.boardroom-a.$comp'; p="$d.power-1"; a="$d.amp-1"`
+Type `d=hq-divisible-conference-1; p=$d-power-1; a=$d-amplifier-1`
 Enter
 Wait
 Type `omniglass component dependency list "$p" | jq -c '.dependents[] | {component, kind, outlet}'`
@@ -30,7 +30,7 @@ Enter
 Wait
 
 Hide
-Type `demo_until 150 'omniglass component property sample list "$p" outlet-state | jq -e "[.samples[] | select(.instance == \"2\" and .provenance == \"observed\")][0].value == \"on\""'`
+Type `demo_until 150 'omniglass component property sample list "$p" outlet-state | jq -e "[.samples[] | select(.instance == \"3\" and .provenance == \"observed\")][0].value == \"on\""'`
 Enter
 Wait@180s
 Type `demo_until 150 'omniglass endpoint poll run "$a/snmp" status > /dev/null 2>&1'`
@@ -51,10 +51,10 @@ Type `omniglass component command issue "$p" --command-type set-outlet --params 
 Enter
 Wait
 
-Type "# Switch off outlet 2, the amplifier's"
+Type "# Switch off outlet 3, the amplifier's"
 Enter
 Wait
-Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 2, "state": "off"}' | jq -c '{command_type, params, instance, status}'`
+Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 3, "state": "off"}' | jq -c '{command_type, params, instance, status}'`
 Enter
 Wait
 Hide
@@ -63,10 +63,10 @@ Enter
 Wait@90s
 Show
 
-Type "# Only what outlet 2 feeds is held: not the PDU, not the video bar on outlet 1"
+Type "# Only what outlet 3 feeds is held: not the PDU, not the video bar on outlet 1"
 Enter
 Wait
-Type `for c in amp-1 power-1 videobar-1; do omniglass component reachability list "$d.$c" | jq -c --arg c "$c" '.endpoints[] | {component: $c, endpoint, gate_reasons: [(.gate_reasons // [])[] | .kind]}'; done`
+Type `for c in amplifier-1 power-1 video-bar-1; do omniglass component reachability list "$d-$c" | jq -c --arg c "$c" '.endpoints[] | {component: $c, endpoint, gate_reasons: [(.gate_reasons // [])[] | .kind]}'; done`
 Enter
 Wait
 Type "# A run now is held, nothing is sent, and the 409 names the set-outlet"
@@ -77,7 +77,7 @@ Enter
 Wait
 
 Hide
-Type `demo_until 150 'omniglass component property sample list "$p" outlet-state | jq -e "[.samples[] | select(.instance == \"2\" and .provenance == \"observed\")][0].value == \"off\""'`
+Type `demo_until 150 'omniglass component property sample list "$p" outlet-state | jq -e "[.samples[] | select(.instance == \"3\" and .provenance == \"observed\")][0].value == \"off\""'`
 Enter
 Wait@180s
 Type `demo_until 150 'omniglass component reachability list "$a" | jq -e "[.endpoints[] | .gate_reasons // [] | .[] | .kind] | index(\"unreachable\")"'`
@@ -88,7 +88,7 @@ Enter
 Wait
 Show
 
-Type "# The PDU reads outlet 2 off over SNMP, one outlet-state instance per outlet"
+Type "# The PDU reads outlet 3 off over SNMP, one outlet-state instance per outlet"
 Enter
 Wait
 Type `omniglass component property sample list "$p" outlet-state | jq -c '[.samples[] | select(.provenance == "observed")] | group_by(.instance)[] | {outlet: .[0].instance, is: (max_by(.ts) | .value)}'`
@@ -101,10 +101,10 @@ Type `omniglass component reachability list "$a" | jq -c '.endpoints[] | {endpoi
 Enter
 Wait
 
-Type "# Switch outlet 2 back on; the amplifier boots and its first up verdict reopens its gate"
+Type "# Switch outlet 3 back on; the amplifier boots and its first up verdict reopens its gate"
 Enter
 Wait
-Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 2, "state": "on"}' | jq -c '{command_type, params, instance, status}'`
+Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 3, "state": "on"}' | jq -c '{command_type, params, instance, status}'`
 Enter
 Wait
 Hide

@@ -1,7 +1,8 @@
 # Every operator resource answers to its name
 #
 # A component by its dotted address, an endpoint as <component>/<endpoint> (by a
-# bare component name too, where only one of that name speaks udp), the
+# bare component name too, where only one component carries it, as the world
+# names each of its components once), the
 # endpoint retried by name, a secret rotated by name and, sealed at a second
 # owner, refused with the two spellings that resolve; a group, its member, a file
 # and a grant's scope by name; and the uuid each answer carries, still working.
@@ -10,7 +11,7 @@
 Type "# A component, by its dotted address"
 Enter
 Wait
-Type `panel='hq.west.level-2.huddle.$comp.panel-1'`
+Type `panel='hq.hq-tower.hq-tower-7.hq-tower-7-01.$comp.hq-mr65-1-touch-control-1'`
 Enter
 Wait
 Type `omniglass component get "$panel" | jq -c '{name, label, product, path}'`
@@ -23,13 +24,13 @@ Wait
 Type `omniglass endpoint get "$panel/telnet" | jq -c '{component, name, label, driver}'`
 Enter
 Wait
-Type "# 36 components are named panel-1, but only the huddle's speaks udp, so the bare name resolves"
+Type "# One component in the fleet carries that name, so the bare name resolves too"
 Enter
 Wait
-Type `omniglass component list | jq '[.components[] | select(.name == "panel-1")] | length'`
+Type `omniglass component list | jq '[.components[] | select(.name == "hq-mr65-1-touch-control-1")] | length'`
 Enter
 Wait
-Type `omniglass endpoint get panel-1/udp | jq -c '{component, name, label}'`
+Type `omniglass endpoint get hq-mr65-1-touch-control-1/udp | jq -c '{component, name, label}'`
 Enter
 Wait
 
@@ -51,25 +52,25 @@ Wait
 Type "# A login secret, rotated by name"
 Enter
 Wait
-Type `omniglass secret create --name huddle-panel-login --owner-kind platform --secret-type basic-auth --fields '{"username":"admin","password":"newtron"}' | jq -c '{name, owner_kind}'`
+Type `omniglass secret create --name wilkins-panel-login --owner-kind platform --secret-type basic-auth --fields '{"username":"admin","password":"newtron"}' | jq -c '{name, owner_kind}'`
 Enter
 Wait
-Type `omniglass secret update huddle-panel-login --fields '{"password":"rotated"}' | jq -c '{name, owner_kind}'`
+Type `omniglass secret update wilkins-panel-login --fields '{"password":"rotated"}' | jq -c '{name, owner_kind}'`
 Enter
 Wait
-Type "# Seal the same name at the huddle too: the bare name names two now, and says how to pick one"
+Type "# Seal the same name at the Wilkins room too: the bare name names two now, and says how to pick one"
 Enter
 Wait
-Type `omniglass secret create --name huddle-panel-login --owner-kind location --owner hq.west.level-2.huddle --secret-type basic-auth --fields '{"username":"admin","password":"huddle"}' | jq -c '{name, owner_kind}'`
+Type `omniglass secret create --name wilkins-panel-login --owner-kind location --owner hq.hq-tower.hq-tower-7.hq-tower-7-01 --secret-type basic-auth --fields '{"username":"admin","password":"wilkins"}' | jq -c '{name, owner_kind}'`
 Enter
 Wait
-Type `omniglass secret update huddle-panel-login --fields '{"password":"which-one"}' 2>/dev/null | jq -r .detail || true`
+Type `omniglass secret update wilkins-panel-login --fields '{"password":"which-one"}' 2>/dev/null | jq -r .detail || true`
 Enter
 Wait
-Type `omniglass secret update '$platform/huddle-panel-login' --fields '{"password":"rotated-again"}' | jq -c '{name, owner_kind}'`
+Type `omniglass secret update '$platform/wilkins-panel-login' --fields '{"password":"rotated-again"}' | jq -c '{name, owner_kind}'`
 Enter
 Wait
-Type `omniglass secret reveal hq.west.level-2.huddle/huddle-panel-login | jq -c .fields`
+Type `omniglass secret reveal hq.hq-tower.hq-tower-7.hq-tower-7-01/wilkins-panel-login | jq -c .fields`
 Enter
 Wait
 
@@ -90,7 +91,7 @@ Wait
 Type `omniglass file download codec-firmware-2.1.4.txt | jq -c '{name, content_type}'`
 Enter
 Wait
-Type `omniglass user-group grant create night-shift --role viewer --scope-kind location --scope-id hq.west.level-2.huddle | jq -c '{role, scope_kind}'`
+Type `omniglass user-group grant create night-shift --role viewer --scope-kind location --scope-id hq.hq-tower.hq-tower-7.hq-tower-7-01 | jq -c '{role, scope_kind}'`
 Enter
 Wait
 

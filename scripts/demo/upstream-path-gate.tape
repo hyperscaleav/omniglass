@@ -6,10 +6,10 @@
 # held and their probes are not run, so the videobar alone reads as down. Once the videobar reopens,
 # the panel waits for its own probe to read up (#1652).
 
-Type "# A boardroom touch panel is reached through the room's videobar: a path edge"
+Type "# The headquarters conference room's touch panel is reached through the room's videobar"
 Enter
 Wait
-Type `d='hq.west.level-2.boardroom-a.$comp'; b="$d.videobar-1"; p="$d.panel-1"`
+Type `b=hq-divisible-conference-1-video-bar-1; p=hq-divisible-conference-1-touch-control-1`
 Enter
 Wait
 
@@ -22,7 +22,10 @@ Enter
 Wait
 Show
 
-Type `omniglass component dependency list "$p" | jq -c '.upstreams[] | {component, upstream, kind}'`
+Type "# Record it as a path edge"
+Enter
+Wait
+Type `omniglass component dependency create "$p" --kind path --upstream "$b" >/dev/null && omniglass component dependency list "$p" | jq -c '.upstreams[] | {component, upstream, kind}'`
 Enter
 Wait
 

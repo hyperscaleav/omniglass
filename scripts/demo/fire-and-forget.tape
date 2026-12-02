@@ -1,7 +1,7 @@
 # A fire-and-forget command reads settled only once its outpost runs it
 #
 # A reboot has no value to settle against, so its outpost's execution report decides it (#1630).
-# A simulated Kestrel bar in the depot's Bay 1, attached by a custom driver that binds reboot
+# A simulated Kestrel bar (the Hubble room's), attached by a custom driver that binds reboot
 # to the bar's admin route: the reboot reads issued and queued, then settled once edge-hq
 # carries it out. A second bar holding a stale login refuses it: failed, its refusal the reason.
 
@@ -11,7 +11,7 @@ Wait
 Type `omniglass driver create --name kestrel-admin --label 'Kestrel API with admin verbs' --version 1.0.0 --spec "$(omniglass driver get kestrel-api | jq -c '.spec | .commands += [{command_type: "reboot", request: {method: "POST", path: "/api/admin/reboot"}}]')" | jq -c '{name, commands: [.spec.commands[].command_type]}'`
 Enter
 Wait
-Type `bar='depot.bay-1.$comp.videobar-1' stale='depot.bay-1.$comp.videobar-2'`
+Type `bar='hq-mr86-1-video-bar-1' stale='hq-mr55-1-video-bar-1'`
 Enter
 Wait
 

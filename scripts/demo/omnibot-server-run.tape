@@ -13,7 +13,7 @@ Wait
 Type `omniglass assistant conversation create --name lobby | jq -c '{name}'`
 Enter
 Wait
-Type `omniglass assistant conversation run lobby --messages '[{"role":"user","content":"tag the meeting 405 video bar with its asset id"}]' | jq -Rc 'ltrimstr("data: ") | fromjson? | [.type, .toolCallName // .outcome.type // empty, .outcome.interrupts[0].id // empty]'`
+Type `omniglass assistant conversation run lobby --messages '[{"role":"user","content":"tag the Hubble video bar with its asset id"}]' | jq -Rc 'ltrimstr("data: ") | fromjson? | [.type, .toolCallName // .outcome.type // empty, .outcome.interrupts[0].id // empty]'`
 Enter
 Wait
 

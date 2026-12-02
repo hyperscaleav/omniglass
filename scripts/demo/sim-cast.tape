@@ -1,14 +1,14 @@
 # The Boreal media player is simulated and collected
 #
-# The dev fleet's Boreal Cast M1 signage players now have a simulator profile and a driver of their own:
+# The lab's Boreal Cast M1 signage players now have a simulator profile and a driver of their own:
 # an HTTP JSON API behind an api key, reporting playback, the item playing and how full the player's
 # storage is, with a playlist that moves along while it plays. Each player carries signals of its class
 # beside its identity and uptime (#893).
 
-Type "# A depot bay's signage player, collected by its own driver"
+Type "# The headquarters signage's media player, collected by its own driver"
 Enter
 Wait
-Type `pl='depot.bay-1.$comp.player-1'`
+Type `pl='hq-ds55-1-player-1'`
 Enter
 Wait
 Hide

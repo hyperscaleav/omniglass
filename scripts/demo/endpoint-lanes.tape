@@ -16,7 +16,7 @@ Wait
 Type "# A display answering HTTP digest, a login for it, and its shipped driver attached"
 Enter
 Wait
-Type `display='airport.annex.briefing.$comp.display-1'`
+Type `display='hq-mr65-2-main-display-1'`
 Enter
 Wait
 Hide

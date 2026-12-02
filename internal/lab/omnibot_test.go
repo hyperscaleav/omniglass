@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/assistant"
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/mcp/skills"
 )
 
@@ -34,6 +35,34 @@ func TestLabServerPlaysTheOmnibotRecording(t *testing.T) {
 	for name, o := range map[string]Options{"seeded": testOptions(), "scale": scaleOptions()} {
 		if got := serverEnv(t, o)["OMNIGLASS_OMNIBOT_REPLAY"]; got != OmnibotReplayPath {
 			t.Errorf("%s lab server OMNIGLASS_OMNIBOT_REPLAY = %q, want %q", name, got, OmnibotReplayPath)
+		}
+	}
+}
+
+// A lab carrying a scene plays that scene's recording (#2933), written for the
+// world it is layered on, so the learner's lab and the recorders' lab answer
+// its prompts; the bare corporate world a capture stages its outage on keeps
+// corporate-outage, and the seeded dev fleet keeps default.
+func TestALabWithASceneWritesItsScenesRecording(t *testing.T) {
+	t.Parallel()
+	o := scaleOptions()
+	o.Scene = DefaultScene
+	s, err := Plan(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Seed.Cmd[slices.Index(s.Seed.Cmd, "--omnibot-replay")+1]; got != DefaultScene {
+		t.Errorf("a corporate lab with the %s scene plays %q, want %q", DefaultScene, got, DefaultScene)
+	}
+}
+
+// Every scene ships the recording its labs play, so a scene added without one
+// fails here rather than at a lab's seed.
+func TestEverySceneShipsItsRecording(t *testing.T) {
+	t.Parallel()
+	for _, scene := range scenario.SceneNames() {
+		if err := CheckOmnibotReplay(scene); err != nil {
+			t.Errorf("scene %s: %v", scene, err)
 		}
 	}
 }

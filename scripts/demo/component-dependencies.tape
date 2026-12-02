@@ -6,10 +6,16 @@
 # hosts, while an out-of-band endpoint stays open and the PDU upstream of it is not held, since a
 # restart takes down what it hosts, not what feeds it (#1648).
 
-Type "# A video bar in the boardroom: powered from a PDU outlet, and hosting the room's touch panel"
+Type "# The headquarters conference room's video bar, powered from a PDU outlet, and its touch panel"
 Enter
 Wait
-Type `d='hq.west.level-2.boardroom-a.$comp'; b="$d.videobar-1"; p="$d.panel-1"`
+Type `b='hq-divisible-conference-1-video-bar-1'; p='hq-divisible-conference-1-touch-control-1'; pdu='hq-divisible-conference-1-power-1'`
+Enter
+Wait
+Type "# The bar hosts the panel: declare that edge"
+Enter
+Wait
+Type `omniglass component dependency create "$p" --upstream "$b" --kind host | jq -c '{component, upstream, kind}'`
 Enter
 Wait
 Type `omniglass component dependency list "$b" | jq -c '{upstreams: [.upstreams[] | {upstream, kind, outlet}], dependents: [.dependents[] | {component, kind}]}'`
@@ -25,7 +31,7 @@ Wait
 Type "# A power edge names the outlet it hangs off"
 Enter
 Wait
-Type `omniglass component dependency create "$p" --upstream "$d.power-1" --kind power 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass component dependency create "$p" --upstream "$pdu" --kind power 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 
@@ -82,7 +88,7 @@ Show
 Type "# Held: the bar's in-band endpoint and every endpoint of the panel it hosts. Open: the out-of-band one, and the PDU feeding the bar"
 Enter
 Wait
-Type `for c in videobar-1 panel-1 power-1; do omniglass component reachability list "$d.$c" | jq -c --arg c $c '{component: $c, held: [.endpoints[] | select([(.gate_reasons // [])[] | .kind] | index("disrupted")) | .endpoint], open: [.endpoints[] | select([(.gate_reasons // [])[] | .kind] | index("disrupted") | not) | .endpoint]}'; done`
+Type `for c in "$b" "$p" "$pdu"; do omniglass component reachability list "$c" | jq -c --arg c $c '{component: $c, held: [.endpoints[] | select([(.gate_reasons // [])[] | .kind] | index("disrupted")) | .endpoint], open: [.endpoints[] | select([(.gate_reasons // [])[] | .kind] | index("disrupted") | not) | .endpoint]}'; done`
 Enter
 Wait
 Type "# The panel's gates name the bar's restart as their source"
