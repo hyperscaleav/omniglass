@@ -1349,6 +1349,10 @@ type Gateway interface {
 	// server run at a time (#2121).
 	ClaimAssistantRun(ctx context.Context, ownerID, name string, in AssistantRunClaim) error
 	ReleaseAssistantRun(ctx context.Context, ownerID, name, run string) error
+	// TakeAssistantCall, under the run's claim, checks that callID is the call
+	// the conversation waits on and, with spend, clears it before the run
+	// executes the call, so an approved call runs at most once (#2132).
+	TakeAssistantCall(ctx context.Context, actorID, ownerID, name, run, callID string, spend bool) error
 	DeleteAssistantConversation(ctx context.Context, actorID, ownerID, name string) error
 	// PruneAssistantConversations deletes up to limit conversations last
 	// changed before before (#2113).

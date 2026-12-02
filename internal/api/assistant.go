@@ -189,6 +189,8 @@ func mapAssistantErr(err error) error {
 		return huma.Error409Conflict("another run holds this conversation; wait for it to end and read it again")
 	case errors.Is(err, storage.ErrAssistantConversationMoved):
 		return huma.Error409Conflict("the conversation has moved on since you read it; read it again and append after its last message")
+	case errors.Is(err, storage.ErrAssistantCallNotWaiting):
+		return huma.Error409Conflict("no call by that id waits in this conversation; read it again")
 	case errors.Is(err, storage.ErrInvalidEntityName):
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
