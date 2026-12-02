@@ -462,7 +462,7 @@ func TestAnInterfacesLabelIsItsOnlyOperatorTypedString(t *testing.T) {
 	}
 
 	first, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Transport: "ssh", Component: strptr(comp.Name), Label: "Control processor",
+		Transport: "ssh", Component: strptr(comp.Name), Label: "Control processor", Params: bareTarget("ssh"),
 	}, all)
 	if err != nil {
 		t.Fatalf("create first interface: %v", err)
@@ -508,7 +508,7 @@ func TestAnInterfacesLabelIsItsOnlyOperatorTypedString(t *testing.T) {
 	// D2 argument got wrong and the reason the label's case is the narrower one
 	// stated above rather than "tell three ssh interfaces apart".
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Transport: "ssh", Component: strptr(comp.Name), Label: "Second control processor",
+		Transport: "ssh", Component: strptr(comp.Name), Label: "Second control processor", Params: bareTarget("ssh"),
 	}, all); !errors.Is(err, storage.ErrEndpointExists) {
 		t.Errorf("a second ssh interface on one component = %v, want ErrEndpointExists.\n"+
 			"If this now succeeds, the label is what tells the two apart and the tests and docs "+
@@ -517,7 +517,7 @@ func TestAnInterfacesLabelIsItsOnlyOperatorTypedString(t *testing.T) {
 
 	// An interface created with no label reads back empty and renders its
 	// derived name verbatim, never a prettified version of it.
-	bare, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: strptr(comp.Name)}, all)
+	bare, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: strptr(comp.Name), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create bare interface: %v", err)
 	}
@@ -546,7 +546,7 @@ func TestAnUnlabelledInterfaceSortsLast(t *testing.T) {
 		{"icmp", "Alpha"},
 	} {
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-			Transport: r.kind, Component: strptr(comp.Name), Label: r.label,
+			Transport: r.kind, Component: strptr(comp.Name), Label: r.label, Params: bareTarget(r.kind),
 		}, all); err != nil {
 			t.Fatalf("create %s interface: %v", r.kind, err)
 		}

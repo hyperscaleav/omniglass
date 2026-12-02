@@ -51,8 +51,8 @@ func newNameAddressStack(t *testing.T) *nameAddressStack {
 	s.addrA, s.addrB = "campus.room-a.$comp.display-1", "campus.room-b.$comp.display-1"
 	s.dispA = s.idOf(s.c.do(s.owner, http.MethodPost, "/components", map[string]any{"name": "display-1", "location": "campus.room-a", "product": "generic-device"}, http.StatusCreated))
 	s.dispB = s.idOf(s.c.do(s.owner, http.MethodPost, "/components", map[string]any{"name": "display-1", "location": "campus.room-b", "product": "generic-device"}, http.StatusCreated))
-	s.httpsA = s.idOf(s.c.do(s.owner, http.MethodPost, "/endpoints", map[string]any{"transport": "https", "component": s.addrA}, http.StatusCreated))
-	s.httpsB = s.idOf(s.c.do(s.owner, http.MethodPost, "/endpoints", map[string]any{"transport": "https", "component": s.addrB}, http.StatusCreated))
+	s.httpsA = s.idOf(s.c.do(s.owner, http.MethodPost, "/endpoints", map[string]any{"transport": "https", "component": s.addrA, "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusCreated))
+	s.httpsB = s.idOf(s.c.do(s.owner, http.MethodPost, "/endpoints", map[string]any{"transport": "https", "component": s.addrB, "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusCreated))
 	return s
 }
 

@@ -147,7 +147,7 @@ func TestTheFourCarryALabelOverTheWire(t *testing.T) {
 	// --- interface: the label AT CREATE --------------------------------------
 	c.do(tok, http.MethodPost, "/components", map[string]any{"name": "codec-1", "product": "generic-device"}, http.StatusCreated)
 	first := decode(c.do(tok, http.MethodPost, "/endpoints", map[string]any{
-		"transport": "ssh", "component": "codec-1", "label": "Control processor",
+		"transport": "ssh", "component": "codec-1", "label": "Control processor", "params": map[string]any{"target": "127.0.0.1:1"},
 	}, http.StatusCreated))
 	if first.Label != "Control processor" {
 		t.Errorf("interface label = %q on the create response: the label is the ONLY operator-typed "+
@@ -158,7 +158,7 @@ func TestTheFourCarryALabelOverTheWire(t *testing.T) {
 	}
 	// The second of the same protocol, unlabelled, reads its derived name.
 	second := decode(c.do(tok, http.MethodPost, "/endpoints", map[string]any{
-		"transport": "tcp", "component": "codec-1",
+		"transport": "tcp", "component": "codec-1", "params": map[string]any{"target": "127.0.0.1:1"},
 	}, http.StatusCreated))
 	if second.Label != "" {
 		t.Errorf("interface label = %q on a create with none, want absent", second.Label)

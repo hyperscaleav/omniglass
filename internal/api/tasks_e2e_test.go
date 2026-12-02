@@ -50,11 +50,11 @@ func TestTaskAPI(t *testing.T) {
 		t.Fatalf("create comp-b: %v", err)
 	}
 	// Each interface DERIVES one poll task; that is the only way a task exists.
-	ifA, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: ptr("comp-a")}, all)
+	ifA, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: ptr("comp-a"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create interface on comp-a: %v", err)
 	}
-	ifB, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: ptr("comp-b")}, all)
+	ifB, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: ptr("comp-b"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create interface on comp-b: %v", err)
 	}

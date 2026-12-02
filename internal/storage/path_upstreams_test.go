@@ -31,7 +31,7 @@ func TestOutpostWorklistCarriesPathUpstreams(t *testing.T) {
 	devIn := f.endpoint(t, "dev-p", "icmp", false)
 	devOOB := f.endpoint(t, "dev-p", "http", true)
 	far, comp := "edge-far", "far-p"
-	if _, err := f.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &far}, all); err != nil {
+	if _, err := f.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &far, Params: []byte(`{"target":"127.0.0.1"}`)}, all); err != nil {
 		t.Fatalf("place far endpoint: %v", err)
 	}
 	f.endpoint(t, "pdu-p", "icmp", false)

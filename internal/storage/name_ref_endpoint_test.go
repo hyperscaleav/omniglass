@@ -47,7 +47,7 @@ func newEndpointNameFixture(t *testing.T) *endpointNameFixture {
 	f.addrA, f.addrB = "campus.room-a.$comp.display-1", "campus.room-b.$comp.display-1"
 	mk := func(transport, comp string) *storage.Endpoint {
 		t.Helper()
-		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: strptr(comp)}, all)
+		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: strptr(comp), Params: bareTarget(transport)}, all)
 		if err != nil {
 			t.Fatalf("create %s on %s: %v", transport, comp, err)
 		}

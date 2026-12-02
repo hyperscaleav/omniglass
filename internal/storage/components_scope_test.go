@@ -138,7 +138,7 @@ func TestComponentDeleteRefusedWhileItOwnsEndpoints(t *testing.T) {
 
 	mustCreateComponent(t, gw, storage.ComponentSpec{Name: "owner"}, all)
 	mustCreateComponent(t, gw, storage.ComponentSpec{Name: "bare"}, all)
-	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("owner")}, all)
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("owner"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create endpoint: %v", err)
 	}
