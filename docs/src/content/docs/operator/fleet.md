@@ -140,10 +140,12 @@ screenshots:
     path: /web/locations/east
     alt: "A location holding no system of its own: its card with its type, health, since-when and tags, its tabs, and the outline of what is beneath it, counted by systems."
     # The header's since line ages with the capture (#2423): its box is
-    # declared, as the blade's is, so the clock never moves the baseline.
+    # declared and pinned, as the blade's is (#2827), so the clock never moves
+    # the baseline and the tag pill after it holds still.
     mask:
       - selector: "[data-testid=since-line]"
-        width: 184
+        width: 240
+        pin: true
   # A room holding two systems keeps a view of its own: a brief card per
   # system.
   - id: fleet-location-systems
@@ -163,7 +165,8 @@ screenshots:
     # the capture by name.
     mask:
       - selector: "[data-testid=since-line]"
-        width: 184
+        width: 240
+        pin: true
       - selector: "[data-testid=summary-since]"
         width: 208
   # Opened down to one room so the shot shows every rule at once: folded

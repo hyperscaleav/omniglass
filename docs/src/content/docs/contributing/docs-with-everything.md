@@ -319,7 +319,7 @@ text whose width can change paints a **box the text cannot move**, one of two wa
   ```yaml
   mask:
     - selector: "[data-testid=since-line]"
-      width: 184
+      width: 240
   ```
 
   The box is painted at the value's top-left, as tall as the value and `width` CSS pixels
@@ -328,6 +328,16 @@ text whose width can change paints a **box the text cannot move**, one of two wa
   the widest value a capture can render, measured in the console's own face, with some
   headroom, and say the measurement in the frontmatter comment. A value wider than its box
   fails the capture by name rather than leaving its tail live.
+
+- **Pin the value** with `pin: true` on a declared box (`{ selector, width, pin: true }`) when
+  other content follows the value on its line. That content sits where the text ends, so a
+  different width moves it by a pixel or more, and a box wider than the text covers part of it
+  and leaves the rest live (a header's tag pill after its since-line, #2827). The baseline render
+  sets the value to exactly `width` pixels for the length of the shot and paints the box over
+  that, so what follows is laid out from the same x on every capture and stays live. The change
+  is to the capture, not the console, and the clean shot the docs embed keeps the real layout.
+  The width check runs on the value's natural width before it is pinned, so a value wider than
+  its box still fails the capture by name.
 
 - **Anchor the box at the right edge** for a right-aligned value, `align: right`: its right edge
   holds still and its left edge moves with its text, so the box is painted `width` CSS pixels
