@@ -98,6 +98,14 @@ const HISTORY_TICK_MS = LEAF_POLL_MS;
 // (#2424's metrics grid), the Activity tab's history and occurrence rows
 // (#2425, #2437), the Configure faces (#2439).
 
+// The Why slot's fixed height (#2568), sized by layout rather than by a guessed
+// one-alarm row: room for three one-line alarm rows from the small breakpoint up,
+// two wrapped rows (message over the action buttons) on a phone, the list
+// scrolling inside beyond that. Quiet or alarmed, the slot is this tall, so the
+// Components section and the map below it never move when an alarm opens. An
+// open alarm timeline releases it, since that is an operator's own action.
+const WHY_SLOT = "h-60 sm:h-36";
+
 export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const id = () => props.id;
   const navigate = useNavigate();
@@ -669,16 +677,17 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   <Show
                     when={alarms().length > 0}
                     fallback={
-                      // The slot is held while quiet, one line tall like a
-                      // one-alarm strip, so an alarm opening moves nothing (#2006).
-                      <section data-testid="alarm-strip-clear" class="flex min-h-[4.25rem] flex-col gap-1.5 rounded-box border border-base-300 p-3">
+                      // The slot is held while quiet at the height of the alarm
+                      // strip, so an alarm opening moves nothing (#2006, #2568).
+                      <section data-testid="alarm-strip-clear" class={`flex flex-col gap-1.5 rounded-box border border-base-300 p-3 ${WHY_SLOT}`}>
                         <h2 class="eyebrow">Why</h2>
                         <p class="text-sm text-base-content/50">No active alarms.</p>
                       </section>
                     }
                   >
-                    <section data-testid="alarm-strip" style={{ "min-height": "4.25rem" }} class="flex flex-col gap-1.5 rounded-box border p-3" classList={{ "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": counts() && !inOutage(), "border-base-300": !counts() }}>
+                    <section data-testid="alarm-strip" class="flex flex-col gap-1.5 rounded-box border p-3" classList={{ [WHY_SLOT]: !alarms().some((a) => timelines.isOpen(a.id)), "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": counts() && !inOutage(), "border-base-300": !counts() }}>
                       <h2 class="eyebrow">Why</h2>
+                      <div class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
                       <For each={alarms()}>
                         {(a) => (
                           <div class="flex flex-col gap-1.5">
@@ -697,12 +706,13 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                   · acknowledged{a.acknowledgedBy ? ` by ${a.acknowledgedBy}` : ""}{a.acknowledgedAt ? ` ${fmtTime(a.acknowledgedAt)}` : ""}
                                 </span>
                               </Show>
-                              <span data-testid="alarm-controls" class="ml-auto flex shrink-0 items-center gap-1">
+                              <span data-testid="alarm-controls" class="ml-auto flex min-w-0 max-w-full items-center gap-1">
                                 <SnoozedBadge alarm={{ id: a.id, snoozed_until: a.snoozedUntil ?? undefined, snoozed_by: a.snoozedBy }} />
                                 <AlarmActions
                                   componentId={a.componentId ?? ""}
                                   alarm={{ id: a.id, message: a.message, component: a.component, raised_at: a.raisedAt, acknowledged: a.acknowledged, snoozed_until: a.snoozedUntil ?? undefined, snoozed_by: a.snoozedBy }}
                                   surface={snoozeSurface}
+                                  wrap
                                   show={{ ack: !!a.componentId, snooze: !!a.componentId, troubleshoot: true, command: !!a.componentId, timeline: a.componentId ? timelines : undefined }}
                                 />
                               </span>
@@ -713,6 +723,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                           </div>
                         )}
                       </For>
+                      </div>
                     </section>
                   </Show>
                   <section class="flex flex-col gap-2">

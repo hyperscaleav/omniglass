@@ -55,6 +55,9 @@ export default function AlarmActions(props: {
   alarm: AlarmActionsAlarm;
   // The snooze menu's surface key (a createUniqueId the list owns).
   surface?: string;
+  // A surface with a narrow slot lets the buttons wrap (and end-align) instead of
+  // overflowing it (the system page's Why slot on a phone, #2568).
+  wrap?: boolean;
   show: AlarmActionsShow;
   allow?: { ack?: boolean; snooze?: boolean };
 }): JSX.Element {
@@ -80,7 +83,7 @@ export default function AlarmActions(props: {
     );
   return (
     <Show when={hasMember()}>
-    <div data-alarm-actions class="relative inline-flex shrink-0 flex-nowrap items-center gap-1.5 self-center">
+    <div data-alarm-actions class="relative inline-flex items-center gap-1.5 self-center" classList={{ "shrink-0 flex-nowrap": !props.wrap, "max-w-full flex-wrap justify-end": props.wrap }}>
       <Show when={props.show.ack}>
         <AcknowledgeButton componentId={props.componentId} alarm={props.alarm} allowed={props.allow?.ack} />
       </Show>

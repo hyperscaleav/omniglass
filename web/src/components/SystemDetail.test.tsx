@@ -208,6 +208,23 @@ describe("one body in two hosts", () => {
     expect(why.textContent).toContain("Reachability lost on snmp");
   });
 
+  // The Why slot is one fixed, layout-sized height quiet or alarmed (#2568), so an
+  // alarm opening moves nothing below it; web/e2e/system-why-slot.spec.ts measures it.
+  it("holds the Why slot at one fixed height whether the system is quiet or alarmed", async () => {
+    const qc = seed();
+    mountPage(undefined, qc);
+    const strip = await screen.findByTestId("alarm-strip");
+    expect(strip.className).toMatch(/\bh-60\b/);
+    expect(strip.className).toMatch(/sm:h-36/);
+    const quiet = seed();
+    seedSystemHealth(quiet, SID, { ...health, slots: health.slots!.map((r) => ({ ...r, alarms: [] })), members: [] });
+    cleanup();
+    mountPage(undefined, quiet);
+    const clear = await screen.findByTestId("alarm-strip-clear");
+    expect(clear.className).toMatch(/\bh-60\b/);
+    expect(clear.className).toMatch(/sm:h-36/);
+  });
+
   // Snooze is offered on a system's alarm as on a component's (#2448): Snooze
   // while it is not snoozed, the chip and Unsnooze once it is.
   it("an unsnoozed alarm offers Snooze, a snoozed one its chip and Unsnooze, page and blade", async () => {
