@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent } from "@solidjs/testing-library";
 import FilterBar from "./FilterBar";
+import { axeViolations } from "../test-axe";
 import type { Chip, FilterKey } from "../lib/predicate";
 
 // A component-level test of the staged chip combobox: it drives the real keyboard
@@ -138,4 +139,16 @@ describe("FilterBar", () => {
     fireEvent.mouseDown(getAllByRole("option")[0]);
     expect(onChips).toHaveBeenCalledWith([{ key: "system", op: "eq", values: ["uuid-1"] }]);
   });
+});
+
+describe("FilterBar accessibility (#1971)", () => {
+  // The placeholder is empty once a chip is staged, and an input named only by
+  // its placeholder loses its name with it: the combobox carries its own label.
+  const staged: Chip[] = [{ key: "type", op: "eq", values: ["codec"] }];
+  for (const chips of [[], staged]) {
+    it(`the combobox has an accessible name with ${chips.length} chip(s)`, async () => {
+      const { container } = render(() => <FilterBar keys={keys} rows={[]} chips={chips} onChips={() => {}} />);
+      expect(await axeViolations(container, ["label"])).toEqual([]);
+    });
+  }
 });
