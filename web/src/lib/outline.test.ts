@@ -233,6 +233,26 @@ describe("what you can and cannot see", () => {
   });
 });
 
+describe("the platform system", () => {
+  // Omniglass's own parts live in the reserved platform system, placed nowhere
+  // by design and never movable (#2989): it is not a place an operator has
+  // forgotten to fill, so the default lab shows no "Placed nowhere" group.
+  const platform = { id: uuidFor("platform"), standard: "", system_type: "platform" };
+  it("is not counted as a system placed nowhere", () => {
+    const o = buildOutline(input({ locations: [loc("a", "A", "room")], systems: [sys("platform", "Platform", "", "healthy"), sys("s", "Boardroom", "a", "healthy")] },
+      { systems: [platform, { id: uuidFor("s"), standard: "", system_type: "av-room" }] }));
+    expect(o.unplaced).toBeNull();
+    expect(o.systemCount).toBe(1);
+  });
+
+  it("leaves a real system placed nowhere in the group beside it", () => {
+    const o = buildOutline(input({ locations: [loc("a", "A", "room")], systems: [sys("platform", "Platform", "", "healthy"), sys("n", "Nowhere AV", "", "outage")] },
+      { systems: [platform, { id: uuidFor("n"), standard: "", system_type: "av-room" }] }));
+    expect(o.unplaced?.systems.map((s) => s.label)).toEqual(["Nowhere AV"]);
+    expect(o.systemCount).toBe(1);
+  });
+});
+
 describe("things placed nowhere", () => {
   it("collects a component in no system and at no location you can read beside the unplaced systems", () => {
     const o = buildOutline(input({ locations: [loc("a", "A", "room")] }, {

@@ -971,3 +971,42 @@ func TestLabScaleSeedRefusesALabKeptWithTheDevFleet(t *testing.T) {
 		t.Fatalf("the default lab's seed over a kept dev fleet = %v, want a refusal naming --scenario dev and --fresh", err)
 	}
 }
+
+// Every system the default world seeds has a place, but the platform system
+// (#2989): the reserved system that holds Omniglass's own parts is placed
+// nowhere by design and cannot be moved, which is why Explore does not count
+// it as one an operator should place (web/src/lib/outline.ts). Any other
+// system the world seeds with no place would show as "Placed nowhere you can
+// see" on the default lab.
+func TestLabScaleSeedPlacesEverySystem(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	var out bytes.Buffer
+	if err := runLabScaleSeed(ctx, &out, lab.DefaultScenario, lab.DefaultSystems, lab.LoginUser, lab.LoginPassword, "", nil,
+		scaleSeedFlags{noOutpost: true, scene: lab.DefaultScene, platformHistory: true}); err != nil {
+		t.Fatalf("the default lab's seed: %v\n%s", err, out.String())
+	}
+	gw, _, err := openLabDB(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	systems, err := gw.ListSystems(ctx, scope.Set{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	platform := false
+	for _, s := range systems {
+		if s.Name == storage.PlatformSystemName {
+			platform = true
+			continue
+		}
+		if s.LocationName == nil {
+			t.Errorf("the default lab's system %s has no place", s.Name)
+		}
+	}
+	if !platform {
+		t.Errorf("the default lab holds no %s system, so this test no longer pins which system is placed nowhere", storage.PlatformSystemName)
+	}
+}

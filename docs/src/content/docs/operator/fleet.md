@@ -231,7 +231,10 @@ rules and is described in its own words.
 
 **Placed nowhere you can see** collects what has no location on the page: a system at a
 location your grants do not reach, and a component created with no system and no location.
-Nothing disappears because its location is out of view.
+Nothing disappears because its location is out of view. The one exception is the reserved
+**platform** system that holds Omniglass's own parts (its servers and outposts): it is placed
+nowhere by design and cannot be moved, so Explore leaves it out rather than list it as a system
+nobody placed. Its health is on the Platform page.
 
 ### Moving around
 
