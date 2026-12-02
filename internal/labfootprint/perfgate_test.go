@@ -265,7 +265,7 @@ func TestComparePerfInvalidRunIsRefusedBeforeAnyFigure(t *testing.T) {
 		{"an outpost restarted", func(r *ScaleReport) { r.Endpoints.Outposts[0].Restarted = true }, "edge-hq restarted"},
 		{"an outpost impaired", func(r *ScaleReport) { r.Endpoints.Outposts[0].Impaired = true }, "edge-hq carried an impairment"},
 		{"an impaired gap", func(r *ScaleReport) { r.Endpoints.GapTotals[0].Impaired = 3 }, "impaired"},
-		{"another scenario", func(r *ScaleReport) { r.Scenario, r.Systems = "dev", 0 },
+		{"another scenario", func(r *ScaleReport) { r.Scenario, r.Systems = "empty", 0 },
 			"the run measured dev at 0 systems; the baseline is corporate at 300"},
 		{"another size", func(r *ScaleReport) { r.Systems = 1000 },
 			"the run measured corporate at 1000 systems; the baseline is corporate at 300"},
@@ -496,7 +496,7 @@ func TestPerfVerdictTable(t *testing.T) {
 		t.Errorf("the failed row is not first:\n%s", out)
 	}
 
-	inv := ComparePerf(base, runsWith(1, func(_ int, r *ScaleReport) { r.Scenario, r.Systems = "dev", 0 }), nil)
+	inv := ComparePerf(base, runsWith(1, func(_ int, r *ScaleReport) { r.Scenario, r.Systems = "empty", 0 }), nil)
 	buf.Reset()
 	inv.WriteTable(&buf)
 	if !strings.Contains(buf.String(), "invalid: the run measured dev at 0 systems; the baseline is corporate at 300") {

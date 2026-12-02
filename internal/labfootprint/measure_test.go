@@ -285,7 +285,7 @@ func TestFoldOutposts(t *testing.T) {
 }
 
 // The footprint brings its lab up at the stated size (#1719): a scale
-// scenario passes --systems, and a dev scenario, which has no size, does not.
+// scenario passes --systems, and the empty scenario, which has no size, does not.
 func TestLabRunArgs(t *testing.T) {
 	cfg := Config{Project: "ogfoot-1", Scenario: "corporate", Systems: 20, Cadence: "default"}
 	want := []string{"lab", "run", "--ephemeral", "--project", "ogfoot-1", "--port", "0",
@@ -293,9 +293,9 @@ func TestLabRunArgs(t *testing.T) {
 	if got := labRunArgs(cfg, "/r/lab.env", 7); !reflect.DeepEqual(got, want) {
 		t.Fatalf("args %q, want %q", got, want)
 	}
-	cfg.Scenario, cfg.Systems = "dev", 0
+	cfg.Scenario, cfg.Systems = "empty", 0
 	if got := labRunArgs(cfg, "/r/lab.env", 7); slices.Contains(got, "--systems") {
-		t.Fatalf("a dev scenario passed a size: %q", got)
+		t.Fatalf("the empty scenario passed a size: %q", got)
 	}
 }
 

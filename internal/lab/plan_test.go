@@ -15,7 +15,7 @@ import (
 )
 
 func testOptions() Options {
-	return Options{Image: "omniglass:dev", Port: DefaultPort, Scenario: "dev", OutpostToken: "tok", OutpostTokenHash: "abc",
+	return Options{Image: "omniglass:dev", Port: DefaultPort, Scenario: "empty", OutpostToken: "tok", OutpostTokenHash: "abc",
 		Owner: Owner{Host: "box", PID: 42, Start: "t42"}}
 }
 
@@ -668,8 +668,8 @@ func TestPlanScaleLabSeedCarriesKeepOnlyWhenKept(t *testing.T) {
 // scenario, size and --keep (and its cadence, when not the lab's own), which
 // a bare lab run would not bring back.
 func TestRestartCommandNamesAKeptScaleLabsOwnFlags(t *testing.T) {
-	if got := RestartCommand(testOptions()); got != "omniglass lab run --scenario dev" {
-		t.Errorf("a seeded dev fleet's lab: %q", got)
+	if got := RestartCommand(testOptions()); got != "omniglass lab run --scenario empty" {
+		t.Errorf("the empty install's lab: %q", got)
 	}
 	o := scaleOptions()
 	o.Ephemeral, o.Systems, o.Cadence = false, 3000, CadenceLab
@@ -907,7 +907,7 @@ func TestPlanStampsTheFleetOnEveryService(t *testing.T) {
 		o    Options
 		want Fleet
 	}{
-		{"dev", testOptions(), Fleet{Scenario: "dev"}},
+		{"empty", testOptions(), Fleet{Scenario: "empty"}},
 		{"scale", scaleOptions(), Fleet{Scenario: "corporate", Systems: 100}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -939,7 +939,7 @@ func TestFleetOf(t *testing.T) {
 		wantErr string
 	}{
 		{"scale", map[string]string{LabelLabScenario: "corporate", LabelLabSystems: "300"}, Fleet{Scenario: "corporate", Systems: 300}, ""},
-		{"dev", map[string]string{LabelLabScenario: "dev"}, Fleet{Scenario: "dev"}, ""},
+		{"empty", map[string]string{LabelLabScenario: "empty"}, Fleet{Scenario: "empty"}, ""},
 		{"unlabelled", map[string]string{LabelLab: "omniglass-scale"}, Fleet{},
 			"name no scenario: it was brought up by a build before the fleet labels, so stop it and bring it up again with this build's `lab run`"},
 		{"bad size", map[string]string{LabelLabScenario: "corporate", LabelLabSystems: "lots"}, Fleet{},
@@ -1322,5 +1322,30 @@ func TestPlanScaleLabGivesEachSiteOutpostTheClockOffset(t *testing.T) {
 				t.Errorf("outpost %s is told an offset it was not asked for: %s", n.Name, e)
 			}
 		}
+	}
+}
+
+// The scenario names the hand-seeded dev fleet carried are gone, not aliased
+// (#2935, ADR-2863): a name the lab does not know is refused naming the ones it
+// does, and the four retired ones say they retired.
+func TestCheckScenarioRefusesTheRetiredNamesNamingWhatExists(t *testing.T) {
+	for _, ok := range []string{DefaultScenario, EmptyScenario} {
+		if err := CheckScenario(ok); err != nil {
+			t.Errorf("CheckScenario(%q) = %v, want it accepted", ok, err)
+		}
+	}
+	for _, retired := range []string{"dev", "large", "degraded", "storm"} {
+		err := CheckScenario(retired)
+		if err == nil {
+			t.Fatalf("CheckScenario(%q) accepted a retired scenario", retired)
+		}
+		for _, want := range []string{`unknown scenario "` + retired + `"`, "known: " + DefaultScenario, EmptyScenario, "retired"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("CheckScenario(%q) = %q, want it to contain %q", retired, err, want)
+			}
+		}
+	}
+	if err := CheckScenario("nope"); err == nil || strings.Contains(err.Error(), "retired") {
+		t.Errorf("CheckScenario(nope) = %v, want an unknown-scenario error that does not claim a retirement", err)
 	}
 }

@@ -12,6 +12,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/footprint"
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -31,7 +33,7 @@ import (
 // handler, handleTelemetry, exactly as JetStream would: the owner binding, the
 // catalog fingerprint read, LandBatch with its receipt, locks, transition guard and rule
 // evaluation, and the endpoint's seen stamp. Only the transport is a double.
-// The fleet is the dev scenario's, seeded for real, and every batch is bound to
+// The fleet is the corporate world at 20, seeded for real, and every batch is bound to
 // one of its simulated endpoints' tasks, so the outpost writer's binding check
 // runs as it does in production.
 //
@@ -127,12 +129,26 @@ func newFootprintFixture(tb testing.TB) *footprintFixture {
 	if err := seed.Run(ctx, gw); err != nil {
 		tb.Fatalf("boot seed: %v", err)
 	}
-	dev, err := devseed.LookupScenario("dev")
+	// The corporate world at the learner's size, its simulated endpoints on one
+	// outpost: the fleet a lab runs, and what an outpost's tick carries.
+	m, err := scenario.Shipped("corporate")
 	if err != nil {
 		tb.Fatalf("scenario: %v", err)
 	}
-	if err := devseed.RunScenario(ctx, gw, "", dev, devseed.Options{SimFleet: true}); err != nil {
-		tb.Fatalf("dev seed: %v", err)
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		tb.Fatalf("catalog: %v", err)
+	}
+	plan, err := scenario.Resolve(m, cat, 20)
+	if err != nil {
+		tb.Fatalf("plan: %v", err)
+	}
+	all := scope.Set{All: true}
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: footprintOutpost, Label: "Footprint Outpost"}, all, all); err != nil {
+		tb.Fatalf("outpost: %v", err)
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: true, Outpost: footprintOutpost}); err != nil {
+		tb.Fatalf("world seed: %v", err)
 	}
 	wl, err := gw.OutpostWorklist(ctx, footprintOutpost)
 	if err != nil {
@@ -154,7 +170,7 @@ func newFootprintFixture(tb testing.TB) *footprintFixture {
 	}
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
 	if len(tasks) == 0 {
-		tb.Fatalf("the dev scenario placed no poll task on %s", footprintOutpost)
+		tb.Fatalf("the world placed no poll task on %s", footprintOutpost)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

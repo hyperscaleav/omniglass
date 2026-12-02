@@ -7,7 +7,6 @@ import (
 	"io"
 	"sort"
 
-	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab"
 	labscenario "github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -47,24 +46,6 @@ func scaleLabPushers(plan *labscenario.Plan, mint minter) ([]lab.Pusher, error) 
 			}
 			out = append(out, lp)
 		}
-	}
-	return out, nil
-}
-
-// devLabPushers mints a token for each pusher the dev fleet declares, on
-// the lab's one outpost. A lab with no outpost runs no emulator, so it seeds no
-// pusher and mints none. Pure but for mint.
-func devLabPushers(ps []devseed.SimPusher, noOutpost bool, mint minter) ([]lab.Pusher, error) {
-	if noOutpost {
-		return nil, nil
-	}
-	out := make([]lab.Pusher, 0, len(ps))
-	for _, p := range ps {
-		lp, err := mintPusher(p.Name, p.Profile, lab.OutpostName, mint)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, lp)
 	}
 	return out, nil
 }

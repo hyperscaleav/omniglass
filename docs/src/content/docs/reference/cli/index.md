@@ -3515,7 +3515,7 @@ Docker is the only requirement. Only the console is published, on 127.0.0.1 (--l
 | `--omnibot-replay` | string | (none) | the recording omnibot plays when no live model is configured, by name (corporate-outage, default, training); default: the one written for the lab's world (training for a lab with the training scene, the learner's; corporate-outage for the bare corporate world; default for the seeded dev fleet) |
 | `--plan` | bool | `false` | print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing |
 | `--port` | int | `8080` | the console's port on this machine; 0 lets Docker pick a free one, printed when the lab is ready |
-| `--scenario` | string | `corporate` | the world the lab seeds on its first run, a scale lab scenario (corporate), or a seeded fleet (the seed-dev command lists them) |
+| `--scenario` | string | `corporate` | the world the lab seeds on its first run: corporate, empty (empty is a fresh install with no world) |
 | `--scene` | string | (none) | layer this scene onto the scenario's world (training); the learner's lab (no --systems) carries training: the people, rules, faults to find, every collection method and worked telemetry |
 | `--systems` | int | `0` | how many systems a scale lab scenario resolves to; with none, the learner's lab at 20 systems with the training scene, kept between runs. A size makes a scale lab: no scene unless --scene, throwaway unless --keep |
 
@@ -5711,20 +5711,15 @@ omniglass secret-type list
 
 ## `omniglass seed-dev`
 
-Seed a dev database with an example fleet, its people and grants (idempotent; never for production)
+Seed a dev database with the simulated world, its people and grants (idempotent; never for production)
 
 ```
 omniglass seed-dev [flags]
 ```
 
-Populate a fresh dev database with an example fleet so a dev stack comes up with locations, sign-in-able users, and their grants instead of empty. The same trusted direct-DB lane as bootstrap, and idempotent, so a re-run changes nothing. Not for production: these are operator rows, not ship-with reference data.
+Populate a fresh dev database with the simulated world so a dev stack comes up with locations, sign-in-able users, and their grants instead of empty. The same trusted direct-DB lane as bootstrap, and idempotent, so a re-run changes nothing. Not for production: these are operator rows, not ship-with reference data.
 
-By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20 systems with the training scene, its simulated endpoints on an outpost per site. --scenario picks a scale lab scenario (corporate, sized by --systems) or a seeded fleet:
-  dev       the example fleet a lab comes up with
-  empty     nothing beyond the boot seed: a fresh install's first run
-  degraded  the example fleet with an open alarm on one in every 3 components (beside the simulator, only on components it does not serve)
-  storm     the large fleet with an open alarm on one in every 3 components: an alarm storm of 150 or more, for the alarm queue's scale checks
-  large     the example fleet plus its self-contained rooms copied 6 times under each of 5 replica sites (only the example fleet is simulated)
+By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20 systems with the training scene, its simulated endpoints on an outpost per site. --scenario picks another scale lab scenario (corporate, sized by --systems), or empty for nothing beyond the boot seed: a fresh install's first run.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

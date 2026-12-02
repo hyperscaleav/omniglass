@@ -78,7 +78,7 @@ test-lab-image:
 # image and stands up thousands of simulated devices. SYSTEMS sets the size,
 # SCENARIO the scenario, SCALE_LAB_ARGS passes lab run flags. The measurement
 # ladder is 300, 1,000 and 3,000 systems (#1719), so the default is its first
-# level; the dev fleet is the showcase, never a measurement basis.
+# level; the learner's lab (the scene's planted faults) is the showcase, never a measurement basis.
 SYSTEMS  ?= 300
 SCENARIO ?= corporate
 scale-lab: all
@@ -396,7 +396,7 @@ bench:
 	go test -run '^$$' -bench . -benchmem -count=5 ./internal/storage/... ./internal/bus/...
 
 # The ingest footprint (#1272): the standard workload delivered through the real
-# telemetry handler over the dev scenario's fleet, printing what one outpost batch
+# telemetry handler over the corporate world at 20 systems, printing what one outpost batch
 # costs the database (statements, rows per observation, heap and index bytes
 # per row, receipt bytes, WAL bytes per observation, and the statements of one
 # batch). Then the block footprint (#1528): what the compacted tier's blocks

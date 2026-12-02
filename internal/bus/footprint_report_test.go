@@ -38,7 +38,7 @@ func reportBatch(task footprint.Task, window int, end time.Time) *ogv1.Telemetry
 
 // TestCollectionReportFootprint holds what the collection telemetry costs
 // (#1369): one report batch per endpoint per window, delivered through the
-// real handler over the dev scenario's fleet, costs a fixed number of
+// real handler over the corporate world at 20 systems, costs a fixed number of
 // statements and lands exactly its three rows. At the platform's one-minute
 // window that is three rows per endpoint per minute beside the standard mix's
 // checks, logged against them.

@@ -761,7 +761,7 @@ func TestIntegrationLabRunsItsOwnBuildWhileTheSharedTagMovesOn(t *testing.T) {
 	})
 	var out bytes.Buffer
 	l, err := runner(eng, &out, host).Run(ctx, Config{
-		Options: Options{Project: project, Listen: DefaultListen, Port: 0, Image: choice.Ref, Scenario: "dev",
+		Options: Options{Project: project, Listen: DefaultListen, Port: 0, Image: choice.Ref, Scenario: "empty",
 			OutpostToken: "lab-it-outpost-token", OutpostTokenHash: tokenHash("lab-it-outpost-token"), Ephemeral: true,
 			Owner: Owner{Host: host, PID: os.Getpid(), PIDNS: CurrentPIDNS()}},
 		Image:         choice,

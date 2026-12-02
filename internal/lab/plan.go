@@ -15,20 +15,47 @@ package lab
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/sso"
 	"github.com/hyperscaleav/omniglass/sim/simoutpost"
 )
+
+// retiredScenarios are the names the hand-seeded dev fleet carried; they were
+// removed, not aliased (#2935, ADR-2863).
+var retiredScenarios = []string{"dev", "large", "degraded", "storm"}
+
+// Scenarios lists every scenario a lab or seed-dev accepts: the shipped scale
+// worlds, then the empty install.
+func Scenarios() []string {
+	return append(scenario.Names(), EmptyScenario)
+}
+
+// CheckScenario refuses a scenario name no lab knows, naming the ones it does.
+// The four names of the retired dev fleet say so, so a script that still passes
+// one finds what to use instead.
+func CheckScenario(name string) error {
+	if _, err := scenario.Shipped(name); err == nil || name == EmptyScenario {
+		return nil
+	}
+	msg := fmt.Sprintf("unknown scenario %q (known: %s)", name, strings.Join(Scenarios(), ", "))
+	if slices.Contains(retiredScenarios, name) {
+		msg += fmt.Sprintf("; %s retired with the hand-seeded dev fleet (ADR-2863): use %s, sized by --systems", strings.Join(retiredScenarios, ", "), DefaultScenario)
+	}
+	return errors.New(msg)
+}
 
 // Defaults for the options a user does not set.
 const (
@@ -42,6 +69,9 @@ const (
 	DefaultScenario = MeasureScenario
 	DefaultSystems  = SmokeSystems
 	DefaultScene    = "training"
+	// EmptyScenario is the one scenario that is no world: a fresh install's
+	// first run, nothing beyond the boot seed.
+	EmptyScenario = "empty"
 	// The outpost the dev seed places every simulated component on.
 	OutpostName = "edge-hq"
 	// ServerName is the server's fixed identity: a container's hostname is
@@ -107,7 +137,7 @@ const (
 )
 
 // Fleet is the fleet a lab seeded: its scenario, and the size a scale lab
-// was resolved at (0 for a dev scenario, which has no size).
+// was resolved at (0 for the empty scenario, which has no size).
 type Fleet struct {
 	Scenario string
 	Systems  int
@@ -265,7 +295,7 @@ type Options struct {
 	// Image is the omniglass image the server, outpost and seed run.
 	Image string
 	// Scenario is the fleet the seed lays down: a scale lab scenario's world
-	// (the default, ADR-2863) or a seeded fleet (devseed.LookupScenario).
+	// (the default, ADR-2863) or EmptyScenario.
 	Scenario string
 	// OutpostToken is the outpost's enrollment token, minted per run: the lab
 	// re-enrolls its outpost every time, so it stores no outpost secret.
@@ -1032,8 +1062,8 @@ func SortedKeys[V any](m map[string]V) []string {
 func RestartCommand(o Options) string {
 	cmd := "omniglass lab run"
 	if !o.Scale() {
-		// A seeded fleet's lab (the dev fleet, until it retires) names its
-		// scenario, or a bare run would start the default world on its volumes.
+		// The empty install's lab names its scenario, or a bare run would start
+		// the default world on its volumes.
 		if o.Scenario != "" && o.Scenario != DefaultScenario {
 			cmd += " --scenario " + o.Scenario
 		}

@@ -1358,7 +1358,7 @@ func TestScaleRunReadsTheFleetFromTheLab(t *testing.T) {
 	if _, err := scaleRunOf(map[string]string{}, cfg, 9); err == nil || !strings.Contains(err.Error(), "bring it up again") {
 		t.Fatalf("an unlabelled lab: err %v, want a refusal that says to bring it up again", err)
 	}
-	if _, err := scaleRunOf(map[string]string{lab.LabelLabScenario: "dev"}, cfg, 1); err == nil || !strings.Contains(err.Error(), "runs the dev scenario, which has no size") {
+	if _, err := scaleRunOf(map[string]string{lab.LabelLabScenario: "empty"}, cfg, 1); err == nil || !strings.Contains(err.Error(), "runs the empty scenario, which has no size") {
 		t.Fatalf("a dev lab: err %v, want a refusal naming its scenario", err)
 	}
 }

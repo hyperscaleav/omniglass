@@ -70,19 +70,42 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 	}
 }
 
-// A dev database seeded with the dev fleet before the default moved is
-// refused by a bare seed-dev (#2933), naming how to keep it or start over,
-// rather than laying the world over the fleet it holds.
-func TestSeedDevRefusesADatabaseHoldingTheDevFleet(t *testing.T) {
+// A database holding another fleet (a lab kept at another size) is refused by
+// a bare seed-dev (#2933), naming how to start over, rather than laying the
+// world over the fleet it holds, and never naming the retired dev fleet.
+func TestSeedDevRefusesADatabaseHoldingAnotherFleet(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
 	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
 	var out bytes.Buffer
-	if err := runSeedDev(ctx, &out, seedDevFlags{scenario: "dev", simFleet: true}); err != nil {
-		t.Fatalf("seed-dev --scenario dev: %v", err)
+	if err := runSeedDev(ctx, &out, seedDevFlags{scenario: lab.DefaultScenario, systems: 3, simFleet: true}); err != nil {
+		t.Fatalf("seed-dev at 3 systems: %v", err)
 	}
 	err := runSeedDev(ctx, &out, seedDevFlags{scenario: lab.DefaultScenario, scene: lab.DefaultScene, simFleet: true})
 	if err == nil || strings.Contains(err.Error(), "--scenario dev") || !strings.Contains(err.Error(), "seed an empty database") {
-		t.Fatalf("a bare seed-dev over the dev fleet = %v, want a refusal that starts over and does not name --scenario dev", err)
+		t.Fatalf("a bare seed-dev over another size's fleet = %v, want a refusal that starts over and does not name --scenario dev", err)
+	}
+}
+
+// seed-dev refuses the scenario names the hand-seeded dev fleet carried, naming
+// the ones that exist (#2935), and seeds the empty install as nothing.
+func TestSeedDevRefusesRetiredScenariosAndSeedsEmpty(t *testing.T) {
+	for _, name := range []string{"dev", "large", "degraded", "storm"} {
+		root := newRoot("test", "")
+		var out strings.Builder
+		root.SetOut(&out)
+		root.SetErr(&out)
+		root.SetArgs([]string{"seed-dev", "--scenario", name})
+		err := root.Execute()
+		if err == nil || !strings.Contains(err.Error(), `unknown scenario "`+name+`" (known: corporate`) || !strings.Contains(err.Error(), "empty") {
+			t.Errorf("seed-dev --scenario %s = %v, want a refusal naming the scenarios that exist", name, err)
+		}
+	}
+	ctx := context.Background()
+	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	var out bytes.Buffer
+	if err := runSeedDev(ctx, &out, seedDevFlags{scenario: lab.EmptyScenario}); err != nil {
+		t.Fatalf("seed-dev --scenario empty: %v", err)
 	}
 }

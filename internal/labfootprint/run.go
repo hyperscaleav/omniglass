@@ -35,7 +35,7 @@ type Config struct {
 	Project string
 	// Scenario and Systems are the fleet the lab seeds: a scale scenario at
 	// a size (corporate at 20, the smoke rung of the measuring ladder,
-	// #1719), or a dev scenario with Systems 0.
+	// #1719), or the empty scenario with Systems 0.
 	Scenario string
 	Systems  int
 	Cadence  string

@@ -20,7 +20,7 @@ func TestParseArgs(t *testing.T) {
 	if o.cfg.Cadence != lab.CadenceLab || o.cfg.Windows != 5 || len(o.cfg.ReadHours) != 2 {
 		t.Fatalf("defaults %+v, want the lab cadence, 5 windows and two read ranges", o.cfg)
 	}
-	o, err = parseArgs([]string{"-scenario", "dev", "-systems", "0", "-json", "out.json"})
+	o, err = parseArgs([]string{"-scenario", "empty", "-systems", "0", "-json", "out.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
