@@ -9,7 +9,7 @@ import { LEAF_POLL_MS } from "./component_leaf";
 // what a component was told: the issue records it, an outpost takes it from its
 // queue and actuates it over an endpoint, the component answers, and the
 // command settles from that reply or from the next observation of what it set
-// (a fire-and-forget one, from its node's execution report), or fails, or times
+// (a fire-and-forget one, from its outpost's execution report), or fails, or times
 // out when its window closes on no evidence. Every
 // field read here is the API's (status, phase, the evidence and the reason);
 // the words and the steps are derived from them, never invented.
@@ -172,7 +172,7 @@ export function phaseHint(c: Command, wait?: string): string {
     case "failed":
       return "It did not take effect: " + (c.reason ?? "its evidence contradicted what it set.");
     case "timed-out":
-      if (c.settle_mode === "none") return "Its delivery window closed with no report from the node: " + (c.reason ?? "nothing reported.");
+      if (c.settle_mode === "none") return "Its delivery window closed with no report from its outpost: " + (c.reason ?? "nothing reported.");
       return "Its settle window closed with no evidence either way: " + (c.reason ?? "nothing answered.");
   }
 }

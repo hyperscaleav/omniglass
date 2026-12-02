@@ -26,7 +26,7 @@ terminal one reads **settled**, **failed** or **timed out**, with why. Hover the
 means for that command: one awaiting its observation says the value it waits to read, and one whose
 value runs a cycle says the cycle (an outlet's reboot waits "to see outlet 1 off, then on after 10 s").
 A fire-and-forget command such as the `reboot` command has nothing to observe, so its
-outpost's report decides it: once delivered, its phase hint says the node has it and its report of
+outpost's report decides it: once delivered, its phase hint says the outpost has it and its report of
 carrying it out settles it; it reads **settled** once the outpost carried it out, **failed** when it
 could not, and **timed out** when no report arrives within its ten minute delivery window (the
 countdown beside it reads "delivery window closes in", and its arc's third step reads **Carried out**

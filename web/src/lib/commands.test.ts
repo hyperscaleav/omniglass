@@ -81,7 +81,7 @@ describe("phaseHint", () => {
     expect(phaseHint(command({ phase: "delivered", settle_mode: "observation" }))).toMatch(/next observation of volume/);
     expect(phaseHint(command({ phase: "awaiting-observation" }))).toMatch(/reads 42/);
   });
-  it("words a delivered fire-and-forget command as waiting on its node's report, never an observation", () => {
+  it("words a delivered fire-and-forget command as waiting on its outpost's report, never an observation", () => {
     const hint = phaseHint(command({ phase: "delivered", settle_mode: "none", target_kind: undefined, target: undefined }));
     expect(hint).toMatch(/report/);
     expect(hint).not.toMatch(/observation/);
