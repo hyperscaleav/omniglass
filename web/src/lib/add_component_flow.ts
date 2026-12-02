@@ -246,6 +246,39 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Required<Cre
   }
 }
 
+// isSimAddressTaken: the server's refusal of a driver attach aimed at a
+// simulated address another component already holds (#2557), a 409 naming the
+// address and the holder. The address was planned for this commit and taken by
+// another before it landed, so planning again fixes it.
+export function isSimAddressTaken(e: unknown): boolean {
+  const o = e as { status?: number; detail?: string } | null | undefined;
+  return o?.status === 409 && /\bsimulated address \S+ is already taken\b/.test(o.detail ?? "");
+}
+
+// How many times a commit plans again after losing the race for its address.
+export const SIM_REPLAN_LIMIT = 3;
+
+// commitReplanning is commitFlow that recovers from a taken simulated address
+// (#2557): commitFlow has already taken its component back out, so the draft
+// is planned again (replan returns it with the next free address) and
+// committed again, without the operator retyping anything. Any other refusal,
+// or a race lost SIM_REPLAN_LIMIT times running, is thrown as it came.
+export async function commitReplanning(
+  d: FlowDraft,
+  io: FlowIO,
+  replan: (d: FlowDraft) => Promise<FlowDraft>,
+): Promise<Required<Created>> {
+  let draft = d;
+  for (let tries = 0; ; tries++) {
+    try {
+      return await commitFlow(draft, io);
+    } catch (e) {
+      if (!isSimAddressTaken(e) || tries >= SIM_REPLAN_LIMIT) throw e;
+      draft = await replan(draft);
+    }
+  }
+}
+
 // undoCreated takes a commit back out: the endpoint first, since a component
 // that owns endpoints refuses its delete (#138).
 export async function undoCreated(made: Created, io: Pick<FlowIO, "deleteEndpoint" | "deleteComponent">): Promise<void> {

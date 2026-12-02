@@ -27,10 +27,14 @@ import (
 // through that component (see componentInScope). NotFound doubles as the
 // non-disclosing "out of read scope"; Forbidden is readable-but-not-actionable.
 var (
-	ErrEndpointNotFound          = errors.New("storage: endpoint not found")
-	ErrEndpointForbidden         = errors.New("storage: action not permitted on this endpoint")
-	ErrEndpointExists            = errors.New("storage: endpoint name already exists on this component")
-	ErrUnknownTransport          = errors.New("storage: unknown transport")
+	ErrEndpointNotFound  = errors.New("storage: endpoint not found")
+	ErrEndpointForbidden = errors.New("storage: action not permitted on this endpoint")
+	ErrEndpointExists    = errors.New("storage: endpoint name already exists on this component")
+	ErrUnknownTransport  = errors.New("storage: unknown transport")
+	// ErrSimAddressTaken refuses a driver attach aimed at a simulated address
+	// another component's endpoint on the same outpost already targets (#2557).
+	// A refusal is a *SimAddressTakenError wrapping it.
+	ErrSimAddressTaken           = errors.New("storage: simulated address already taken")
 	ErrEndpointComponentNotFound = errors.New("storage: endpoint component not found")
 	ErrEndpointOutpostNotFound   = errors.New("storage: endpoint outpost not found")
 	// ErrEndpointPatchInvalid refuses an edit naming the field: a value the
@@ -591,6 +595,11 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, fmt.Errorf("%w: params: a %s endpoint dials nothing, so it takes no params", ErrEndpointParamsInvalid, spec.Transport)
 		}
 	}
+	if plan != nil && outpostID != nil {
+		if err := claimSimAddress(ctx, tx, *outpostID, componentID, params); err != nil {
+			return nil, err
+		}
+	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
 		insert into endpoint (name, transport, component, outpost_id, params, label, driver_id, inputs, out_of_band)
 		values ($1, $1, $2, $3, $4, $5, $6, $7, $8)
@@ -670,6 +679,25 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	}
 	if outpostID != nil && transport.IsPush(before.Transport) {
 		return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost", ErrEndpointPatchInvalid, before.Transport)
+	}
+	// An edit that moves a driver attach onto a simulated address another
+	// component's attach holds on the landing outpost is refused as a create
+	// would be (#2557): the address it lands on is the edited params' target,
+	// or the stored one when only the outpost moves.
+	if before.DriverID != nil && (params != nil || outpostID != nil) {
+		landing := outpostID
+		if landing == nil {
+			landing = before.OutpostID
+		}
+		claim := params
+		if claim == nil {
+			claim = before.Params
+		}
+		if landing != nil {
+			if err := claimSimAddress(ctx, tx, *landing, before.ComponentID, claim); err != nil {
+				return nil, err
+			}
+		}
 	}
 	// Both outposts hear an edit that moves the endpoint: the one it leaves
 	// (announced as placed now) and the one it lands on (after the update).

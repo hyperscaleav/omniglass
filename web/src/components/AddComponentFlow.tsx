@@ -20,6 +20,7 @@ import { ArrowRight, ChevronLeft, Check, FlaskConical, Zap } from "./icons";
 import {
   STEPS,
   commitFlow,
+  commitReplanning,
   driverChoices,
   emptyDraft,
   failureStep,
@@ -224,18 +225,23 @@ export default function AddComponentFlow(): JSX.Element {
       const sim = usingSim();
       // The plan reserves nothing, so a simulated device is planned again at
       // the commit: another add since the endpoint step may have taken the
-      // address it showed, and the fresh plan names the next free one.
-      let draft: FlowDraft = { ...d, inputs: { ...d.inputs } };
-      if (sim) {
+      // address it showed, and the fresh plan names the next free one. An add
+      // that lands in the moment between this plan and the endpoint create
+      // makes the server refuse the address (a 409 naming its holder); the
+      // commit then plans again on its own (#2557).
+      const replan = async (from: FlowDraft): Promise<FlowDraft> => {
         const fresh = simChoice(await planSimComponent(simOutpost(), d.product));
-        if (fresh) {
-          draft = { ...draft, outpost: fresh.outpost, driver: fresh.driver, inputs: { ...draft.inputs, ...fresh.inputs } };
-          setD({ outpost: fresh.outpost, driver: fresh.driver, inputs: draft.inputs });
-        }
-      }
+        if (!fresh) return from;
+        const next = { ...from, outpost: fresh.outpost, driver: fresh.driver, inputs: { ...from.inputs, ...fresh.inputs } };
+        setD({ outpost: fresh.outpost, driver: fresh.driver, inputs: next.inputs });
+        return next;
+      };
+      let draft: FlowDraft = { ...d, inputs: { ...d.inputs } };
+      if (sim) draft = await replan(draft);
       // A system the caller may not bind (one named in the address it arrived
       // by) is not sent: the Where step said so, and the server would refuse it.
-      const made = await commitFlow({ ...draft, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" }, IO);
+      const send = { ...draft, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
+      const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
       await qc.invalidateQueries({ queryKey: [...ENDPOINTS_KEY] });
       setSimWait(sim);
       setCreated(made);
