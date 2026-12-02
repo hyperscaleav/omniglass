@@ -243,6 +243,45 @@ export function windowWords(c: Pick<Command, "deadline" | "status" | "settle_mod
   return left > 0 ? `${window} closes in ${left}s` : `${window} closed, judging`;
 }
 
+// durationWords is a span of whole seconds as the card's Window reads it: bare
+// seconds under a minute, then minutes with the seconds left over ("10m",
+// "1m 30s").
+export function durationWords(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rest = s - m * 60;
+  return rest ? `${m}m ${rest}s` : `${m}m`;
+}
+
+// The opened card's "Settles from" and "Window" rows (#2975). A command that
+// sets a value reads the binding's settle mode and the window its evidence has
+// to arrive in. A fire-and-forget command (settle_mode "none") sets no value
+// and has no settle window: its outpost's report of carrying it out settles it,
+// within the delivery window that runs from its issue to its deadline.
+export type SettleRows = { settlesFrom: { value: string; hint: string }; window: { label: string; value: string; hint: string } };
+
+export function settleRows(c: Pick<Command, "settle_mode" | "settle_window_seconds" | "issued_at" | "deadline">): SettleRows {
+  if (c.settle_mode === "none") {
+    const delivery = (new Date(c.deadline).getTime() - new Date(c.issued_at).getTime()) / 1000;
+    return {
+      settlesFrom: {
+        value: "its outpost's report",
+        hint: "It sets no value, so no observation decides it: its outpost's report of carrying it out settles it, or fails it if it could not.",
+      },
+      window: {
+        label: "Delivery window",
+        value: durationWords(delivery),
+        hint: "How long its outpost has, from the issue, to take it and report it carried out before it times out.",
+      },
+    };
+  }
+  return {
+    settlesFrom: { value: c.settle_mode, hint: "How its driver binding says it settles: the component's reply, or the next observation of what it sets." },
+    window: { label: "Window", value: `${c.settle_window_seconds}s`, hint: "How long it waits for its evidence before it times out." },
+  };
+}
+
 // The command types an operator can issue to a component: the ones a driver
 // attached to one of its endpoints binds, since only those reach the
 // component. Sorted, each once.

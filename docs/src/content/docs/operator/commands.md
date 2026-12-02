@@ -35,7 +35,7 @@ where another command's reads **Answered**). The list refreshes every second whi
 The arrow at a row's end opens the command in place: its **arc**, the issue's time and each later
 step (delivered to its outpost, answered or, for a fire-and-forget command, carried out, then settled) as how long after the issue it came; **why** it
 settled, failed or timed out; how it **settles** (from the component's reply, an observation of
-what it sets, or for a fire-and-forget command its outpost's report), its window, the **endpoint**, **outpost** and **driver** that carried it, and who
+what it sets, or for a fire-and-forget command its outpost's report), its window (a fire-and-forget command's delivery window, from its issue to its deadline), the **endpoint**, **outpost** and **driver** that carried it, and who
 **issued** it; and the **evidence**: the component's **reply** (the endpoint's login and anything it labels a
 credential masked before it was stored, or withheld when that login could not be read), or the **observed** sample that matched. A timed-out command says where it stopped:
 queued for an outpost that never took it, delivered with no answer, or answered with nothing observed
