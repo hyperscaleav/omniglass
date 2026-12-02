@@ -34,13 +34,20 @@ const LIST = "[data-testid=stretch-list] > li";
 // stretch first, then (when the lab's first second was long enough to keep it) the
 // commissioning stretch, the marker row under the strip, and the events and logs
 // that follow the list.
+//
+// Square corners on purpose (#2966): under host load, two renders of the same
+// markup differed by one level in one channel on the 11 to 18 pixels at the four
+// rounded corners of the events row, and nowhere else. Chromium anti-aliases a
+// border-radius corner at raster time and a starved host does not always rasterize
+// the second render the way it did the first. The fixture compares layout and
+// masks, which a square border serves as well, so it carries no curve to move.
 const activity = (opts: { commissioning: boolean; markerAt: number }) => `
 <style>
   body { margin: 0; padding: 16px; width: 900px; box-sizing: border-box; background: #0c1320; color: #cbd5e1; font: 14px/20px sans-serif; }
-  .card { border: 1px solid #1f2937; border-radius: 8px; padding: 12px; margin: 8px 0; }
+  .card { border: 1px solid #1f2937; padding: 12px; margin: 8px 0; }
   .og-statestrip { height: 10px; background: #14532d; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { border: 1px solid #7f1d1d; border-radius: 8px; margin: 8px 0; padding: 8px 12px; }
+  li { border: 1px solid #7f1d1d; margin: 8px 0; padding: 8px 12px; }
   .tabular-nums { font-variant-numeric: tabular-nums; }
 </style>
 <div><div><span data-testid="since-line">since Nov 27, 03:44 PM · 2m</span></div></div>
