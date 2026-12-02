@@ -9,17 +9,7 @@
 # recapture, claude/docs-shots-recapture-<release>) is exempt: it is the one
 # writer of existing shots, and only when the branch lives in this repository
 # (a fork cannot claim the name: head_repo must equal base_repo).
-#
-# A shot the PR retires (#2934) is the other exemption: a DELETED PNG whose id
-# no docs page declares in its `screenshots` frontmatter any more is removed
-# with its entry, and docs-shots-verify would refuse it as an orphan if it stayed.
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-# declared ID: true when a docs page's frontmatter still names the shot id.
-declared() {
-  grep -rqE --include='*.md' --include='*.mdx' "^[[:space:]]*- id: \"?$1\"?[[:space:]]*$" "$root/docs/src/content/docs"
-}
 
 head_ref=${1:-}
 head_repo=${2:-}
@@ -35,14 +25,6 @@ while IFS=$'\t' read -r status path rest; do
   [ -n "${status:-}" ] || continue
   case "$status" in
     A*) continue ;;
-    D*)
-      case "$path" in
-        docs/public/screenshots/*.png | docs/screenshots/baseline/*.png)
-          id="$(basename "$path" .png)"
-          declared "$id" || continue
-          ;;
-      esac
-      ;;
   esac
   # A rename or copy lists the old path first and the new one second; the old
   # path is the existing file being removed.
