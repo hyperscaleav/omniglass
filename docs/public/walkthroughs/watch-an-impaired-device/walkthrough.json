@@ -12,13 +12,13 @@
     {
       "n": 2,
       "kind": "type",
-      "caption": "The device table is a page of rows behind a filter. Find projector-1 by name.",
+      "caption": "The device table is a page of rows behind a filter. Find the auditorium projector by name.",
       "still": "step-02.png"
     },
     {
       "n": 3,
       "kind": "click",
-      "caption": "projector-1 is polled over snmp. Open it in its drawer on the Simulation page, on its Impairments tab.",
+      "caption": "The projector is polled over snmp. Open it in its drawer on the Simulation page, on its Impairments tab.",
       "still": "step-03.png"
     },
     {
@@ -42,13 +42,13 @@
     {
       "n": 7,
       "kind": "wait",
-      "caption": "The outpost sent snmp requests the simulator never received. The gap opens, read as impaired, not lost, and projector-1 reads impaired below.",
+      "caption": "The outpost sent snmp requests the simulator never received. The gap opens, read as impaired, not lost, and the projector reads impaired below.",
       "still": "step-07.png"
     },
     {
       "n": 8,
       "kind": "click",
-      "caption": "Open projector-1 again.",
+      "caption": "Open the projector again.",
       "still": "step-08.png"
     },
     {
@@ -73,8 +73,8 @@
   "poster": "step-07.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 44.7,
-    "bytes": 996101,
-    "previewBytes": 948802
+    "seconds": 47.9,
+    "bytes": 1022848,
+    "previewBytes": 1034580
   }
 }

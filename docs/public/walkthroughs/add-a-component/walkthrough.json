@@ -42,7 +42,7 @@
     {
       "n": 7,
       "kind": "click",
-      "caption": "The Bay 1 signage system.",
+      "caption": "The headquarters' Signage system.",
       "still": "step-07.png"
     },
     {
@@ -103,8 +103,8 @@
   "poster": "step-16.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 55.2,
-    "bytes": 907777,
-    "previewBytes": 822152
+    "seconds": 56.2,
+    "bytes": 846763,
+    "previewBytes": 675612
   }
 }

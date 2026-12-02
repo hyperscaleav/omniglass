@@ -18,7 +18,7 @@
     {
       "n": 3,
       "kind": "goto",
-      "caption": "Touch Panel 2 is simulated, so it can be broken on purpose.",
+      "caption": "The Hubble room's touch panel is simulated, so it can be broken on purpose.",
       "still": "step-03.png"
     },
     {
@@ -72,13 +72,13 @@
     {
       "n": 12,
       "kind": "click",
-      "caption": "Open the outpost hop. Each outpost's own share is a row.",
+      "caption": "Open the outpost hop. Each outpost's own share is a row, one per site.",
       "still": "step-12.png"
     },
     {
       "n": 13,
       "kind": "click",
-      "caption": "Follow the outpost's row to its platform component.",
+      "caption": "Follow the headquarters outpost's row to its platform component.",
       "still": "step-13.png"
     },
     {
@@ -91,8 +91,8 @@
   "poster": "step-11.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 54.6,
-    "bytes": 828517,
-    "previewBytes": 655398
+    "seconds": 52.7,
+    "bytes": 836524,
+    "previewBytes": 603854
   }
 }

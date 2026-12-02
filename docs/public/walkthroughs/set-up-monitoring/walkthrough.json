@@ -6,7 +6,7 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "A display mounted in Bay 2. Endpoints are how it is reached, and it has none yet, so nothing collects from it.",
+      "caption": "A display mounted in the signage room. Endpoints are how it is reached, and it has none yet, so nothing collects from it.",
       "still": "step-01.png"
     },
     {
@@ -103,8 +103,8 @@
   "poster": "step-16.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 51.6,
-    "bytes": 873496,
-    "previewBytes": 596850
+    "seconds": 52.9,
+    "bytes": 911519,
+    "previewBytes": 650716
   }
 }

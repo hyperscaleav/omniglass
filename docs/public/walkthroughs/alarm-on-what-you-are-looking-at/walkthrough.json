@@ -6,7 +6,7 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "Touch Panel 2, with its vitals. Each metric has a way to raise an alarm on it.",
+      "caption": "The Hubble room's touch panel, with its vitals. Each metric has a way to raise an alarm on it.",
       "still": "step-01.png"
     },
     {
@@ -18,7 +18,7 @@
     {
       "n": 3,
       "kind": "wait",
-      "caption": "The component is filled in, and the picker names where it sits, so two panels with one name are not mistaken.",
+      "caption": "The component is filled in, and the picker names where it sits, so two panels with one label are not mistaken.",
       "still": "step-03.png"
     },
     {
@@ -91,8 +91,8 @@
   "poster": "step-12.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 47.8,
-    "bytes": 864504,
-    "previewBytes": 627898
+    "seconds": 49.6,
+    "bytes": 871084,
+    "previewBytes": 592446
   }
 }
