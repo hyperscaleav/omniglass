@@ -1360,14 +1360,11 @@ func (p *PG) LocationHealth(ctx context.Context, locationName string, rng Health
 		return nil, err
 	}
 	rep := &HealthReport{OwnerKind: "location", OwnerID: locationName, Systems: []HealthSystem{}}
-	verdict, err := subtreeSystemVerdict(ctx, p.pool, loc.ID)
+	verdict, systems, err := p.subtreeSystemHealth(ctx, p.pool, loc.ID, sysRead)
 	if err != nil {
 		return nil, err
 	}
-	rep.Verdict = verdict.String()
-	if rep.Systems, err = p.subtreeSystemHealth(ctx, p.pool, loc.ID, sysRead); err != nil {
-		return nil, err
-	}
+	rep.Verdict, rep.Systems = verdict.String(), systems
 	var carried string
 	if rep.Transitions, carried, err = healthTransitions(ctx, p.pool, "location", loc.ID, rng); err != nil {
 		return nil, err
@@ -1473,101 +1470,91 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 	return row, nil
 }
 
-// subtreeLocationsCTE is a recursive CTE body (no leading "with recursive")
-// naming every location in the subtree rooted at the location bound at $1.
-const subtreeLocationsCTE = `subtree as (
+// subtreeSystemHealth reads, in one statement, the verdict of every system
+// placed anywhere under a location and the systems among them that read
+// admits, ordered by name, each with its recorded verdict. It returns the fold
+// of every verdict, worst wins (the location's own health, read live), and the
+// admitted systems (the drill-down). One statement, so the fold and the
+// drill-down are one snapshot: the location never reads better than a system
+// it lists.
+//
+// The fold is over every system on purpose (ADR-2487), and only the verdicts
+// leave the database for it. The system read scope is injected into the query
+// through the same read filter every derived system read uses, never filtered
+// in Go afterwards: a system the caller cannot read is never fetched (#2487, as
+// systemMembersOf holds for #458). Takes the location's id directly (see
+// activeAlarmSeverities).
+func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID string, read scope.Set) (health.Value, []HealthSystem, error) {
+	with, shown, args := "", "true", []any{locationID, healthKey}
+	switch {
+	case read.All:
+	case read.Empty():
+		shown = "false"
+	default:
+		f := newReadFilter(systemTable, read, 3)
+		if f.cte == "" {
+			shown = "false" // every scope root is malformed: nothing is in scope
+			break
+		}
+		with = `, ` + f.cte
+		shown = f.Pred("s.id")
+		args = append(args, f.Args...)
+	}
+	rows, err := q.Query(ctx, `
+		with recursive subtree as (
 			select id from location where id = $1::uuid
 			union
 			select c.id from location c join subtree s on c.parent_id = s.id
-		)`
-
-// recordedSystemVerdictSQL is system s's recorded verdict, its latest row, with
-// the health key bound at $2; healthy when nothing is recorded, since a verdict
-// is written only on a transition.
-const recordedSystemVerdictSQL = `coalesce((
-			select sd.value #>> '{}' from property sd
-			where sd.system_id = s.id and sd.property_type_id = (select id from property_type_in_effect() property_type where name = $2) and sd.instance = ''
-			  and sd.provenance = 'calculated'
-			order by sd.id desc
-			limit 1
-		), 'healthy')`
-
-// subtreeSystemVerdict folds the recorded verdict of every system placed
-// anywhere under a location, worst wins: the location's own health, read live.
-// It is unscoped on purpose (ADR-2487), so it selects verdicts alone, never a
-// system's id or name; the drill-down beside it is subtreeSystemHealth, under
-// the caller's system read scope.
-func subtreeSystemVerdict(ctx context.Context, q txQuerier, locationID string) (health.Value, error) {
-	rows, err := q.Query(ctx, `
-		with recursive `+subtreeLocationsCTE+`
-		select `+recordedSystemVerdictSQL+`
-		from system s
-		where s.location_id in (select id from subtree)`, locationID, healthKey)
-	if err != nil {
-		return health.Healthy, fmt.Errorf("storage: subtree system verdict %q: %w", locationID, err)
-	}
-	defer rows.Close()
-	var values []health.Value
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			return health.Healthy, fmt.Errorf("storage: scan subtree system verdict %q: %w", locationID, err)
-		}
-		values = append(values, health.ParseValue(v))
-	}
-	if err := rows.Err(); err != nil {
-		return health.Healthy, fmt.Errorf("storage: iterate subtree system verdict %q: %w", locationID, err)
-	}
-	return health.RollUp(values), nil
-}
-
-// subtreeSystemHealth lists the systems placed anywhere under a location that
-// read admits, with their recorded verdicts, ordered by name. The system read
-// scope is injected into the query through the same read filter every derived
-// system read uses, never filtered in Go afterwards: a system the caller cannot
-// read is never fetched (#2487, as systemMembersOf holds for #458). Takes the
-// location's id directly (see activeAlarmSeverities).
-func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID string, read scope.Set) ([]HealthSystem, error) {
-	if read.Empty() {
-		return []HealthSystem{}, nil
-	}
-	with, pred, args := `with recursive `+subtreeLocationsCTE, "", []any{locationID, healthKey}
-	if !read.All {
-		f := newReadFilter(systemTable, read, 3)
-		if f.cte == "" {
-			return []HealthSystem{}, nil // every scope root is malformed: nothing is in scope
-		}
-		with += `, ` + f.cte
-		pred = ` and ` + f.Pred("s.id")
-		args = append(args, f.Args...)
-	}
-	rows, err := q.Query(ctx, with+`
-		select s.id, s.name, s.label, s.location_id, `+recordedSystemVerdictSQL+`
-		from system s
-		where s.location_id in (select id from subtree)`+pred+`
+		)`+with+`,
+		subtree_system as (
+			select s.id, s.name, s.label, s.location_id, coalesce((
+				select sd.value #>> '{}' from property sd
+				where sd.system_id = s.id and sd.property_type_id = (select id from property_type_in_effect() property_type where name = $2) and sd.instance = ''
+				  and sd.provenance = 'calculated'
+				order by sd.id desc
+				limit 1
+			), 'healthy') as verdict, `+shown+` as shown
+			from system s
+			where s.location_id in (select id from subtree)
+		)
+		select f.verdicts, s.id, s.name, s.label, s.location_id, s.verdict
+		from (select coalesce(array_agg(verdict), '{}') as verdicts from subtree_system) f
+		left join subtree_system s on s.shown
 		order by s.name`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("storage: subtree system health %q: %w", locationID, err)
+		return health.Healthy, nil, fmt.Errorf("storage: subtree system health %q: %w", locationID, err)
 	}
 	defer rows.Close()
 
 	out := []HealthSystem{}
 	var locIDs []*string
+	var verdicts []string
 	for rows.Next() {
-		var s HealthSystem
-		var loc *string
-		if err := rows.Scan(&s.ID, &s.Name, &s.Label, &loc, &s.Verdict); err != nil {
-			return nil, fmt.Errorf("storage: scan subtree system health %q: %w", locationID, err)
+		var id, name, label, verdict, loc *string
+		if err := rows.Scan(&verdicts, &id, &name, &label, &loc, &verdict); err != nil {
+			return health.Healthy, nil, fmt.Errorf("storage: scan subtree system health %q: %w", locationID, err)
+		}
+		if id == nil {
+			continue // the one fold row, with no system shown beside it
+		}
+		s := HealthSystem{ID: *id, Name: *name, Verdict: *verdict}
+		if label != nil {
+			s.Label = *label
 		}
 		out = append(out, s)
 		locIDs = append(locIDs, loc)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return health.Healthy, nil, err
 	}
 	rows.Close()
+	values := make([]health.Value, 0, len(verdicts))
+	for _, v := range verdicts {
+		values = append(values, health.ParseValue(v))
+	}
+	fold := health.RollUp(values)
 	if len(out) == 0 {
-		return out, nil
+		return fold, out, nil
 	}
 	sysIDs := make([]string, 0, len(out))
 	var placeIDs []string
@@ -1579,11 +1566,11 @@ func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID st
 	}
 	sysPaths, err := PathsOf(ctx, q, systemTable, sysIDs)
 	if err != nil {
-		return nil, err
+		return health.Healthy, nil, err
 	}
 	locPaths, err := PathsOf(ctx, q, locationTable, placeIDs)
 	if err != nil {
-		return nil, err
+		return health.Healthy, nil, err
 	}
 	for i := range out {
 		out[i].Path = strings.Join(sysPaths[out[i].ID], ".")
@@ -1591,7 +1578,7 @@ func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID st
 			out[i].Location = strings.Join(locPaths[*locIDs[i]], ".")
 		}
 	}
-	return out, nil
+	return fold, out, nil
 }
 
 // healthTransitions reads an owner's recorded edges inside window, oldest-first:
