@@ -27,7 +27,7 @@ export default function TagPills(props: { tags?: Record<string, string>; wrap?: 
   );
 
   return (
-    <Show when={keys().length} fallback={<span class="text-base-content/40">—</span>}>
+    <Show when={keys().length} fallback={<span class="text-faint">—</span>}>
       <Show
         when={!props.wrap}
         fallback={<span class="inline-flex flex-wrap items-center gap-1">{chips()}</span>}

@@ -108,7 +108,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
 
       <Show
         when={(bindings.data ?? []).length}
-        fallback={<span class="text-sm text-base-content/40">No tags on this {props.kind}.</span>}
+        fallback={<span class="text-sm text-faint">No tags on this {props.kind}.</span>}
       >
         <div class="flex flex-wrap items-center gap-1.5">
           <For each={bindings.data}>
@@ -170,7 +170,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
         >
           <div class="flex items-center gap-1.5">
             <span class="badge badge-sm tag-pill flex-none" style={{ "--tag-h": String(tagHue(pendKey())) }}>{pendKey()}</span>
-            <span class="text-base-content/40">=</span>
+            <span class="text-faint">=</span>
             <div class="relative min-w-0 flex-1">
               <input
                 class="input input-bordered input-sm w-full font-data"

@@ -34,9 +34,9 @@ export default function RecentNotifications(p: { rule?: string; target?: string;
   return (
     <section class="flex flex-col gap-2" aria-label="Recent notifications" data-testid="recent-notifications">
       <Eyebrow label="Recent notifications" hint={p.hint} />
-      <Show when={!q.isPending} fallback={<span class="text-[12px] text-base-content/40">Loading…</span>}>
+      <Show when={!q.isPending} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
         <Show when={!q.error} fallback={<span role="alert" class="text-[12px] text-error">Could not read notifications: {describeError(q.error)}</span>}>
-          <Show when={rows().length > 0} fallback={<span class="text-[12px] text-base-content/40">Nothing sent yet.</span>}>
+          <Show when={rows().length > 0} fallback={<span class="text-[12px] text-faint">Nothing sent yet.</span>}>
             <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
               <For each={rows()}>
                 {(n) => (
@@ -46,10 +46,10 @@ export default function RecentNotifications(p: { rule?: string; target?: string;
                       <span class={TRANSITION_PILL[n.transition] ?? PILL_NEUTRAL}>{n.transition}</span>
                       <span class="ml-auto flex flex-none items-center gap-2">
                         <NotificationStatusPill status={n.status} />
-                        <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] tabular-nums text-base-content/50" content={fmtTime(n.created_at)}>{rel(n.created_at)}</Tooltip>
+                        <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] tabular-nums text-faint" content={fmtTime(n.created_at)}>{rel(n.created_at)}</Tooltip>
                       </span>
                     </span>
-                    <span class="flex min-w-0 items-center gap-1.5 text-[11px] text-base-content/50">
+                    <span class="flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
                       <span class="truncate">
                         {p.rule ? "to " : "from "}
                         <span class="font-data text-base-content/70">{p.rule ? n.target : n.action_rule || "a subscription"}</span>
@@ -62,7 +62,7 @@ export default function RecentNotifications(p: { rule?: string; target?: string;
                     <Show when={n.last_error}>
                       <Tooltip as="span" tabIndex={0}
                         class="line-clamp-2 text-[11px] [overflow-wrap:anywhere]"
-                        classList={{ "text-error": n.status === "failed", "text-base-content/50": n.status !== "failed" }}
+                        classList={{ "text-error": n.status === "failed", "text-faint": n.status !== "failed" }}
                         content={n.last_error}
                         data-testid="recent-notification-error"
                       >

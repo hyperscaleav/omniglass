@@ -262,7 +262,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       </Show>
       <Show when={sim.data}>
         {(s) => (
-          <Show when={s().simulated} fallback={<p class="text-sm text-base-content/60">This component is not simulated.</p>}>
+          <Show when={s().simulated} fallback={<p class="text-sm text-muted">This component is not simulated.</p>}>
             <FaultSection sim={s()} id={props.id} />
             <Tabs tabs={DRAWER_TABS} value={tab()} onChange={chooseDrawerTab} label="Simulated component" variant="border" panelClass="flex flex-col gap-6 pt-4 focus:outline-none">
               {(t) => (
@@ -305,12 +305,12 @@ function FaultSection(props: { sim: ComponentSim; id: string }) {
         hint="Break the component on purpose, in one click, and watch monitoring notice: power it off, unplug it, switch its input. Each action is what its profile says it can do. Restore clears everything at once."
       />
       <div class="flex min-h-6 items-center gap-2">
-        <Show when={a()} fallback={<span class="text-sm text-base-content/40">not reported</span>}>
+        <Show when={a()} fallback={<span class="text-sm text-faint">not reported</span>}>
           {(d) => (
             <>
               <SimFaultChip componentId={props.id} sim={d()} name={props.sim.activity?.component} />
               <Show when={activeFaults(d()).length === 0}>
-                <span class="text-sm text-base-content/60" data-testid="sim-no-faults">Nothing is broken.</span>
+                <span class="text-sm text-muted" data-testid="sim-no-faults">Nothing is broken.</span>
               </Show>
             </>
           )}
@@ -376,13 +376,13 @@ function BehaviorsSection(props: { sim: ComponentSim }) {
   return (
     <section class="flex flex-col gap-3" data-testid="sim-behaviors">
       <Eyebrow label="Behaviors" hint="What the device's profile changes on its own over time (a temperature that drifts, a heartbeat), so a collector sees live data without anyone touching it." />
-      <Show when={items().length > 0} fallback={<p class="text-sm text-base-content/60">No behaviors declared: this device changes only when something is sent to it.</p>}>
+      <Show when={items().length > 0} fallback={<p class="text-sm text-muted">No behaviors declared: this device changes only when something is sent to it.</p>}>
         <ul class="divide-y divide-base-300 rounded-box border border-base-300">
           <For each={items()}>
             {(b) => (
               <li class="flex flex-col gap-0.5 px-3 py-2 text-sm">
                 <span class="flex items-center gap-2"><span class="font-data font-medium">{b.name}</span><span class="badge badge-sm badge-ghost font-data">every {b.interval}</span></span>
-                <Show when={(b.writes ?? []).length > 0}><span class="text-xs text-base-content/60">changes <span class="font-data">{(b.writes ?? []).join(", ")}</span></span></Show>
+                <Show when={(b.writes ?? []).length > 0}><span class="text-xs text-muted">changes <span class="font-data">{(b.writes ?? []).join(", ")}</span></span></Show>
               </li>
             )}
           </For>
@@ -400,12 +400,12 @@ function EventsSection(props: { sim: ComponentSim }) {
   return (
     <section class="flex flex-col gap-3" data-testid="sim-events">
       <Eyebrow label="Events" hint="This device's own log of what reached it: requests, state changes, sessions." />
-      <p class="text-sm text-base-content/60" data-testid="sim-events-gap">The simulator counts what reaches a device but keeps no log of it yet, so there is no per-request history to show (tracked in #2524).</p>
+      <p class="text-sm text-muted" data-testid="sim-events-gap">The simulator counts what reaches a device but keeps no log of it yet, so there is no per-request history to show (tracked in #2524).</p>
       <Show when={a()}>
         {(d) => (
           <div class={KV_GRID}>
             <KVStacked label="Hits" value={<span class="font-data tnum">{fmtCount(d().hits)}</span>} />
-            <KVStacked label="Last hit" value={<Show when={d().last_hit_at} fallback={<span class="text-base-content/40">none yet</span>}><span class="tnum">{rel(d().last_hit_at!)}</span> <span class="font-data text-xs text-base-content/60">{d().last_protocol}</span></Show>} />
+            <KVStacked label="Last hit" value={<Show when={d().last_hit_at} fallback={<span class="text-faint">none yet</span>}><span class="tnum">{rel(d().last_hit_at!)}</span> <span class="font-data text-xs text-muted">{d().last_protocol}</span></Show>} />
           </div>
         )}
       </Show>
@@ -460,7 +460,7 @@ function StatusSection(props: {
         <KVStacked
           label="Status"
           value={
-            <Show when={activity()} fallback={<span class="text-base-content/40">not reported</span>}>
+            <Show when={activity()} fallback={<span class="text-faint">not reported</span>}>
               {(a) => <SimStatusBadge sim={a()} />}
             </Show>
           }
@@ -469,10 +469,10 @@ function StatusSection(props: {
         <KVStacked
           label="Last hit"
           value={
-            <Show when={activity()?.last_hit_at} fallback={<span class="text-base-content/40">none yet</span>}>
+            <Show when={activity()?.last_hit_at} fallback={<span class="text-faint">none yet</span>}>
               <span class="tnum">{rel(activity()!.last_hit_at!)}</span>
               <Show when={activity()?.last_protocol}>
-                <span class="ml-1.5 font-data text-xs text-base-content/60">{activity()!.last_protocol}</span>
+                <span class="ml-1.5 font-data text-xs text-muted">{activity()!.last_protocol}</span>
               </Show>
             </Show>
           }
@@ -487,7 +487,7 @@ function StatusSection(props: {
               {(p) => (
                 <span class="badge badge-sm badge-ghost gap-1.5">
                   <span class="font-data">{p.protocol}</span>
-                  <span class="font-data tnum text-base-content/60">{fmtCount(p.hits)}</span>
+                  <span class="font-data tnum text-muted">{fmtCount(p.hits)}</span>
                 </span>
               )}
             </For>
@@ -639,10 +639,10 @@ function SurfaceSection(props: { sim: ComponentSim; canFire: boolean; id: string
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1 bg-base-200 px-3 py-2 text-sm">
                 <span class="font-data font-medium">{s().name}</span>
                 <Show when={s().protocol !== s().name}><span class="badge badge-sm badge-ghost font-data">{s().protocol}</span></Show>
-                <Show when={s().port > 0}><span class="font-data text-xs text-base-content/60">:{s().port}</span></Show>
+                <Show when={s().port > 0}><span class="font-data text-xs text-muted">:{s().port}</span></Show>
                 <Show when={s().tls}><span class="badge badge-sm badge-ghost">tls</span></Show>
-                <Show when={s().auth_type}><span class="text-xs text-base-content/50">{s().auth_type}{s().default_user ? ` (${s().default_user})` : ""}</span></Show>
-                <span class="min-w-0 flex-1 truncate text-xs text-base-content/60">{s().summary}</span>
+                <Show when={s().auth_type}><span class="text-xs text-faint">{s().auth_type}{s().default_user ? ` (${s().default_user})` : ""}</span></Show>
+                <span class="min-w-0 flex-1 truncate text-xs text-muted">{s().summary}</span>
               </div>
               <OperationList surface={s()} address={props.sim.address ?? ""} canFire={props.canFire} id={props.id} open={open()} onToggle={toggle} />
             </div>
@@ -689,7 +689,7 @@ function OperationList(props: { surface: SimSurface; address: string; canFire: b
                   onClick={() => props.onToggle(r.key)}
                 >
                   <span class="min-w-0 flex-1"><OperationLine lead={r.lead} detail={r.detail} summary={r.summary} /></span>
-                  <span class="flex-none pr-3 text-base-content/50 transition-transform" classList={{ "rotate-90": props.open === r.key }}><ChevronRight size={13} /></span>
+                  <span class="flex-none pr-3 text-faint transition-transform" classList={{ "rotate-90": props.open === r.key }}><ChevronRight size={13} /></span>
                 </button>
                 <Show when={props.open === r.key}>
                   <OperationBody id={props.id} initial={r.draft()} sets={r.sets ?? []} target={`${props.address}${s().port > 0 ? `:${s().port}` : ""}`} />
@@ -710,7 +710,7 @@ function OperationLine(props: { lead: string; detail: string; summary?: string }
     <span class="grid grid-cols-[6rem_minmax(0,14rem)_minmax(0,1fr)] items-baseline gap-2 px-3 py-1.5 text-xs">
       <span class="truncate font-data font-medium uppercase text-base-content/70">{props.lead}</span>
       <Tooltip as="span" class="truncate font-data" content={props.detail}>{props.detail}</Tooltip>
-      <Tooltip as="span" class="truncate text-base-content/55" content={props.summary}>{props.summary}</Tooltip>
+      <Tooltip as="span" class="truncate text-muted" content={props.summary}>{props.summary}</Tooltip>
     </span>
   );
 }
@@ -748,7 +748,7 @@ function OperationBody(props: { id: string; initial: FireDraft; sets: SimSet[]; 
 
   return (
     <div class="flex flex-col gap-3 border-t border-base-300 bg-base-200/50 p-3" data-testid="op-detail">
-      <div class="text-xs text-base-content/60">target: <span class="font-data">{props.target || d().surface}</span></div>
+      <div class="text-xs text-muted">target: <span class="font-data">{props.target || d().surface}</span></div>
       <Show when={props.sets.length > 0}>
         <div class="flex flex-col gap-1 text-xs" data-testid="op-writes">
           <span class="eyebrow">Writes</span>
@@ -812,7 +812,7 @@ function Answer(props: { result: SimResult }) {
         <Show when={props.result.status}>
           {(st) => <span class={`${statusPill(st())} font-data`}>{st()}</span>}
         </Show>
-        <span class="font-data tnum text-base-content/60">{props.result.took_ms} ms</span>
+        <span class="font-data tnum text-muted">{props.result.took_ms} ms</span>
         <Show when={props.result.truncated}>
           <span class="badge badge-sm badge-soft badge-warning">truncated</span>
         </Show>

@@ -44,12 +44,12 @@ function fieldsPreview(s: Secret): JSX.Element {
   // can say.
   if (isEnvSecret(s)) return <span class="badge badge-ghost badge-sm">{ENV_ORIGIN}</span>;
   return (
-    <span class="font-data text-xs text-base-content/60">
+    <span class="font-data text-xs text-muted">
       <For each={s.fields}>
         {(f, i) => (
           <>
-            <Show when={i()}><span class="text-base-content/30">, </span></Show>
-            <span class="text-base-content/45">{f.name}</span>=<span classList={{ "text-base-content/40": f.secret }}>{f.value}</span>
+            <Show when={i()}><span class="text-faint">, </span></Show>
+            <span class="text-faint">{f.name}</span>=<span classList={{ "text-faint": f.secret }}>{f.value}</span>
           </>
         )}
       </For>
@@ -198,7 +198,7 @@ function SecretBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={secret()} fallback={<p class="text-sm text-base-content/50">Secret not found.</p>}>
+    <Show when={secret()} fallback={<p class="text-sm text-faint">Secret not found.</p>}>
       {(s) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>

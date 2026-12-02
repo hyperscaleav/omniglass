@@ -84,7 +84,7 @@ export function IdentityCell(props: { entity: Labelled; weight?: number }) {
         </span>
       </span>
       <Show when={showName()}>
-        <span class="truncate font-data text-[11px] text-base-content/40">{props.entity.name}</span>
+        <span class="truncate font-data text-[11px] text-faint">{props.entity.name}</span>
       </Show>
     </span>
   );

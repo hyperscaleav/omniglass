@@ -437,16 +437,16 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
               </Show>
               <Show when={standard()}>
-                <span class="text-base-content/30">·</span>
+                <span class="text-faint">·</span>
                 <span data-testid="standard" class="text-base-content/70">{standardRow() ? entityLabel(standardRow()!) : standard()}</span>
               </Show>
-              <span class="text-base-content/30">·</span>
+              <span class="text-faint">·</span>
               <span data-testid="component-count" class="tabular-nums text-base-content/70">{componentCount()} {componentCount() === 1 ? "component" : "components"}</span>
               {/* Slot arithmetic speaks only when hardware is MISSING: a
                   deployed room fills every slot (#785), and a down occupant
                   is a failure the alarms explain, not a gap. */}
               <Show when={strip() && strip()!.empty > 0}>
-                <span class="text-base-content/30">·</span>
+                <span class="text-faint">·</span>
                 <span data-testid="slots-short" class="tabular-nums text-incomplete">{strip()!.filled} of {strip()!.total} slots filled</span>
               </Show>
             </div>
@@ -527,7 +527,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                     {uptime()}<span class="text-lg">%</span>
                   </Show>
                 </span>
-                <span class="text-[10px] text-base-content/45">{health.data ? uptimeKpi().label : "reading"}</span>
+                <span class="text-[10px] text-faint">{health.data ? uptimeKpi().label : "reading"}</span>
               </div>
               <div class="flex min-w-60 flex-1 flex-col justify-center rounded-box border border-base-300 bg-base-100 p-3.5" data-testid="health-history-full">
                 <HealthHistory
@@ -542,7 +542,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 />
                 <div class="relative mt-1 h-3" aria-label="Alarm raises on this timeline">
                   <Show when={windowAlarms().length > 0}>
-                    <span class="absolute right-3 top-0 text-[10px] leading-3 text-base-content/40">▲ alarm raised</span>
+                    <span class="absolute right-3 top-0 text-[10px] leading-3 text-faint">▲ alarm raised</span>
                   </Show>
                   <For each={windowAlarms()}>
                     {(inc) => (
@@ -561,7 +561,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
 
             <div>
               <Eyebrow label="Health history" hint="One entry per contiguous stretch away from healthy, however many health changes it contained, ongoing first. Expand an entry for the transitions inside it and the alarms that explain them." />
-              <Show when={stretches().length > 0} fallback={<p class="mt-2 text-sm text-base-content/50">{quietWindow()}</p>}>
+              <Show when={stretches().length > 0} fallback={<p class="mt-2 text-sm text-faint">{quietWindow()}</p>}>
                 <ul data-testid="stretch-list" class="mt-2 flex flex-col gap-2">
                   <For each={stretches()}>
                     {(inc, idx) => {
@@ -584,14 +584,14 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                               {inc.worst === "incomplete" ? "Commissioning" : inc.worst === "outage" ? "Outage" : "Degraded"}
                               {inc.ongoing ? " · ongoing" : ""}
                             </span>
-                            <span class="text-xs tabular-nums text-base-content/60">
+                            <span class="text-xs tabular-nums text-muted">
                               {fmtTime(new Date(inc.from).toISOString())}
                               {" → "}
                               {inc.ongoing ? "now" : fmtTime(new Date(inc.to).toISOString())}
                               {" · "}
                               {durationText((inc.ongoing ? now() : inc.to) - inc.from)}
                             </span>
-                            <span class="ml-auto text-xs text-base-content/40">{open() ? "collapse" : "expand"}</span>
+                            <span class="ml-auto text-xs text-faint">{open() ? "collapse" : "expand"}</span>
                           </button>
                           <Show when={open()}>
                             <div class="border-t border-base-300 px-3 py-2 text-sm">
@@ -604,7 +604,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                     <li class="flex flex-wrap items-baseline gap-2">
                                       <HealthBadge health={sp.value} size="xs" />
                                       <span class="tabular-nums">{fmtTime(new Date(sp.from).toISOString())}</span>
-                                      <span class="text-base-content/45">held {durationText(sp.to - sp.from)}</span>
+                                      <span class="text-faint">held {durationText(sp.to - sp.from)}</span>
                                     </li>
                                   )}
                                 </For>
@@ -612,7 +612,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                               </Show>
                               <Show
                                 when={reasons().length > 0}
-                                fallback={<p class="mt-2 text-xs text-base-content/50">No alarm overlaps this stretch: a commissioning gap (a slot nobody staffed), not a failure.</p>}
+                                fallback={<p class="mt-2 text-xs text-faint">No alarm overlaps this stretch: a commissioning gap (a slot nobody staffed), not a failure.</p>}
                               >
                                 <ul class="mt-2 flex flex-col gap-1">
                                   <For each={reasons()}>
@@ -621,7 +621,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                         <SeverityBadge name={r.severity} size="xs" />
                                         <span>{r.message}<AlarmInstance instance={r.instance} /></span>
                                         <button type="button" class="cursor-pointer font-mono text-base-content/70 hover:underline" onClick={(e) => { e.stopPropagation(); openComponent(r.componentId); }}>{r.component}</button>
-                                        <span class="text-base-content/45 tabular-nums">
+                                        <span class="text-faint tabular-nums">
                                           {fmtTime(r.raisedAt)} → {r.clearedAt ? fmtTime(r.clearedAt) : "ongoing"}
                                           {r.clearedAt ? ` · lasted ${durationText(Date.parse(r.clearedAt) - Date.parse(r.raisedAt))}` : ""}
                                         </span>
@@ -650,7 +650,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                         <SeverityBadge name={r.severity} size="xs" />
                         <span>{r.message}<AlarmInstance instance={r.instance} /></span>
                         <button type="button" class="cursor-pointer font-mono text-base-content/70 hover:underline" onClick={() => openComponent(r.componentId)}>{r.component}</button>
-                        <span class="ml-auto text-base-content/45 tabular-nums">{fmtTime(r.raisedAt)}{r.clearedAt ? ` · lasted ${durationText(Date.parse(r.clearedAt) - Date.parse(r.raisedAt))}` : ""}</span>
+                        <span class="ml-auto text-faint tabular-nums">{fmtTime(r.raisedAt)}{r.clearedAt ? ` · lasted ${durationText(Date.parse(r.clearedAt) - Date.parse(r.raisedAt))}` : ""}</span>
                       </li>
                     )}
                   </For>
@@ -687,7 +687,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       // strip, so an alarm opening moves nothing (#2006, #2568).
                       <section data-testid="alarm-strip-clear" class={`flex flex-col gap-1.5 rounded-box border border-base-300 p-3 ${WHY_SLOT}`}>
                         <h2 class="eyebrow">Why</h2>
-                        <p class="text-sm text-base-content/50">No active alarms.</p>
+                        <p class="text-sm text-faint">No active alarms.</p>
                       </section>
                     }
                   >
@@ -703,12 +703,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                             <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
                               <SeverityBadge name={a.severity} />
                               <span class="min-w-0 break-words">{a.message}<AlarmInstance instance={a.instance} /></span>
-                              <Show when={a.componentId} fallback={<span class="font-mono text-xs text-base-content/60">{a.component}</span>}>
+                              <Show when={a.componentId} fallback={<span class="font-mono text-xs text-muted">{a.component}</span>}>
                                 {(cid) => <button type="button" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openComponent(cid())}>{a.component}</button>}
                               </Show>
-                              <span class="text-xs text-base-content/50">{a.where} · {durationText(now() - Date.parse(a.raisedAt))}</span>
+                              <span class="text-xs text-faint">{a.where} · {durationText(now() - Date.parse(a.raisedAt))}</span>
                               <Show when={a.acknowledged}>
-                                <span class="text-xs text-base-content/50">
+                                <span class="text-xs text-faint">
                                   · acknowledged{a.acknowledgedBy ? ` by ${a.acknowledgedBy}` : ""}{a.acknowledgedAt ? ` ${fmtTime(a.acknowledgedAt)}` : ""}
                                 </span>
                               </Show>

@@ -63,7 +63,7 @@ function kindBadge(kind: string): JSX.Element {
 const columns: FlatColumn<Vendor>[] = [
   identityColumn<Vendor>(),
   { key: "kind", label: "Kind", width: "130px", sortVal: (m) => m.kind, cell: (m) => kindBadge(m.kind) },
-  { key: "icon", label: "Icon", width: "110px", cell: (m) => <span class="font-data text-xs text-base-content/60">{m.icon ?? "—"}</span> },
+  { key: "icon", label: "Icon", width: "110px", cell: (m) => <span class="font-data text-xs text-muted">{m.icon ?? "—"}</span> },
   { key: "official", label: "Origin", width: "100px", sortVal: (m) => String(m.official), cell: (m) => officialBadge(m.official) },
 ];
 
@@ -188,7 +188,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Vendor not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Vendor not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -197,7 +197,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <BladeField
             bind="label"

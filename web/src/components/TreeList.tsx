@@ -438,7 +438,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
         <td class="min-w-52">
           <span class="inline-flex w-full items-center gap-1.5" style={{ "padding-left": isTree() ? `${p.row.depth * 20}px` : "0" }}>
             <Show when={isTree()}>
-              <span class="inline-flex w-4 flex-none justify-center text-base-content/40">
+              <span class="inline-flex w-4 flex-none justify-center text-faint">
                 <Show when={canExpand()} fallback={<span class="font-data text-[11px]">{"·"}</span>}>
                   <Tooltip
                     class="inline-flex"
@@ -474,7 +474,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
                   though it plainly sits under that room. p.row.path is still the
                   fallback for a node the server has not (yet) annotated. */}
               <Show when={p.row.pathRender || (p.row.path && p.row.path.length)}>
-                <span class="truncate text-[11px] text-base-content/40">
+                <span class="truncate text-[11px] text-faint">
                   {p.row.pathRender ?? p.row.path!.map((x) => x.display).join(" › ")}
                 </span>
               </Show>
@@ -515,7 +515,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
                 </span>
               </span>
               <Show when={hasLabel(identityOf(n))}>
-                <span class="truncate font-data text-[11px] text-base-content/40">{n.addr ?? n.id}</span>
+                <span class="truncate font-data text-[11px] text-faint">{n.addr ?? n.id}</span>
               </Show>
             </button>
           </span>
@@ -535,7 +535,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
             </Show>
             </div>
             <Show when={cfg.rowChevron}>
-              <span class="ml-1 text-base-content/30" data-testid="row-chevron"><ChevronRight size={15} /></span>
+              <span class="ml-1 text-faint" data-testid="row-chevron"><ChevronRight size={15} /></span>
             </Show>
           </div>
         </td>
@@ -577,7 +577,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
                 when={rows().length}
                 fallback={
                   <tr>
-                    <td colspan={visible().length + 2} class="py-8 text-center text-base-content/50">
+                    <td colspan={visible().length + 2} class="py-8 text-center text-faint">
                       No {cfg.entity.plural.toLowerCase()} match the filter.
                     </td>
                   </tr>

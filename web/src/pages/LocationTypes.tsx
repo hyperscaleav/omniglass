@@ -88,7 +88,7 @@ function namingSummary(r: LocationType): string {
 // operator-facing address; the uuid stays in the blade), the icon glyph, origin.
 const columns: FlatColumn<LocationType>[] = [
   identityColumn<LocationType>(),
-  { key: "icon", label: "Icon", width: "110px", cell: (r) => <span class="font-data text-xs text-base-content/60">{r.icon ?? "\u2014"}</span> },
+  { key: "icon", label: "Icon", width: "110px", cell: (r) => <span class="font-data text-xs text-muted">{r.icon ?? "\u2014"}</span> },
   { key: "official", label: "Origin", width: "110px", sortVal: (r) => catalogOrigin(r), cell: (r) => originBadge(r) },
 ];
 
@@ -288,7 +288,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Location type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Location type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -296,7 +296,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked label="Origin" value={originBadge(r())} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <BladeField
             bind="label"
@@ -333,7 +333,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
             read={
               <Show
                 when={(r().allowed_parent_types?.length ?? 0) > 0}
-                fallback={<span class="text-base-content/50">Unconstrained (any parent, or root).</span>}
+                fallback={<span class="text-faint">Unconstrained (any parent, or root).</span>}
               >
                 <div class="flex flex-wrap gap-1.5">
                   <For each={r().allowed_parent_types}>
@@ -488,7 +488,7 @@ function NameRuleEditor(p: {
           <Show
             when={p.stemError}
             fallback={
-              <p class="text-[11px] text-base-content/40">
+              <p class="text-[11px] text-faint">
                 The generated name's prefix. Leave it empty for a positional type, whose number is its
                 whole name (a parking deck called 1, then 2).
               </p>
@@ -532,7 +532,7 @@ function AllowedParentsPicker(p: { options: LocationType[]; value: string[]; onC
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" class="checkbox checkbox-sm" checked={p.value.includes(t.name)} onChange={() => toggle(t.name)} />
             <span>{t.label}</span>
-            <span class="font-data text-xs text-base-content/40">{t.name}</span>
+            <span class="font-data text-xs text-faint">{t.name}</span>
           </label>
         )}
       </For>

@@ -43,7 +43,7 @@ export default function SegmentedControl(props: SegmentedControlProps) {
       class={props.class ?? "inline-flex items-center gap-2"}
       data-testid={props["data-testid"]}
     >
-      <Label classList={{ "sr-only": !props.showLabel, "text-xs text-base-content/60": !!props.showLabel }}>{props.label}</Label>
+      <Label classList={{ "sr-only": !props.showLabel, "text-xs text-muted": !!props.showLabel }}>{props.label}</Label>
       {/* role=presentation on the wrapper between the root and its items: a
           Chromium screen-reader bug otherwise drops the radios (Kobalte docs). */}
       <div role="presentation" class={`tabs tabs-box ${SIZE[props.size ?? "sm"]} w-fit`}>

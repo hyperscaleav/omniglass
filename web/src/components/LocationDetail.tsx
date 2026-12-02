@@ -100,13 +100,13 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
           <div data-testid="location-header" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-base-300 px-4 py-3 text-sm">
             <Eyebrow label="Location" hint="A location is a folder and its facts. The systems in it, and in the locations beneath it, are what Omniglass monitors; its health is the worst of theirs." />
             <span class="flex items-center gap-2">
-              <span class="flex-none text-base-content/50"><Dynamic component={resolveIcon(type()?.icon || "map-pin")} size={16} /></span>
+              <span class="flex-none text-faint"><Dynamic component={resolveIcon(type()?.icon || "map-pin")} size={16} /></span>
               <span data-testid="location-type" class="text-base-content/70">{type() ? entityLabel(type()!) : location()?.location_type}</span>
             </span>
             {/* Where it sits: the page says so in its breadcrumb; a blade has
                 none, so its header names the locations above it. */}
             <Show when={props.host === "blade" && path()}>
-              <span data-testid="location-path" class="text-base-content/60">{path()}</span>
+              <span data-testid="location-path" class="text-muted">{path()}</span>
             </Show>
             <HealthBadge health={health.data?.health ?? location()?.health ?? undefined} size="sm" />
             <Show when={health.data && sinceOf(health.data, Date.now())}>

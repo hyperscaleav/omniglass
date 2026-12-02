@@ -281,7 +281,7 @@ function EmptyState(props: { title: string; hint: string; command?: string; acti
   return (
     <section class="card border border-base-300 bg-base-200" data-testid="sim-empty">
       <div class="card-body items-center gap-3 p-10 text-center">
-        <span class="text-base-content/30"><FlaskConical size={32} /></span>
+        <span class="text-faint"><FlaskConical size={32} /></span>
         <div class="flex items-center gap-1.5">
           <h2 class="text-base font-semibold">{props.title}</h2>
           <InfoTip text={props.hint} label={props.title} />
@@ -308,7 +308,7 @@ function OutpostCard(props: { outpost: SimOutpost }) {
         <Eyebrow label="Outpost" hint="The outpost a simulator runs beside. It serves every simulated component whose endpoints sit on this outpost, and collection on the outpost polls them as it would real hardware." />
         <span class="font-data font-medium">{n().outpost}</span>
         <span class={n().connected ? PILL_NEUTRAL : PILL_WARN}>{n().connected ? "connected" : "disconnected"}</span>
-        <span class="text-xs text-base-content/50">last seen <span class="tnum">{rel(n().last_seen)}</span></span>
+        <span class="text-xs text-faint">last seen <span class="tnum">{rel(n().last_seen)}</span></span>
       </div>
       <div class="grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
         <KVStacked label="Hits" value={<span class="font-data tnum font-semibold" data-testid="outpost-hits">{fmtCount(totalHits(n()))}</span>} />
@@ -417,7 +417,7 @@ function SimTable(props: {
                 each={filtered()}
                 fallback={
                   <tr>
-                    <td colspan={cols().length + 2} class="py-8 text-center text-base-content/50">No simulated components match the filter.</td>
+                    <td colspan={cols().length + 2} class="py-8 text-center text-faint">No simulated components match the filter.</td>
                   </tr>
                 }
               >
@@ -490,7 +490,7 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
         <span class="flex min-w-0 flex-col">
           <IdentityCell entity={props.component ?? { name: d().component }} />
           <Show when={props.component?.location}>
-            <span class="flex min-w-0 items-center gap-1 pb-0.5 text-[11px] text-base-content/50">
+            <span class="flex min-w-0 items-center gap-1 pb-0.5 text-[11px] text-faint">
               <MapPin size={11} />
               <span class="truncate">{props.component!.location}</span>
             </span>
@@ -514,14 +514,14 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
       </td>
       <td class="text-right font-data tnum text-sm font-semibold" data-testid="row-hits">{fmtCount(d().hits)}</td>
       <td class="text-xs">
-        <Show when={d().last_hit_at} fallback={<span class="text-base-content/40">none yet</span>}>
+        <Show when={d().last_hit_at} fallback={<span class="text-faint">none yet</span>}>
           <span class="tnum text-base-content/70">{rel(d().last_hit_at!)}</span>
           <Show when={d().last_protocol}>
-            <span class="ml-1.5 font-data text-base-content/50">{d().last_protocol}</span>
+            <span class="ml-1.5 font-data text-faint">{d().last_protocol}</span>
           </Show>
         </Show>
       </td>
-      <td class="text-base-content/30"><ChevronRight size={15} /></td>
+      <td class="text-faint"><ChevronRight size={15} /></td>
     </tr>
   );
 }

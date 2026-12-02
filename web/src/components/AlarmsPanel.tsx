@@ -123,9 +123,9 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
             </Tooltip>
           </Show>
         </div>
-        <span class="shrink-0 text-[10.5px] text-base-content/40">what is wrong here, and what it takes down</span>
+        <span class="shrink-0 text-[10.5px] text-faint">what is wrong here, and what it takes down</span>
       </div>
-      <p class="text-[11px] text-base-content/50">
+      <p class="text-[11px] text-faint">
         An alarm is raised when a rule fires with a severity, and takes this component's health down (an outage level is an outage);
         a slot it fills stops counting it toward quorum while it stays down. Acknowledging only records that a human has seen it.
       </p>
@@ -141,7 +141,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
         when={active().length}
         fallback={
           <Show when={!q.isLoading}>
-            <p class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-base-content/45">
+            <p class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
               Nothing is wrong here: this component has no active alarm, so its own health is healthy.
             </p>
           </Show>
@@ -155,15 +155,15 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
                 <div class="flex min-w-0 flex-1 basis-40 flex-wrap items-baseline gap-2">
                   <SeverityBadge name={a.severity} />
                   <Show when={scale().effect(a.severity) === "none"}>
-                    <span class="shrink-0 text-[11px] text-base-content/45" data-testid="alarm-no-effect">does not affect health</span>
+                    <span class="shrink-0 text-[11px] text-faint" data-testid="alarm-no-effect">does not affect health</span>
                   </Show>
                   <span class="min-w-0 flex-1 text-sm text-base-content/85">{a.message || "(no message)"}<AlarmInstance instance={a.instance} /></span>
-                  <Tooltip as="span" tabIndex={0} class="shrink-0 text-[11px] text-base-content/45" content={a.raised_at}>
+                  <Tooltip as="span" tabIndex={0} class="shrink-0 text-[11px] text-faint" content={a.raised_at}>
                     raised {rel(a.raised_at)}
                   </Tooltip>
                   {/* An event rule raised it, not a person: name the rule. */}
                   <Show when={a.raised_by_rule}>
-                    {(rule) => <span class="shrink-0 text-[11px] text-base-content/45">by rule <span class="font-data">{rule()}</span></span>}
+                    {(rule) => <span class="shrink-0 text-[11px] text-faint">by rule <span class="font-data">{rule()}</span></span>}
                   </Show>
                   {/* Who has looked at this, if anybody. An unacknowledged alarm is
                       the one still waiting for a human, so it says so rather than
@@ -177,7 +177,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
                       </Tooltip>
                     }
                   >
-                    <Tooltip as="span" tabIndex={0} class="shrink-0 text-[11px] text-base-content/45" content={a.acknowledged_at}>
+                    <Tooltip as="span" tabIndex={0} class="shrink-0 text-[11px] text-faint" content={a.acknowledged_at}>
                       seen by {a.acknowledged_by || "someone since removed"} {rel(a.acknowledged_at!)}
                     </Tooltip>
                   </Show>
@@ -203,7 +203,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
 
       <Show when={props.canUpdate}>
         <div class="flex flex-col gap-2 rounded-box border border-dashed border-base-300 p-2.5">
-          <span class="text-[10.5px] font-semibold uppercase tracking-wide text-base-content/50">Raise an alarm</span>
+          <span class="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Raise an alarm</span>
           <div class="flex flex-wrap items-center gap-1.5">
             <select
               class="select select-bordered select-sm w-full min-w-0 sm:w-auto sm:flex-none"
@@ -241,8 +241,8 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
       <Show when={cleared().length}>
         <div class="flex flex-col gap-1" role="group" aria-label="Recently cleared alarms">
           <div class="flex items-baseline gap-2">
-            <span class="text-[10.5px] font-semibold uppercase tracking-wide text-base-content/50">Recently cleared</span>
-            <span class="text-[10.5px] text-base-content/40">kept on purpose: the fix does not erase the fault</span>
+            <span class="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Recently cleared</span>
+            <span class="text-[10.5px] text-faint">kept on purpose: the fix does not erase the fault</span>
           </div>
           <div class="divide-y divide-base-300 rounded-box border border-dashed border-base-300">
             <For each={cleared()}>
@@ -252,7 +252,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
                     <span class="flex min-w-0 flex-1 basis-40 flex-wrap items-baseline gap-2 opacity-70">
                       <SeverityBadge name={a.severity} />
                       <span class="min-w-0 flex-1 text-[12.5px] text-base-content/70">{a.message || "(no message)"}<AlarmInstance instance={a.instance} /></span>
-                      <span class="shrink-0 text-[11px] text-base-content/45">
+                      <span class="shrink-0 text-[11px] text-faint">
                         raised {rel(a.raised_at)}
                         <Show when={a.cleared_at}> · cleared {rel(a.cleared_at!)} · lasted <AlarmDuration alarm={a} /></Show>
                         {/* An alarm that came and went with nobody looking is worth

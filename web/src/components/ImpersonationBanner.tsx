@@ -16,7 +16,7 @@ export default function ImpersonationBanner() {
             {a().mode === "view_as" ? "Viewing as" : "Acting as"}
           </span>
           <span class="font-medium">{a().target}</span>
-          <span class="text-base-content/60">
+          <span class="text-muted">
             {a().mode === "view_as" ? "read-only" : "changes are attributed to both you and them"}
           </span>
           <span class="flex-1" />

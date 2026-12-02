@@ -324,11 +324,11 @@ export default function ContractEditor(props: {
     <div class="flex flex-col gap-2">
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">{lane().heading}</span>
-        <span class="shrink-0 text-[10.5px] text-base-content/40">
+        <span class="shrink-0 text-[10.5px] text-faint">
           {props.official ? "official, read-only" : copy().hint}
         </span>
       </div>
-      <p class="text-[11px] text-base-content/50">{copy().lede}</p>
+      <p class="text-[11px] text-faint">{copy().lede}</p>
 
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{err()}</span></div>
@@ -338,7 +338,7 @@ export default function ContractEditor(props: {
       </Show>
 
       <Show when={!q.isLoading && !q.error && !rows().length}>
-        <p class="text-sm text-base-content/50">{copy().empty}</p>
+        <p class="text-sm text-faint">{copy().empty}</p>
       </Show>
 
       <Show when={rows().length}>
@@ -350,7 +350,7 @@ export default function ContractEditor(props: {
                   <span class="min-w-0 flex-1 truncate">
                     <span class="font-data text-sm">{r.name}</span>
                     <Show when={r.meta?.label}>
-                      <span class="ml-2 text-[11px] text-base-content/50">{r.meta?.label}</span>
+                      <span class="ml-2 text-[11px] text-faint">{r.meta?.label}</span>
                     </Show>
                   </span>
                   <span class="badge badge-ghost badge-sm shrink-0 font-data">{r.meta?.data_type ?? "string"}</span>
@@ -384,17 +384,17 @@ export default function ContractEditor(props: {
                   when={canDeclare() && editing() === r.name}
                   fallback={
                     <div class="flex items-center gap-2 text-[11px]">
-                      <span class="text-base-content/40">default</span>
+                      <span class="text-faint">default</span>
                       <Show
                         when={r.line.default_value !== null && r.line.default_value !== undefined}
-                        fallback={<span class="text-base-content/40 italic">no default</span>}
+                        fallback={<span class="text-faint italic">no default</span>}
                       >
                         <span class="min-w-0 truncate font-data text-base-content/70">{displayValue(r.line.default_value)}</span>
                       </Show>
                       <span class="flex-1" />
                       <Show
                         when={r.line.required}
-                        fallback={<span class="text-base-content/40">optional</span>}
+                        fallback={<span class="text-faint">optional</span>}
                       >
                         <span class="badge badge-outline badge-sm">required</span>
                       </Show>
@@ -409,7 +409,7 @@ export default function ContractEditor(props: {
                       value={draftDefault()}
                       onInput={(e) => setDraftDefault(e.currentTarget.value)}
                     />
-                    <label class="flex shrink-0 items-center gap-1.5 text-[11px] text-base-content/60">
+                    <label class="flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
                       <input
                         type="checkbox"
                         class="checkbox checkbox-xs"
@@ -431,7 +431,7 @@ export default function ContractEditor(props: {
       <Show when={canDeclare()}>
         <Show
           when={declarable().length}
-          fallback={<span class="text-[11px] text-base-content/40">{lane().exhausted}</span>}
+          fallback={<span class="text-[11px] text-faint">{lane().exhausted}</span>}
         >
           <div class="flex flex-col gap-1.5 rounded-box border border-dashed border-base-300 p-2.5">
             <select
@@ -454,7 +454,7 @@ export default function ContractEditor(props: {
                   value={addDefault()}
                   onInput={(e) => setAddDefault(e.currentTarget.value)}
                 />
-                <label class="flex shrink-0 items-center gap-1.5 text-[11px] text-base-content/60">
+                <label class="flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
                   <input
                     type="checkbox"
                     class="checkbox checkbox-xs"

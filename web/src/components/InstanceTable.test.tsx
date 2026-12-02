@@ -88,7 +88,7 @@ describe("InstanceTable", () => {
     const q = mount();
     const row = q.getByTestId("instance-row-4");
     expect(row.dataset.presence).toBe("missing");
-    expect(within(row).getByText("4").classList.contains("text-base-content/45")).toBe(true);
+    expect(within(row).getByText("4").classList.contains("text-faint")).toBe(true);
     expect(q.getByTestId("instance-row-1").dataset.presence).toBe("live");
     const words = q.getByTestId("instance-missing-4").textContent ?? "";
     expect(words).toMatch(/^Missing since [^.]+\. Leaves the list [^(]+ unless it returns\.$/);

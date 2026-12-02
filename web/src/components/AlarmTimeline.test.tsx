@@ -88,7 +88,7 @@ describe("AlarmTimeline notifications", () => {
     expect(lis[2].textContent).toContain("the receiver answered 503 (3 attempts)");
     const why = Array.from(lis[4].querySelectorAll("span")).find((s) => s.textContent === "the alarm is snoozed until 2026-10-29 14:30 UTC by root");
     expect(why, "no snooze reason").toBeTruthy();
-    expect(why!.className).toContain("text-base-content/45");
+    expect(why!.className).toContain("text-faint");
     // Neither a sent nor a queued row (even one on its second attempt) carries a reason.
     expect(lis[1].textContent).not.toContain("attempts");
     expect(lis[5].textContent).not.toContain("attempts");

@@ -26,10 +26,10 @@ const isReconciled = (p: EffectiveProperty): p is Reconciled => !!p.reconciliati
 // no value (nothing declared, no command yet, nothing observed).
 function Cell(p: { value: unknown; via?: string }) {
   return (
-    <Show when={p.value !== null && p.value !== undefined} fallback={<span class="text-base-content/30">not set</span>}>
+    <Show when={p.value !== null && p.value !== undefined} fallback={<span class="text-faint">not set</span>}>
       <span class="font-data">{displayValue(p.value)}</span>
       <Show when={p.via}>
-        <span class="ml-1.5 text-[10.5px] text-base-content/40">via {p.via}</span>
+        <span class="ml-1.5 text-[10.5px] text-faint">via {p.via}</span>
       </Show>
     </Show>
   );
@@ -55,7 +55,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
           text="Where each property stands: want is what was declared (the value set here, else the contract default), told is what a command last asked for, and is is what the device reports, worst case across every endpoint that observes it. Drift is an observation disagreeing with want, computed on every read; with nothing declared there is nothing to drift from."
         />
         <Show when={rows().length}>
-          <span class="text-[11px] text-base-content/40">
+          <span class="text-[11px] text-faint">
             {rows().length} propert{rows().length === 1 ? "y" : "ies"}
             <Show when={driftCount()}>, {driftCount()} drifting</Show>
           </span>
@@ -68,7 +68,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
         when={rows().length}
         fallback={
           <Show when={!q.error}>
-            <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-base-content/45">
+            <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
               <Show when={q.isLoading} fallback="Nothing declared, observed or told yet.">Loading reconciliation…</Show>
             </div>
           </Show>
@@ -77,7 +77,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
         <div class="overflow-x-auto rounded-box border border-base-300">
           <table class="table table-sm">
             <thead>
-              <tr class="text-[10px] uppercase tracking-wide text-base-content/45">
+              <tr class="text-[10px] uppercase tracking-wide text-faint">
                 <th>Property</th>
                 <th>Want</th>
                 <th>Told</th>
@@ -94,7 +94,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
                     <td><Cell value={r.reconciliation.told} /></td>
                     <td><Cell value={r.reconciliation.is} via={r.reconciliation.is_instance || r.reconciliation.is_source || undefined} /></td>
                     <td>
-                      <Show when={r.reconciliation.drift} fallback={<span class="text-base-content/25">·</span>}>
+                      <Show when={r.reconciliation.drift} fallback={<span class="text-faint">·</span>}>
                         <span class="badge badge-soft badge-warning badge-sm">drift</span>
                       </Show>
                     </td>

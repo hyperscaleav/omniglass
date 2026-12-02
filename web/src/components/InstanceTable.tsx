@@ -68,14 +68,14 @@ export default function InstanceTable(props: {
     await confirmAction({ title: w.title, body: w.body, confirmLabel: w.confirm, tone: "danger", run: () => props.onRemove(r.instance) });
   }
 
-  const dim = (r: InstanceRow) => ({ "text-base-content/45": isMissing(r) });
+  const dim = (r: InstanceRow) => ({ "text-faint": isMissing(r) });
 
   function valueCell(r: InstanceRow, k: ComponentKeyInstances): JSX.Element {
     const c = () => r.cells.get(k.key);
     return (
-      <Show when={c()} fallback={<span class="text-base-content/35">-</span>}>
+      <Show when={c()} fallback={<span class="text-faint">-</span>}>
         {instanceValueText(c()!.value)}
-        <Show when={k.unit}>{" "}<span class="text-base-content/50">{k.unit}</span></Show>
+        <Show when={k.unit}>{" "}<span class="text-faint">{k.unit}</span></Show>
       </Show>
     );
   }
@@ -114,7 +114,7 @@ export default function InstanceTable(props: {
         label={label()}
         hint={instanceHint(props.group.noun)}
         right={
-          <span class="flex items-baseline gap-2 text-xs text-base-content/55">
+          <span class="flex items-baseline gap-2 text-xs text-muted">
             <span data-testid="instances-count">{countWords(live(), missing(), props.group.noun)}</span>
             <Show when={single()}>
               <AlarmOnThis reads={keys()[0].key} componentId={props.componentId} label={label()} />
@@ -171,7 +171,7 @@ export default function InstanceTable(props: {
                           aria-label={`History of ${words().one} ${instanceName(r().instance)}`}
                           onClick={() => opened.toggle(r().instance)}
                         >
-                          <span class={`text-base-content/40 transition-transform ${opened.isOpen(r().instance) ? "rotate-90" : ""}`}><ChevronRight size={11} /></span>
+                          <span class={`text-faint transition-transform ${opened.isOpen(r().instance) ? "rotate-90" : ""}`}><ChevronRight size={11} /></span>
                           {instanceName(r().instance)}
                         </button>
                       </Show>
@@ -179,7 +179,7 @@ export default function InstanceTable(props: {
                     <For each={keys()}>
                       {(k) => <td data-testid={`cell-${k.key}`} class="font-data text-xs" classList={dim(r())}>{valueCell(r(), k)}</td>}
                     </For>
-                    <td class="text-xs" classList={{ "text-base-content/45": isMissing(r()), "text-base-content/70": !isMissing(r()) }}>{observedCell(r())}</td>
+                    <td class="text-xs" classList={{ "text-faint": isMissing(r()), "text-base-content/70": !isMissing(r()) }}>{observedCell(r())}</td>
                     <Show when={single()}>
                       <td classList={{ "opacity-45": isMissing(r()) }}>{spark(keys()[0], r().instance)}</td>
                     </Show>
@@ -196,7 +196,7 @@ export default function InstanceTable(props: {
                           <For each={keys()}>
                             {(k) => (
                               <li class="flex w-48 flex-col gap-0.5">
-                                <span class="text-[11px] text-base-content/55">{labelOf(k)} <span class="text-base-content/40">· {windowWords(k.lane)}</span></span>
+                                <span class="text-[11px] text-muted">{labelOf(k)} <span class="text-faint">· {windowWords(k.lane)}</span></span>
                                 {spark(k, r().instance)}
                               </li>
                             )}
@@ -208,7 +208,7 @@ export default function InstanceTable(props: {
                   <Show when={isMissing(r()) ? r().missing : undefined}>
                     {(m) => (
                       <tr data-testid={`instance-missing-${r().instance}`}>
-                        <td colSpan={columns()} class="pt-0 text-[11px] text-base-content/55">{missingWords(m(), props.now)}</td>
+                        <td colSpan={columns()} class="pt-0 text-[11px] text-muted">{missingWords(m(), props.now)}</td>
                       </tr>
                     )}
                   </Show>
@@ -219,7 +219,7 @@ export default function InstanceTable(props: {
         </table>
       </div>
       <Show when={tables().length > 0}>
-        <p class="mt-1 text-[11px] text-base-content/45">
+        <p class="mt-1 text-[11px] text-faint">
           Read as a table by <For each={tables()}>{(t, n) => <><Show when={n() > 0}>, </Show><span class="font-data">{t.endpoint}/{t.poll}</span> (a missing {words().one} leaves {expiryWords(t.expiry_seconds)} after last observed)</>}</For>.
         </p>
       </Show>

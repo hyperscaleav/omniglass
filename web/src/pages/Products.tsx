@@ -64,7 +64,7 @@ function kindBadge(kind: string): JSX.Element {
 
 // refCell prints a reference's name (never the uuid; ADR-0062).
 function refCell(handle?: string): JSX.Element {
-  return <span class="font-data text-xs text-base-content/60">{handle || "—"}</span>;
+  return <span class="font-data text-xs text-muted">{handle || "—"}</span>;
 }
 
 const columns: FlatColumn<Product>[] = [
@@ -205,7 +205,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Product not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Product not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -214,7 +214,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <BladeField
             bind="label"
@@ -381,7 +381,7 @@ function IconPreview(p: { componentType: string; value?: string }): JSX.Element 
       <span class="flex items-center justify-center rounded-box border border-base-300 p-1.5">
         <Dynamic component={resolveIcon(resolved())} size={14} />
       </span>
-      <span class="font-data text-xs text-base-content/60">{p.value || resolved()}</span>
+      <span class="font-data text-xs text-muted">{p.value || resolved()}</span>
     </span>
   );
 }
@@ -418,12 +418,12 @@ function ProductLifecycle(props: { productId: string }): JSX.Element {
   return (
     <Show when={rows().length > 0}>
       <div data-testid="product-lifecycle" class="rounded-box border border-base-300 p-3 text-sm">
-        <div class="mb-1 text-xs font-medium uppercase tracking-wide text-base-content/50">Lifecycle</div>
+        <div class="mb-1 text-xs font-medium uppercase tracking-wide text-faint">Lifecycle</div>
         <dl class="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
           <For each={rows()}>
             {(row) => (
               <>
-                <dt class="text-base-content/50">{row.label}</dt>
+                <dt class="text-faint">{row.label}</dt>
                 <dd class="font-mono text-xs" data-lifecycle={row.name}>{row.text}</dd>
               </>
             )}

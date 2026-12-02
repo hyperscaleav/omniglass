@@ -51,7 +51,7 @@ export default function ForceChangePassword() {
       <form onSubmit={submit} class="card w-full max-w-md border border-base-300 bg-base-200 shadow-lg">
         <div class="card-body gap-3">
           <h1 class="card-title text-base">Set a new password</h1>
-          <p class="text-sm text-base-content/60">
+          <p class="text-sm text-muted">
             An administrator reset your password, so you need to choose a new one before you
             can continue. Your account is on hold until you do.
           </p>
@@ -67,7 +67,7 @@ export default function ForceChangePassword() {
               disabled={busy()}
               placeholder="the password you were given"
             />
-            <p class="mt-1 text-[11px] text-base-content/40">The temporary password your administrator gave you.</p>
+            <p class="mt-1 text-[11px] text-faint">The temporary password your administrator gave you.</p>
           </div>
           <div>
             <label class="eyebrow mb-1.5 block" for="fc-new">New password</label>

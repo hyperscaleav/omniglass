@@ -32,14 +32,14 @@ export default function DriverSpecMenu(props: { spec: DriverSpec }): JSX.Element
               {(input) => (
                 <li class="flex items-center gap-2">
                   <span class="font-data text-xs">{input.name}</span>
-                  <span class="text-[11px] text-base-content/50">
+                  <span class="text-[11px] text-faint">
                     {input.kind === "secret" ? `${input.secret_type} secret` : input.kind}
                   </span>
                   <Show when={input.required}>
                     <span class="badge badge-ghost badge-xs">required</span>
                   </Show>
                   <Show when={input.default}>
-                    <span class="text-[11px] text-base-content/40">
+                    <span class="text-[11px] text-faint">
                       default <span class="font-data">{input.default}</span>
                     </span>
                   </Show>
@@ -59,7 +59,7 @@ export default function DriverSpecMenu(props: { spec: DriverSpec }): JSX.Element
                 <li>
                   <div class="flex items-center gap-2">
                     <span class="font-data text-xs">{poll.name}</span>
-                    <span class="text-[11px] text-base-content/50">every {poll.schedule.every}</span>
+                    <span class="text-[11px] text-faint">every {poll.schedule.every}</span>
                   </div>
                   {emitChips(poll.emits)}
                 </li>
@@ -78,7 +78,7 @@ export default function DriverSpecMenu(props: { spec: DriverSpec }): JSX.Element
                 <li>
                   <div class="flex items-center gap-2">
                     <span class="font-data text-xs">{listener.name}</span>
-                    <span class="text-[11px] text-base-content/50">
+                    <span class="text-[11px] text-faint">
                       {listenerClaim(props.spec.transport, listener.match)}
                     </span>
                   </div>

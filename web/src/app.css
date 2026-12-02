@@ -91,6 +91,12 @@
    and density levers, and the live pulse.
    =================================================================== */
 [data-theme="omniglass-dark"] {
+  /* The two muted-text tiers (#972): the ink at this alpha, defined once per
+     theme and read by the text-muted / text-faint utilities below. Each clears
+     4.5:1 on base-100, base-200 and base-300 with headroom for a tint under it
+     (contrast.test.ts holds the numbers). The light ground needs a heavier ink
+     for the same ratio, which is why the values differ. */
+  --og-text-muted-alpha: 64%; --og-text-faint-alpha: 54%;
   /* The expression editor's token colors (#1000): the semantic hues, which
      read on the dark ground. */
   --og-code-keyword: var(--color-secondary); --og-code-atom: var(--color-warning);
@@ -99,6 +105,9 @@
   --og-up: #21cab9; --og-unknown: #8aa0c0; --og-snoozed: #a78bfa;
   --og-healthy: var(--color-success);
   --og-average: #fb923c; --og-disaster: #e11d48;
+  /* the badge TEXT of a verdict hue where the fill hue is under AA as text on its own
+     tint (#972); the fill, strip and timeline keep the hue above */
+  --og-disaster-ink: #ff6f8b;
   /* incomplete: a commissioning gap, not a fault. Deliberately a cool indigo
      rather than any warm hue, so a half-built fleet never reads as a wall of
      alarm beside the warning amber and error red it sits next to. */
@@ -108,6 +117,7 @@
   --tag-l: .80; --tag-c: .125;
 }
 [data-theme="omniglass-light"] {
+  --og-text-muted-alpha: 74%; --og-text-faint-alpha: 66%;
   /* Darker than the light theme's semantic hues, each at least 4.5:1 as
      14px code text on the light ground, where success, warning and accent
      fall short. */
@@ -118,9 +128,19 @@
   /* darker than the light success hue, which falls short as text here */
   --og-healthy: #0e7a51;
   --og-average: #d97516; --og-disaster: #c81e3f;
+  --og-average-ink: #9c4d09; --og-disaster-ink: #a31530; --og-healthy-ink: #0a6a45;
   --og-incomplete: #5561b8;
-  --tag-l: .50; --tag-c: .15;
+  --tag-l: .46; --tag-c: .15;
 }
+
+/* The muted-text tiers (#972), the replacement for a per-site ink opacity
+   (`text-faint`), which could not clear AA on both grounds. `text-muted`
+   is secondary copy (a caption, a count, a timestamp); `text-faint` is the quietest
+   readable tier (a placeholder, a column header, a hint). Both stay AA; a line
+   quieter than faint is not text a person is meant to read, so it is not text. A
+   utility, not a plain class, so a hover:/focus: variant on the same element wins. */
+@utility text-muted { color: color-mix(in srgb, var(--color-base-content) var(--og-text-muted-alpha), transparent); }
+@utility text-faint { color: color-mix(in srgb, var(--color-base-content) var(--og-text-faint-alpha), transparent); }
 
 /* domain badge variants: same shape as daisyUI badge-soft, carrying a color
    daisyUI ships no semantic for. Use as `badge badge-up`, etc. */
@@ -131,15 +151,15 @@
 /* the two severity hues daisyUI has no slot for (#917): a level whose catalog
    color is orange or darkred. lib/severity.ts maps the color tokens; nothing
    else should name these directly. */
-.badge-average  { color: var(--og-average);  background: color-mix(in oklch, var(--og-average) 15%, transparent);  border-color: color-mix(in oklch, var(--og-average) 45%, transparent); }
-.badge-disaster { color: var(--og-disaster); background: color-mix(in oklch, var(--og-disaster) 22%, transparent); border-color: color-mix(in oklch, var(--og-disaster) 60%, transparent); }
+.badge-average  { color: var(--og-average-ink, var(--og-average));  background: color-mix(in oklch, var(--og-average) 15%, transparent);  border-color: color-mix(in oklch, var(--og-average) 45%, transparent); }
+.badge-disaster { color: var(--og-disaster-ink, var(--og-disaster)); background: color-mix(in oklch, var(--og-disaster) 22%, transparent); border-color: color-mix(in oklch, var(--og-disaster) 60%, transparent); }
 /* Healthy is green (#1067, reversing #872's grey, which read as unknown). One
    token, three tiers: the pill and the strip segment wear it at the weight of
    the trouble hues; text-healthy is the muted tier for dense views (the
    outline's slots, the map's icons, the uptime figure), so a healthy fleet
    still reads calm and the one amber branch still pops. Unknown keeps the grey
    badge-ghost. */
-.badge-healthy { color: var(--og-healthy); background: color-mix(in oklch, var(--og-healthy) 15%, transparent); border-color: color-mix(in oklch, var(--og-healthy) 45%, transparent); }
+.badge-healthy { color: var(--og-healthy-ink, var(--og-healthy)); background: color-mix(in oklch, var(--og-healthy) 15%, transparent); border-color: color-mix(in oklch, var(--og-healthy) 45%, transparent); }
 .bg-healthy    { background-color: var(--og-healthy); }
 .text-healthy  { color: color-mix(in oklch, var(--og-healthy) 70%, transparent); }
 /* solid fill for a timeline segment, the StateStrip counterpart to bg-success /
@@ -175,6 +195,25 @@
   mask-image: linear-gradient(to right, #000 82%, transparent);
 }
 
+
+/* On the light ground daisyUI's soft badges paint the theme's own hue as text on a
+   tint of itself, which is 2.5 to 4.3:1 (#972); the light theme gives them an ink a
+   shade darker, per hue. The dark theme's hues clear AA as they are. */
+[data-theme="omniglass-light"] .badge-soft.badge-warning { color: #7a4d0b; }
+[data-theme="omniglass-light"] .badge-soft.badge-success { color: #0a6a45; }
+[data-theme="omniglass-light"] .badge-soft.badge-info    { color: #2652b8; }
+[data-theme="omniglass-light"] .badge-soft.badge-error   { color: #a8232a; }
+[data-theme="omniglass-light"] .badge-soft.badge-primary { color: #08695f; }
+[data-theme="omniglass-light"] .alert-soft.alert-warning { color: #7a4d0b; }
+[data-theme="omniglass-light"] .alert-soft.alert-success { color: #0a6a45; }
+[data-theme="omniglass-light"] .alert-soft.alert-info    { color: #2652b8; }
+[data-theme="omniglass-light"] .alert-soft.alert-error   { color: #a8232a; }
+
+/* An unselected tab is the ink at 50% in daisyUI, 3.4:1 on the light ground (#972):
+   it takes the faint tier. Same :not() list as daisyUI's rule, unlayered, so it wins. */
+.tab:not(:checked, label:has(:checked), :hover, .tab-active, [aria-selected=true], [aria-current]:not([aria-current=false],[aria-current=""])) {
+  color: color-mix(in srgb, var(--color-base-content) var(--og-text-faint-alpha), transparent);
+}
 
 /* neutral chip, fixed once for the whole app. daisyUI 5's badge-ghost resolves
    to bg-base-200, which on our card surfaces is nearly the surrounding color, so
@@ -270,14 +309,15 @@
 
 /* Teal TEXT on the light ground uses a darker teal than the bright brand fill: the
    bright teal is unreadable as small text on the near-white base (1.9:1), so link,
-   glyph, arrow, and stat accents that use text-primary get a readable teal (4.7:1).
+   glyph, arrow, and stat accents that use text-primary get a readable teal (5.3:1 on a tinted fill).
    Fills keep the bright --color-primary; only the text color shifts. */
-[data-theme="omniglass-light"] .text-primary { color: #0a7d70; }
+[data-theme="omniglass-light"] .text-primary { color: #08695f; }
 
-/* The GLASS wordmark is a brand mark on the always-dark sidebar, so it stays the
-   bright brand teal in both themes. It uses --color-primary directly, NOT the
-   text-primary utility, so the light-mode text-teal darkening above never dims it. */
+/* The GLASS wordmark is the bright brand teal on the dark ground. It uses
+   --color-primary directly, NOT the text-primary utility. On the light ground the
+   bright teal is 2.05:1 as text (#972), so the light theme gives it the dark teal. */
 .og-glass { color: var(--color-primary); }
+[data-theme="omniglass-light"] .og-glass { color: #08695f; }
 
 /* type system: IBM Plex Sans for UI, JetBrains Mono for data/IDs/counts. */
 :root {
@@ -295,14 +335,18 @@ html[data-type="mono"] { --og-font-ui: var(--og-font-data); }
 html[data-type="mono"] .og-wordmark { text-transform: uppercase; }
 
 /* eyebrow: the small-caps section label the design uses above cards. */
-.eyebrow { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: color-mix(in oklch, var(--color-base-content) 55%, transparent); }
+.eyebrow { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: color-mix(in srgb, var(--color-base-content) var(--og-text-muted-alpha), transparent); }
+
+/* daisyUI's menu-title is the ink at 40%, under AA on both grounds (#972): the sidebar's
+   and the palette's group headings take the faint tier instead. */
+.menu-title { color: color-mix(in srgb, var(--color-base-content) var(--og-text-faint-alpha), transparent); }
 
 /* tree-select: the depth and placement cues of a tree picker (TreeSelect.tsx) are
    drawn here, never typed into the text, so a closed value reads as its bare label
    and a copied or announced label carries no indent. The "/ ''" alt text keeps the
    glyph out of the accessible name. */
 .tree-glyph::before { content: "\2514" / ""; margin-right: .375rem; color: color-mix(in oklch, var(--color-base-content) 40%, transparent); }
-.tree-path::after { content: attr(data-path); margin-left: .5rem; font-size: .75rem; color: color-mix(in oklch, var(--color-base-content) 50%, transparent); }
+.tree-path::after { content: attr(data-path); margin-left: .5rem; font-size: .75rem; color: color-mix(in srgb, var(--color-base-content) var(--og-text-faint-alpha), transparent); }
 
 /* density: row height + card padding on dense surfaces. */
 :root { --og-row-h: 2.75rem; --og-pad-card: 1.25rem; --og-gap: 1.5rem; }

@@ -138,7 +138,7 @@ export default function NotificationTargets(): JSX.Element {
             rowId: (t) => t.name,
             blades: { registry: { notification_target: targetBlade }, rootKind: "notification_target", controller: blades },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-base-content/50">
+              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
                 What a target is
                 <InfoTip
                   label="targets"
@@ -260,8 +260,8 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
     <Show
       when={row()}
       fallback={
-        <Show when={lookup.loaded()} fallback={<p class="text-sm text-base-content/40">Loading…</p>}>
-          <p class="text-sm text-base-content/50">Target not found.</p>
+        <Show when={lookup.loaded()} fallback={<p class="text-sm text-faint">Loading…</p>}>
+          <p class="text-sm text-faint">Target not found.</p>
         </Show>
       }
     >
@@ -282,8 +282,8 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
                 label="Signed with"
                 hint={TARGET_HINTS.secret}
                 value={
-                  <Show when={t().secret} fallback={<span class="text-base-content/50">unsigned</span>}>
-                    <EntityLink kind="secret" address={t().secret!} /> <span class="text-[11px] text-base-content/50">({t().auth})</span>
+                  <Show when={t().secret} fallback={<span class="text-faint">unsigned</span>}>
+                    <EntityLink kind="secret" address={t().secret!} /> <span class="text-[11px] text-faint">({t().auth})</span>
                   </Show>
                 }
               />
@@ -328,7 +328,7 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
           <Show when={can(me.data, "rule", "read")}>
             <section class="flex flex-col gap-2" aria-label="Used by">
               <Eyebrow label={`Used by${rules.data ? ` (${senders().length})` : ""}`} hint={TARGET_HINTS.usedBy} />
-              <Show when={senders().length > 0} fallback={<span class="text-[12px] text-base-content/40">No action rule sends here.</span>}>
+              <Show when={senders().length > 0} fallback={<span class="text-[12px] text-faint">No action rule sends here.</span>}>
                 <span class="flex flex-wrap gap-1.5" data-testid="target-used-by">
                   <For each={senders()}>{(r) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content={r.name}><EntityLink kind="action_rule" entity={r} /></Tooltip>}</For>
                 </span>

@@ -188,7 +188,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Metric not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Metric not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>

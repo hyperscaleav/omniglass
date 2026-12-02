@@ -12,7 +12,7 @@ import { Ban } from "./icons";
 export default function DeniedPage(props: { section: string; needs?: string[] }) {
   return (
     <section data-testid="denied-page" role="alert" class="mx-auto flex max-w-xl flex-col items-start gap-3 py-10">
-      <div class="flex items-center gap-2 text-base-content/60">
+      <div class="flex items-center gap-2 text-muted">
         <Ban size={18} />
         <h1 class="text-lg font-semibold text-base-content">You do not have access to {props.section}</h1>
       </div>
@@ -34,7 +34,7 @@ export default function DeniedPage(props: { section: string; needs?: string[] })
         <A href="/" class="link link-primary">Home</A>
         <A href="/profile" class="link link-primary">Profile</A>
       </div>
-      <p class="text-xs text-base-content/50">Your Profile lists the roles and permissions you hold.</p>
+      <p class="text-xs text-faint">Your Profile lists the roles and permissions you hold.</p>
     </section>
   );
 }

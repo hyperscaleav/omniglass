@@ -23,9 +23,9 @@ import { useFormActions } from "../lib/formactions";
 
 const columns: FlatColumn<Group>[] = [
   identityColumn<Group>(),
-  { key: "members", label: "Members", width: "110px", sortVal: (g) => g.member_count ?? 0, cell: (g) => <span class="tnum text-base-content/60">{g.member_count ?? 0}</span> },
-  { key: "grants", label: "Grants", width: "100px", sortVal: (g) => g.grant_count ?? 0, cell: (g) => <span class="tnum text-base-content/60">{g.grant_count ?? 0}</span> },
-  { key: "description", label: "Description", cell: (g) => <span class="text-sm text-base-content/60">{g.description || ""}</span> },
+  { key: "members", label: "Members", width: "110px", sortVal: (g) => g.member_count ?? 0, cell: (g) => <span class="tnum text-muted">{g.member_count ?? 0}</span> },
+  { key: "grants", label: "Grants", width: "100px", sortVal: (g) => g.grant_count ?? 0, cell: (g) => <span class="tnum text-muted">{g.grant_count ?? 0}</span> },
+  { key: "description", label: "Description", cell: (g) => <span class="text-sm text-muted">{g.description || ""}</span> },
 ];
 
 const filterKeys: FilterKey<Group>[] = [
@@ -72,9 +72,9 @@ export default function Groups() {
 function EmptyGroups(props: { create?: () => void }) {
   return (
     <div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
-      <span class="text-base-content/30"><UsersIcon size={32} /></span>
+      <span class="text-faint"><UsersIcon size={32} /></span>
       <h2 class="text-base font-semibold">No user groups yet</h2>
-      <p class="max-w-md text-sm text-base-content/60">
+      <p class="max-w-md text-sm text-muted">
         A user group is a team that holds role grants once. Everyone in it inherits them, so you assign access to
         the team instead of to each person, and moving someone between teams changes what they can do.
       </p>
@@ -127,7 +127,7 @@ function CreateGroupForm(props: { onCreated: (g: Group) => void; onClose: () => 
 
   return (
     <form class="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <p class="text-xs text-base-content/50">Creates a user group. Members inherit the group's role grants; add members and grants afterwards.</p>
+      <p class="text-xs text-faint">Creates a user group. Members inherit the group's role grants; add members and grants afterwards.</p>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
@@ -140,7 +140,7 @@ function CreateGroupForm(props: { onCreated: (g: Group) => void; onClose: () => 
         <input class="input input-bordered w-full font-data" classList={{ "input-error": !!handleError(name()) }} value={name()} placeholder="field-crew" onInput={(e) => setName(e.currentTarget.value)} disabled={busy()} aria-required="true" />
         <Show
           when={handleError(name())}
-          fallback={<p class="text-[11px] text-base-content/40">{nameDerived() ? "Derived from the label. Edit to set your own." : "Globally unique address, used by the API and CLI."}</p>}
+          fallback={<p class="text-[11px] text-faint">{nameDerived() ? "Derived from the label. Edit to set your own." : "Globally unique address, used by the API and CLI."}</p>}
         >
           {(msg) => <p class="text-[11px] text-error">{msg()}</p>}
         </Show>

@@ -125,7 +125,7 @@ function EntryCount(props: { entry: CatalogEntry }) {
   return (
     <Show when={q.data}>
       {(rows) => (
-        <span data-testid="catalog-entry-count" class="ml-auto font-data tnum text-xs text-base-content/45">
+        <span data-testid="catalog-entry-count" class="ml-auto font-data tnum text-xs text-faint">
           {entryCount(props.entry, rows())}
         </span>
       )}

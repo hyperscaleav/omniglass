@@ -18,7 +18,7 @@ export default function SystemEmpty(props: { systemId: string; hasStandard: bool
         A system is the thing Omniglass monitors: a room's conference setup, a signage wall. Its health comes from the components that serve it.
         Each component fills a <strong>slot</strong>, a role the system needs (a main display, a codec), and the system reads healthy while its slots are staffed.
       </p>
-      <Show when={mayAdd()} fallback={<p class="text-xs text-base-content/60">Adding a component needs <code>component:create</code> and <code>endpoint:create</code>.</p>}>
+      <Show when={mayAdd()} fallback={<p class="text-xs text-muted">Adding a component needs <code>component:create</code> and <code>endpoint:create</code>.</p>}>
         <div class="flex flex-wrap gap-2">
           <AddComponentLink system={props.systemId} intent="action" label="Add component" />
           <Show when={!props.hasStandard}>

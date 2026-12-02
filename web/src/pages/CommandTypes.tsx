@@ -50,14 +50,14 @@ type TargetArms = { target_property_type?: string; target_metric_type?: string }
 
 function targetCell(arms: TargetArms, linked = false): JSX.Element {
   const name = arms.target_property_type || arms.target_metric_type;
-  if (!name) return <span class="text-base-content/30">fire-and-forget</span>;
+  if (!name) return <span class="text-faint">fire-and-forget</span>;
   return (
     <span class="inline-flex items-baseline gap-1.5">
       {/* The drawer opens the property or metric the command sets; a list row stays plain text, since a row click already opens this drawer. */}
       {linked
         ? <CatalogRef kind={arms.target_property_type ? "property" : "metric"} name={name} />
         : <span class="font-data text-[12px]">{name}</span>}
-      <span class="text-[10px] text-base-content/40">{arms.target_property_type ? "property" : "metric"}</span>
+      <span class="text-[10px] text-faint">{arms.target_property_type ? "property" : "metric"}</span>
     </span>
   );
 }
@@ -302,7 +302,7 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Command type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Command type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>

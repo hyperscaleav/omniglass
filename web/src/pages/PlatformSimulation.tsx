@@ -49,7 +49,7 @@ const ROW_TONE: Record<GapTone, string> = {
 const RATIO_TONE: Record<GapTone, string> = {
   fault: "text-error font-semibold",
   expected: "text-info font-semibold",
-  restarted: "text-base-content/50",
+  restarted: "text-faint",
   calm: "",
 };
 
@@ -57,7 +57,7 @@ const READING_BADGE: Record<string, string> = {
   loss: "bg-base-content/10 text-base-content/70 border-transparent",
   impaired: "badge-soft badge-info",
   restarted: "badge-soft badge-warning",
-  "not observed by the sim": "bg-base-content/5 text-base-content/50 border-transparent",
+  "not observed by the sim": "bg-base-content/5 text-faint border-transparent",
 };
 
 export default function PlatformSimulation(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -88,7 +88,7 @@ export default function PlatformSimulation(props: { open: boolean; onOpenChange:
           onOpenChange={props.onOpenChange}
         >
           <div class="flex flex-col gap-4">
-            <div class="flex items-center gap-1.5 text-xs text-base-content/60">
+            <div class="flex items-center gap-1.5 text-xs text-muted">
               <span>What each device saw against what the platform collected, over the last {windowText(sim.data?.window_seconds)}.</span>
               <InfoTip
                 label="the simulation section"
@@ -104,7 +104,7 @@ export default function PlatformSimulation(props: { open: boolean; onOpenChange:
             </Show>
             <Show when={sim.data}>
               {(v) => (
-                <KeyedFor each={v().outposts} by={(n) => n.outpost} fallback={<div class="text-sm text-base-content/50">No outpost has a simulator checking in yet.</div>}>
+                <KeyedFor each={v().outposts} by={(n) => n.outpost} fallback={<div class="text-sm text-faint">No outpost has a simulator checking in yet.</div>}>
                   {(n) => <SimOutpost outpost={n()} />}
                 </KeyedFor>
               )}
@@ -132,14 +132,14 @@ function SimOutpost(props: { outpost: PlatformSimOutpost }) {
             <span class="badge badge-sm bg-base-content/10 text-base-content/70 border-transparent" data-testid="platform-sim-state">{props.outpost.state}</span>
           </div>
           <Show when={props.outpost.start && props.outpost.end}>
-            <span class="text-xs text-base-content/50">{fmtTime(props.outpost.start!)} to {fmtTime(props.outpost.end!)}</span>
+            <span class="text-xs text-faint">{fmtTime(props.outpost.start!)} to {fmtTime(props.outpost.end!)}</span>
           </Show>
         </div>
         <Show when={props.outpost.error}>
           <div role="alert" class="alert alert-soft alert-error text-sm">The last bracket failed: {props.outpost.error}</div>
         </Show>
         <Show when={note()}>
-          {(t) => <div role="note" class="text-sm text-base-content/60" data-testid="platform-sim-note">{t()}</div>}
+          {(t) => <div role="note" class="text-sm text-muted" data-testid="platform-sim-note">{t()}</div>}
         </Show>
         <div class="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
           <Figure label="Batches landed" tip="Telemetry receipts the server landed for this outpost over the window, counted by landed_at, with the margin before it and the bracket after it." value={note() ? null : String(props.outpost.receipts.landed)} />
@@ -160,13 +160,13 @@ function SimOutpost(props: { outpost: PlatformSimOutpost }) {
 function Figure(props: { label: string; tip: string; value: string | null }) {
   return (
     <div class="flex flex-col gap-0.5 rounded-box bg-base-200 px-3 py-2">
-      <div class="flex items-center gap-1 text-xs text-base-content/60">
+      <div class="flex items-center gap-1 text-xs text-muted">
         {props.label}
         <InfoTip text={props.tip} label={props.label} />
       </div>
       <div
         class="tnum text-lg font-semibold"
-        classList={{ "text-base-content/30": props.value == null }}
+        classList={{ "text-faint": props.value == null }}
         data-figure={props.label}
       >
         {props.value ?? "-"}
@@ -201,12 +201,12 @@ function GapTable(props: { gaps: PlatformSimGap[] | null }) {
               return (
                 <tr class={ROW_TONE[tone]} data-testid="platform-sim-gap" data-gap={g.gap} data-protocol={g.protocol} data-tone={tone} data-ratio={g.ratio ?? ""}>
                   <td class="whitespace-nowrap">{gapName(g.gap)}</td>
-                  <td classList={{ "text-base-content/40": !g.protocol }}>{gapProtocolText(g)}</td>
+                  <td classList={{ "text-faint": !g.protocol }}>{gapProtocolText(g)}</td>
                   <td class={`tnum text-right ${RATIO_TONE[tone]}`}>{ratioText(g.ratio)}</td>
-                  <td class="tnum whitespace-nowrap text-right text-base-content/60">{g.count} / {g.in}</td>
+                  <td class="tnum whitespace-nowrap text-right text-muted">{g.count} / {g.in}</td>
                   <td><span class={`badge badge-sm ${READING_BADGE[g.reading] ?? ""}`}>{g.reading}</span></td>
-                  <td class="text-xs text-base-content/60">
-                    <Show when={g.masked_by} fallback={<span class="text-base-content/30">none</span>}>
+                  <td class="text-xs text-muted">
+                    <Show when={g.masked_by} fallback={<span class="text-faint">none</span>}>
                       {g.masked > 0 ? `${g.masked} in ${g.masked_by}` : g.masked_by}
                     </Show>
                   </td>
@@ -236,7 +236,7 @@ function ProtocolTable(props: { outpost: PlatformSimOutpost }) {
           </tr>
         </thead>
         <tbody>
-          <For each={props.outpost.protocols ?? []} fallback={<tr><td colSpan={7} class="text-base-content/50">No protocol drew a connection or a request over the window.</td></tr>}>
+          <For each={props.outpost.protocols ?? []} fallback={<tr><td colSpan={7} class="text-faint">No protocol drew a connection or a request over the window.</td></tr>}>
             {(p) => (
               <tr data-testid="platform-sim-protocol" data-protocol={p.protocol} data-accepted={p.accepted} data-received={p.received} data-poll-targets={p.poll_targets}>
                 <td>{p.protocol}</td>
@@ -306,7 +306,7 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
               each={rows()}
               fallback={
                 <tr>
-                  <td colSpan={4} class="text-base-content/50">
+                  <td colSpan={4} class="text-faint">
                     {all().length === 0 ? "The simulator serves no device on this outpost." : "No device matches the filter."}
                   </td>
                 </tr>
@@ -319,7 +319,7 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
                       {d.component || d.component_id}
                     </Tooltip>
                   </td>
-                  <td class="align-middle text-xs text-base-content/60" data-testid="platform-sim-device-place">{devicePlaceText(d)}</td>
+                  <td class="align-middle text-xs text-muted" data-testid="platform-sim-device-place">{devicePlaceText(d)}</td>
                   <td class="tnum whitespace-nowrap text-right align-middle text-sm">
                     {Object.entries(d.received ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([p, n]) => `${p} ${n}`).join(", ") || "0"}
                   </td>
@@ -341,7 +341,7 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
 }
 
 const STATE_BADGE: Record<string, string> = {
-  answering: "bg-base-content/5 text-base-content/60 border-transparent",
+  answering: "bg-base-content/5 text-muted border-transparent",
   impaired: "badge-soft badge-info",
   "due, never seen": "badge-soft badge-warning",
 };

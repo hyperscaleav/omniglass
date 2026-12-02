@@ -331,7 +331,7 @@ describe("OccurrenceRow columns", () => {
 
   it("mutes info and keeps warning colored", () => {
     const a = mount(log, false);
-    expect(a.getByText("info").parentElement!.className).toMatch(/text-base-content\/45/);
+    expect(a.getByText("info").parentElement!.className).toMatch(/text-faint/);
     expect(a.getByText("info").parentElement!.className).not.toMatch(/badge-(warning|error)/);
     cleanup();
     const b = mount({ ...log, badge: "warning", badgeClass: "badge-warning" }, false);

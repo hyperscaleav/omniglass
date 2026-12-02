@@ -12,8 +12,8 @@ export default function SystemName(props: { label: string; address?: string; cla
       <Show when={props.address}>
         {(a) => (
           <>
-            <span aria-hidden="true" class="flex-none text-base-content/30">·</span>
-            <span data-system-address class="min-w-0 shrink-[999] truncate text-[0.85em] text-base-content/55">{a()}</span>
+            <span aria-hidden="true" class="flex-none text-faint">·</span>
+            <span data-system-address class="min-w-0 shrink-[999] truncate text-[0.85em] text-muted">{a()}</span>
           </>
         )}
       </Show>

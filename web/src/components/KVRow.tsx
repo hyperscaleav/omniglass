@@ -123,7 +123,7 @@ export default function KVRow(props: {
       <Show when={props.onDrillIn && !showInput()}>
         <button
           type="button"
-          class="shrink-0 text-base-content/40 hover:text-base-content"
+          class="shrink-0 text-faint hover:text-base-content"
           aria-label="Show resolution"
           onClick={(e) => { e.stopPropagation(); props.onDrillIn?.(); }}
         >

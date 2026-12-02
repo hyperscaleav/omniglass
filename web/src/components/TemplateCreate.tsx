@@ -85,7 +85,7 @@ export default function TemplateCreate(props: { kind: TemplateKind; location?: s
       </FieldRow>
       <Show when={standardScope()}>
         {(sc) => (
-          <p class="-mt-2 text-[11px] text-base-content/50" data-testid="template-scope">
+          <p class="-mt-2 text-[11px] text-faint" data-testid="template-scope">
             {sc().covered} of the {sc().total} standards ship a system template. A standard with none has no system template yet: start from scratch and choose that standard.
           </p>
         )}

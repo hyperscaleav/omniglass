@@ -203,8 +203,8 @@ export function CollectedByDriver(p: { driver: string; title: string }): JSX.Ele
   return (
     <section class="flex flex-col gap-2 border-t border-base-300 pt-3" aria-label={p.title} data-testid="collected-by-driver">
       <h3 class="eyebrow">{p.title}</h3>
-      <Show when={row()} fallback={<p class="text-xs text-base-content/45">{drivers.isPending ? "…" : "This driver is not in the catalog."}</p>}>
-        <Show when={!none()} fallback={<p class="text-xs text-base-content/45">The driver collects nothing and offers no commands.</p>}>
+      <Show when={row()} fallback={<p class="text-xs text-faint">{drivers.isPending ? "…" : "This driver is not in the catalog."}</p>}>
+        <Show when={!none()} fallback={<p class="text-xs text-faint">The driver collects nothing and offers no commands.</p>}>
           <KeyList label="Metrics" kind="metric" names={collected().metrics} />
           <KeyList label="Properties" kind="property" names={collected().properties} />
           <KeyList label="Events" kind="event_type" names={collected().events} />
@@ -227,7 +227,7 @@ function KeyList(p: { label: string; kind: DrawerKind; names: string[] }): JSX.E
   return (
     <Show when={p.names.length > 0}>
       <div data-testid={`collected-${p.label.toLowerCase()}`} class="flex flex-col gap-1">
-        <span class="eyebrow">{p.label} <span class="tabular-nums text-base-content/40">{p.names.length}</span></span>
+        <span class="eyebrow">{p.label} <span class="tabular-nums text-faint">{p.names.length}</span></span>
         <ul class="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
           <For each={p.names}>{(n) => <li><EntityLink kind={p.kind} address={n} /></li>}</For>
         </ul>

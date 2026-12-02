@@ -32,7 +32,7 @@ export default function TabRail(props: { tabs: TabDef[]; state: TabState; guard?
               class="cursor-pointer rounded-t-md px-3 py-1.5 text-sm"
               classList={{
                 "border border-b-0 border-base-300 bg-base-100 font-medium": props.state.active() === t.key,
-                "text-base-content/60 hover:text-base-content": props.state.active() !== t.key,
+                "text-muted hover:text-base-content": props.state.active() !== t.key,
               }}
               onClick={() => {
                 const leave = t.key === props.state.active() || !props.guard ? true : props.guard.confirmLeave();

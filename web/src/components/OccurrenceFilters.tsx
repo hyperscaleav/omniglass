@@ -43,7 +43,7 @@ export default function OccurrenceFilters(p: {
     </div>
   );
   return (
-    <div data-testid="log-filters" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-base-content/55">
+    <div data-testid="log-filters" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-muted">
       <Show when={p.kind === "logs"}>
         <div class="flex items-center gap-1.5">
           <span class="whitespace-nowrap" aria-hidden="true">At least</span>

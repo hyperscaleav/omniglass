@@ -81,7 +81,7 @@ export default function OccurrenceList(p: {
         hint={p.hint}
         right={
           <Show when={rows().length}>
-            <span class="text-[11px] text-base-content/40">{rows().length} in the last 24h</span>
+            <span class="text-[11px] text-faint">{rows().length} in the last 24h</span>
           </Show>
         }
       />
@@ -91,7 +91,7 @@ export default function OccurrenceList(p: {
       <Show
         when={rows().length}
         fallback={
-          <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-base-content/45">
+          <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
             <Switch fallback={isFiltered(filter()) ? `No ${noun()} matches the filter in the last 24 hours.` : `No ${what()} in the last 24 hours.`}>
               <Match when={q.isLoading}>Loading {what()}…</Match>
               <Match when={q.isError}>Could not load {what()}.</Match>

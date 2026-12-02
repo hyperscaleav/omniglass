@@ -153,7 +153,7 @@ function readsCell(r: EventRule, linked = false): JSX.Element {
       <Show when={linked} fallback={<Tooltip as="span" class="truncate font-data text-[12px]" content={r.sample_key}>{r.sample_key}</Tooltip>}>
         <CatalogRef kind={r.sample_lane === "property" ? "property" : "metric"} name={r.sample_key} />
       </Show>
-      <span class="text-[11px] text-base-content/40">{r.sample_lane}</span>
+      <span class="text-[11px] text-faint">{r.sample_lane}</span>
     </span>
   );
 }
@@ -198,7 +198,7 @@ function RuleLive(p: { rule: EventRule }): JSX.Element {
         <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-warning badge-sm whitespace-nowrap tabular-nums" content={`${pending()} waiting out a sustain`}>{pending()} pending</Tooltip>
       </Show>
       <Show when={p.rule.enabled && firing() === 0 && open() === 0 && pending() === 0}>
-        <span class="text-[12px] text-base-content/40">clear</span>
+        <span class="text-[12px] text-faint">clear</span>
       </Show>
       <span class="inline-flex" onClick={(e) => e.stopPropagation()}>
         <InfoTip label={`when ${p.rule.name} last judged a sample`} text={judgedWords(p.rule.last_judged_at)} />
@@ -251,7 +251,7 @@ export default function Rules(): JSX.Element {
           fallback={
             <Tooltip as="span" tabIndex={0} class="flex min-w-0 max-w-44 flex-col text-[12px] leading-snug" content={`${fireWords(r, unit(r))}, ${clearWords(r, unit(r))}`}>
               <span class="truncate">{fireWords(r, unit(r))}</span>
-              <span class="truncate text-base-content/50">{clearWords(r, unit(r))}</span>
+              <span class="truncate text-faint">{clearWords(r, unit(r))}</span>
             </Tooltip>
           }
         >
@@ -293,7 +293,7 @@ export default function Rules(): JSX.Element {
             legacyParam: "rule",
             blades: { registry: { rule: ruleBlade }, rootKind: "rule", controller: blades },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-base-content/50">
+              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
                 What a rule does
                 <InfoTip
                   label="rules"
@@ -361,7 +361,7 @@ function SelectorFacts(p: { rule: EventRule }): JSX.Element {
   const types = () => p.rule.selector?.component_types ?? [];
   const comps = () => p.rule.selector?.components ?? [];
   return (
-    <Show when={types().length + comps().length > 0} fallback={<span class="text-sm text-base-content/60">Every component</span>}>
+    <Show when={types().length + comps().length > 0} fallback={<span class="text-sm text-muted">Every component</span>}>
       <div class="flex flex-wrap gap-1.5">
         <For each={types()}>{(t) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content="Component type"><CatalogRef kind="component_type" name={t} /></Tooltip>}</For>
         <For each={comps()}>
@@ -400,7 +400,7 @@ function StateList<T extends { component: string; component_id: string; instance
   };
   const shown = () => p.items.slice(0, STATE_ROWS);
   return (
-    <Show when={p.items.length > 0} fallback={<span class="text-[12px] text-base-content/40">{p.empty}</span>}>
+    <Show when={p.items.length > 0} fallback={<span class="text-[12px] text-faint">{p.empty}</span>}>
       <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
         <For each={shown()}>
           {(it) => (
@@ -409,10 +409,10 @@ function StateList<T extends { component: string; component_id: string; instance
                 <span class="flex min-w-0 flex-col">
                   <span class="flex min-w-0 items-baseline gap-1.5">
                     <A href={`/components/${it.component_id}`} class="truncate font-medium hover:underline">{it.component}</A>
-                    <Show when={it.instance}><span class="font-data text-[11px] text-base-content/50">{it.instance}</span></Show>
+                    <Show when={it.instance}><span class="font-data text-[11px] text-faint">{it.instance}</span></Show>
                   </span>
                   <Show when={where(it.component_id)}>
-                    <span class="truncate text-[11px] text-base-content/50">in {where(it.component_id)}</span>
+                    <span class="truncate text-[11px] text-faint">in {where(it.component_id)}</span>
                   </Show>
                 </span>
                 <span class="ml-auto flex flex-none items-center gap-2">{p.trailing(it)}</span>
@@ -423,7 +423,7 @@ function StateList<T extends { component: string; component_id: string; instance
         </For>
       </ul>
       <Show when={p.items.length > STATE_ROWS}>
-        <span class="text-[12px] text-base-content/50">and {p.items.length - STATE_ROWS} more</span>
+        <span class="text-[12px] text-faint">and {p.items.length - STATE_ROWS} more</span>
       </Show>
     </Show>
   );
@@ -513,8 +513,8 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
     <Show
       when={row()}
       fallback={
-        <Show when={lookup.loaded()} fallback={<p class="text-sm text-base-content/40">Loading…</p>}>
-          <p class="text-sm text-base-content/50">Rule not found.</p>
+        <Show when={lookup.loaded()} fallback={<p class="text-sm text-faint">Loading…</p>}>
+          <p class="text-sm text-faint">Rule not found.</p>
         </Show>
       }
     >
@@ -543,7 +543,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
                   <Show when={r().severity}>
                     <span class="text-[11px]"><CatalogRef kind="severity_level" name={r().severity} /></span>
                   </Show>
-                  <A href="/severity-levels" class="link text-[11px] text-base-content/50 hover:text-base-content">All levels</A>
+                  <A href="/severity-levels" class="link text-[11px] text-faint hover:text-base-content">All levels</A>
                 </span>
               }
             />
@@ -564,7 +564,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
                 <span class="inline-flex items-center gap-1.5">
                   <Show
                     when={state.data?.last_judged_at ?? r().last_judged_at}
-                    fallback={<span class="text-base-content/50" data-testid="rule-judged">never</span>}
+                    fallback={<span class="text-faint" data-testid="rule-judged">never</span>}
                   >
                     {(at) => <Tooltip as="span" tabIndex={0} class="tabular-nums" data-testid="rule-judged" content={fmtTime(at())}>{rel(at())}</Tooltip>}
                   </Show>
@@ -602,16 +602,16 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               where={(n) => criteriaErrorWords(n as NonNullable<EventRule["criteria_error"]>)}
             />
             <div class="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-sm">
-              <span class="text-[12px] text-base-content/50">Fires</span>
+              <span class="text-[12px] text-faint">Fires</span>
               <span data-testid="rule-fire">{fireWords(r(), unit(r()))}</span>
-              <span class="text-[12px] text-base-content/50">Clears</span>
+              <span class="text-[12px] text-faint">Clears</span>
               <span data-testid="rule-clear">{clearWords(r(), unit(r()))}</span>
             </div>
-            <Collapsible title="Show expression" class="text-[12px]" triggerClass="group flex cursor-pointer items-center gap-1 rounded-field text-left text-[12px] text-base-content/60 hover:text-base-content focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60">
+            <Collapsible title="Show expression" class="text-[12px]" triggerClass="group flex cursor-pointer items-center gap-1 rounded-field text-left text-[12px] text-muted hover:text-base-content focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60">
               <div class="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 pt-1">
-                <span class="text-[12px] text-base-content/50">Fire</span>
+                <span class="text-[12px] text-faint">Fire</span>
                 <code data-testid="rule-fire-expr" class="break-all font-data text-[12px] text-base-content/80">{r().fire_criteria.expr}</code>
-                <span class="text-[12px] text-base-content/50">Clear</span>
+                <span class="text-[12px] text-faint">Clear</span>
                 <code data-testid="rule-clear-expr" class="break-all font-data text-[12px] text-base-content/80">
                   {r().clear_criteria?.expr ?? `!(${r().fire_criteria.expr})`}
                 </code>
@@ -625,11 +625,11 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
           <section class="flex flex-col gap-2" aria-label="Events it writes">
             <Eyebrow label="Writes" hint={RULE_HINTS.events} />
             <div class="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-sm">
-              <span class="text-[12px] text-base-content/50">Starts</span>
+              <span class="text-[12px] text-faint">Starts</span>
               <span data-testid="rule-fire-type"><CatalogRef kind="event_type" name={r().fire_event_type} /></span>
-              <span class="text-[12px] text-base-content/50">Ends</span>
+              <span class="text-[12px] text-faint">Ends</span>
               <span data-testid="rule-clear-type">
-                {r().clear_event_type ? <CatalogRef kind="event_type" name={r().clear_event_type} /> : <span class="text-base-content/50">no clear event</span>}
+                {r().clear_event_type ? <CatalogRef kind="event_type" name={r().clear_event_type} /> : <span class="text-faint">no clear event</span>}
               </span>
             </div>
           </section>
@@ -639,12 +639,12 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               label={`Firing${state.data ? ` (${state.data.firings.length})` : ""}`}
               hint={RULE_HINTS.firings}
             />
-            <Show when={state.data} fallback={<span class="text-[12px] text-base-content/40">Loading…</span>}>
+            <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
               <StateList
                 items={state.data!.firings}
                 empty="Not firing anywhere."
                 trailing={(k) => (
-                  <Tooltip as="span" tabIndex={0} class="w-20 text-right text-[11px] text-base-content/50" content={fmtTime(k.since)}>since {rel(k.since)}</Tooltip>
+                  <Tooltip as="span" tabIndex={0} class="w-20 text-right text-[11px] text-faint" content={fmtTime(k.since)}>since {rel(k.since)}</Tooltip>
                 )}
               />
             </Show>
@@ -654,16 +654,16 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <Eyebrow
               label={`Open alarms${state.data ? ` (${state.data.open.length})` : ""}`}
               hint={RULE_HINTS.open}
-              right={<A href={alarmsForRuleHref(r().name)} class="link text-[11px] text-base-content/60 hover:text-base-content">See them on the alarms page</A>}
+              right={<A href={alarmsForRuleHref(r().name)} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</A>}
             />
-            <Show when={state.data} fallback={<span class="text-[12px] text-base-content/40">Loading…</span>}>
+            <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
               <StateList
                 items={state.data!.open}
                 empty="No open alarms."
                 trailing={(a) => (
                   <>
                     <SeverityBadge name={a.severity} size="xs" />
-                    <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] text-base-content/50" content={fmtTime(a.raised_at)}>{rel(a.raised_at)}</Tooltip>
+                    <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] text-faint" content={fmtTime(a.raised_at)}>{rel(a.raised_at)}</Tooltip>
                     {timelines.button(a.alarm_id, alarmWords(r()))}
                   </>
                 )}
@@ -690,7 +690,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
                     <span class={`badge badge-sm ${s.pending === "fire" ? "badge-soft badge-warning" : "badge-soft badge-success"}`}>
                       {s.pending === "fire" ? "to fire" : "to clear"}
                     </span>
-                    <Tooltip as="span" tabIndex={0} class="w-24 text-right text-[11px] text-base-content/50" content={`since ${fmtTime(s.since)}`}>held {rel(s.since).replace(/ ago$/, "")}</Tooltip>
+                    <Tooltip as="span" tabIndex={0} class="w-24 text-right text-[11px] text-faint" content={`since ${fmtTime(s.since)}`}>held {rel(s.since).replace(/ ago$/, "")}</Tooltip>
                   </>
                 )}
               />
@@ -867,7 +867,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const Lowered = (q: { side: "fire" | "clear" }) => (
     <Show when={lowered(q.side)}>
       {(x) => (
-        <span class="text-[11px] text-base-content/50">
+        <span class="text-[11px] text-faint">
           Stored as <code data-testid={`${q.side}-lowered`} class="font-data text-base-content/70">{x()}</code>
         </span>
       )}
@@ -1158,10 +1158,10 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         />
       </FieldRow>
       <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
-        <Show when={d.componentTypes.length + d.components.length > 0} fallback={<span class="text-[12px] text-base-content/50">Every component</span>}>
+        <Show when={d.componentTypes.length + d.components.length > 0} fallback={<span class="text-[12px] text-faint">Every component</span>}>
           <For each={d.componentTypes}>
             {(t) => (
-              <span class="badge badge-ghost badge-sm gap-1 font-data" classList={{ "text-base-content/50": typeGone(t) }}>
+              <span class="badge badge-ghost badge-sm gap-1 font-data" classList={{ "text-faint": typeGone(t) }}>
                 {t}
                 <Show when={typeGone(t)}><DeletedMark what={`component type ${t}`} /></Show>
                 <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop watching ${t}`} onClick={() => setD("componentTypes", d.componentTypes.filter((x) => x !== t))}>
@@ -1172,9 +1172,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           </For>
           <For each={d.components}>
             {(id) => (
-              <span class="badge badge-outline badge-sm gap-1" classList={{ "badge-ghost font-data text-base-content/50": componentGone(id) }}>
+              <span class="badge badge-outline badge-sm gap-1" classList={{ "badge-ghost font-data text-faint": componentGone(id) }}>
                 {componentById().get(id) ? entityLabel(componentById().get(id)!) : id}
-                <Show when={componentById().get(id)}>{(c) => <span class="text-[10px] font-normal text-base-content/50">{placeOf(c())}</span>}</Show>
+                <Show when={componentById().get(id)}>{(c) => <span class="text-[10px] font-normal text-faint">{placeOf(c())}</span>}</Show>
                 <Show when={componentGone(id)}><DeletedMark what={`component ${id}`} /></Show>
                 <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop watching ${componentById().get(id)?.name ?? id}`} onClick={() => setD("components", d.components.filter((x) => x !== id))}>
                   <X size={11} />
@@ -1258,9 +1258,9 @@ function RulePreviewPanel(p: {
   const SeriesName = (q: { s: { component: string; component_id: string; instance?: string } }) => (
     <span data-testid="preview-series" class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
       <A href={`/components/${q.s.component_id}`} class="link link-hover">{q.s.component}</A>
-      <span class="text-base-content/60">· {p.reads}</span>
-      <Show when={q.s.instance}><span class="font-data text-base-content/60">{q.s.instance}</span></Show>
-      <Show when={p.whereIs(q.s.component_id)}><span class="text-[11px] text-base-content/45">in {p.whereIs(q.s.component_id)}</span></Show>
+      <span class="text-muted">· {p.reads}</span>
+      <Show when={q.s.instance}><span class="font-data text-muted">{q.s.instance}</span></Show>
+      <Show when={p.whereIs(q.s.component_id)}><span class="text-[11px] text-faint">in {p.whereIs(q.s.component_id)}</span></Show>
     </span>
   );
   return (
@@ -1289,16 +1289,16 @@ function RulePreviewPanel(p: {
                 {(w) => <div data-testid="preview-truncated" class="alert alert-warning alert-soft text-[12px]"><span>{w()}</span></div>}
               </Show>
               <Show when={words().unknown}>
-                {(w) => <span data-testid="preview-unknown" class="text-[11px] text-base-content/60">{w()}</span>}
+                {(w) => <span data-testid="preview-unknown" class="text-[11px] text-muted">{w()}</span>}
               </Show>
               <Eyebrow label={`In force now (${r().in_force_now?.length ?? 0})`} />
-              <Show when={(r().in_force_now ?? []).length > 0} fallback={<span class="text-[12px] text-base-content/50">Nothing in force.</span>}>
+              <Show when={(r().in_force_now ?? []).length > 0} fallback={<span class="text-[12px] text-faint">Nothing in force.</span>}>
                 <ul class="flex flex-col gap-0.5">
                   <For each={r().in_force_now ?? []}>
                     {(s) => (
                       <li class="flex items-center gap-2 text-[12px]">
                         <SeriesName s={s} />
-                        <span class="ml-auto flex-none text-[11px] text-base-content/50">
+                        <span class="ml-auto flex-none text-[11px] text-faint">
                           {s.since ? <Tooltip as="span" tabIndex={0} content={fmtTime(s.since)}>since {rel(s.since)}</Tooltip> : "since before the window"}
                         </span>
                       </li>
@@ -1307,15 +1307,15 @@ function RulePreviewPanel(p: {
                 </ul>
               </Show>
               <Eyebrow label={`Edges in the last ${r().window === "24h0m0s" ? "24h" : r().window} (${r().edges?.length ?? 0})`} />
-              <Show when={(r().edges ?? []).length > 0} fallback={<span class="text-[12px] text-base-content/50">No edge.</span>}>
+              <Show when={(r().edges ?? []).length > 0} fallback={<span class="text-[12px] text-faint">No edge.</span>}>
                 <ul class="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
                   <For each={r().edges ?? []}>
                     {(e) => (
                       <li data-testid="preview-edge" class="flex items-center gap-2 text-[12px]">
                         <span class={`badge badge-sm ${e.kind === "fire" ? "badge-soft badge-warning" : "badge-soft badge-success"}`}>{e.kind}</span>
                         <Tooltip as="span" class="min-w-0 truncate" content={seriesLabel(e, p.reads)}>{e.component}</Tooltip>
-                        <Show when={e.instance}><span class="font-data text-base-content/60">{e.instance}</span></Show>
-                        <Tooltip as="span" tabIndex={0} class="ml-auto flex-none text-[11px] text-base-content/50" content={fmtTime(e.at)}>{rel(e.at)}</Tooltip>
+                        <Show when={e.instance}><span class="font-data text-muted">{e.instance}</span></Show>
+                        <Tooltip as="span" tabIndex={0} class="ml-auto flex-none text-[11px] text-faint" content={fmtTime(e.at)}>{rel(e.at)}</Tooltip>
                       </li>
                     )}
                   </For>

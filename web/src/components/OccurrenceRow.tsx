@@ -76,14 +76,14 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
           aria-controls={detailId}
           onClick={() => setOpen((v) => !v)}
         >
-          <span data-testid="occurrence-time" class="text-[11px] text-base-content/45"><Time iso={p.o.ts} /></span>
-          <Tooltip as="span" data-testid="occurrence-badge" content={p.o.badge} class={`badge badge-sm min-w-0 max-w-full justify-self-start font-data text-[10px] ${muted() ? "badge-ghost text-base-content/45" : p.o.badgeClass}`}><span class="truncate">{p.o.badge}</span></Tooltip>
+          <span data-testid="occurrence-time" class="text-[11px] text-faint"><Time iso={p.o.ts} /></span>
+          <Tooltip as="span" data-testid="occurrence-badge" content={p.o.badge} class={`badge badge-sm min-w-0 max-w-full justify-self-start font-data text-[10px] ${muted() ? "badge-ghost text-faint" : p.o.badgeClass}`}><span class="truncate">{p.o.badge}</span></Tooltip>
           <Show when={p.showSource}>
-            <Tooltip as="span" data-testid="occurrence-source" class="truncate font-data text-[11px] text-base-content/60" content={p.o.owner ?? p.o.source}>{p.o.owner ?? p.o.source}</Tooltip>
+            <Tooltip as="span" data-testid="occurrence-source" class="truncate font-data text-[11px] text-muted" content={p.o.owner ?? p.o.source}>{p.o.owner ?? p.o.source}</Tooltip>
           </Show>
           <Tooltip as="span" class="min-w-0 truncate text-sm text-base-content/80" content={p.o.message} data-testid="occurrence-message">
             <Show when={p.o.kind === "log" && p.o.facility}>
-              <span data-testid="occurrence-facility" class="mr-2 font-data text-[11px] text-base-content/40">{p.o.facility}</span>
+              <span data-testid="occurrence-facility" class="mr-2 font-data text-[11px] text-faint">{p.o.facility}</span>
             </Show>
             <Message text={p.o.message} />
           </Tooltip>
@@ -97,11 +97,11 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
         <div id={detailId} data-testid="occurrence-detail" class="flex min-w-0 flex-col gap-1.5 pl-[4.5rem] text-[12px]">
           <p class="whitespace-pre-wrap text-sm text-base-content/85 [overflow-wrap:anywhere]">{p.o.message}</p>
           <Show when={facts().length}>
-            <dl class="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-base-content/55">
+            <dl class="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-muted">
               <For each={facts()}>
                 {([k, v]) => (
                   <div class="flex gap-1">
-                    <dt class="text-base-content/40">{k}</dt>
+                    <dt class="text-faint">{k}</dt>
                     <dd class="font-data [overflow-wrap:anywhere]">{v}</dd>
                   </div>
                 )}
@@ -110,14 +110,14 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
           </Show>
           <Show when={attrs()}>
             <div class="flex flex-col gap-0.5">
-              <span class="text-[10px] uppercase tracking-wide text-base-content/35">attributes</span>
+              <span class="text-[10px] uppercase tracking-wide text-faint">attributes</span>
               <pre class="overflow-x-auto rounded-md bg-base-200/60 px-2 py-1.5 font-data text-[11px] text-base-content/70">{attrs()}</pre>
             </div>
           </Show>
           <Show when={labels()}>
             <div class="flex flex-col gap-0.5">
-              <span class="text-[10px] uppercase tracking-wide text-base-content/35">labels</span>
-              <pre class="overflow-x-auto rounded-md bg-base-200/40 px-2 py-1.5 font-data text-[11px] text-base-content/60">{labels()}</pre>
+              <span class="text-[10px] uppercase tracking-wide text-faint">labels</span>
+              <pre class="overflow-x-auto rounded-md bg-base-200/40 px-2 py-1.5 font-data text-[11px] text-muted">{labels()}</pre>
             </div>
           </Show>
         </div>

@@ -71,7 +71,7 @@ describe("InheritedCell", () => {
     const cellOf = (root: HTMLElement) =>
       Array.from(root.querySelectorAll("span")).find((s) => s.className.includes("font-data")) as HTMLElement;
     expect(cellOf(inherited.container).className).toBe(cellOf(stated.container).className);
-    expect(cellOf(stated.container).className).toContain("text-base-content/60");
+    expect(cellOf(stated.container).className).toContain("text-muted");
     // Nothing else separates them either: no mark on one and not the other, and
     // no extra outpost on either.
     expect(inherited.container.querySelectorAll("button")).toHaveLength(0);

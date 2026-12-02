@@ -65,7 +65,7 @@ export default function SimFaultChip(props: {
           <Show when={faults().length > 1}> +{faults().length - 1}</Show>
         </span>
         <Show when={faults()[0].since}>
-          {(t) => <span class="tnum text-base-content/60" data-testid="sim-fault-age">{age(t())}</span>}
+          {(t) => <span class="tnum text-muted" data-testid="sim-fault-age">{age(t())}</span>}
         </Show>
         <Show when={canClear()}>
           <span data-testid="sim-fault-clear" class="inline-flex">

@@ -121,7 +121,7 @@ export default function BladeField(props: BladeFieldProps): JSX.Element {
             // panel again, which is the defect this component exists to end.
             <span class={wrapClass()}>
               <Show when={props.read !== undefined} fallback={
-                <Show when={text() !== ""} fallback={<span class="text-base-content/40">{EMPTY_VALUE}</span>}>
+                <Show when={text() !== ""} fallback={<span class="text-faint">{EMPTY_VALUE}</span>}>
                   {text()}
                 </Show>
               }>

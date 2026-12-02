@@ -222,7 +222,7 @@ export function GroupDetail(props: { id: string }) {
           onRemove={editing() ? (item) => stageMapRemove(item.id) : undefined}
           add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: stageMapAdd, canAdd: true } : undefined}
         />
-        <p class="text-xs text-base-content/50">
+        <p class="text-xs text-faint">
           A person who signs in with single sign-on joins this group when their provider's groups claim carries one of these
           values, and leaves it at the sign-in or re-check whose token no longer does; those members show as from SSO. A member
           added here stays. No provider group may reach an owner, so a group with an owner grant cannot be mapped.

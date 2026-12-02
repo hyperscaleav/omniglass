@@ -232,7 +232,7 @@ export default function Outline(props: {
 
   return (
     <div ref={host} role="tree" aria-label="Locations" class={`${OUTLINE_FRAME} pb-2`}>
-      <div class={`grid ${OUTLINE_COLS} h-8 items-center border-b border-base-300 px-4 text-xs font-medium text-base-content/40`} aria-hidden="true">
+      <div class={`grid ${OUTLINE_COLS} h-8 items-center border-b border-base-300 px-4 text-xs font-medium text-faint`} aria-hidden="true">
         <span style={{ "padding-left": `${CHEV + 8 + 16 + 8}px` }}>Name</span>
         <span class={ROOMY_ONLY}>Type</span>
         <span class={WIDE_ONLY}>Standard or product</span>
@@ -281,7 +281,7 @@ export default function Outline(props: {
                   <button
                     type="button"
                     tabindex={-1}
-                    class="grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-base-content/50 hover:text-base-content"
+                    class="grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-faint hover:text-base-content"
                     aria-label={expanderName(isOpen(), node()!.chain[node()!.chain.length - 1].label, expanderWithin((r() as { within: string }).within, node()!.chain))}
                     onClick={(e) => { e.stopPropagation(); if (r().kind === "location") props.onToggle(node()!, e.altKey); }}
                   >
@@ -293,7 +293,7 @@ export default function Outline(props: {
                     const n = () => (r() as { node: LocationNode }).node;
                     return (
                       <>
-                        <span class="flex-none text-base-content/50"><Dynamic component={resolveIcon(n().icon || "map-pin")} size={16} /></span>
+                        <span class="flex-none text-faint"><Dynamic component={resolveIcon(n().icon || "map-pin")} size={16} /></span>
                         {/* A folded row's outer path gives way first: the location's own
                             name is what the row is, so it keeps its width (capped at
                             the cell) and truncates only once the path is down to its
@@ -306,18 +306,18 @@ export default function Outline(props: {
                           {(name) => (
                             <>
                               <span data-system-label class="min-w-0 shrink-[2] truncate font-semibold">{name()}</span>
-                              <span aria-hidden="true" class="flex-none text-base-content/30">·</span>
+                              <span aria-hidden="true" class="flex-none text-faint">·</span>
                             </>
                           )}
                         </Show>
                         <Tooltip as="span" class="flex min-w-0 items-baseline" content={n().chain.map((c) => c.label).join(" / ")}>
                           <Show when={n().chain.length > 1}>
-                            <span class="min-w-[1.25em] shrink-[999] truncate font-medium text-base-content/55 @max-[28rem]:hidden">
+                            <span class="min-w-[1.25em] shrink-[999] truncate font-medium text-muted @max-[28rem]:hidden">
                               <For each={n().chain.slice(0, -1)}>
-                                {(c, i) => <>{i() > 0 && <span class="mx-1.5 text-base-content/30">/</span>}{c.label}</>}
+                                {(c, i) => <>{i() > 0 && <span class="mx-1.5 text-faint">/</span>}{c.label}</>}
                               </For>
                             </span>
-                            <span class="mx-1.5 shrink-0 text-base-content/30 @max-[28rem]:hidden">/</span>
+                            <span class="mx-1.5 shrink-0 text-faint @max-[28rem]:hidden">/</span>
                           </Show>
                           <OutlineName kind={soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0 max-w-full shrink-0" />
                         </Tooltip>
@@ -326,7 +326,7 @@ export default function Outline(props: {
                   })()}
                 </Show>
                 <Show when={r().kind === "group"}>
-                  <span class="flex-none text-base-content/35"><LayoutDashboard size={16} /></span>
+                  <span class="flex-none text-faint"><LayoutDashboard size={16} /></span>
                   <OutlineName kind="group" label={(r() as { group: ComponentGroup }).group.system!.label} />
                 </Show>
                 <Show when={r().kind === "component"}>
@@ -334,13 +334,13 @@ export default function Outline(props: {
                     const c = () => (r() as { row: ComponentRow }).row;
                     return (
                       <>
-                        <span class="flex-none text-base-content/35"><Dynamic component={resolveIcon(c().icon)} size={16} /></span>
+                        <span class="flex-none text-faint"><Dynamic component={resolveIcon(c().icon)} size={16} /></span>
                         <OutlineName kind="component" label={c().label} class="min-w-[4rem]" />
                         {/* The chip gives way first, so the name stays readable beside it: it
                             shrinks before the name does, and in a narrow outline it is a bare
                             count whose title carries the systems. */}
                         <Show when={c().also.length > 0}>
-                          <Tooltip as="span" class="shrink-[999] truncate rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-base-content/55 @max-[56rem]:px-1" data-also-in content={`Also in ${c().also.join(", ")}`}>
+                          <Tooltip as="span" class="shrink-[999] truncate rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted @max-[56rem]:px-1" data-also-in content={`Also in ${c().also.join(", ")}`}>
                             <span class="@max-[56rem]:hidden">also in {c().also.join(", ")}</span>
                             <span class="hidden @max-[56rem]:inline">+{c().also.length}</span>
                           </Tooltip>
@@ -350,7 +350,7 @@ export default function Outline(props: {
                   })()}
                 </Show>
               </span>
-              <span class={`truncate pr-4 text-base-content/55 ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
+              <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
               <span data-testid={r().kind === "location" && node()!.systems.length === 1 ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
                 {r().kind === "location"
                   ? (node()!.systems.length === 1 ? node()!.systems[0].standard : "")
@@ -358,7 +358,7 @@ export default function Outline(props: {
               </span>
               <Tooltip as="span"
                 class={`pr-4 text-[13px] leading-4 ${NARROW_HIDDEN}`}
-                classList={{ "text-error": !!issue(), "text-base-content/55": !issue(), truncate: r().kind !== "location" }}
+                classList={{ "text-error": !!issue(), "text-muted": !issue(), truncate: r().kind !== "location" }}
                 content={issue()}
               >
                 {r().kind === "location" ? <DetailText text={node()!.contents} /> : r().kind === "group" && grp()!.components.length === 0 ? NO_COMPONENTS : (issue() ?? "")}
@@ -412,7 +412,7 @@ function AddMenu(props: { name: string; targets: AddTarget[]; onAdd: (locationId
           <For each={props.targets}>
             {(t, i) => (
               <div role="group" aria-label={`Under ${t.label}`} classList={{ "mt-1 border-t border-base-300 pt-1": i() > 0 }}>
-                <p class="truncate px-2.5 pb-1 pt-1.5 text-xs text-base-content/50">Under {t.label}</p>
+                <p class="truncate px-2.5 pb-1 pt-1.5 text-xs text-faint">Under {t.label}</p>
                 <For each={t.kinds}>
                   {(k) => (
                     <button

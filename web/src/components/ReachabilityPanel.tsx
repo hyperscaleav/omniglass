@@ -61,7 +61,7 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open()}
         >
-          <span class={`shrink-0 text-base-content/40 transition-transform ${open() ? "rotate-90" : ""}`}><ChevronRight size={14} /></span>
+          <span class={`shrink-0 text-faint transition-transform ${open() ? "rotate-90" : ""}`}><ChevronRight size={14} /></span>
           <div class="flex w-52 shrink-0 flex-col gap-0.5">
             {/* The label over the derived name, through the one renderer. This
                 panel is where two endpoints of one transport sit beside each
@@ -75,7 +75,7 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
                 <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-warning badge-xs shrink-0" content="TLS verification is skipped: anything answering at this address is trusted">unverified</Tooltip>
               </Show>
             </span>
-            <span class="truncate font-data text-[11px] text-base-content/50">
+            <span class="truncate font-data text-[11px] text-faint">
               {p.iface.transport}
               <Show when={p.iface.address}> · {p.iface.address}</Show>
             </span>
@@ -98,7 +98,7 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
         <Show when={canManage()}>
           <Tooltip
             type="button"
-            class="flex shrink-0 items-center px-2.5 text-base-content/40 hover:bg-base-content/5 hover:text-base-content"
+            class="flex shrink-0 items-center px-2.5 text-faint hover:bg-base-content/5 hover:text-base-content"
             content="Manage endpoint"
             aria-label={`Manage ${entityLabel({ name: p.iface.endpoint, label: p.iface.label })}`}
             onClick={() => p.onManage!(p.manageId!)}
@@ -125,7 +125,7 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
           the way to fix it. */}
       <Show when={pendingNotice(p.iface)}>
         {(n) => (
-          <div data-testid="endpoint-pending-notice" class="px-3 pb-2.5 text-[12px] text-base-content/60">
+          <div data-testid="endpoint-pending-notice" class="px-3 pb-2.5 text-[12px] text-muted">
             {n().text}{" "}
             <A href={n().href} class="link link-primary whitespace-nowrap font-medium">{n().linkLabel}</A>
           </div>
@@ -181,7 +181,7 @@ export default function ReachabilityPanel(p: {
       <div class="flex items-center gap-2">
         <span class="eyebrow">Endpoints</span>
         <Show when={ifaces().length}>
-          <span class="text-[11px] text-base-content/40">
+          <span class="text-[11px] text-faint">
             {ifaces().length} endpoint{ifaces().length === 1 ? "" : "s"}
           </span>
         </Show>
@@ -193,7 +193,7 @@ export default function ReachabilityPanel(p: {
       <Show
         when={ifaces().length}
         fallback={
-          <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-base-content/45">
+          <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
             <Show when={q.isLoading} fallback="No endpoints on this component yet.">
               Loading endpoints…
             </Show>
