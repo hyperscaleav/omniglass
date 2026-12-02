@@ -24,13 +24,13 @@ Wait
 Type "# Is a name free under a headquarters system tech-regional cannot read?"
 Enter
 Wait
-Type `omniglass system checkName --name probe --parent "$hqsys" 2>/dev/null | jq -c '{status, detail}' || true`
+Type `omniglass system checkName --name probe --parent "$hqsys" 2>&1 >/dev/null | jq -c '{status, detail}' 2>/dev/null || true`
 Enter
 Wait
 Type "# Under a system that exists nowhere: the same answer, so nothing is disclosed"
 Enter
 Wait
-Type `omniglass system checkName --name probe --parent nowhere 2>/dev/null | jq -c '{status, detail}' || true`
+Type `omniglass system checkName --name probe --parent nowhere 2>&1 >/dev/null | jq -c '{status, detail}' 2>/dev/null || true`
 Enter
 Wait
 Type "# Inside the grant the advisory answers as before"
