@@ -40,10 +40,10 @@ screenshots:
       - "[data-testid=leaf-alarms]"
   # The conference room's power conditioner is the world's worked dependency
   # example (#2915): the rack's PDU feeds the room outlet by outlet, and each
-  # outlet is a power dependency the seed records on what it feeds. The room
-  # is the divisible conference room's (hq-divisible-conference-1).
+  # outlet is a power dependency the seed records on what it feeds. Reached
+  # from its system, since the room also holds the sign that shares it.
   - id: fleet-component-dependencies
-    path: /web/locations/hq-tower-12-01
+    path: /web/systems/hq-divisible-conference-1
     steps:
       - action: click
         selector: "button:has([data-label]:text-is('Power Device'))"
@@ -68,14 +68,21 @@ screenshots:
     # read No data in range and hold still.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+  # The training room's standard declares the richest layout: displays,
+  # speakers, ceiling microphones and cameras. The map sits below its
+  # components, so the hover brings it into the frame.
   - id: fleet-map
-    path: /web/systems/hq-huddle-room-1
+    path: /web/systems/hq-training-room-1
+    steps:
+      - action: hover
+        selector: "[data-testid=system-map]"
     alt: "The map inside Overview: the standard's declared layout rendered top-down, one marker per slot position, each the type icon of the component holding it, in its health colour, with its label under it."
     # The header's since-line ages with the capture. The cropped map (#2465)
-    # lifts the metrics grid into the frame, whose cards hold no sample in the
-    # docs lab and so hold still.
+    # lifts the metrics grid into the frame, whose cards chart the room's
+    # worked series and move with the clock.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+      - "[data-testid=metrics-grid] article"
   # The Hall (the headquarters' auditorium) carries the fleet's live
   # high-severity alarm, so the history tab has something real to say. Its
   # room holds that one system, so the room's address lands on it.
@@ -119,22 +126,22 @@ screenshots:
       - selector: "[data-testid=events-tab] li span.tabular-nums"
         width: 130
   - id: fleet-data
-    path: /web/systems/hq-huddle-room-1
-    # The docs lab collects nothing (--no-outpost), and a room's temperature and
-    # occupancy are its room rules' output, which no seed may write, so the
-    # cards hold no sample: the shot shows the grid's shape, a card per
-    # metric the standard declares; a lab with outposts charts them.
+    path: /web/systems/hq-training-room-1
+    # The training scene lands the training room's worked series on its
+    # members with no outpost (its people counter's count, its control
+    # processor's temperature), and the room rules compute the room's own
+    # from them, so the grid charts a value once the server's first calc tick
+    # has run.
     steps:
       - action: wait
-        selector: "[data-testid=metrics-grid] article"
-        message: the huddle system's metrics grid never rendered
-      # The grid sits below the map: the hover brings it into the frame.
+        selector: "[data-testid=metrics-grid] [data-testid=chart-end-dot]"
+        message: no metric on the training room system was sampled in range
       - action: hover
-        selector: "[data-testid=metrics-grid] article >> nth=0"
-    alt: "The metrics grid inside Overview: a card per metric the standard declares, Occupancy Count and Room Temperature, each charting its samples over the page's range; the docs lab collects nothing, so each card reads No data in range."
+        selector: "[data-testid=metrics-grid] [data-testid=chart-end-dot] >> nth=0"
+    alt: "The metrics grid inside Overview: a card per declared metric with its latest value and its chart over the page's range, the pointer on one chart and the crosshair standing at the same instant on every other."
     # The since-line ages with the capture. Each metric card masks whole in
     # the BASELINE while the docs embed it live (the two-render pipeline): a
-    # card that charts samples moves with the clock and the sim.
+    # chart's x-positions divide seed-to-shoot latency by the window.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=metrics-grid] article"
@@ -146,6 +153,29 @@ screenshots:
     mask:
       - selector: "[data-testid=since-line]"
         width: 184
+  # A room holding two systems keeps a view of its own: a brief card per
+  # system. The headquarters' divisible conference room holds its AV system
+  # and the wayfinding sign that shares it (ds55's shares_room_with).
+  - id: fleet-location-systems
+    path: /web/locations/hq-tower-12-01
+    alt: "A room holding two systems, the conference room's AV and the sign that shares it: its card, then a brief card per system with its health, standard and size, each opening that system's view."
+    # Each card's since line ages with the capture. The mask DECLARES its
+    # box (`width`): painted at the since span's top-left, as tall as the span
+    # and 208px wide, whatever the line reads. A mask on the span alone is the
+    # size of its text, and the text moves with the clock (`fmtTime` prints
+    # a short absolute, "Nov 23, 01:56 PM", whose width follows the month name and
+    # the day's digits; the age reads 9s or 17s; the Time component's relative
+    # "4m ago" counts the same way), so the box moved with it (#1081). The card's header row holds still (the grid
+    # track pins its width, and the since line always wraps to its second
+    # line) but also holds the system's name and health, which the baseline
+    # keeps gating. The widest line a capture renders ("since May 28, 12:59 AM
+    # · 59m") is 186px in the console's face; a line wider than 208px fails
+    # the capture by name.
+    mask:
+      - selector: "[data-testid=since-line]"
+        width: 184
+      - selector: "[data-testid=summary-since]"
+        width: 208
   # Opened down to one room so the shot shows every rule at once: folded
   # chains, contents lines, health counts, and a location wearing its system
   # with the components beneath it.
@@ -155,10 +185,10 @@ screenshots:
       # The branch office holds one building, and each of its floors one
       # room, so both chains fold to a row.
       - action: click
-        selector: "role=button[name='Expand Branch 01 Main']"
+        selector: "role=button[name='Expand Main in Branch Office 01']"
       - action: click
-        selector: "role=button[name=/^Expand Branch 01 Main 1 01( in .*)?$/]"
-    alt: "Explore: the outline of locations, Branch Office 01 and its one building folded into one row and opened down to its huddle room, folded with its floor, which wears its system Huddle with the components beneath it; every collapsed location says what it holds and counts its systems by health."
+        selector: "role=button[name=/^Expand Huddle( in .*)?$/]"
+    alt: "Explore: the outline of locations, Branch Office 01 and its one building, Main, folded into one row and opened down to Floor 1 / Huddle, the huddle room folded with its floor, which wears its system with the components beneath it; every collapsed location says what it holds and counts its systems by health."
 walkthroughs:
   - id: find-and-fix-a-location
   - id: add-a-dependency
@@ -321,6 +351,8 @@ Overview lists what is beneath the location as the outline rooted there: the sam
 contents lines, health counts, chip filter, **need attention** and **+** as Explore, counted
 over this subtree. A location holding two or more systems shows a brief card per system first
 (health, since when, standard, size, why), each opening that system's view.
+
+::screenshot{#fleet-location-systems}
 
 A location holding one system has no view of its own even to be configured: its location is
 configured on the system's **Configure** tab, in a **Location** section with its own Edit, so the

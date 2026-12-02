@@ -77,35 +77,39 @@ lab_up --no-outpost --platform-history
 # sustain has passed. Wait until both rules hold no pending streak and each has
 # its alarm open, before any write of the capture's own, so every capture
 # starts from the same settled fleet: no shot lands before an alarm, no age
-# reads from a different start, and the audit trail holds the same order. Only
-# those rules: a platform rule such as ingest-lag-high can sit pending on a
-# loaded host, and no shot waits on it. A lab with no outpost enrolls none, so
-# no outpost-silent alarm is part of this fleet. LOUD past the deadline: a
+# reads from a different start, and the audit trail holds the same order. And
+# outpost-silent on edge-hq: a lab with no outpost holds its first site's
+# outpost enrolled with nothing behind it, which raises once its check-in age
+# passes 90 s. Only those rules: a platform rule such as ingest-lag-high can sit
+# pending on a loaded host, and no shot waits on it. LOUD past the deadline: a
 # capture that cannot see the fleet's alarms is not a capture of it.
 faults='.name == "reachability-lost" or .name == "response-slow"'
 for i in $(seq 1 90); do
   settled="$(curl -fsS -H "Authorization: Bearer $LAB_TOKEN" "$LAB_HOST_URL/api/v1/event-rules" |
     jq "([.event_rules[] | select($faults) | .pending_streaks] | add) == 0
-      and ([.event_rules[] | select($faults) | select(.open_alarms > 0)] | length) == 2")"
+      and ([.event_rules[] | select($faults) | select(.open_alarms > 0)] | length) == 2
+      and ([.event_rules[] | select(.name == \"outpost-silent\") | .open_alarms] | add) == 1")"
   [ "$settled" = true ] && break
-  [ "$i" = 90 ] && { echo "capture: the training scene's fault alarms had not both opened after 180s" >&2; exit 1; }
+  [ "$i" = 90 ] && { echo "capture: the lab's standing alarms had not all opened after 180s" >&2; exit 1; }
   sleep 2
 done
 
-# The dev user's inbox holds both raises before any shot (#2292): the training
+# The dev user's inbox holds every raise before any shot (#2292): the training
 # scene subscribes dev to the fleet's alarms, and an alarm opening is not its
-# entry arriving, since the subscription queues it and the tick delivers it a
-# moment later, so the inbox shot is a different page depending on which side
-# of that it lands. Wait for both entries by their alarms' subjects, and for the
-# count to be four (the two raises beside the scene's healed alarm, raised and
-# cleared at seed), so the shot holds the same page every capture. LOUD past the
-# deadline, like the wait above.
+# entry arriving, since a rule's action or the subscription queues it and the
+# tick delivers it a moment later, so the inbox shot is a different page
+# depending on which side of that it lands. Wait for the entries by their
+# alarms' subjects (outpost-silent twice, told to the admins and through the
+# subscription; each device fault once), and for the count to be six (beside
+# the scene's healed alarm, raised and cleared at seed), so the shot holds the
+# same page every capture. LOUD past the deadline, like the wait above.
 for i in $(seq 1 60); do
   held="$(curl -fsS -H "Authorization: Bearer $LAB_TOKEN" "$LAB_HOST_URL/api/v1/auth/me/notifications" |
     jq '([.notifications[] | select(.transition == "raised" and (.subject | test("Reachability lost|Response slow")))] | length) == 2
-      and (.notifications | length) == 4')"
+      and ([.notifications[] | select(.transition == "raised" and (.subject | test("Outpost silent")))] | length) == 2
+      and (.notifications | length) == 6')"
   [ "$held" = true ] && break
-  [ "$i" = 60 ] && { echo "capture: the dev user's inbox did not hold the scene's two raised entries after 120s" >&2; exit 1; }
+  [ "$i" = 60 ] && { echo "capture: the dev user's inbox did not hold the silent outpost's and the scene's raised entries after 120s" >&2; exit 1; }
   sleep 2
 done
 
