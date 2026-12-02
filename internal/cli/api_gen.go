@@ -7871,10 +7871,10 @@ func generatedCommands() []*cobra.Command {
 				var fStandard string
 				var fSystemType string
 				cmd := &cobra.Command{
-					Use:     "add-system <name>",
+					Use:     "add-system <outpost>",
 					Short:   "Add a simulated system",
 					Long:    "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.",
-					Example: "  omniglass simulation add-system <name> --standard standard --system-type system_type",
+					Example: "  omniglass simulation add-system <outpost> --standard standard --system-type system_type",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/outposts/%s/simulation/systems", pathSegment(args[0]))

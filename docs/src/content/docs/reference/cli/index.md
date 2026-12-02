@@ -6080,7 +6080,7 @@ omniglass simulation add-component <outpost> --name name --product product
 Add a simulated system
 
 ```
-omniglass simulation add-system <name> [flags]
+omniglass simulation add-system <outpost> [flags]
 ```
 
 Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
@@ -6095,7 +6095,7 @@ Creates a system built to a standard, with a simulated component for each staffe
 Example:
 
 ```sh
-omniglass simulation add-system <name> --standard standard --system-type system_type
+omniglass simulation add-system <outpost> --standard standard --system-type system_type
 ```
 
 ### `omniglass simulation get`

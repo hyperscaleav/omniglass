@@ -20831,51 +20831,6 @@ export const getOutpostSimulationObservation = async (name: string, options?: Pa
 
 
 
-export type addOutpostSimulationSystemResponse201 = {
-  data: AddSimSystemOutputBody
-  status: 201
-}
-
-export type addOutpostSimulationSystemResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type addOutpostSimulationSystemResponseSuccess = (addOutpostSimulationSystemResponse201) & {
-  headers: Headers;
-};
-export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponseDefault) & {
-  headers: Headers;
-};
-
-export type addOutpostSimulationSystemResponse = (addOutpostSimulationSystemResponseSuccess | addOutpostSimulationSystemResponseError)
-
-export const getAddOutpostSimulationSystemUrl = (name: string,) => {
-
-
-
-
-  return `/outposts/${name}/simulation/systems`
-}
-
-/**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
- * @summary Add a simulated system
- */
-export const addOutpostSimulationSystem = async (name: string,
-    addSimSystemInputBody: NonReadonly<AddSimSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationSystemResponse> => {
-
-  return ogFetch<addOutpostSimulationSystemResponse>(getAddOutpostSimulationSystemUrl(name),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimSystemInputBody)
-  }
-);}
-
-
-
 export type enrollOutpostResponse200 = {
   data: EnrollOutputBody
   status: 200
@@ -21147,6 +21102,51 @@ export const planOutpostSimulationComponent = async (outpost: string,
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type addOutpostSimulationSystemResponse201 = {
+  data: AddSimSystemOutputBody
+  status: 201
+}
+
+export type addOutpostSimulationSystemResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type addOutpostSimulationSystemResponseSuccess = (addOutpostSimulationSystemResponse201) & {
+  headers: Headers;
+};
+export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponseDefault) & {
+  headers: Headers;
+};
+
+export type addOutpostSimulationSystemResponse = (addOutpostSimulationSystemResponseSuccess | addOutpostSimulationSystemResponseError)
+
+export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
+
+
+
+
+  return `/outposts/${outpost}/simulation/systems`
+}
+
+/**
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
+ * @summary Add a simulated system
+ */
+export const addOutpostSimulationSystem = async (outpost: string,
+    addSimSystemInputBody: NonReadonly<AddSimSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationSystemResponse> => {
+
+  return ogFetch<addOutpostSimulationSystemResponse>(getAddOutpostSimulationSystemUrl(outpost),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addSimSystemInputBody)
   }
 );}
 

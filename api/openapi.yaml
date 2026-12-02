@@ -23305,40 +23305,6 @@ paths:
           description: Error
       summary: Get an outpost's endpoint observation
       x-omniglass-permission: simulation:read
-  /outposts/{name}/simulation/systems:
-    post:
-      description: "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422."
-      operationId: add-outpost-simulation-system
-      parameters:
-        - description: The outpost whose simulator serves the system's components
-          in: path
-          name: name
-          required: true
-          schema:
-            description: The outpost whose simulator serves the system's components
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AddSimSystemInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AddSimSystemOutputBody"
-          description: Created
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Add a simulated system
-      x-omniglass-conditional-permission: secret:bind
-      x-omniglass-permission: simulation:update
   /outposts/{name}:enroll:
     post:
       description: Mints (or re-mints) the outpost's enrollment token and returns it once. The token is stored only as a hash; it is never logged. Gated by outpost:enroll.
@@ -23526,6 +23492,40 @@ paths:
           description: Error
       summary: Plan a simulated component
       x-omniglass-permission: simulation:read
+  /outposts/{outpost}/simulation/systems:
+    post:
+      description: "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422."
+      operationId: add-outpost-simulation-system
+      parameters:
+        - description: The outpost whose simulator serves the system's components
+          in: path
+          name: outpost
+          required: true
+          schema:
+            description: The outpost whose simulator serves the system's components
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddSimSystemInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddSimSystemOutputBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a simulated system
+      x-omniglass-conditional-permission: secret:bind
+      x-omniglass-permission: simulation:update
   /outposts:claim:
     post:
       description: "The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401."

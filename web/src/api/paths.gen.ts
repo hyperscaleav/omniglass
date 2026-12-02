@@ -2094,16 +2094,6 @@ export interface paths {
       error: og.getOutpostSimulationObservationResponseError["data"];
     };
   };
-  "/outposts/{name}/simulation/systems": {
-    post: {
-      path: { "name": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.addOutpostSimulationSystem>[1]>;
-      bodyRequired: true;
-      data: og.addOutpostSimulationSystemResponseSuccess["data"];
-      error: og.addOutpostSimulationSystemResponseError["data"];
-    };
-  };
   "/outposts/{name}:enroll": {
     post: {
       path: { "name": string };
@@ -2162,6 +2152,16 @@ export interface paths {
       bodyRequired: false;
       data: og.planOutpostSimulationComponentResponseSuccess["data"];
       error: og.planOutpostSimulationComponentResponseError["data"];
+    };
+  };
+  "/outposts/{outpost}/simulation/systems": {
+    post: {
+      path: { "outpost": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.addOutpostSimulationSystem>[1]>;
+      bodyRequired: true;
+      data: og.addOutpostSimulationSystemResponseSuccess["data"];
+      error: og.addOutpostSimulationSystemResponseError["data"];
     };
   };
   "/outposts:claim": {

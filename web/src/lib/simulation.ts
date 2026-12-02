@@ -130,7 +130,7 @@ export async function planSimSystem(standard: string): Promise<SimSystemPlan> {
 }
 
 export async function addSimSystem(outpost: string, body: AddSimSystem): Promise<AddSimSystemResult> {
-  const { data, error } = await api.POST("/outposts/{name}/simulation/systems", { params: { path: { name: outpost } }, body });
+  const { data, error } = await api.POST("/outposts/{outpost}/simulation/systems", { params: { path: { outpost } }, body });
   if (error) throw error;
   return data as AddSimSystemResult;
 }
