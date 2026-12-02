@@ -1198,6 +1198,11 @@ export type CalcInputBody = {
      */
   alias: string;
   /**
+     * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3
+     * @maxLength 255
+     */
+  instance?: string;
+  /**
      * The property or metric the input reads, by name or uuid; the rule holds it by uuid, so a rename changes nothing
      * @minLength 1
      */
@@ -1223,6 +1228,8 @@ export const CalcInputReadBodyLane = {
 export type CalcInputReadBody = {
   /** The name the reduce's expression binds the input by */
   alias: string;
+  /** The one instance of the key the input reads; absent for an input that reads every instance */
+  instance?: string;
   /** The key's name now */
   key: string;
   /** The key's uuid, which the rule holds it by */

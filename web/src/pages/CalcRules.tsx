@@ -47,6 +47,7 @@ import {
   getCalcState,
   hasErrors,
   hiddenWords,
+  inputKeyLabel,
   listCalcRules,
   liveWords,
   previewCalcBody,
@@ -83,6 +84,8 @@ export const CALC_HINTS = {
     "The owners the rule derives on: those whose type falls within a listed type (subtypes included), and those listed by name. Leave both empty for every owner of its kind.",
   inputs:
     "The keys the rule reads, each by an alias its expression uses: picking a key fills the alias from its name, and you may shorten it (t, call, people). A key is a property or a metric, held by its id, so renaming it changes nothing here; health is never an input.",
+  instance:
+    "Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias is that one value alone. Leave it empty to read every instance. One key may be read at two instances, each its own input.",
   reduce:
     "An expression over the inputs' aliases. Each alias is the list of the input's current values: one per instance on a component (one value when it has one), every member's on a system. Fold a list with max, min, avg, sum, len, majority, any or all; on a system, members is one record per member, each with value.<alias> and has.<alias>.",
   output:
@@ -115,11 +118,11 @@ function ownerBadge(kind: OwnerKind): JSX.Element {
 
 function inputsCell(r: CalcRule): JSX.Element {
   return (
-    <Tooltip as="span" tabIndex={0} class="flex min-w-0 flex-col leading-snug" content={r.inputs.map((i) => `${i.alias} = ${i.key}`).join(", ")}>
+    <Tooltip as="span" tabIndex={0} class="flex min-w-0 flex-col leading-snug" content={r.inputs.map((i) => `${i.alias} = ${inputKeyLabel(i)}`).join(", ")}>
       <For each={r.inputs.slice(0, 2)}>
         {(i) => (
           <span class="truncate text-[12px]">
-            <span class="font-data text-faint">{i.alias}</span> <span class="font-data">{i.key}</span>
+            <span class="font-data text-faint">{i.alias}</span> <span class="font-data">{inputKeyLabel(i)}</span>
           </span>
         )}
       </For>
@@ -512,7 +515,12 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                 {(i) => (
                   <>
                     <code class="font-data text-[12px] text-muted">{i.alias}</code>
-                    <span class="text-[12px]"><KeyRef name={i.key} /></span>
+                    <span class="text-[12px]">
+                      <KeyRef name={i.key} />
+                      <Show when={i.instance}>
+                        {(n) => <span class="font-data text-muted" title={`Reads instance ${n()} of ${i.key} alone`}>[{n()}]</span>}
+                      </Show>
+                    </span>
                   </>
                 )}
               </For>
@@ -911,8 +919,9 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
 
       <section class="flex flex-col gap-2" aria-label="Inputs">
         <Eyebrow label="Reads" hint={CALC_HINTS.inputs} />
-        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_auto] items-center gap-x-2 gap-y-1">
+        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,5rem)_minmax(0,9.5rem)_auto] items-center gap-x-2 gap-y-1">
           <span class="text-[11px] text-faint">Key</span>
+          <span class="inline-flex items-center gap-1 text-[11px] text-faint">Instance <InfoTip label="instance" text={CALC_HINTS.instance} /></span>
           <span class="text-[11px] text-faint">Alias in the expression</span>
           <span />
           <Index each={d.inputs}>
@@ -921,6 +930,16 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
               return (
                 <>
                   <KeySelect label={`Input ${i + 1} key`} value={x().key} onChange={(v) => setD("inputs", withInputKey(d.inputs, i, v))} invalid={!!inputErr(i) && !x().key} />
+                  <input
+                    aria-label={`Input ${i + 1} instance`}
+                    class="input input-bordered w-full font-data text-[13px]"
+                    placeholder="every"
+                    spellcheck={false}
+                    autocomplete="off"
+                    maxLength={255}
+                    value={x().instance ?? ""}
+                    onInput={(e) => setD("inputs", i, { instance: e.currentTarget.value })}
+                  />
                   <input
                     aria-label={`Input ${i + 1} alias`}
                     aria-invalid={inputErr(i) ? "true" : undefined}
@@ -939,7 +958,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     </Show>
                   </span>
                   <Show when={inputErr(i)}>
-                    {(m) => <p id={errId} class="col-span-3 -mt-0.5 text-[11px] text-error">{m()}</p>}
+                    {(m) => <p id={errId} class="col-span-4 -mt-0.5 text-[11px] text-error">{m()}</p>}
                   </Show>
                 </>
               );

@@ -4743,6 +4743,12 @@
       "name": "window_seconds",
       "type": "integer",
       "nullable": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
      }
     ],
     "checks": [
@@ -4770,11 +4776,11 @@
      },
      {
       "name": "calc_rule_input_metric_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_metric_key ON public.calc_rule_input USING btree (metric_type_id, rule_id) WHERE (metric_type_id IS NOT NULL)"
+      "definition": "CREATE UNIQUE INDEX calc_rule_input_metric_key ON public.calc_rule_input USING btree (metric_type_id, rule_id, instance) WHERE (metric_type_id IS NOT NULL)"
      },
      {
       "name": "calc_rule_input_property_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_property_key ON public.calc_rule_input USING btree (property_type_id, rule_id) WHERE (property_type_id IS NOT NULL)"
+      "definition": "CREATE UNIQUE INDEX calc_rule_input_property_key ON public.calc_rule_input USING btree (property_type_id, rule_id, instance) WHERE (property_type_id IS NOT NULL)"
      }
     ]
    },

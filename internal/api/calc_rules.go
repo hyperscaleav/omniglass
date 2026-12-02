@@ -20,7 +20,8 @@ type calcInputBody struct {
 	Key   string `json:"key" minLength:"1" doc:"The property or metric the input reads, by name or uuid; the rule holds it by uuid, so a rename changes nothing"`
 	// The ceiling is rules.MaxCalcWindow, refused by the gateway on this
 	// field, so the contract does not restate it.
-	WindowSeconds int `json:"window_seconds,omitempty" required:"false" minimum:"0" doc:"Read the key over the last this many seconds (1 to 3600, a component rule's only) instead of its current values: the alias binds as the list of its samples in the window, oldest first, each a record with value, at (unix seconds) and instance, and the list functions fold it by value, so avg over it is a rolling mean. Absent or 0 reads current values"`
+	WindowSeconds int    `json:"window_seconds,omitempty" required:"false" minimum:"0" doc:"Read the key over the last this many seconds (1 to 3600, a component rule's only) instead of its current values: the alias binds as the list of its samples in the window, oldest first, each a record with value, at (unix seconds) and instance, and the list functions fold it by value, so avg over it is a rolling mean. Absent or 0 reads current values"`
+	Instance      string `json:"instance,omitempty" required:"false" maxLength:"255" doc:"Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3"`
 }
 
 // calcInputReadBody is an input as a rule holds it: its alias, and its key
@@ -31,6 +32,7 @@ type calcInputReadBody struct {
 	KeyID         string `json:"key_id" doc:"The key's uuid, which the rule holds it by"`
 	Lane          string `json:"lane" enum:"property,metric" doc:"Which catalog the key is in"`
 	WindowSeconds int    `json:"window_seconds,omitempty" required:"false" doc:"The window the input reads its key over, in seconds; absent for an input that reads current values"`
+	Instance      string `json:"instance,omitempty" required:"false" doc:"The one instance of the key the input reads; absent for an input that reads every instance"`
 }
 
 type calcReduceBody struct {
@@ -99,7 +101,7 @@ func toCalcRuleBody(r *storage.CalcRule) calcRuleBody {
 	}
 	b.Inputs = make([]calcInputReadBody, len(r.Inputs))
 	for i, in := range r.Inputs {
-		b.Inputs[i] = calcInputReadBody{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: string(in.Lane), WindowSeconds: in.Window}
+		b.Inputs[i] = calcInputReadBody{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: string(in.Lane), WindowSeconds: in.Window, Instance: in.Instance}
 	}
 	return b
 }
@@ -107,7 +109,7 @@ func toCalcRuleBody(r *storage.CalcRule) calcRuleBody {
 func fromCalcInputs(in []calcInputBody) []rules.CalcInput {
 	out := make([]rules.CalcInput, len(in))
 	for i, x := range in {
-		out[i] = rules.CalcInput{Alias: x.Alias, Key: x.Key, Window: x.WindowSeconds}
+		out[i] = rules.CalcInput{Alias: x.Alias, Key: x.Key, Window: x.WindowSeconds, Instance: x.Instance}
 	}
 	return out
 }
