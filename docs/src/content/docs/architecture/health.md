@@ -246,6 +246,13 @@ the slot it fills, or `outside_slot`. A member outside every slot is **shown, no
 its alarms appear on the system so nothing is hidden, and they move nothing above the component, since
 the slot and its impact are the system's health rule.
 
+The explanation names only what its reader may open. Every component it names, among the members and in
+a slot's assigned components, the ones down and their alarms, is one the caller's component read scope
+admits. The health, the reason and each slot's counts are the system's own, counted over every assigned
+component, so they are the same for everyone who may read the system, and the reason still tells
+short-staffed from broken when the component at fault is one the reader cannot open (#3021, the rule a
+location's explanation follows for the systems beneath it, #2487).
+
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
 systems the caller can list and open, while the health is the same for everyone who may read the
