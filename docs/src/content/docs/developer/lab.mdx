@@ -1118,7 +1118,7 @@ it for a sample, and the run reaches this gate and names it rather than failing 
 Before any figure, the runs themselves must be clean, or the soak verdict is **invalid** and the check exits
 nonzero with the reason: the runs measured another size, window or warm-up than the baseline's, this
 build places a different device set than the baseline's (the plan digest moved, so regenerate the
-baseline) or a run recorded no device set at all (a series from before the gate), the runs' simulated clock was pinned to another instant than the baseline's (a series from before the pin reads unpinned, so regenerate the baseline to pin it), an outpost restarted or its simulator's served fleet changed inside the window, or a device carried an impairment. A gated lab is never
+baseline) or a run recorded no device set at all (a series from before the gate), the runs' simulated clock was pinned to another instant than the baseline's (a run of a lab the gate did not bring up, such as a sampling series or one from before the pin, reads unpinned and a pinned baseline refuses it), an outpost restarted or its simulator's served fleet changed inside the window, or a device carried an impairment. A gated lab is never
 impaired, so an impaired gap can only mean a fault left on.
 
 **Regenerating a baseline** is a reviewed act. `make perf-baseline SIZE=...` writes each figure's median,
@@ -1129,7 +1129,9 @@ a test VM of 8 cores and 16 GiB. A check anywhere else gates only the host-indep
 figures. A PR that
 changes a baseline file says why in its body. `--append FILE` keeps each
 run's report as a line, so runs a baseline refused can be read again with `--samples FILE` instead of
-measured again; `--samples` also reads the last `--runs` (or `--last`) lines of a sampling run's series.
+measured again. `--samples` also reads the last `--runs` (or `--last`) lines of a sampling run's series, but
+a series of `lab measure --every` samples a lab the sampler did not start, so it carries no pin and a
+pinned baseline refuses it; sample a lab to watch it, and check against a baseline with fresh labs.
 
 The gate never runs in CI and is never a required check: a run takes a scale lab for the better part of
 an hour, and its times and usage gate only on the baseline's host class, which a GitHub runner is not

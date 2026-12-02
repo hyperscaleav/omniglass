@@ -42,6 +42,17 @@ func TestLabMeasureSimClock(t *testing.T) {
 			t.Errorf("--sim-clock %q: %v", pin, err)
 		}
 	}
+	// A sampling run reads a lab already running, so a pin asked for with
+	// --every is refused, while the default pin is dropped for it.
+	sampling := labMeasureOpts{window: time.Minute, fleetReads: 5, settleWait: time.Minute, every: 2 * time.Minute, appendPath: "s.jsonl", pageLoads: 20, simClock: "10:05"}
+	if err := sampling.check(); err == nil || !strings.Contains(err.Error(), "--sim-clock") {
+		t.Errorf("--every with --sim-clock 10:05: err = %v, want a refusal naming the flag", err)
+	}
+	cmd2 := newLabMeasureCmd()
+	_ = cmd2.Flags().Set("every", "5m")
+	if o := labMeasureOptsFrom(cmd2); o.simClock != "" {
+		t.Errorf("a sampling run's default pin = %q, want none", o.simClock)
+	}
 	ok.simClock = "tea time"
 	if err := ok.check(); err == nil || !strings.Contains(err.Error(), "--sim-clock") {
 		t.Errorf("--sim-clock tea time: err = %v, want one naming the flag", err)

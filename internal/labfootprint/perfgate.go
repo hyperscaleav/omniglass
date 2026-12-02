@@ -553,7 +553,9 @@ func invalidRuns(in PerfInputs, runs []ScaleReport) []string {
 		case r.PlanDigest != in.PlanDigest:
 			add(i, "this build places a different device set than the baseline's: regenerate the baseline")
 		}
-		if r.SimClock != in.SimClock {
+		if r.SimClock == "" && in.SimClock != "" {
+			add(i, fmt.Sprintf("the run's lab was not brought up by the gate (a sampling series, or one from before the pin), so its clock is not known to be pinned to the baseline's %s: measure fresh labs with lab perf check", in.SimClock))
+		} else if r.SimClock != in.SimClock {
 			add(i, fmt.Sprintf("the run's simulated clock was pinned to %s; the baseline's to %s: the lab day's hour moves the property rows, so regenerate the baseline or check with its pin",
 				pinName(r.SimClock), pinName(in.SimClock)))
 		}

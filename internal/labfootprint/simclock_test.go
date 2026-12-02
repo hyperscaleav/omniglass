@@ -55,8 +55,8 @@ func TestComparePerfRefusesARunPinnedElsewhere(t *testing.T) {
 		t.Fatalf("a run pinned elsewhere: %v, want one reason naming both instants", reasons)
 	}
 	run.SimClock = ""
-	if reasons := invalidRuns(in, []ScaleReport{run}); len(reasons) != 1 || !strings.Contains(reasons[0], "10:05") {
-		t.Fatalf("an unpinned run against a pinned baseline: %v, want it refused", reasons)
+	if reasons := invalidRuns(in, []ScaleReport{run}); len(reasons) != 1 || !strings.Contains(reasons[0], "10:05") || !strings.Contains(reasons[0], "not brought up by the gate") {
+		t.Fatalf("an unpinned run against a pinned baseline: %v, want it refused, saying the gate did not bring the lab up", reasons)
 	}
 	old := gateInputs()
 	if reasons := invalidRuns(old, []ScaleReport{cleanRun()}); len(reasons) != 0 {

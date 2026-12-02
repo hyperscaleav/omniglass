@@ -68,6 +68,9 @@ func labMeasureOptsFrom(cmd *cobra.Command) labMeasureOpts {
 	if o.every > 0 && !fs.Changed("backlog") {
 		o.backlog = 0
 	}
+	if o.every > 0 && !fs.Changed("sim-clock") {
+		o.simClock = ""
+	}
 	return o
 }
 
@@ -109,6 +112,8 @@ func (o labMeasureOpts) check() error {
 		return fmt.Errorf("--page-loads %d: want at least one timed load a client", o.pageLoads)
 	case o.every == 0 && o.appendPath != "":
 		return errors.New("--append writes one line a sample: add --every to sample on an interval, or use --json for one measurement")
+	case o.every > 0 && o.simClock != "":
+		return errors.New("--sim-clock pins the clock of a lab --systems brings up, and --every samples the lab already running, which keeps the clock it started with: drop --sim-clock (pass --sim-clock \"\") when sampling")
 	case o.every == 0 && o.samples > 0:
 		return fmt.Errorf("--samples %d counts a sampling run's samples: add --every to sample on an interval", o.samples)
 	case o.every == 0:
@@ -230,7 +235,7 @@ func newLabMeasureCmd() *cobra.Command {
 	f.Duration("drain-timeout", 3*time.Minute, "how long the retention probe waits for the pass to clear the backlog")
 	f.Duration("settle-timeout", 5*time.Minute, "how long the delivery read waits for every outpost's and the push lane's batches from the window to land before naming a boot unsettled; "+
 		"at the platform's 60s report window the settle can take four of them: a batch proving the window lands within one, the server reads the stream's last sequence after it within two more, and the ack floor passes that within one more")
-	f.String("sim-clock", lab.PerfSimClock, "a --systems lab: pin its simulated clock to this UTC time of day at bring-up (10:05 is inside the corporate rooms' office hours), so every measure reads the same hour of the lab day; empty is real time. A lab already running keeps the clock it was started with")
+	f.String("sim-clock", lab.PerfSimClock, "a one-shot --systems lab (not --every, which samples a lab already running): pin its simulated clock to this UTC time of day at bring-up (10:05 is inside the corporate rooms' office hours), so every measure reads the same hour of the lab day; empty is real time. A lab already running keeps the clock it was started with")
 	f.String("json", "lab-measure.json", "also write the figures here as JSON; empty writes none")
 	f.Int("page-clients", 0, "how many clients load the console's system page at once across the window; 0 skips the load")
 	f.Int("page-loads", 20, "how many timed system page loads each client makes, spread over the window")
