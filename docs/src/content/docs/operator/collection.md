@@ -321,9 +321,10 @@ an https endpoint does, and **Trust this key** works the same way
 A **udp** endpoint has no port to open, so its breakdown lists its **request** rung beside the ping:
 the driver's named request, answered (with its round trip) or not, which is the layer its reachability
 follows. A component
-that answers ping but not the request reads down, and its why line says the request goes
-unanswered (the service is down, the port is closed, or the datagrams are lost); one that blocks
-ping but answers reads up. A lost datagram is re-sent within the endpoint's timeout, so a little
+that answers ping but not the request reads down. Its why line tells a closed port from silence:
+a port that answers with an ICMP port-unreachable reads **port closed** (nothing is listening on it),
+while a request that goes unanswered reads **no answer** (the service is down, the port is filtered, or
+the datagrams are lost); one that blocks ping but answers reads up. A lost datagram is re-sent within the endpoint's timeout, so a little
 loss never reads down. The endpoint binds its own port on the outpost (its driver's `listen-port`
 input, else one the outpost picks), which the component's pushes arrive on; edit it on the endpoint's
 detail like its host or port ([udp](/architecture/transports/#udp)).

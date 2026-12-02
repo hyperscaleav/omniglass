@@ -181,7 +181,7 @@ export function reason(iface: ReachEndpoint, now: number = Date.now()): string {
   }
   if (ping && layerUp(ping) && !port && iface.responsive?.value === "down") {
     // A udp endpoint (#1037): no port to open, so the rung is the request.
-    return "Host answers ping, but the endpoint's request goes unanswered: an open udp port cannot be detected, so a request answered is the transport rung. The service is down, the port is closed, or the datagrams are lost.";
+    return "Host answers ping, but the endpoint's request goes unanswered: an open udp port cannot be detected, so a request answered is the transport rung. The service is down, the port is filtered, or the datagrams are lost.";
   }
   if (ping && !layerUp(ping)) {
     return "Host does not answer ping: unreachable on the network.";
