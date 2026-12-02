@@ -45,10 +45,10 @@ const view: FleetView = {
 
 const health = (h: string) => ({ health: h, slots: [], systems: [], transitions: [{ ts: "2026-08-15T14:20:00Z", health: h }] }) as unknown as FleetHealth;
 
-function seed() {
+function seed(as: Me = me) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   seedSeverityLevels(qc);
-  qc.setQueryData([...ME_KEY], me);
+  qc.setQueryData([...ME_KEY], as);
   qc.setQueryData([...FLEET_VIEW_KEY], view);
   qc.setQueryData([...locationHealthKey(FLOOR)], health("degraded"));
   qc.setQueryData([...locationHealthKey(ROOM)], health("degraded"));
@@ -69,10 +69,10 @@ function seed() {
   return qc;
 }
 
-function mountPage(id: string) {
+function mountPage(id: string, as: Me = me) {
   window.history.pushState({}, "", `/web/locations/${id}`);
   render(() => (
-    <QueryClientProvider client={seed()}>
+    <QueryClientProvider client={seed(as)}>
       <Router base="/web">
         <Route path="/locations/:id" component={LocationZoom} />
         <Route path="/explore" component={() => <div data-testid="explore-page" />} />
@@ -81,11 +81,11 @@ function mountPage(id: string) {
   ));
 }
 
-function mountBlade(id: string, path = "/web/explore") {
+function mountBlade(id: string, path = "/web/explore", as: Me = me) {
   window.history.pushState({}, "", path);
   let controller!: BladeController;
   render(() => (
-    <QueryClientProvider client={seed()}>
+    <QueryClientProvider client={seed(as)}>
       <Router base="/web">
         <Route
           path="/explore"
@@ -175,6 +175,27 @@ describe("one body in two hosts", () => {
     mountPage(HALL);
     await screen.findByTestId("location-detail");
     expect(screen.queryByTestId("location-path")).toBeNull();
+  });
+});
+
+// #2471: the one form is offered to a reader too, named Details, read-only.
+describe("a read-only viewer's form (#2471)", () => {
+  const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "v" }, permissions: ["location:read", "system:read", "component:read", "tag:read"], grants: [] };
+  it("is a Details tab with the classification, and no Edit or Delete, in both hosts", async () => {
+    mountPage(HALL, viewer);
+    fireEvent.click(await screen.findByRole("tab", { name: "Details" }));
+    const form = await screen.findByTestId("entity-form");
+    expect(screen.queryByRole("tab", { name: "Configure" })).toBeNull();
+    expect(form.textContent).toContain("Classification");
+    expect(within(screen.getByTestId("tab-rail")).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(screen.getByTestId("tab-rail")).queryByRole("button", { name: "More actions" })).toBeNull();
+    cleanup();
+    mountBlade(HALL, "/web/explore", viewer);
+    const blade = await screen.findByRole("dialog");
+    fireEvent.click(await within(blade).findByRole("tab", { name: "Details" }));
+    expect((await within(blade).findByTestId("entity-form")).textContent).toContain("Classification");
+    expect(within(blade).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(blade).queryByRole("button", { name: "More actions" })).toBeNull();
   });
 });
 

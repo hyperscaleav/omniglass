@@ -34,7 +34,7 @@ import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, 
 import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
-import { createTabState, type DetailHost } from "../lib/tabstate";
+import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
 import { useSeverity } from "../lib/severity";
 import { ladderObserved } from "../lib/session";
@@ -119,7 +119,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     { key: "overview", label: "Overview" },
     { key: "activity", label: "Activity" },
     { key: "timeline", label: "Timeline" },
-    ...(can(me.data, "component", "update") || can(me.data, "component", "delete") ? [{ key: "configure", label: "Configure" }] : []),
+    configureTab(me.data, "component"),
   ]);
   const tabState = createTabState(props.host, leafTabs, { legacy: { events: "activity" } });
   const leafTab = tabState.active;
