@@ -8,9 +8,27 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/spec/spectest"
+	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
 func TestFamilyConforms(t *testing.T) { spectest.Conform(t, Spec()) }
+
+// A corporate place's building and room names already carry their parents
+// (hq, hq-tower, hq-tower-4-01), so the video bar's sign-in must name each
+// place once, not "room-hq-hq-tower-hq-tower-4-01" (#2843).
+func TestSigninNamesEachPlaceOnce(t *testing.T) {
+	state := wire.ExpandIdentityTokens(stateFor(Row{}), "hq", "hq-tower", "hq-tower-4-01", nil)
+	app := state["status"].(map[string]any)["app"].(map[string]any)
+	got, _ := app["ucc_signin"].(string)
+	if want := "room-hq-tower-4-01@shinra.lan"; got != want {
+		t.Fatalf("ucc_signin = %q, want %q", got, want)
+	}
+	for _, part := range []string{"hq", "hq-tower", "hq-tower-4-01"} {
+		if n := strings.Count(got, part); n != 1 {
+			t.Errorf("%q appears %d times in %q, want once", part, n, got)
+		}
+	}
+}
 
 func fake() *spectest.Fake { return spectest.NewFake(Spec(), "kestrel-vroom") }
 
