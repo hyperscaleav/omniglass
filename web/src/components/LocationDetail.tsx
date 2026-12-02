@@ -13,7 +13,7 @@ import HealthBadge from "./HealthBadge";
 import { resolveIcon } from "./icons";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
-import { createTabState, type DetailHost } from "../lib/tabstate";
+import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
 import { FLEET_VIEW_KEY, ancestors, childrenIndex, fleetView, locationIndex } from "../lib/fleet";
 import { LOCATIONS_KEY, deleteLocation, listLocations } from "../lib/locations";
@@ -22,7 +22,7 @@ import { locationHealth, locationHealthKey } from "../lib/health";
 import { sinceOf } from "../lib/system_zoom";
 import { contentsOf, systemsAtLocation } from "../lib/detail";
 import { entityLabel } from "../lib/entities";
-import { can, useMe } from "../lib/auth";
+import { useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -68,7 +68,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
 
   const tabs = createMemo(() => [
     { key: "overview", label: "Overview" },
-    ...(can(me.data, "location", "update") || can(me.data, "location", "delete") ? [{ key: "configure", label: "Configure" }] : []),
+    configureTab(me.data, "location"),
   ]);
   const tabState = createTabState(props.host, tabs);
   const tab = tabState.active;

@@ -1056,11 +1056,17 @@ describe("the configure tab (#800)", () => {
     }
   });
 
-  it("hides Configure from a caller with no edit verb", async () => {
+  // #2471: a reader is offered the form too, named Details, with no Edit and no Delete.
+  it("offers a caller with no edit verb the form as Details, read-only", async () => {
     const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "v" }, permissions: ["system:read", "location:read", "component:read", "standard:read", "system_type:read", "metric_type:read"], grants: [] };
     mount(`/web/systems/${uuidFor("szp-sys")}`, health, [], [], viewer);
-    await screen.findByTestId("tab-rail");
+    const rail = await screen.findByTestId("tab-rail");
     expect(screen.queryByRole("tab", { name: "Configure" })).toBeNull();
+    fireEvent.click(within(rail).getByRole("tab", { name: "Details" }));
+    const face = await screen.findByTestId("configure-face");
+    expect(face.textContent).toContain("Classification");
+    expect(within(rail).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(rail).queryByRole("button", { name: "More actions" })).toBeNull();
   });
 });
 

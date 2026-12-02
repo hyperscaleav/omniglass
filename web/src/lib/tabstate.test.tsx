@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
 import { Router, Route, useSearchParams } from "@solidjs/router";
-import { createTabState, resolveTab, type TabDef } from "./tabstate";
+import { configureTab, createTabState, resolveTab, type TabDef } from "./tabstate";
+import type { Me } from "./auth";
 
 // The detail body's tab state (#2423): one resolver for every kind (the legacy
 // addresses, the ?edit= landing), held by the host. A page keeps it in the URL
@@ -13,6 +14,18 @@ const TABS: TabDef[] = [
   { key: "activity", label: "Activity" },
   { key: "configure", label: "Configure" },
 ];
+
+// The form's tab is offered to every reader (#2471): Configure to a caller who
+// can change or delete the entity, Details to one who can only read it.
+describe("configureTab", () => {
+  const me = (...permissions: string[]) => ({ user: { id: "u", kind: "person" }, person: { username: "u" }, permissions, grants: [] }) as unknown as Me;
+  it("is Configure with update or delete, and Details for a reader, under the same key", () => {
+    expect(configureTab(me("component:read", "component:update"), "component")).toEqual({ key: "configure", label: "Configure" });
+    expect(configureTab(me("component:read", "component:delete"), "component")).toEqual({ key: "configure", label: "Configure" });
+    expect(configureTab(me("component:read"), "component")).toEqual({ key: "configure", label: "Details" });
+    expect(configureTab(me("system:update"), "component")).toEqual({ key: "configure", label: "Details" });
+  });
+});
 
 describe("resolveTab", () => {
   it("lands on the asked tab, the default when none or an unknown one is asked", () => {

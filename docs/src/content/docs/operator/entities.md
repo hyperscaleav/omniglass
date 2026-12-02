@@ -78,7 +78,7 @@ own address. A blade has no breadcrumb, so where the entity sits is said by a lo
 with the path above it. Opening something from inside a blade (a system a component serves, a
 component on a system's Why) stacks another blade over it. Edit and a ⋯ menu holding Delete sit on the
 **Configure** tab's rail, as on the page; Delete asks first and is gated by your permissions
-on that row. **Expand** still opens the page, for its breadcrumb and its shareable address.
+on that row. A caller who can only read the entity finds the same form on a tab named **Details**, with the label, classification, placement and tags read-only: no Edit, no Delete. **Expand** still opens the page, for its breadcrumb and its shareable address.
 
 The identity pages (Users, User groups, and Roles) use the same blade, and there drilling crosses entities: from a
 user you open a group's blade over it, and from a group you open a member's user blade, each stacking so you can

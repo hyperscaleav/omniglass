@@ -253,6 +253,38 @@ describe("one edit model", () => {
     expect(within(brail).getByRole("button", { name: "More actions" })).toBeTruthy();
   });
 
+  // #2471: the one form lives on the Configure tab, which only a caller with
+  // update or delete was offered, so a viewer lost the label, classification
+  // and tags in the blade and on the page. Every reader is offered it, named
+  // Details, read-only: no Edit, no Delete.
+  it("offers a read-only viewer the form as Details, in both hosts, with no Edit and no Delete", async () => {
+    const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "v" }, permissions: ["component:read", "system:read", "location:read", "product:read", "tag:read"], grants: [] };
+    const asViewer = () => {
+      const qc = seed(["read"]);
+      qc.setQueryData([...ME_KEY], viewer);
+      return qc;
+    };
+    mountPage(`/web/components/${CID}`, asViewer());
+    fireEvent.click(await screen.findByRole("tab", { name: "Details" }));
+    const form = await screen.findByTestId("entity-form");
+    expect(screen.queryByRole("tab", { name: "Configure" })).toBeNull();
+    expect(form.textContent).toContain("Video Bar 1");
+    expect(form.textContent).toMatch(/ClassificationProductKestrel VRoom/);
+    expect(form.textContent).toContain("Tags");
+    const rail = screen.getByTestId("tab-rail");
+    expect(within(rail).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(rail).queryByRole("button", { name: "More actions" })).toBeNull();
+    cleanup();
+    mountBlade("/web/explore", asViewer());
+    const blade = await screen.findByRole("dialog");
+    fireEvent.click(await within(blade).findByRole("tab", { name: "Details" }));
+    const bform = await within(blade).findByTestId("entity-form");
+    expect(bform.textContent).toContain("Video Bar 1");
+    expect(bform.textContent).toMatch(/ClassificationProductKestrel VRoom/);
+    expect(within(blade).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(blade).queryByRole("button", { name: "More actions" })).toBeNull();
+  });
+
   it("Delete is in the ⋯ menu and still opens the confirmation; editing swaps to Cancel and Save in place", async () => {
     const asked = answerConfirms(false);
     mountPage(`/web/components/${CID}?tab=configure`);

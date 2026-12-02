@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
+import { can, type Me } from "./auth";
 
 // The detail body's tab state (#2423). Which facet shows is held by the HOST:
 // a page keeps it in the URL (`?tab=`, the #763 deep-link rule, the default
@@ -10,6 +11,17 @@ import { useSearchParams } from "@solidjs/router";
 
 export type TabDef = { key: string; label: string };
 export type DetailHost = "page" | "blade";
+
+// configureTab is the tab the one form lives on (#2471), offered to every
+// reader of the entity: the page itself already shows what the caller may read,
+// and the form shows the same row. A caller who can change or delete it finds
+// Configure (Edit, and Delete in the ⋯ menu); one who can only read it finds
+// the same form named Details, with neither. The key is the same either way, so
+// a link to ?tab=configure lands on it.
+export function configureTab(me: Me | null | undefined, kind: string): TabDef {
+  const acts = can(me, kind, "update") || can(me, kind, "delete");
+  return { key: "configure", label: acts ? "Configure" : "Details" };
+}
 
 export type TabState = {
   active: () => string;

@@ -22,7 +22,7 @@ import { mapMarkers, parseStandardMap } from "../lib/system_map";
 import SystemMap from "./SystemMap";
 import { createLeaveGuard } from "../lib/leave_guard";
 import TabRail from "./TabRail";
-import { createTabState } from "../lib/tabstate";
+import { configureTab, createTabState } from "../lib/tabstate";
 import ConfigureFace from "./ConfigureFace";
 import { alarmRows, componentCards, sinceOf, systemZoomVM } from "../lib/system_zoom";
 import { slotStrip } from "../lib/slot_strip";
@@ -189,7 +189,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     { key: "overview", label: "Overview" },
     { key: "activity", label: "Activity" },
     { key: "timeline", label: "Timeline" },
-    ...(can(me.data, "system", "update") || can(me.data, "system", "delete") ? [{ key: "configure", label: "Configure" }] : []),
+    configureTab(me.data, "system"),
   ]);
   const tabState = createTabState(props.host, tabs, { legacy: { map: "overview", data: "overview", history: "activity", events: "activity", logs: "activity" } });
   const tab = tabState.active;
