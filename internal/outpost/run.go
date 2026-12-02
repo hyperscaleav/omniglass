@@ -152,15 +152,14 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// It is installed as the PROCESS DEFAULT, which is what makes this an outpost-wide
 	// emitter: any outpost code emits a self-log with a plain `slog.Info(...)`, with no
 	// logger threaded down to it. The outpost run mode owns its process, so a global
-	// default is the right scope; the prior default is restored on return so a test
-	// binary (many Runs in one process) does not leak a dead sink. Emitting a new
+	// default is the right scope; the default in place before the first Run is restored
+	// when the last overlapping Run returns (installDefaultLogger), so a test binary
+	// (many Runs in one process) does not leak a dead sink. Emitting a new
 	// self-log is one slog call, conventionally carrying a `facility` attr (and
 	// optionally `source`), which the mapping lifts into the outpost_log columns.
 	sink := newLogSink(slog.NewTextHandler(os.Stderr, nil))
 	logger := slog.New(sink).With("outpost", cfg.Name)
-	prior := slog.Default()
-	defer slog.SetDefault(prior)
-	slog.SetDefault(logger)
+	defer installDefaultLogger(logger)()
 
 	// The lane pool is sized first, from the outpost's own limits, so the boot
 	// log states it even when the server is not there to claim from.
