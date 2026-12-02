@@ -1407,7 +1407,7 @@ pushers:                        # outside actors that report by pushing, placed 
     systems: 4                  # how many of the site's systems each one pushes for
 services:                       # polled cloud services: one account for the whole scenario (#2765)
   - name: scheduling            # placed once, at the headquarters, as <hq>-scheduling-1
-    profile: scheduling-service # a product the simulator serves; it covers every system of every site
+    profile: scheduling-service # a product the simulator serves; it covers every room of every site, a shared room once
     label: Scheduling Platform  # optional: what its component reads as in a console (#2757)
   - name: meeting               # <hq>-meeting-1
     profile: ucc-platform       # a profile with a webhook face is a signed-webhook sender as well (#2790)

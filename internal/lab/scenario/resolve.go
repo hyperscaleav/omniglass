@@ -260,10 +260,18 @@ func Resolve(m *Manifest, cat Catalog, size int) (*Plan, error) {
 		plan.Pushers = addCount(plan.Pushers, d.Profile.Name, d.PerSite*len(plan.Sites))
 	}
 	// A polled service is one account for the whole fleet (#2765): placed once,
-	// at the headquarters, covering every system of every site.
+	// at the headquarters, covering every room of every site, each room by the
+	// first system the plan puts there. A room a sign shares (shares_room_with)
+	// is booked, held and recorded once, as the room it is, not once more for
+	// the sign.
 	if len(plan.Sites) > 0 {
 		var all []string
+		booked := map[string]bool{}
 		for _, s := range plan.allSystems() {
+			if booked[s.Room] {
+				continue
+			}
+			booked[s.Room] = true
 			all = append(all, s.Name)
 		}
 		hq := &plan.Sites[0]

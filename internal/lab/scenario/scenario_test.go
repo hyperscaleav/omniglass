@@ -893,7 +893,7 @@ func TestCorporateDeclaresOneMeetingPlatformForTheWholeFleet(t *testing.T) {
 	if ps.Name != p.Sites[0].Name+"-meeting-1" || ps.Profile != platform || !ps.Service {
 		t.Errorf("sender = %s (%s, service %v), want %s-meeting-1 (%s), a polled service as well", ps.Name, ps.Profile, ps.Service, p.Sites[0].Name, platform)
 	}
-	if got, want := len(ps.Systems), p.Totals.Systems; got != want {
+	if got, want := len(ps.Systems), roomsOf(p); got != want {
 		t.Errorf("the platform speaks for %d rooms, want all %d of the fleet", got, want)
 	}
 }
@@ -929,8 +929,8 @@ func TestCorporateDeclaresOneRecordingServiceForTheWholeFleet(t *testing.T) {
 			placed = append(placed, ps)
 		}
 	}
-	if len(placed) != 1 || len(placed[0].Systems) != p.Totals.Systems {
-		t.Fatalf("recording services placed %v, want one covering all %d systems", placed, p.Totals.Systems)
+	if len(placed) != 1 || len(placed[0].Systems) != roomsOf(p) {
+		t.Fatalf("recording services placed %v, want one covering all %d rooms", placed, roomsOf(p))
 	}
 	for _, st := range m.Standards {
 		if _, ok := st.Products["recorder"]; ok {
@@ -1265,7 +1265,7 @@ func TestCorporatePlacesOneSchedulingServiceForTheWholeFleet(t *testing.T) {
 	if len(found) != 1 {
 		t.Fatalf("the plan places %d scheduling services, want one", len(found))
 	}
-	if got, want := len(found[0].Systems), p.Totals.Systems; got != want {
+	if got, want := len(found[0].Systems), roomsOf(p); got != want {
 		t.Errorf("the service covers %d systems, want all %d", got, want)
 	}
 	w, err := SiteWorld(m, cat, p, p.Sites[0].Name)
@@ -1278,8 +1278,8 @@ func TestCorporatePlacesOneSchedulingServiceForTheWholeFleet(t *testing.T) {
 			covers = len(svc.Covers)
 		}
 	}
-	if covers != p.Totals.Systems {
-		t.Errorf("the headquarters' world covers %d rooms for the service, want %d", covers, p.Totals.Systems)
+	if covers != roomsOf(p) {
+		t.Errorf("the headquarters' world covers %d rooms for the service, want %d", covers, roomsOf(p))
 	}
 	other, err := SiteWorld(m, cat, p, p.Sites[1].Name)
 	if err != nil {
@@ -1327,5 +1327,53 @@ func TestServicesCarryTheirLabelIntoThePlan(t *testing.T) {
 		if got[n] != l {
 			t.Errorf("service %s planned with label %q, want %q", n, got[n], l)
 		}
+	}
+}
+
+// roomsOf is how many rooms a plan places: a room two systems share is one.
+func roomsOf(p *Plan) int {
+	rooms := map[string]bool{}
+	for _, s := range p.allSystems() {
+		rooms[s.Room] = true
+	}
+	return len(rooms)
+}
+
+// A room a sign shares is one room to the fleet's polled services (#2934): the
+// scheduling, meeting and recording accounts list it once, by the system the
+// plan put there first, so a shared room's bookings and recordings are not
+// counted twice and the sign carries none of its own.
+func TestServicesCoverASharedRoomOnce(t *testing.T) {
+	m, cat := corporate(t)
+	p, err := Resolve(m, cat, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roomOf := map[string]string{}
+	for _, s := range p.allSystems() {
+		roomOf[s.Name] = s.Room
+	}
+	if roomOf["hq-ds55-1"] == "" || roomOf["hq-ds55-1"] != roomOf["hq-divisible-conference-1"] {
+		t.Fatalf("the sign is in %q and the conference room in %q, want one room", roomOf["hq-ds55-1"], roomOf["hq-divisible-conference-1"])
+	}
+	services := 0
+	for _, ps := range p.Sites[0].Pushers {
+		if !ps.Service {
+			continue
+		}
+		services++
+		seen := map[string]string{}
+		for _, sys := range ps.Systems {
+			if other, ok := seen[roomOf[sys]]; ok {
+				t.Errorf("%s covers the room %s twice, as %s and %s", ps.Name, roomOf[sys], other, sys)
+			}
+			seen[roomOf[sys]] = sys
+		}
+		if seen[roomOf["hq-ds55-1"]] != "hq-divisible-conference-1" {
+			t.Errorf("%s covers the shared room as %q, want the conference room's system", ps.Name, seen[roomOf["hq-ds55-1"]])
+		}
+	}
+	if services == 0 {
+		t.Fatal("the plan places no polled service")
 	}
 }

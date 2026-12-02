@@ -549,14 +549,9 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 		}
 	}
 	rows.Close()
-	var fleet []string
-	for _, st := range p.Sites {
-		for _, sys := range st.Systems {
-			fleet = append(fleet, sys.Name)
-		}
-	}
+	fleet := roomSystems(p)
 	if len(rooms) != len(fleet) {
-		t.Errorf("the platform binds %d rooms, want all %d systems of the fleet", len(rooms), len(fleet))
+		t.Errorf("the platform binds %d rooms, want every room of the fleet, %d", len(rooms), len(fleet))
 	}
 	for _, sys := range fleet {
 		if rooms[sys] != sys {
@@ -635,16 +630,14 @@ func TestSeedPlanBindsTheRecordingServiceToEveryRoom(t *testing.T) {
 		}
 		bound[v] = owner
 	}
-	for _, st := range p.Sites {
-		for _, sys := range st.Systems {
-			n++
-			if bound[sys.Name] != sys.Name {
-				t.Errorf("room %s is bound to %q, want the system of that name", sys.Name, bound[sys.Name])
-			}
+	for _, sys := range roomSystems(p) {
+		n++
+		if bound[sys] != sys {
+			t.Errorf("room %s is bound to %q, want the system of that name", sys, bound[sys])
 		}
 	}
 	if len(bound) != n {
-		t.Errorf("the service binds %d rooms, want all %d systems of the fleet", len(bound), n)
+		t.Errorf("the service binds %d rooms, want every room of the fleet, %d", len(bound), n)
 	}
 	var slots int
 	if err := conn.QueryRow(ctx, `select count(*) from system_slot where name = 'recorder'`).Scan(&slots); err != nil {
@@ -1049,4 +1042,20 @@ func TestSeedPlanWiresThePeopleCountersFeed(t *testing.T) {
 	if want := []string{"tessellate-census-feed", "tessellate-census-http"}; !slices.Equal(got, want) {
 		t.Errorf("%s has endpoints on drivers %v, want %v", name, got, want)
 	}
+}
+
+// roomSystems is each room of a plan by the first system the plan puts there:
+// what the fleet's polled services cover, a room a sign shares once (#2934).
+func roomSystems(p *scenario.Plan) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, st := range p.Sites {
+		for _, sys := range st.Systems {
+			if !seen[sys.Room] {
+				seen[sys.Room] = true
+				out = append(out, sys.Name)
+			}
+		}
+	}
+	return out
 }
