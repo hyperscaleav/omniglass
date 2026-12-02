@@ -57,6 +57,25 @@ func (s *Server) DeleteTelemetryStream(ctx context.Context) error {
 // its durables as they are, as a server that stops does.
 func (s *Server) StopTelemetryLanes() { s.stopLanes() }
 
+// StopTelemetryLanesCountingLive stops the lanes as StopTelemetryLanes does
+// and returns how many of their pull loops still held their subscription at
+// the instant the stop returned: a loop that does can still take a batch.
+func (s *Server) StopTelemetryLanesCountingLive() int {
+	s.lanesMu.Lock()
+	lanes := append([]*ingestLane(nil), s.lanes...)
+	s.lanesMu.Unlock()
+	s.stopLanes()
+	live := 0
+	for _, l := range lanes {
+		select {
+		case <-l.cc.Closed():
+		default:
+			live++
+		}
+	}
+	return live
+}
+
 // DeletePartitionDurables deletes every partition's durable and leaves the
 // batches filed under them, as a durable lost while its batches stay.
 func (s *Server) DeletePartitionDurables(ctx context.Context) error {

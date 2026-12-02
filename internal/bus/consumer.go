@@ -239,12 +239,29 @@ func (s *Server) drainPastPartitions(ctx context.Context, stream jetstream.Strea
 	return nil
 }
 
-// stopLanes stops every lane's pull loop.
+// laneStopWait bounds how long stopLanes waits for the pull loops to let go
+// of their subscriptions.
+const laneStopWait = 10 * time.Second
+
+// stopLanes stops every lane's pull loop and returns once each has let go of
+// its subscription, so no batch lands after it returns. ConsumeContext.Stop
+// only signals the loop, which unsubscribes on its own goroutine; a batch the
+// stream delivered in that gap landed after the stop had returned (#2947).
 func (s *Server) stopLanes() {
 	s.lanesMu.Lock()
 	defer s.lanesMu.Unlock()
 	for _, l := range s.lanes {
 		l.cc.Stop()
+	}
+	expired := make(chan struct{})
+	deadline := time.AfterFunc(laneStopWait, func() { close(expired) })
+	defer deadline.Stop()
+	for _, l := range s.lanes {
+		select {
+		case <-l.cc.Closed():
+		case <-expired:
+			slog.Warn("ingest lane still consuming after its stop", "facility", "ingest", "durable", l.name)
+		}
 	}
 	s.lanes = nil
 }
