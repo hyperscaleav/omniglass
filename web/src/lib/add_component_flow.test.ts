@@ -261,12 +261,12 @@ describe("undoCreated", () => {
 // simulator does not serve it.
 describe("simOutpostFor", () => {
   const locations = [
-    { id: "hq", name: "hq" },
-    { id: "tower", name: "hq-tower", parent_id: "hq" },
-    { id: "floor", name: "hq-tower-13", parent_id: "tower" },
-    { id: "room", name: "hq-tower-13-01", parent_id: "floor" },
-    { id: "branch", name: "branch-01" },
-    { id: "branch-room", name: "branch-01-main-2-01", parent_id: "branch" },
+    { id: uuidFor("hq"), name: "hq" },
+    { id: uuidFor("tower"), name: "hq-tower", parent_id: uuidFor("hq") },
+    { id: uuidFor("floor"), name: "hq-tower-13", parent_id: uuidFor("tower") },
+    { id: uuidFor("room"), name: "hq-tower-13-01", parent_id: uuidFor("floor") },
+    { id: uuidFor("branch"), name: "branch-01" },
+    { id: uuidFor("branch-room"), name: "branch-01-main-2-01", parent_id: uuidFor("branch") },
   ];
   const outposts = [
     { name: "edge-branch-01", location: "branch-01" },
@@ -277,11 +277,11 @@ describe("simOutpostFor", () => {
     { outpost: "edge-hq", connected: true },
   ];
   it("picks the outpost at the component's site, however deep the room", () => {
-    expect(simOutpostFor(sim, outposts, locations, "room")).toBe("edge-hq");
-    expect(simOutpostFor(sim, outposts, locations, "branch-room")).toBe("edge-branch-01");
+    expect(simOutpostFor(sim, outposts, locations, uuidFor("room"))).toBe("edge-hq");
+    expect(simOutpostFor(sim, outposts, locations, uuidFor("branch-room"))).toBe("edge-branch-01");
   });
   it("falls back to a connected outpost when no outpost sits above the place", () => {
     expect(simOutpostFor(sim, outposts, locations, "")).toBe("edge-branch-01");
-    expect(simOutpostFor([{ outpost: "edge-hq", connected: false }, { outpost: "edge-branch-01", connected: true }], outposts, locations, "room")).toBe("edge-branch-01");
+    expect(simOutpostFor([{ outpost: "edge-hq", connected: false }, { outpost: "edge-branch-01", connected: true }], outposts, locations, uuidFor("room"))).toBe("edge-branch-01");
   });
 });
