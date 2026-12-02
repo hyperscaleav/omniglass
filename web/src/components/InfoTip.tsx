@@ -56,7 +56,7 @@ export default function InfoTip(props: { text: string; label?: string; href?: st
           closeDelay={props.href ? 350 : 100}
           content={content()}
           aria-label={props.label ? `More about ${props.label}` : "More information"}
-          class="inline-flex text-base-content/40 transition-colors hover:text-base-content/70 focus-visible:text-primary focus:outline-none"
+          class="inline-flex text-faint transition-colors hover:text-base-content/70 focus-visible:text-primary focus:outline-none"
         >
           <Info size={13} />
         </Tooltip>

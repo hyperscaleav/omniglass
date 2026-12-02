@@ -114,7 +114,7 @@ function ResultCard(props: { poll: string; result: Result; metrics: MetricRow[] 
         const res = r();
         if (res.state === "pending") {
           return (
-            <div class="flex items-center gap-2 px-3 py-2 text-base-content/60">
+            <div class="flex items-center gap-2 px-3 py-2 text-muted">
               <span class="loading loading-spinner loading-xs" />
               <span class="font-data">{props.poll}</span>
               <span>running on the outpost</span>
@@ -149,7 +149,7 @@ function Read(props: { run: PollRun; metrics: MetricRow[] }) {
         <span class="font-medium">
           {samples().length ? `read ${samples().length} sample${samples().length === 1 ? "" : "s"}` : "answered, but read no samples"}
         </span>
-        <span class="text-base-content/50">
+        <span class="text-faint">
           in {props.run.took_ms} ms · via <span class="font-data">{props.run.outpost}</span>
         </span>
       </div>
@@ -160,12 +160,12 @@ function Read(props: { run: PollRun; metrics: MetricRow[] }) {
               const read = () => readSample(s, metricOf(s.name));
               return (
                 <>
-                  <dt class="font-data text-base-content/60">{read().name}</dt>
+                  <dt class="font-data text-muted">{read().name}</dt>
                   <dd class="font-data">
                     {read().text}
                     <Show when={read().unit}>
                       {" "}
-                      <span class="text-base-content/50">{read().unit}</span>
+                      <span class="text-faint">{read().unit}</span>
                     </Show>
                     <Show when={read().lane}>
                       {" "}

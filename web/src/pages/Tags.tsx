@@ -176,7 +176,7 @@ function TagBladeBody(p: { name: string }): JSX.Element {
   });
 
   return (
-    <Show when={tag()} fallback={<p class="text-sm text-base-content/50">Tag key not found.</p>}>
+    <Show when={tag()} fallback={<p class="text-sm text-faint">Tag key not found.</p>}>
       {(t) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -219,7 +219,7 @@ function AppliesToPicker(p: { value: EntityKind[]; onChange: (v: EntityKind[]) =
           <span class="font-data">{kind}</span>
         </label>
       )}</For>
-      <span class="text-[11px] text-base-content/40">None checked means the key applies to any entity kind.</span>
+      <span class="text-[11px] text-faint">None checked means the key applies to any entity kind.</span>
     </div>
   );
 }
@@ -314,7 +314,7 @@ function ValueDomainEditor(p: { isEnum: boolean; values: string[]; onIsEnum: (b:
       <Show when={p.isEnum}>
         <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5">
           <div class="flex flex-wrap items-center gap-1.5">
-            <For each={p.values} fallback={<span class="text-[11px] text-base-content/40">No values yet. Add the allowed values below.</span>}>
+            <For each={p.values} fallback={<span class="text-[11px] text-faint">No values yet. Add the allowed values below.</span>}>
               {(v) => (
                 <span class="badge badge-ghost gap-1 font-data">
                   {v}

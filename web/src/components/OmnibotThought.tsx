@@ -16,7 +16,7 @@ function as<K extends "reasoning" | "step">(p: Reasoning | Step, kind: K): Extra
 export default function OmnibotThought(props: { thought: Thought; live: boolean; waitingId?: string }) {
   const failed = () => props.thought.parts.some((p) => p.kind === "step" && stepFailed(p));
   return (
-    <details data-testid="omnibot-thinking" data-live={props.live ? "true" : undefined} class="group text-xs text-base-content/60">
+    <details data-testid="omnibot-thinking" data-live={props.live ? "true" : undefined} class="group text-xs text-muted">
       <summary class="flex cursor-pointer select-none items-center gap-1.5">
         <span class="shrink-0 transition-transform group-open:rotate-90">
           <ChevronRight size={12} />

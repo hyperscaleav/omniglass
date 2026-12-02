@@ -73,7 +73,7 @@ export default function PipelineFlow(props: { pipeline: PlatformPipeline; bare?:
               {(h, i) => (
                 <li class="flex items-center gap-2">
                   <Show when={i() > 0}>
-                    <span class="text-base-content/30" aria-hidden="true"><ArrowRight size={14} /></span>
+                    <span class="text-faint" aria-hidden="true"><ArrowRight size={14} /></span>
                   </Show>
                   <HopButton hop={h()} kind={kind()} pressed={selected() === h().id} onSelect={() => setSelected(selected() === h().id ? undefined : h().id)} />
                 </li>
@@ -81,13 +81,13 @@ export default function PipelineFlow(props: { pipeline: PlatformPipeline; bare?:
             </KeyedFor>
           </ol>
           <div class="ml-auto flex items-center gap-1.5 text-sm">
-            <span class="text-base-content/60">End to end</span>
+            <span class="text-muted">End to end</span>
             <InfoTip label="end to end" text={END_TO_END_RULE} />
             <LossFigure ratio={end()} absent={end() === undefined} testid="pipeline-end-to-end" />
           </div>
         </div>
 
-        <Show when={picked()} fallback={<p class="text-xs text-base-content/50">Select a hop to see what counts as lost there, the keys it is read from, and the components that record it.</p>}>
+        <Show when={picked()} fallback={<p class="text-xs text-faint">Select a hop to see what counts as lost there, the keys it is read from, and the components that record it.</p>}>
           {(h) => <HopDetail hop={h()} pipeline={props.pipeline} kind={kind()} />}
         </Show>
       </div>
@@ -121,7 +121,7 @@ function Figures(props: { figure: PlatformPipelineFigure | undefined }) {
     <span class="flex items-baseline gap-2 text-xs">
       <Show when={props.figure}>
         {(f) => (
-          <span class="tnum text-base-content/60">
+          <span class="tnum text-muted">
             <span data-testid="hop-in">{f().in}</span> in · <span data-testid="hop-out">{f().out}</span> out
           </span>
         )}
@@ -139,7 +139,7 @@ function LossFigure(props: { ratio: number | undefined; absent: boolean; testid:
       data-testid={props.testid}
       data-tinted={String(tinted())}
       class="tnum font-semibold"
-      classList={{ "text-error": tinted(), "font-normal text-base-content/40": props.ratio === undefined }}
+      classList={{ "text-error": tinted(), "font-normal text-faint": props.ratio === undefined }}
     >
       {text()}
     </span>
@@ -156,14 +156,14 @@ function HopDetail(props: { hop: PlatformPipelineHop; pipeline: PlatformPipeline
       <div class="flex flex-col gap-2">
         <div class="font-medium">{props.hop.label}</div>
         <p class="text-base-content/70">{props.hop.description}</p>
-        <p class="text-xs text-base-content/60">Recorded by {CLASS_TEXT[props.hop.component_class] ?? props.hop.component_class}, one series per kind (the instance), read from these keys:</p>
+        <p class="text-xs text-muted">Recorded by {CLASS_TEXT[props.hop.component_class] ?? props.hop.component_class}, one series per kind (the instance), read from these keys:</p>
         <ul class="flex flex-col gap-1 text-xs">
           <For each={keyFacts()}>
             {(k) => (
               <li class="flex items-center gap-1.5">
                 <code class="font-mono">{k.name}</code>
                 <Show when={k.description}>
-                  <span class="text-base-content/60">{k.description}</span>
+                  <span class="text-muted">{k.description}</span>
                 </Show>
               </li>
             )}
@@ -173,7 +173,7 @@ function HopDetail(props: { hop: PlatformPipelineHop; pipeline: PlatformPipeline
       <div class="flex flex-col gap-2">
         <div class="eyebrow">By component</div>
         <ul class="flex flex-col gap-1.5">
-          <KeyedFor each={props.hop.by_component} by={(c) => c.component} fallback={<li class="text-xs text-base-content/50">No component has recorded this hop yet.</li>}>
+          <KeyedFor each={props.hop.by_component} by={(c) => c.component} fallback={<li class="text-xs text-faint">No component has recorded this hop yet.</li>}>
             {(c) => (
               <li data-testid={`pipeline-component-${c().name}`} class="flex flex-wrap items-baseline justify-between gap-2">
                 <Tooltip as={A} href={`/components/${c().component}`} class="font-medium hover:underline" content="Open the component, where each delivery series lives">{c().name}</Tooltip>

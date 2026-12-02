@@ -471,7 +471,7 @@ describe("the map tab (#791)", () => {
     expect(glyph("mapmarker-room-mic-1").getAttribute("class")).toContain("text-healthy");
     expect(glyph("mapmarker-room-mic-1").querySelector("svg")).toBeTruthy();
     expect(glyph("mapmarker-room-mic-2").getAttribute("class")).toContain("text-error");
-    expect(glyph("mapmarker-main-display-1").getAttribute("class")).toContain("text-base-content/35");
+    expect(glyph("mapmarker-main-display-1").getAttribute("class")).toContain("text-faint");
     expect(screen.getByTestId("mapmarker-main-display-1").hasAttribute("data-empty")).toBe(true);
     // label sits under the icon: icon first, then the label, in a column
     const occ = screen.getByTestId("mapmarker-room-mic-1");

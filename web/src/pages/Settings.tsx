@@ -108,7 +108,7 @@ export default function Settings() {
   return (
     <section class="og-stack flex flex-col gap-4">
       <div class="flex items-start justify-between gap-4">
-        <p class="max-w-160 text-sm text-base-content/60">
+        <p class="max-w-160 text-sm text-muted">
           Platform preferences resolved down the settings cascade: declared defaults, the operator
           settings file, the server's environment, and the console binding. Each value shows where it came from; editing it
           sets a console binding, and restoring drops that binding so the value falls back to the
@@ -276,7 +276,7 @@ function SettingRow(props: {
         emphasize={isOverridden()}
         origin={originLabel(props.source)}
         onDrillIn={() => setExpanded((v) => !v)}
-        value={current() || <span class="text-base-content/40">not set</span>}
+        value={current() || <span class="text-faint">not set</span>}
         input={
           <Show
             when={constraint()?.enum}
@@ -325,7 +325,7 @@ function SettingRow(props: {
             <For each={CASCADE}>
               {(level) => (
                 <li class="flex items-center gap-2">
-                  <span class={props.source === level ? "font-semibold text-base-content" : "text-base-content/40"}>
+                  <span class={props.source === level ? "font-semibold text-base-content" : "text-faint"}>
                     {levelLabel(level)}
                   </span>
                   <Show when={props.source === level}>
@@ -339,12 +339,12 @@ function SettingRow(props: {
             </For>
           </ul>
           <Show when={props.source === UNSET}>
-            <p class="mt-2 text-base-content/60">
+            <p class="mt-2 text-muted">
               Not set at any level, and it declares no default. {constraint()?.description}
             </p>
           </Show>
           <Show when={locked()}>
-            <p class="mt-2 text-base-content/60">
+            <p class="mt-2 text-muted">
               Locked at the {levelLabel(props.lockLevel!)} level; more specific levels cannot shadow it.
             </p>
           </Show>

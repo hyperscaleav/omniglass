@@ -49,7 +49,7 @@ function Section(p: { field: string; label: string; summary?: string; open?: boo
           <span class="flex items-baseline gap-2">
             <span class="eyebrow">{p.label}</span>
             <Show when={p.summary}>
-              <span class="text-[11px] font-normal normal-case tracking-normal text-base-content/50">{p.summary}</span>
+              <span class="text-[11px] font-normal normal-case tracking-normal text-faint">{p.summary}</span>
             </Show>
           </span>
         }
@@ -60,7 +60,7 @@ function Section(p: { field: string; label: string; summary?: string; open?: boo
   );
 }
 
-const none = (text: string) => <span class="text-[12px] text-base-content/45">{text}</span>;
+const none = (text: string) => <span class="text-[12px] text-faint">{text}</span>;
 
 export default function EndpointDetail(props: {
   id: string;
@@ -107,14 +107,14 @@ export default function EndpointDetail(props: {
 
   return (
     <div data-testid="endpoint-detail" data-host={props.host} class="flex flex-col gap-4">
-      <Show when={ep()} fallback={<p class="text-sm text-base-content/50">This endpoint is no longer available.</p>}>
+      <Show when={ep()} fallback={<p class="text-sm text-faint">This endpoint is no longer available.</p>}>
         {(e) => (
           <>
             <section data-field="identity" class="grid grid-cols-2 gap-4">
-              <KVStacked bind="label" value={e().label ? <span>{e().label}</span> : <span class="text-base-content/40">unset</span>} />
+              <KVStacked bind="label" value={e().label ? <span>{e().label}</span> : <span class="text-faint">unset</span>} />
               <KVStacked bind="name" value={<span class="font-data">{e().name}</span>} />
               <KVStacked label="Type" value={<span class="badge badge-ghost badge-sm">{e().transport}</span>} />
-              <KVStacked label="Component" value={e().component ? <span class="font-data">{e().component}</span> : <span class="text-base-content/40">server-hosted</span>} />
+              <KVStacked label="Component" value={e().component ? <span class="font-data">{e().component}</span> : <span class="text-faint">server-hosted</span>} />
               <KVStacked
                 label="Outpost"
                 value={
@@ -122,15 +122,15 @@ export default function EndpointDetail(props: {
                     <span>
                       <span class="font-data">{e().outpost}</span>
                       <Show when={held() && lastSeenAt(held()!)}>
-                        {(ts) => <span class="text-[11px] text-base-content/45"> · last checked {rel(ts(), now())}</span>}
+                        {(ts) => <span class="text-[11px] text-faint"> · last checked {rel(ts(), now())}</span>}
                       </Show>
                     </span>
                   ) : (
-                    <span class="text-base-content/40">unassigned</span>
+                    <span class="text-faint">unassigned</span>
                   )
                 }
               />
-              <KVStacked label="Target" value={endpointTarget(e()) ? <span class="font-data">{endpointTarget(e())}</span> : <span class="text-base-content/40">not set</span>} />
+              <KVStacked label="Target" value={endpointTarget(e()) ? <span class="font-data">{endpointTarget(e())}</span> : <span class="text-faint">not set</span>} />
             </section>
 
             <section data-field="driver" class="flex flex-col gap-1">
@@ -139,7 +139,7 @@ export default function EndpointDetail(props: {
                 <span class="flex flex-wrap items-baseline gap-2 text-sm">
                   <A href={drawerHref("driver", e().driver!)} class="link link-primary font-data">{e().driver}</A>
                   <Show when={driver()?.version}>
-                    <span class="font-data text-[11px] text-base-content/50">v{driver()!.version}</span>
+                    <span class="font-data text-[11px] text-faint">v{driver()!.version}</span>
                   </Show>
                 </span>
               </Show>
@@ -194,8 +194,8 @@ export default function EndpointDetail(props: {
                           {(r) => (
                             <li class="rounded-md bg-warning/10 px-2 py-1.5">
                               <span class="font-data">{r.kind}</span>
-                              <Show when={r.component}> <span class="text-base-content/60">via {r.component}</span></Show>
-                              <span class="text-base-content/50"> · held since {rel(r.since, now())}</span>
+                              <Show when={r.component}> <span class="text-muted">via {r.component}</span></Show>
+                              <span class="text-faint"> · held since {rel(r.since, now())}</span>
                             </li>
                           )}
                         </For>
@@ -212,9 +212,9 @@ export default function EndpointDetail(props: {
                   <For each={params()}>
                     {(r) => (
                       <>
-                        <dt class="font-data text-base-content/60">{r.name}</dt>
+                        <dt class="font-data text-muted">{r.name}</dt>
                         <dd class="font-data break-all">{r.value}</dd>
-                        <dd class="text-[11px] text-base-content/40">{r.provenance}</dd>
+                        <dd class="text-[11px] text-faint">{r.provenance}</dd>
                       </>
                     )}
                   </For>
@@ -228,17 +228,17 @@ export default function EndpointDetail(props: {
                   <For each={inputs()}>
                     {(r) => (
                       <>
-                        <dt class="font-data text-base-content/60">
+                        <dt class="font-data text-muted">
                           {r.name}
                           <Show when={r.required}><Tooltip as="span" tabIndex={0} class="text-error" content="required"> *</Tooltip></Show>
                         </dt>
                         <dd class="font-data break-all">
-                          <Show when={r.value} fallback={<span class="text-base-content/40">not set</span>}>
+                          <Show when={r.value} fallback={<span class="text-faint">not set</span>}>
                             {r.value}
                             <Show when={r.secret}> <span class="badge badge-ghost badge-xs">secret name</span></Show>
                           </Show>
                         </dd>
-                        <dd class="text-[11px] text-base-content/40">{r.provenance}</dd>
+                        <dd class="text-[11px] text-faint">{r.provenance}</dd>
                       </>
                     )}
                   </For>
@@ -278,13 +278,13 @@ export default function EndpointDetail(props: {
                       <li data-testid="poll-row" data-poll={p.name} class="flex flex-col gap-0.5 px-3 py-2 text-[12px]">
                         <span class="flex flex-wrap items-baseline gap-x-3">
                           <span class="font-data font-medium">{p.name}</span>
-                          <span class="text-base-content/50">every {p.every}</span>
-                          <Show when={p.lastRun}>{(ts) => <Tooltip as="span" tabIndex={0} class="text-base-content/50" content={ts()}>last run {rel(ts(), now())}</Tooltip>}</Show>
-                          <Show when={p.duration}>{(d) => <span class="text-base-content/50">{Number(d().value.toFixed(1))} {d().unit} mean</span>}</Show>
+                          <span class="text-faint">every {p.every}</span>
+                          <Show when={p.lastRun}>{(ts) => <Tooltip as="span" tabIndex={0} class="text-faint" content={ts()}>last run {rel(ts(), now())}</Tooltip>}</Show>
+                          <Show when={p.duration}>{(d) => <span class="text-faint">{Number(d().value.toFixed(1))} {d().unit} mean</span>}</Show>
                         </span>
-                        <span class={p.reads.length ? "text-base-content/70" : "text-base-content/45"}>{p.result}</span>
+                        <span class={p.reads.length ? "text-base-content/70" : "text-faint"}>{p.result}</span>
                         <Show when={p.reads.length}>
-                          <span class="font-data text-base-content/60">
+                          <span class="font-data text-muted">
                             {p.reads.map((r) => `${r.name} ${typeof r.value === "number" ? Number(r.value.toFixed(2)) : String(r.value)}${r.unit ? ` ${r.unit}` : ""}`).join(" · ")}
                           </span>
                         </Show>

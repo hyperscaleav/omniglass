@@ -108,7 +108,7 @@ export default function PlatformHealth() {
           {platformRefusal(view.error)}
         </div>
       </Show>
-      <Show when={view.data} fallback={<Show when={!view.error}><div class="text-sm text-base-content/50">Loading the platform…</div></Show>}>
+      <Show when={view.data} fallback={<Show when={!view.error}><div class="text-sm text-faint">Loading the platform…</div></Show>}>
         {(v) => (
           <>
             <Header view={v()} />
@@ -142,7 +142,7 @@ function Header(props: { view: PlatformView }) {
   return (
     <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4" data-testid="platform-header">
       <Fact label="Platform" sub={props.view.system ? "the platform system's health" : "needs a fleet-wide system read"}>
-        <Show when={props.view.system} fallback={<span class="text-base-content/30">-</span>}>
+        <Show when={props.view.system} fallback={<span class="text-faint">-</span>}>
           {(s) => (
             <A href={`/systems/${s().id}`} class="inline-flex items-center gap-1 hover:underline">
               <span data-testid="platform-health">
@@ -157,7 +157,7 @@ function Header(props: { view: PlatformView }) {
         {(s) => (
           <>
             <Fact label="Version" sub={s().name}>
-              <Tooltip as="span" tabIndex={0} class="tnum block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" content={s().version ?? undefined} data-testid="platform-version" classList={{ "text-base-content/30": !s().version }}>{s().version ?? NOT_REPORTED}</Tooltip>
+              <Tooltip as="span" tabIndex={0} class="tnum block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" content={s().version ?? undefined} data-testid="platform-version" classList={{ "text-faint": !s().version }}>{s().version ?? NOT_REPORTED}</Tooltip>
             </Fact>
             <Fact label="Up for" sub={s().started_at ? `since ${fmtTime(s().started_at!)}` : "no start time written yet"}>
               <span class="tnum" data-testid="platform-uptime">{serverUptime(props.view.read_at, s().started_at) ?? NOT_REPORTED}</span>
@@ -175,7 +175,7 @@ function Fact(props: { label: string; sub: string; children: JSX.Element }) {
       <div class="card-body min-w-0 gap-1 p-5">
         <div class="eyebrow">{props.label}</div>
         <div class="min-w-0 overflow-hidden text-2xl font-semibold leading-none">{props.children}</div>
-        <div class="text-xs text-base-content/50">{props.sub}</div>
+        <div class="text-xs text-faint">{props.sub}</div>
       </div>
     </div>
   );
@@ -233,7 +233,7 @@ function OutpostTable(props: { view: PlatformView }) {
           </tr>
         </thead>
         <tbody>
-          <KeyedFor each={props.view.outposts} by={(n) => n.name} fallback={<tr><td colSpan={width()} class="text-base-content/50">No outposts yet.</td></tr>}>
+          <KeyedFor each={props.view.outposts} by={(n) => n.name} fallback={<tr><td colSpan={width()} class="text-faint">No outposts yet.</td></tr>}>
             {(n) => <OutpostRow outpost={n()} view={props.view} />}
           </KeyedFor>
         </tbody>
@@ -249,7 +249,7 @@ function OutpostTable(props: { view: PlatformView }) {
 function OutpostCards(props: { view: PlatformView }) {
   return (
     <ul class="flex flex-col gap-3 xl:hidden" data-testid="platform-outpost-cards">
-      <KeyedFor each={props.view.outposts} by={(n) => n.name} fallback={<li class="text-sm text-base-content/50">No outposts yet.</li>}>
+      <KeyedFor each={props.view.outposts} by={(n) => n.name} fallback={<li class="text-sm text-faint">No outposts yet.</li>}>
         {(n) => {
           const pill = () => outpostPill(n(), props.view.read_at);
           const rowHealth = () => healthOf(n().health);
@@ -271,16 +271,16 @@ function OutpostCards(props: { view: PlatformView }) {
                     const text = () => figureText(n(), c());
                     return (
                       <div class="flex min-w-0 items-baseline justify-between gap-2">
-                        <Tooltip as="dt" class="truncate text-base-content/60" content={c().label}>{c().label}</Tooltip>
-                        <dd class="tnum whitespace-nowrap" classList={{ "text-base-content/30": text() === NOT_REPORTED, "font-semibold text-error": figureTinted(n(), c()) }}>{text()}</dd>
+                        <Tooltip as="dt" class="truncate text-muted" content={c().label}>{c().label}</Tooltip>
+                        <dd class="tnum whitespace-nowrap" classList={{ "text-faint": text() === NOT_REPORTED, "font-semibold text-error": figureTinted(n(), c()) }}>{text()}</dd>
                       </div>
                     );
                   }}
                 </KeyedFor>
                 <Show when={(props.view.loss_hops ?? []).length > 0}>
                   <div class="flex min-w-0 items-baseline justify-between gap-2">
-                    <dt class="truncate text-base-content/60">Outpost Loss</dt>
-                    <dd class="tnum whitespace-nowrap" classList={{ "text-base-content/30": n().loss === undefined, "font-semibold text-error": lossTinted(n().loss) }}>{outpostLossText(n())}</dd>
+                    <dt class="truncate text-muted">Outpost Loss</dt>
+                    <dd class="tnum whitespace-nowrap" classList={{ "text-faint": n().loss === undefined, "font-semibold text-error": lossTinted(n().loss) }}>{outpostLossText(n())}</dd>
                   </div>
                 </Show>
               </dl>
@@ -312,7 +312,7 @@ function OutpostRow(props: { outpost: PlatformOutpost; view: PlatformView }) {
             <A href={`/components/${props.outpost.component}`} class="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{title()}</A>
           </Show>
           <Show when={props.outpost.label && props.outpost.label !== props.outpost.name}>
-            <span class="text-xs text-base-content/50">{props.outpost.name}</span>
+            <span class="text-xs text-faint">{props.outpost.name}</span>
           </Show>
         </div>
       </td>
@@ -326,7 +326,7 @@ function OutpostRow(props: { outpost: PlatformOutpost; view: PlatformView }) {
         {(c) => {
           const text = () => figureText(props.outpost, c());
           return (
-            <td class="tnum min-w-[4.5rem] whitespace-nowrap text-right" data-figure={c().key} classList={{ "text-base-content/30": text() === NOT_REPORTED, "font-semibold text-error": figureTinted(props.outpost, c()) }}>{text()}</td>
+            <td class="tnum min-w-[4.5rem] whitespace-nowrap text-right" data-figure={c().key} classList={{ "text-faint": text() === NOT_REPORTED, "font-semibold text-error": figureTinted(props.outpost, c()) }}>{text()}</td>
           );
         }}
       </KeyedFor>
@@ -334,7 +334,7 @@ function OutpostRow(props: { outpost: PlatformOutpost; view: PlatformView }) {
         <td
           class="tnum whitespace-nowrap text-right"
           data-figure="loss"
-          classList={{ "text-base-content/30": props.outpost.loss === undefined, "font-semibold text-error": lossTinted(props.outpost.loss) }}
+          classList={{ "text-faint": props.outpost.loss === undefined, "font-semibold text-error": lossTinted(props.outpost.loss) }}
         >
           {outpostLossText(props.outpost)}
         </td>
@@ -464,7 +464,7 @@ function Section(props: { section: PanelSection; server: PlatformServer; view: P
         <th colSpan={3} class="pt-2 text-xs font-medium text-base-content/70">
           <KeyTip k={props.section.key} server={props.server} />
           <Show when={props.section.ranked}>
-            <span class="ml-1.5 font-normal text-base-content/40">top {props.section.key.rank}, newest window</span>
+            <span class="ml-1.5 font-normal text-faint">top {props.section.key.rank}, newest window</span>
           </Show>
         </th>
       </tr>
@@ -536,7 +536,7 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
         <td class="hidden w-40 sm:table-cell">
           <Show when={reported() && props.live}>{chart(true)}</Show>
         </td>
-        <td class="tnum whitespace-nowrap text-right" classList={{ "text-base-content/30": !reported() }}>{text()}</td>
+        <td class="tnum whitespace-nowrap text-right" classList={{ "text-faint": !reported() }}>{text()}</td>
       </tr>
       <Show when={expanded()}>
         <tr>

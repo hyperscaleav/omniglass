@@ -102,7 +102,7 @@ export default function FieldRow(p: FieldRowProps): JSX.Element {
           {p.actions}
         </div>
       </Show>
-      <Show when={p.hint}><span class="text-[11px] text-base-content/40">{p.hint}</span></Show>
+      <Show when={p.hint}><span class="text-[11px] text-faint">{p.hint}</span></Show>
     </div>
   );
 }

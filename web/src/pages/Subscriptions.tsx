@@ -149,7 +149,7 @@ export default function Subscriptions(): JSX.Element {
         <Show when={subs.data && rows().length === 0}>
           <section class="card border border-base-300 bg-base-200" data-testid="subs-empty">
             <div class="card-body items-center gap-3 p-10 text-center">
-              <span class="text-base-content/30"><Bell size={32} /></span>
+              <span class="text-faint"><Bell size={32} /></span>
               <div class="flex items-center gap-1.5">
                 <h2 class="text-base font-semibold">No subscriptions yet</h2>
                 <InfoTip text={HINTS.page} label="No subscriptions yet" />
@@ -163,7 +163,7 @@ export default function Subscriptions(): JSX.Element {
           <section class="card overflow-hidden border border-base-300 bg-base-200 p-0" data-testid="subs-list">
             <div class="flex items-center gap-2 border-b border-base-300 px-4 py-2.5">
               <Eyebrow label="Your subscriptions" hint={HINTS.list} />
-              <span class="font-data text-xs tnum text-base-content/50">
+              <span class="font-data text-xs tnum text-faint">
                 {rows().length} / {SUBSCRIPTION_CAP}
               </span>
             </div>
@@ -190,7 +190,7 @@ export default function Subscriptions(): JSX.Element {
                           </div>
                         </td>
                         <td class="max-w-80">
-                          <Show when={s.when} fallback={<span class="text-xs text-base-content/40">every alarm you can see</span>}>
+                          <Show when={s.when} fallback={<span class="text-xs text-faint">every alarm you can see</span>}>
                             <Truncate as="code" class="font-data text-xs" text={s.when} />
                           </Show>
                         </td>
@@ -372,7 +372,7 @@ function SubscriptionForm(p: {
           />
         </FieldRow>
         <Show when={!when().trim()}>
-          <span class="text-[11px] text-base-content/50" data-testid="when-empty">Empty: every alarm you can see tells you.</span>
+          <span class="text-[11px] text-faint" data-testid="when-empty">Empty: every alarm you can see tells you.</span>
         </Show>
         <Show when={whenRefused()}>{(m) => <span class="text-[11px] text-error" data-testid="when-refused">{m()}</span>}</Show>
       </div>
@@ -467,7 +467,7 @@ function TestPanel(p: { on: Transition[]; when: string; ready: boolean }): JSX.E
             </div>
             <Show
               when={ms().length > 0}
-              fallback={<span class="text-[11px] text-base-content/50">You have no recent alarms on components you can read.</span>}
+              fallback={<span class="text-[11px] text-faint">You have no recent alarms on components you can read.</span>}
             >
               <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300" classList={{ "opacity-60": stale() }}>
                 <For each={ms()}>{(m) => <MatchRow match={m} />}</For>
@@ -487,7 +487,7 @@ function MatchRow(p: { match: RuleMatch }): JSX.Element {
     <li class="flex items-start gap-2 px-2.5 py-2 text-xs" data-testid="sub-test-match" data-verdict={verdict()}>
       <Tooltip as="span" tabIndex={0}
         class="mt-0.5 flex-none"
-        classList={{ "text-healthy": verdict() === "matched", "text-base-content/30": verdict() === "missed", "text-error": verdict() === "error" }}
+        classList={{ "text-healthy": verdict() === "matched", "text-faint": verdict() === "missed", "text-error": verdict() === "error" }}
         content={verdict() === "matched" ? "Would have told you" : verdict() === "missed" ? "Would not have told you" : "Could not be judged"}
       >
         <Show when={verdict() === "matched"} fallback={<X size={14} />}>
@@ -500,10 +500,10 @@ function MatchRow(p: { match: RuleMatch }): JSX.Element {
           <span class="font-data font-medium">{m().component}</span>
           <SeverityBadge name={m().severity} size="xs" />
           <span class={TRANSITION_PILL[m().transition] ?? PILL_NEUTRAL}>{m().transition}</span>
-          <Tooltip as="span" tabIndex={0} class="tnum text-base-content/50" content={fmtTime(m().at)}>{rel(m().at)}</Tooltip>
+          <Tooltip as="span" tabIndex={0} class="tnum text-faint" content={fmtTime(m().at)}>{rel(m().at)}</Tooltip>
         </div>
         <Show when={m().message}>
-          <span class="truncate text-base-content/60">{m().message}</span>
+          <span class="truncate text-muted">{m().message}</span>
         </Show>
         <Show when={m().error}>
           <span class="text-error">{m().error}</span>

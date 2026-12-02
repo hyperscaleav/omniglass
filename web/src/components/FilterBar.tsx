@@ -201,11 +201,11 @@ export default function FilterBar<T>(props: {
       onClick={(e) => e.currentTarget === e.target && inputRef?.focus()}
     >
       <div class="flex min-h-8 flex-wrap items-center gap-1.5" data-testid="filter-row">
-        <span class="mr-0.5 inline-flex text-base-content/40"><Search size={15} /></span>
+        <span class="mr-0.5 inline-flex text-faint"><Search size={15} /></span>
         <For each={props.chips}>
           {(c, i) => (
             <span class="inline-flex items-center gap-1 rounded-field border border-base-300 bg-base-100 py-[3px] pl-2.5 pr-1 text-xs">
-              <span class="text-base-content/50">{c.key}</span>
+              <span class="text-faint">{c.key}</span>
               <Tooltip class="font-data font-semibold text-primary" content="cycle operator" onClick={() => cycleOp(i())}>
                 {chipGlyph(c.op)}
               </Tooltip>
@@ -223,7 +223,7 @@ export default function FilterBar<T>(props: {
                   {c.values.map((v) => keyOf(c.key)?.valueLabel?.(v) ?? v).join("|")}
                 </button>
               </Show>
-              <button class="ml-px inline-flex text-base-content/40" aria-label="remove" onClick={() => props.onChips(props.chips.filter((_, j) => j !== i()))}>
+              <button class="ml-px inline-flex text-faint" aria-label="remove" onClick={() => props.onChips(props.chips.filter((_, j) => j !== i()))}>
                 <X size={13} />
               </button>
             </span>
@@ -233,7 +233,7 @@ export default function FilterBar<T>(props: {
           <input
             ref={inputRef}
             type="text"
-            class="w-full bg-transparent px-0.5 py-1 text-sm outline-none placeholder:text-base-content/40"
+            class="w-full bg-transparent px-0.5 py-1 text-sm outline-none placeholder:text-faint"
             value={text()}
             placeholder={props.chips.length ? "" : (props.placeholder ?? "filter: key, operator, value")}
             role="combobox"
@@ -280,7 +280,7 @@ export default function FilterBar<T>(props: {
                             falling back to the raw value when there is none. */}
                         {s.kind === "value" ? (s.hint || s.value) : s.label}
                       </span>
-                      <span class="text-xs text-base-content/40">
+                      <span class="text-xs text-faint">
                         {s.kind === "key" ? s.hint : s.kind === "op" ? "operator" : s.hint ? s.value : ""}
                       </span>
                     </button>
@@ -295,7 +295,7 @@ export default function FilterBar<T>(props: {
         </Show>
         <Show when={props.count && props.chips.length > 0 ? props.count : undefined}>
           {(c) => (
-            <span data-testid="filter-count" class="ml-auto flex-none font-data tnum text-xs text-base-content/55" aria-live="polite">
+            <span data-testid="filter-count" class="ml-auto flex-none font-data tnum text-xs text-muted" aria-live="polite">
               {c().shown} of {c().total}
             </span>
           )}

@@ -328,7 +328,7 @@ export default function AddComponentFlow(): JSX.Element {
     <section class="fade-in flex max-w-3xl flex-col gap-4" data-testid="add-component-flow">
       <div class="flex items-center justify-between gap-3">
         <Button class="flex-none" onClick={() => void cancel()}>{"←"} Explore</Button>
-        <A href={`/components/create${param("under") ? `?under=${encodeURIComponent(param("under"))}` : ""}`} class="link link-hover text-xs text-base-content/60">
+        <A href={`/components/create${param("under") ? `?under=${encodeURIComponent(param("under"))}` : ""}`} class="link link-hover text-xs text-muted">
           Use the plain form (advanced)
         </A>
       </div>
@@ -394,7 +394,7 @@ export default function AddComponentFlow(): JSX.Element {
             <div class="flex flex-col gap-4" data-step="where">
               <Show
                 when={mayBind()}
-                fallback={<p class="text-xs text-base-content/60">Putting a component in a system writes that system's membership, which needs <code>system:update</code> on a system you can see. Add it without one; it can join a system later.</p>}
+                fallback={<p class="text-xs text-muted">Putting a component in a system writes that system's membership, which needs <code>system:update</code> on a system you can see. Add it without one; it can join a system later.</p>}
               >
                 <FieldRow label="System" hint="The system it serves. Its location comes with it.">
                   <TreeSelect items={bindable()} value={d.system} onChange={chooseSystem} rootLabel="None" />
@@ -443,7 +443,7 @@ export default function AddComponentFlow(): JSX.Element {
                       </div>
                     </div>
                     <Show when={simulatedKin().length}>
-                      <Collapsible title={<span class="text-xs text-base-content/60">{simulatedKin().length} simulated {product() ? entityLabel(product()!) : d.product} already answer, each a component of its own</span>}>
+                      <Collapsible title={<span class="text-xs text-muted">{simulatedKin().length} simulated {product() ? entityLabel(product()!) : d.product} already answer, each a component of its own</span>}>
                         <ul class="grid grid-cols-[minmax(0,auto)_1fr] gap-x-4 gap-y-0.5 pt-1 text-xs">
                           <For each={simulatedKin().slice(0, 12)}>
                             {(c) => (
@@ -471,7 +471,7 @@ export default function AddComponentFlow(): JSX.Element {
                   placeholder="Choose a driver"
                 />
               </FieldRow>
-              <label class="flex items-center gap-2 text-xs text-base-content/60">
+              <label class="flex items-center gap-2 text-xs text-muted">
                 <input type="checkbox" class="checkbox checkbox-xs" checked={allDrivers()} onChange={(e) => setAllDrivers(e.currentTarget.checked)} />
                 Show every driver
               </label>
@@ -489,8 +489,8 @@ export default function AddComponentFlow(): JSX.Element {
 
           <Match when={step() === "credentials"}>
             <div class="flex flex-col gap-4" data-step="credentials">
-              <Show when={split().secrets.length} fallback={<p class="text-sm text-base-content/60">This driver needs no credential. Create it and test it.</p>}>
-                <p class="flex items-center gap-1 text-xs text-base-content/60">
+              <Show when={split().secrets.length} fallback={<p class="text-sm text-muted">This driver needs no credential. Create it and test it.</p>}>
+                <p class="flex items-center gap-1 text-xs text-muted">
                   Pick the secret the device accepts. The endpoint keeps its name; the value stays sealed on the server.
                   <InfoTip label="Credentials" text="A secret is named here, never copied: the outpost resolves it when it polls, so rotating the secret needs no edit to the endpoint." />
                 </p>
@@ -512,7 +512,7 @@ export default function AddComponentFlow(): JSX.Element {
                   Created, with its endpoint on <span class="font-data">{d.outpost}</span>. The outpost runs each of the driver's polls now and shows what it read.
                 </p>
                 <Show when={simWait()}>
-                  <p class="flex items-center gap-2 text-sm text-base-content/60" data-testid="sim-wait">
+                  <p class="flex items-center gap-2 text-sm text-muted" data-testid="sim-wait">
                     <span class="loading loading-spinner loading-xs" />
                     Waiting for the simulator to answer at <span class="font-data">{d.inputs.host}</span>: it takes on a new device at its next pull.
                   </p>

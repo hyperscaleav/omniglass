@@ -7,11 +7,11 @@ export type NameKind = "location" | "system" | "group" | "component" | "address"
 export const NAME_CLASS: Record<NameKind, string> = {
   location: "font-semibold",
   system: "font-semibold",
-  group: "text-[13px] font-medium text-base-content/60",
+  group: "text-[13px] font-medium text-muted",
   component: "",
   // A location read as the address of the system it wears (#2757): its name
   // leads the row and the address follows, muted.
-  address: "text-base-content/60",
+  address: "text-muted",
 };
 
 export default function OutlineName(props: { kind: NameKind; label: string; class?: string }) {

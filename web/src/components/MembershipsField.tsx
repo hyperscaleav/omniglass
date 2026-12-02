@@ -89,14 +89,14 @@ export default function MembershipsField(props: {
   const read = (
     <Show
       when={props.members().length > 0}
-      fallback={<span class="text-base-content/40">{EMPTY_VALUE}</span>}
+      fallback={<span class="text-faint">{EMPTY_VALUE}</span>}
     >
       <span class="flex flex-wrap items-center gap-1.5">
         <For each={[...props.members()].sort((a, b) => Number(b.primary) - Number(a.primary))}>
           {(m) => (
             <span class="badge badge-sm gap-1">
               {labelOf(m)}
-              <Show when={m.primary}><span class="text-base-content/50">primary</span></Show>
+              <Show when={m.primary}><span class="text-faint">primary</span></Show>
             </span>
           )}
         </For>
@@ -116,14 +116,14 @@ export default function MembershipsField(props: {
         props.slot.editing() ? (
           <Show when={props.writable()} fallback={read}>
             <div class="flex flex-col gap-2">
-              <Show when={chips().length > 0} fallback={<span class="text-xs text-base-content/60">In no system.</span>}>
+              <Show when={chips().length > 0} fallback={<span class="text-xs text-muted">In no system.</span>}>
                 <span class="flex flex-wrap items-center gap-1.5">
                   <For each={chips()}>
                     {(c) => (
                       <span class="badge badge-sm gap-1" classList={{ "badge-outline": c.staged }}>
                         {c.label}
-                        <Show when={c.id === primaryId()}><span class="text-base-content/50">primary</span></Show>
-                        <Show when={c.staged}><span class="text-base-content/50">new</span></Show>
+                        <Show when={c.id === primaryId()}><span class="text-faint">primary</span></Show>
+                        <Show when={c.staged}><span class="text-faint">new</span></Show>
                         <button type="button" class="cursor-pointer" aria-label={`Remove ${c.label}`} onClick={() => (c.staged ? props.onUnadd(c.id) : props.onRemove(c.id))}>
                           <X size={12} />
                         </button>
@@ -148,7 +148,7 @@ export default function MembershipsField(props: {
                 )}
               </For>
               <Show when={chips().length > 1}>
-                <label class="flex items-center gap-2 text-xs text-base-content/60">
+                <label class="flex items-center gap-2 text-xs text-muted">
                   Primary system
                   <select
                     class="select select-bordered select-sm"

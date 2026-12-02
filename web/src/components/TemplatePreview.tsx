@@ -39,7 +39,7 @@ export default function TemplatePreview(props: { template: Template; all: Templa
 
 function Chips(props: { items?: string[] | null; none: string }): JSX.Element {
   return (
-    <Show when={(props.items ?? []).length > 0} fallback={<span class="text-base-content/50">{props.none}</span>}>
+    <Show when={(props.items ?? []).length > 0} fallback={<span class="text-faint">{props.none}</span>}>
       <span class="flex flex-wrap gap-1">
         <For each={props.items ?? []}>{(x) => <span class={CHIP}>{x}</span>}</For>
       </span>
@@ -71,8 +71,8 @@ function StandardPreview(props: { standard: NonNullable<Template["standard"]> })
                     <td>
                       <div class="flex flex-col">
                         <span>{entityLabel(r)}</span>
-                        <Show when={r.label && r.label !== r.name}><span class="whitespace-nowrap font-data text-xs text-base-content/50">{r.name}</span></Show>
-                        <Show when={choiceOf(r)}><span class="text-xs text-base-content/60">{choiceOf(r)}</span></Show>
+                        <Show when={r.label && r.label !== r.name}><span class="whitespace-nowrap font-data text-xs text-faint">{r.name}</span></Show>
+                        <Show when={choiceOf(r)}><span class="text-xs text-muted">{choiceOf(r)}</span></Show>
                       </div>
                     </td>
                     <td class="whitespace-nowrap font-data tabular-nums">{quorumText(r)}</td>
@@ -80,7 +80,7 @@ function StandardPreview(props: { standard: NonNullable<Template["standard"]> })
                       <div class="flex flex-col gap-1">
                         <Chips items={r.accepted_types} none="any" />
                         <Show when={(r.pinned_products ?? []).length > 0}>
-                          <span class="flex flex-wrap items-center gap-1 text-xs text-base-content/60">
+                          <span class="flex flex-wrap items-center gap-1 text-xs text-muted">
                             pinned to <Chips items={r.pinned_products} none="" />
                           </span>
                         </Show>
@@ -147,7 +147,7 @@ function SystemPreview(props: { template: Template; all: Template[]; heldSlots?:
   return (
     <div class="flex flex-col gap-4" data-testid="preview-system">
       <div class="grid grid-cols-2 gap-3">
-        <KVStacked label="Standard" mono hint="The standard the system is built to: yours of that name when you hold one, else created from its template in the same write." value={<span data-testid="preview-standard-source">{sys().standard} <span class="font-sans text-xs text-base-content/60">{props.heldSlots ? "(yours)" : "(created from its template)"}</span></span>} />
+        <KVStacked label="Standard" mono hint="The standard the system is built to: yours of that name when you hold one, else created from its template in the same write." value={<span data-testid="preview-standard-source">{sys().standard} <span class="font-sans text-xs text-muted">{props.heldSlots ? "(yours)" : "(created from its template)"}</span></span>} />
         <KVStacked label="System type" mono value={sys().system_type || "none"} />
       </div>
       <section class="flex flex-col gap-1.5">
@@ -158,7 +158,7 @@ function SystemPreview(props: { template: Template; all: Template[]; heldSlots?:
               <li data-slot={s.slot} class="flex items-center gap-3 px-3 py-2">
                 <span class="flex-1">{s.label}</span>
                 <span class="text-base-content/70">{s.fill}</span>
-                <span class="font-data tabular-nums text-xs text-base-content/50">x{s.count}</span>
+                <span class="font-data tabular-nums text-xs text-faint">x{s.count}</span>
               </li>
             )}
           </For>
@@ -186,7 +186,7 @@ function LocationPreview(props: { template: Template; all: Template[]; location:
                 when={r.kind === "location" && r}
                 fallback={
                   <>
-                    <span class="flex-none text-base-content/50"><Box size={14} /></span>
+                    <span class="flex-none text-faint"><Box size={14} /></span>
                     <span>{entityLabel({ name: systemLabel((r as { template: string }).template), label: (r as { label?: string }).label })}</span>
                     <span class="badge badge-ghost badge-sm">system</span>
                   </>
@@ -194,10 +194,10 @@ function LocationPreview(props: { template: Template; all: Template[]; location:
               >
                 {(p) => (
                   <>
-                    <span class="flex-none text-base-content/50"><MapPin size={14} /></span>
+                    <span class="flex-none text-faint"><MapPin size={14} /></span>
                     <span>{entityLabel({ name: p().name ?? "", label: p().label }) || "(named by its type)"}</span>
-                    <Show when={p().name}><span class="font-data text-xs text-base-content/50">{p().name}</span></Show>
-                    <span class="ml-auto font-data text-xs text-base-content/60">{p().type}</span>
+                    <Show when={p().name}><span class="font-data text-xs text-faint">{p().name}</span></Show>
+                    <span class="ml-auto font-data text-xs text-muted">{p().type}</span>
                   </>
                 )}
               </Show>
@@ -219,7 +219,7 @@ function ComponentPreview(props: { component: NonNullable<Template["component"]>
       </div>
       <section class="flex flex-col gap-1.5">
         <Eyebrow label="Preset inputs" hint="Every driver input but the address, which is a fact about one install and so is yours to give. A secret input names a secret; the template carries none." />
-        <Show when={inputs().length > 0} fallback={<span class="text-sm text-base-content/50">none</span>}>
+        <Show when={inputs().length > 0} fallback={<span class="text-sm text-faint">none</span>}>
           <ul class="flex flex-wrap gap-1.5">
             <For each={inputs()}>{([k, v]) => <li class={CHIP}>{k} = {v}</li>}</For>
           </ul>

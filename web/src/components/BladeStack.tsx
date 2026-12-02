@@ -301,7 +301,7 @@ function FooterNote(props: { reason: string }): JSX.Element {
   const text = () => (props.reason === OFFICIAL_LOCK ? "Official, read-only" : props.reason);
   return (
     <span
-      class="tooltip tooltip-right text-sm text-base-content/55"
+      class="tooltip tooltip-right text-sm text-muted"
       data-testid="footer-note"
       data-tip={props.reason}
       aria-label={props.reason}

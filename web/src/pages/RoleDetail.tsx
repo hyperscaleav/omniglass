@@ -27,14 +27,14 @@ function isAdminTier(perm: string): boolean {
 function PermRow(props: { perm: string; held: boolean }) {
   return (
     <div class="flex items-center gap-2 whitespace-nowrap font-data text-[11px] leading-5">
-      <span class="w-3 shrink-0 text-center" classList={{ "text-success": props.held, "text-base-content/25": !props.held }}>
+      <span class="w-3 shrink-0 text-center" classList={{ "text-success": props.held, "text-faint": !props.held }}>
         {props.held ? "✓" : "·"}
       </span>
       <Tooltip as="span" tabIndex={0}
         classList={{
           "text-base-content/90": props.held && !isAdminTier(props.perm),
           "text-warning": props.held && isAdminTier(props.perm),
-          "text-base-content/40 line-through": !props.held,
+          "text-faint line-through": !props.held,
         }}
         content={isAdminTier(props.perm) ? "admin-sensitive" : undefined}
       >
@@ -69,7 +69,7 @@ export function PermGrid(props: { universe: string[]; held: string[] }) {
     { value: "all", label: "All", count: () => universe().length },
     { value: "held", label: "Held", count: () => held().length },
     { value: "missing", label: "Missing", count: () => missing().length },
-  ].map((t) => ({ value: t.value, label: <>{t.label}<span class="ml-1 tabular-nums text-base-content/50">{t.count()}</span></> }));
+  ].map((t) => ({ value: t.value, label: <>{t.label}<span class="ml-1 tabular-nums text-faint">{t.count()}</span></> }));
   return (
     <Tabs
       label="Permissions"
@@ -84,7 +84,7 @@ export function PermGrid(props: { universe: string[]; held: string[] }) {
     >
       {() => (
         <div class="flex flex-col gap-0.5">
-          <For each={rows()} fallback={<span class="text-xs text-base-content/40">{emptyMsg()}</span>}>
+          <For each={rows()} fallback={<span class="text-xs text-faint">{emptyMsg()}</span>}>
             {(row) => <PermRow perm={row.perm} held={row.held} />}
           </For>
         </div>
@@ -97,7 +97,7 @@ export function RoleDetail(props: { id: string }) {
   const roles = useQuery(() => ({ queryKey: ROLES_KEY, queryFn: () => listRoles() }));
   const r = createMemo(() => (roles.data ?? []).find((x) => x.id === props.id) ?? null);
   return (
-    <Show when={r()} fallback={<p class="py-8 text-center text-sm text-base-content/40">This role is no longer available.</p>}>
+    <Show when={r()} fallback={<p class="py-8 text-center text-sm text-faint">This role is no longer available.</p>}>
       {(role) => (
         <div class="flex flex-col gap-4">
           <div class="flex flex-wrap items-center gap-2">

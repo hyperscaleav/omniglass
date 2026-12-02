@@ -70,12 +70,12 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
       <div class="flex h-14 items-center gap-2" classList={{ "justify-center": props.collapsed, "justify-between px-4 pr-2": !props.collapsed }}>
         <Show when={!props.collapsed} fallback={<BrandMark />}><Lockup /></Show>
         <Show when={!props.collapsed}>
-          <Button square icon={PanelLeft} onClick={props.onToggle} title={props.drawer ? "Close navigation" : "Collapse"} label={props.drawer ? "Close navigation" : "Toggle sidebar"} class="text-base-content/50" />
+          <Button square icon={PanelLeft} onClick={props.onToggle} title={props.drawer ? "Close navigation" : "Collapse"} label={props.drawer ? "Close navigation" : "Toggle sidebar"} class="text-faint" />
         </Show>
       </div>
       <Show when={props.collapsed}>
         <div class="flex justify-center pb-1">
-          <Button square icon={PanelLeft} onClick={props.onToggle} title="Expand" label="Toggle sidebar" class="text-base-content/50" />
+          <Button square icon={PanelLeft} onClick={props.onToggle} title="Expand" label="Toggle sidebar" class="text-faint" />
         </div>
       </Show>
 
@@ -117,7 +117,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
             <Show when={!props.collapsed}>
               <div class="min-w-0 flex-1 leading-tight">
                 <div class="truncate font-data text-xs font-semibold">{ident().name}</div>
-                <div class="text-[11px] capitalize text-base-content/40">{ident().role}</div>
+                <div class="text-[11px] capitalize text-faint">{ident().role}</div>
               </div>
             </Show>
           </Tooltip>
@@ -127,7 +127,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
               icon={LogOut}
               title="Sign out"
               label="Sign out"
-              class="flex-none text-base-content/50"
+              class="flex-none text-faint"
               onClick={async () => {
                 await logout();
                 navigate("/login");

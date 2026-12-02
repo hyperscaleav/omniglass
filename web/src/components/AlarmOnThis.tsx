@@ -14,7 +14,7 @@ export default function AlarmOnThis(p: { reads: string; componentId: string; lab
     <Show when={canFleet(me.data, "rule", "create")}>
       <A
         href={alarmOnThisHref(p.reads, p.componentId)}
-        class="link text-[11px] text-base-content/50 hover:text-base-content"
+        class="link text-[11px] text-faint hover:text-base-content"
         aria-label={`Alarm on ${p.label}`}
         data-testid={`alarm-on-${p.reads}`}
       >

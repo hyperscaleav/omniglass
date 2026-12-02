@@ -127,7 +127,7 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
       </Show>
       <Show when={refused()}>
         <section class="mt-4" aria-label="In the way" data-testid="delete-blockers">
-          <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-base-content/60">In the way</h3>
+          <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">In the way</h3>
           {/* The server's sentence describes the refusal as it was; once the
               list is cleared it would mislead, so it goes with the last row. */}
           <Show when={blockers().length > 0 || hidden() > 0}>

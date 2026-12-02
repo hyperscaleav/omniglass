@@ -202,7 +202,7 @@ export default function CreateIdentity(props: CreateIdentityProps): JSX.Element 
             class="input input-bordered join-item w-full min-w-0"
             classList={{
               "input-locked": displayState() === "generated",
-              "italic text-base-content/60": displayState() === "generated" && !labelAvailable(),
+              "italic text-muted": displayState() === "generated" && !labelAvailable(),
             }}
             value={displayState() === "generated" ? labelText() || nameText() : props.displayPen.value()}
             readOnly={displayState() === "generated"}

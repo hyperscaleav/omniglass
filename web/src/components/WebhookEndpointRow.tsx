@@ -57,12 +57,12 @@ export default function WebhookEndpointRow(p: { iface: ReachEndpoint; manageId?:
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open()}
         >
-          <span class={`shrink-0 text-base-content/40 transition-transform ${open() ? "rotate-90" : ""}`}><ChevronRight size={14} /></span>
+          <span class={`shrink-0 text-faint transition-transform ${open() ? "rotate-90" : ""}`}><ChevronRight size={14} /></span>
           <div class="flex w-52 shrink-0 flex-col gap-0.5">
             <span class="truncate text-sm">{label()}</span>
-            <span class="truncate font-data text-[11px] text-base-content/50">{p.iface.transport} · on the server</span>
+            <span class="truncate font-data text-[11px] text-faint">{p.iface.transport} · on the server</span>
           </div>
-          <div class="min-w-0 flex-1 text-[12px] text-base-content/60">
+          <div class="min-w-0 flex-1 text-[12px] text-muted">
             <Show when={p.iface.last_seen} fallback={<span>never heard</span>}>
               {(ts) => <span>last heard {rel(ts(), now())}</span>}
             </Show>
@@ -84,7 +84,7 @@ export default function WebhookEndpointRow(p: { iface: ReachEndpoint; manageId?:
         <Show when={p.manageId && p.onManage}>
           <Tooltip
             type="button"
-            class="flex shrink-0 items-center px-2.5 text-base-content/40 hover:bg-base-content/5 hover:text-base-content"
+            class="flex shrink-0 items-center px-2.5 text-faint hover:bg-base-content/5 hover:text-base-content"
             content="Manage endpoint"
             aria-label={`Manage ${label()}`}
             onClick={() => p.onManage!(p.manageId!)}
@@ -95,10 +95,10 @@ export default function WebhookEndpointRow(p: { iface: ReachEndpoint; manageId?:
       </div>
       <Show when={open()}>
         <div class="flex flex-wrap items-center gap-2 border-t border-base-300 bg-base-200/40 px-3 py-2 text-[12px]">
-          <span class="text-base-content/50">posts to</span>
+          <span class="text-faint">posts to</span>
           <span class="min-w-0 truncate font-data text-base-content/80">{url()}</span>
           <span class="flex-1" />
-          <Show when={canReveal()} fallback={<span class="text-[11px] text-base-content/45">Requires secret:reveal to show the token</span>}>
+          <Show when={canReveal()} fallback={<span class="text-[11px] text-faint">Requires secret:reveal to show the token</span>}>
             <Button size="xs" icon={Eye} onClick={reveal} disabled={!!token()}>Reveal</Button>
             <Button size="xs" icon={Copy} onClick={copy}>Copy</Button>
           </Show>

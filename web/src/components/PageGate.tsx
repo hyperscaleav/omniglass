@@ -23,7 +23,7 @@ export default function PageGate(props: {
       <Show
         when={!props.query.isPending}
         fallback={
-          <div data-testid="page-pending" class="flex items-center gap-2 text-sm text-base-content/60">
+          <div data-testid="page-pending" class="flex items-center gap-2 text-sm text-muted">
             <span class="loading loading-spinner loading-sm" /> {props.loading ?? `Loading ${props.section.toLowerCase()}.`}
           </div>
         }

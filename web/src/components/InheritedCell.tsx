@@ -42,7 +42,7 @@ export default function InheritedCell(props: {
   return (
     <span class="flex items-center gap-1.5">
       {props.leading}
-      <span class="font-data text-xs text-base-content/60">{props.own || props.resolved || EMPTY_VALUE}</span>
+      <span class="font-data text-xs text-muted">{props.own || props.resolved || EMPTY_VALUE}</span>
     </span>
   );
 }

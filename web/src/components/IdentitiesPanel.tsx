@@ -194,7 +194,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
           label="Identities"
           hint="This component speaks for many owners. Each value it reports names an identity, a match key and its value; a binding ties that identity to the system or component it is about, and its values land there instead of here. A binding writes onto both ends, so it needs update on this component and on the owner."
           right={
-            <span class="text-xs tabular-nums text-base-content/55">
+            <span class="text-xs tabular-nums text-muted">
               {bindings().length + hidden()} bound · {unbound().length} unbound
             </span>
           }
@@ -211,11 +211,11 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
         <div class="mt-3 flex flex-col gap-4">
           <div class="flex flex-col gap-1.5">
             <Eyebrow label="Fans out to" hint="Each identity this component reported that has an owner. Its values land on that system or component, observed, with this component named as their source." />
-            <Show when={bindings().length + hidden() > 0} fallback={<p class="text-base-content/60">Nothing bound yet.</p>}>
+            <Show when={bindings().length + hidden() > 0} fallback={<p class="text-muted">Nothing bound yet.</p>}>
               <div class="overflow-x-auto rounded-field border border-base-300">
                 <table data-testid="identity-bindings" class="table table-sm table-fixed">
                   <thead>
-                    <tr class="text-[11px] text-base-content/50">
+                    <tr class="text-[11px] text-faint">
                       <th class="w-36">Match key</th>
                       <th class="w-52">Value</th>
                       <th class="w-8" aria-hidden="true" />
@@ -229,13 +229,13 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                         <Show when={bindingByKey().get(key)}>
                           {(b) => (
                             <tr data-testid={`binding-${b().key}-${b().value}`}>
-                              <td class="font-data text-xs text-base-content/60">{b().key}</td>
+                              <td class="font-data text-xs text-muted">{b().key}</td>
                               <td class="font-data text-xs"><Truncate text={b().value} /></td>
-                              <td class="text-base-content/40"><ArrowRight size={13} /></td>
+                              <td class="text-faint"><ArrowRight size={13} /></td>
                               <td>
                                 <span class="inline-flex items-baseline gap-2">
                                   <A href={ownerHref(b())} class="min-w-0 hover:underline"><Show when={b().owner_kind === "system"} fallback={ownerLabel(b())}><SystemName label={ownerLabel(b())} address={ownerAddress(b())} /></Show></A>
-                                  <span class="text-[11px] text-base-content/45">{b().owner_kind}</span>
+                                  <span class="text-[11px] text-faint">{b().owner_kind}</span>
                                 </span>
                               </td>
                               <Show when={props.canUpdate}>
@@ -252,7 +252,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                     </For>
                     <Show when={hidden() > 0}>
                       <tr>
-                        <td colSpan={props.canUpdate ? 5 : 4} class="text-xs text-base-content/55">
+                        <td colSpan={props.canUpdate ? 5 : 4} class="text-xs text-muted">
                           and {hidden()} more you cannot see
                         </td>
                       </tr>
@@ -270,11 +270,11 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
 
           <div class="flex flex-col gap-1.5">
             <Eyebrow label="Heard, not bound" hint="Identities this component reported that no binding places. Their values land on no owner until one is bound (the raw log line still lands here), and the next value after a bind lands on its owner. Kept for seven days after last heard." />
-            <Show when={unbound().length > 0} fallback={<p class="text-base-content/60">Every identity it reported has an owner.</p>}>
+            <Show when={unbound().length > 0} fallback={<p class="text-muted">Every identity it reported has an owner.</p>}>
               <div class="overflow-x-auto rounded-field border border-base-300">
                 <table data-testid="identity-unbound" class="table table-sm table-fixed">
                   <thead>
-                    <tr class="text-[11px] text-base-content/50">
+                    <tr class="text-[11px] text-faint">
                       <th class="w-36">Match key</th>
                       <th class="w-52">Value</th>
                       <th class="w-56">Heard</th>
@@ -291,11 +291,11 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                             return (
                             <>
                               <tr data-testid={`unbound-${u().key}-${u().value}`}>
-                                <td class="font-data text-xs text-base-content/60">{u().key}</td>
+                                <td class="font-data text-xs text-muted">{u().key}</td>
                                 <td class="font-data text-xs"><Truncate text={u().value} /></td>
                                 <td class="text-xs text-base-content/70">
                                   <span class="tabular-nums">heard {u().count} {u().count === 1 ? "time" : "times"}</span>
-                                  <span class="text-base-content/45"> · last {rel(u().last_heard_at, now())}</span>
+                                  <span class="text-faint"> · last {rel(u().last_heard_at, now())}</span>
                                 </td>
                                 <td>
                                   <span class="flex flex-wrap gap-1">
@@ -324,7 +324,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                                   <td colSpan={5}>
                                     <div class="flex flex-col gap-1.5">
                                       <div class="flex flex-wrap items-center gap-1.5">
-                                        <span class="text-xs text-base-content/60">Its values land on</span>
+                                        <span class="text-xs text-muted">Its values land on</span>
                                         <select
                                           class="select select-bordered select-sm min-w-0 max-w-xs flex-1"
                                           aria-label={`Owner for ${u().value}`}

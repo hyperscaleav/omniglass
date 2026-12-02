@@ -54,7 +54,7 @@ const AgentTag = (p: { agent?: string }) => (
 // The trail columns. The accountable actor is the human who acted (the impersonator
 // when impersonating), tagged with the identity they assumed ("admin as bob").
 const columns: FlatColumn<AuditEvent>[] = [
-  { key: "when", label: "When", width: "190px", cell: (e) => <Time iso={e.ts} class="whitespace-nowrap text-xs text-base-content/60" /> },
+  { key: "when", label: "When", width: "190px", cell: (e) => <Time iso={e.ts} class="whitespace-nowrap text-xs text-muted" /> },
   {
     key: "who", label: "Who", cell: (e) => (
       <span class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
@@ -72,7 +72,7 @@ const columns: FlatColumn<AuditEvent>[] = [
         <span class="flex flex-col items-start gap-0.5">
           <span data-testid="audit-channel" class={`badge badge-sm ${channelClass(e.channel!)} font-data`}>{e.channel}</span>
           <Show when={e.client}>
-            <Tooltip as="span" class="font-data text-[11px] text-base-content/50 truncate self-stretch" content={e.client}>{e.client}</Tooltip>
+            <Tooltip as="span" class="font-data text-[11px] text-faint truncate self-stretch" content={e.client}>{e.client}</Tooltip>
           </Show>
         </span>
       </Show>
@@ -80,16 +80,16 @@ const columns: FlatColumn<AuditEvent>[] = [
   },
   { key: "action", label: "Action", width: "120px", cell: (e) => <span class={`badge badge-sm ${verbClass(e.verb)} font-data`}>{e.verb}</span> },
   { key: "resource", label: "Resource", width: "170px", cell: (e) => <span class="font-data text-xs text-base-content/70">{e.resource}</span> },
-  { key: "id", label: "Id", cell: (e) => <Tooltip as="span" tabIndex={0} class="font-data text-[11px] text-base-content/40" content={e.resource_id && e.resource_id !== resourceLabel(e) ? e.resource_id : undefined}>{resourceLabel(e)}</Tooltip> },
+  { key: "id", label: "Id", cell: (e) => <Tooltip as="span" tabIndex={0} class="font-data text-[11px] text-faint" content={e.resource_id && e.resource_id !== resourceLabel(e) ? e.resource_id : undefined}>{resourceLabel(e)}</Tooltip> },
 ];
 
 // The state-to-style vocabulary for a diff row: an added field tints the After
 // cell, a removed one the Before cell, a changed one both; unchanged rows dim.
 const diffCellClass = (row: DiffRow, side: "before" | "after"): string => {
-  if (row.state === "same") return "text-base-content/45";
+  if (row.state === "same") return "text-faint";
   if (row.state === "changed") return side === "before" ? "bg-error/10 text-error" : "bg-success/10 text-success";
-  if (row.state === "added") return side === "after" ? "bg-success/10 text-success" : "text-base-content/30";
-  return side === "before" ? "bg-error/10 text-error" : "text-base-content/30";
+  if (row.state === "added") return side === "after" ? "bg-success/10 text-success" : "text-faint";
+  return side === "before" ? "bg-error/10 text-error" : "text-faint";
 };
 
 // A value cell keeps a JSON value's newlines and breaks a long unbroken one
@@ -144,7 +144,7 @@ function AuditDetail(p: { e: AuditEvent }): JSX.Element {
           label="Channel"
           hint={CHANNEL_HINT}
           value={
-            <Show when={e.channel} fallback={<span class="font-data text-xs text-base-content/60">{channelOf(e)}</span>}>
+            <Show when={e.channel} fallback={<span class="font-data text-xs text-muted">{channelOf(e)}</span>}>
               <span class={`badge badge-sm ${channelClass(e.channel!)} font-data`}>{e.channel}</span>
             </Show>
           }
@@ -155,7 +155,7 @@ function AuditDetail(p: { e: AuditEvent }): JSX.Element {
             value={
               <span class="flex flex-col">
                 <span class="font-data text-xs wrap-break-word">{e.client}</span>
-                <span class="text-xs text-base-content/50">as the agent reported it</span>
+                <span class="text-xs text-faint">as the agent reported it</span>
               </span>
             }
           />
@@ -165,7 +165,7 @@ function AuditDetail(p: { e: AuditEvent }): JSX.Element {
         <span class="eyebrow">Change</span>
         <Show
           when={rows.length}
-          fallback={<span class="text-sm text-base-content/50">This event recorded no row images (auth events and credential changes carry none).</span>}
+          fallback={<span class="text-sm text-faint">This event recorded no row images (auth events and credential changes carry none).</span>}
         >
           {/* A fixed layout with declared widths: Field takes a label's width
               and Before and After split the rest, each value wrapping in its

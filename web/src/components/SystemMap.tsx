@@ -130,7 +130,7 @@ export default function SystemMap(props: {
                     </span>
                     <Show when={placed().label}>
                       {(b) => (
-                        <span data-maplabel data-label-box={box(b())} class="line-clamp-2 w-max max-w-28 text-balance text-[11px] leading-tight text-base-content/50">{slot()}</span>
+                        <span data-maplabel data-label-box={box(b())} class="line-clamp-2 w-max max-w-28 text-balance text-[11px] leading-tight text-faint">{slot()}</span>
                       )}
                     </Show>
                   </Tooltip>

@@ -11,7 +11,7 @@ export default function AlarmInstance(props: { instance?: string | null }): JSX.
       {(i) => (
         <>
           {" "}
-          <span data-testid="alarm-instance" class="font-data text-base-content/60">on {i()}</span>
+          <span data-testid="alarm-instance" class="font-data text-muted">on {i()}</span>
         </>
       )}
     </Show>

@@ -95,7 +95,7 @@ export default function Search(props: SearchProps) {
           item={p.item}
           data-first={p.item.rawValue.value === firstValue() ? "" : undefined}
           data-group-start={p.item.rawValue.groupStart ? p.item.rawValue.group : undefined}
-          class="group block cursor-pointer outline-none before:block before:px-3 before:pb-1 before:pt-2 before:text-xs before:font-medium before:uppercase before:tracking-wide before:text-base-content/40 before:content-[attr(data-group-start)] not-data-[group-start]:before:hidden"
+          class="group block cursor-pointer outline-none before:block before:px-3 before:pb-1 before:pt-2 before:text-xs before:font-medium before:uppercase before:tracking-wide before:text-faint before:content-[attr(data-group-start)] not-data-[group-start]:before:hidden"
         >
           <div class="flex items-center gap-3 rounded-field px-3 py-2 text-sm group-data-[highlighted]:bg-primary/15 group-data-[highlighted]:text-primary">
             <Show when={p.item.rawValue.icon}>{p.item.rawValue.icon}</Show>
@@ -104,7 +104,7 @@ export default function Search(props: SearchProps) {
               {p.item.rawValue.label}
             </ItemLabel>
             <Show when={p.item.rawValue.detail}>
-              <ItemDescription class="truncate text-xs font-normal text-base-content/50">{p.item.rawValue.detail}</ItemDescription>
+              <ItemDescription class="truncate text-xs font-normal text-faint">{p.item.rawValue.detail}</ItemDescription>
             </Show>
           </div>
         </Item>
@@ -117,12 +117,12 @@ export default function Search(props: SearchProps) {
           data-field-target=""
           autofocus
           onKeyDown={onKeyDown}
-          class="h-12 w-full bg-transparent text-sm outline-none placeholder:text-base-content/40"
+          class="h-12 w-full bg-transparent text-sm outline-none placeholder:text-faint"
         />
       </Control>
         <Content class="z-100 overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-2xl">
           <Show when={props.loading}>
-            <p role="status" class="px-3 py-2 text-xs text-base-content/50">
+            <p role="status" class="px-3 py-2 text-xs text-faint">
               Searching…
             </p>
           </Show>
@@ -132,7 +132,7 @@ export default function Search(props: SearchProps) {
               " [&:not(:has([data-highlighted]))_[data-first]>div]:bg-primary/15 [&:not(:has([data-highlighted]))_[data-first]>div]:text-primary"
             }
           />
-          <NoResult class="px-3 py-6 text-center text-sm text-base-content/40">{props.emptyText ?? "No matches"}</NoResult>
+          <NoResult class="px-3 py-6 text-center text-sm text-faint">{props.emptyText ?? "No matches"}</NoResult>
         </Content>
     </Root>
   );

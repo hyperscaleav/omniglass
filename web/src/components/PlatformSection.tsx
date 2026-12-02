@@ -17,7 +17,7 @@ const TEXT: Record<SummaryTone, string> = {
   ok: "text-base-content/70",
   warn: "text-warning",
   bad: "text-error",
-  none: "text-base-content/50",
+  none: "text-faint",
 };
 
 export default function PlatformSection(props: {

@@ -168,7 +168,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Property not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Property not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -197,7 +197,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
             <div class="flex flex-col gap-1.5">
               <span class="eyebrow">Validation (JSON Schema)</span>
               <pre class="overflow-x-auto rounded-box border border-base-300 bg-base-200 p-2.5 font-data text-xs">{JSON.stringify(r().validation, null, 2)}</pre>
-              <span class="text-[11px] text-base-content/40">Editing the schema is a follow-up; set it via the API for now.</span>
+              <span class="text-[11px] text-faint">Editing the schema is a follow-up; set it via the API for now.</span>
             </div>
           </Show>
           <KeyUsedBy lane="property" name={r().name} />

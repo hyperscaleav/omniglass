@@ -308,7 +308,7 @@ export function UserDetail(props: { id: string }) {
   }
 
   return (
-    <Show when={p()} fallback={<p class="py-8 text-center text-sm text-base-content/40">This user is no longer available.</p>}>
+    <Show when={p()} fallback={<p class="py-8 text-center text-sm text-faint">This user is no longer available.</p>}>
       {(pr) => (
         <div class="flex flex-col gap-4">
           <div class="flex items-center gap-3">
@@ -366,7 +366,7 @@ export function UserDetail(props: { id: string }) {
               <div class="grid grid-cols-2 gap-3 text-sm">
                 <Show when={pr().person}>
                   <KVStacked label="Username" value={<span class="font-data">{pr().person!.username}</span>} />
-                  <KVStacked label="Email" value={pr().person!.email || <span class="text-base-content/40">not set</span>} />
+                  <KVStacked label="Email" value={pr().person!.email || <span class="text-faint">not set</span>} />
                 </Show>
                 <Show when={pr().machine}>
                   <KVStacked bind="name" value={<span class="font-data">{pr().machine!.name}</span>} />
@@ -502,11 +502,11 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
       <Show when={!props.revocable}>
-        <p class="text-xs text-base-content/40">An owner's sessions and tokens cannot be revoked. You can see where the account is signed in, but not end it.</p>
+        <p class="text-xs text-faint">An owner's sessions and tokens cannot be revoked. You can see where the account is signed in, but not end it.</p>
       </Show>
       <div class="flex flex-col gap-2">
         <div class="eyebrow">Sessions</div>
-        <p class="text-xs text-base-content/50">
+        <p class="text-xs text-faint">
           Where this account is signed in. Revoke a <span class="font-data text-base-content/70">session</span> to sign
           it out at once. The credential secret is never shown, only its <span class="font-data text-base-content/70">ogp_</span> locator.
         </p>
@@ -514,7 +514,7 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
       </div>
       <div class="flex flex-col gap-2">
         <div class="eyebrow">API tokens</div>
-        <p class="text-xs text-base-content/50">
+        <p class="text-xs text-faint">
           Tokens this account minted for the CLI or API. Revoke any that should no longer work. The token secret is never
           shown, only its <span class="font-data text-base-content/70">ogp_</span> locator.
         </p>
@@ -556,7 +556,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
   return (
     <div class="flex flex-col gap-2">
       <div class="eyebrow">Single sign-on</div>
-      <p class="text-xs text-base-content/50">
+      <p class="text-xs text-faint">
         The identities at the identity provider this person signs in through. Each is the provider's issuer and the
         person's subject there, <span class="font-data text-base-content/70">iss|sub</span>, exactly as its tokens carry
         them. An email address never links: whoever controls an address at a provider is not necessarily this person.
@@ -570,7 +570,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
       <IdentityLinksList links={links.data ?? []} unlinking={unlinking()} onUnlink={props.linkable ? onUnlink : undefined} emptyLabel="Not linked: this person signs in with a password only." />
       <Show
         when={props.linkable}
-        fallback={<p class="text-xs text-base-content/40">An owner, and you yourself, link an identity from your own profile, which confirms your password.</p>}
+        fallback={<p class="text-xs text-faint">An owner, and you yourself, link an identity from your own profile, which confirms your password.</p>}
       >
         <div class="flex items-end gap-2">
           <div class="min-w-0 flex-1">
@@ -586,7 +586,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
           </div>
           <Button size="sm" intent="action" loading={busy()} disabled={!identifier().includes("|")} onClick={onLink}>Link</Button>
         </div>
-        <p class="text-[11px] text-base-content/40">
+        <p class="text-[11px] text-faint">
           The subject is in the provider's admin console, and an unlinked sign-in logs the whole identifier on the server's `sso: sign-in refused` line.
         </p>
       </Show>
@@ -661,7 +661,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
                   content={`Inherited from the user group "${g.group_label ?? g.group}". Edit the user group to change it.`}
                 >
                   <span class="font-data">{g.role} @ {g.scope_kind === "all" ? "all" : nameOf().get(g.scope_id ?? "") ?? g.scope_id}</span>
-                  <span class="text-base-content/40">from</span>
+                  <span class="text-faint">from</span>
                   <Tooltip class="text-primary hover:underline" content="Open this user group" onClick={() => g.group_id && blades.push({ kind: "group", id: g.group_id })}>{g.group_label ?? g.group}</Tooltip>
                 </Tooltip>
               )}

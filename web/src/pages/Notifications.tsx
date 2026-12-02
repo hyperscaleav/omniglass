@@ -170,7 +170,7 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
   const drafts = () => (edit.editing() ? { subject: subject(), text: text() } : {});
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Notification type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Notification type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -272,8 +272,8 @@ export function PreviewPanel(p: { type: string; drafts: () => { subject?: string
                   <For each={res().facts ?? []}>
                     {(f) => (
                       <tr>
-                        <td class="font-data text-[11px] text-base-content/60">{`.${f.name}`}</td>
-                        <td class="font-data text-[11px]">{f.value || <span class="text-base-content/30">empty</span>}</td>
+                        <td class="font-data text-[11px] text-muted">{`.${f.name}`}</td>
+                        <td class="font-data text-[11px]">{f.value || <span class="text-faint">empty</span>}</td>
                       </tr>
                     )}
                   </For>

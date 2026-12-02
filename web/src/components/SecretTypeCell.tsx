@@ -14,7 +14,7 @@ export default function SecretTypeCell(p: { name: string }) {
     <Show when={label() && label() !== p.name} fallback={<span class="font-data text-xs" data-testid="secret-type">{p.name}</span>}>
       <span class="flex flex-col" data-testid="secret-type">
         <span class="text-sm">{label()}</span>
-        <span class="font-data text-xs text-base-content/50">{p.name}</span>
+        <span class="font-data text-xs text-faint">{p.name}</span>
       </span>
     </Show>
   );

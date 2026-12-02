@@ -77,7 +77,7 @@ export default function FieldControl(props: {
           <Show when={props.onDrillIn}>
             <button
               type="button"
-              class="shrink-0 text-base-content/40 hover:text-base-content"
+              class="shrink-0 text-faint hover:text-base-content"
               aria-label="Show resolution"
               onClick={(e) => { e.stopPropagation(); props.onDrillIn?.(); }}
             >
@@ -92,11 +92,11 @@ export default function FieldControl(props: {
           <span class="text-[13px] font-medium">
             {props.label}
             <Show when={props.required}><span class="ml-1 font-semibold text-error" aria-label="required">*</span></Show>
-            <span class="ml-2 font-data text-[10px] font-normal text-base-content/40">{props.dataType}</span>
+            <span class="ml-2 font-data text-[10px] font-normal text-faint">{props.dataType}</span>
           </span>
           <label
             class="flex shrink-0 items-center gap-1.5 text-[11px]"
-            classList={{ "text-primary": overriding(), "text-base-content/50": !overriding() }}
+            classList={{ "text-primary": overriding(), "text-faint": !overriding() }}
           >
             <span>Override</span>
             <input
@@ -113,8 +113,8 @@ export default function FieldControl(props: {
             when={overriding()}
             fallback={
               <div class="flex items-center gap-2">
-                <span class="font-data text-sm text-base-content/60">{hasResolved() ? props.resolved : "unset"}</span>
-                <span class="rounded border border-base-300 px-1.5 py-px text-[10px] text-base-content/40">{hasResolved() ? "default" : "no default"}</span>
+                <span class="font-data text-sm text-muted">{hasResolved() ? props.resolved : "unset"}</span>
+                <span class="rounded border border-base-300 px-1.5 py-px text-[10px] text-faint">{hasResolved() ? "default" : "no default"}</span>
               </div>
             }
           >

@@ -122,8 +122,8 @@ function Stat(props: { label: string; value: string; unit: string; tone?: string
     >
       <div class="card-body gap-1 p-5">
         <div class="eyebrow">{props.label}</div>
-        <div class="tnum text-3xl font-semibold leading-none" classList={{ [props.tone ?? ""]: !!props.tone, "text-base-content/30": !props.tone }}>{props.value}</div>
-        <div class="text-xs text-base-content/50">{props.unit}</div>
+        <div class="tnum text-3xl font-semibold leading-none" classList={{ [props.tone ?? ""]: !!props.tone, "text-faint": !props.tone }}>{props.value}</div>
+        <div class="text-xs text-faint">{props.unit}</div>
       </div>
     </Dynamic>
   );

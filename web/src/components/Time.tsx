@@ -18,7 +18,7 @@ export default function Time(props: { iso: string; now?: number; absolute?: bool
         content={
           <span class="flex flex-col gap-0.5">
             <span>{fmtTime(props.iso)}</span>
-            <span class="font-data text-[11px] text-base-content/60">{props.iso}</span>
+            <span class="font-data text-[11px] text-muted">{props.iso}</span>
           </span>
         }
       >

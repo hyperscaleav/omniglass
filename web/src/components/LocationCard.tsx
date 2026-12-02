@@ -53,21 +53,21 @@ export default function LocationCard(props: {
         <section data-testid="location-card" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-box border border-base-300 bg-base-200 px-4 py-2.5 text-sm">
           <Eyebrow label="Location" hint="Where this sits. A location is a folder and its facts; the system in it is what Omniglass monitors." />
           <span class="flex min-w-0 items-center gap-2">
-            <span class="flex-none text-base-content/50"><Dynamic component={resolveIcon(type()?.icon || "map-pin")} size={16} /></span>
+            <span class="flex-none text-faint"><Dynamic component={resolveIcon(type()?.icon || "map-pin")} size={16} /></span>
             <Show when={props.showName}>
               <A href={`/locations/${p().id}`} class="truncate font-medium hover:underline">{entityLabel(p())}</A>
             </Show>
-            <span data-testid="location-type" class="text-base-content/60">{type() ? entityLabel(type()!) : p().location_type}</span>
+            <span data-testid="location-type" class="text-muted">{type() ? entityLabel(type()!) : p().location_type}</span>
           </span>
           <Show when={props.path && above().length > 0}>
-            <Tooltip as="span" data-testid="location-path" class="min-w-0 truncate text-base-content/50" content={above().join(" / ")}>{above().join(" / ")}</Tooltip>
+            <Tooltip as="span" data-testid="location-path" class="min-w-0 truncate text-faint" content={above().join(" / ")}>{above().join(" / ")}</Tooltip>
           </Show>
           <Show when={props.contents}>
-            <span class="text-base-content/30">{"·"}</span>
-            <span class="text-base-content/60">{props.contents}</span>
+            <span class="text-faint">{"·"}</span>
+            <span class="text-muted">{props.contents}</span>
           </Show>
           <Show when={props.provenance}>
-            <span data-testid="location-provenance" class="rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-base-content/55">{props.provenance}</span>
+            <span data-testid="location-provenance" class="rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted">{props.provenance}</span>
           </Show>
           <Show when={Object.keys(tags()).length > 0}><TagPills tags={tags()} wrap /></Show>
           <span class="flex-1" />

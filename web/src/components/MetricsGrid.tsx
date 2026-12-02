@@ -75,7 +75,7 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
         <Eyebrow
           label="Metrics"
           hint="Every metric this declares or reports, charted over the page's time range: the band is each bucket's low to high, the line its average. Hover a chart, or focus it and use the arrow keys, to read every metric at the same instant."
-          right={<span class="text-xs text-base-content/50">{rangeLabel(props.range)}</span>}
+          right={<span class="text-xs text-faint">{rangeLabel(props.range)}</span>}
         />
         <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @6xl:grid-cols-3">
           <CursorProvider>
@@ -96,14 +96,14 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
                     <header class="flex items-baseline gap-2">
                       <Tooltip as="h3" class="min-w-0 truncate text-sm font-medium" content={name}>{entityLabel({ name: name, label: m().label })}</Tooltip>
                       <Show when={m().unit}>
-                        <span class="text-xs text-base-content/50">{m().unit}</span>
+                        <span class="text-xs text-faint">{m().unit}</span>
                       </Show>
                       <span class="ml-auto flex items-baseline gap-1.5">
                         <Show when={m().source_rule && m().source_rule_id}>
                           <CalcRuleLink name={m().source_rule!} id={m().source_rule_id!} />
                         </Show>
                         <Show when={!m().is_sampled}>
-                          <span class="text-[10px] text-base-content/45">contract default</span>
+                          <span class="text-[10px] text-faint">contract default</span>
                         </Show>
                         <Show when={m().value !== null && m().value !== undefined}>
                           <span data-testid="metric-current" class="font-mono text-sm tabular-nums">{vitalValueText(m().value)}</span>
@@ -113,7 +113,7 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
                     <Show
                       when={q()?.data}
                       fallback={
-                        <div class="flex h-[170px] flex-col items-center justify-center gap-2 text-xs text-base-content/45">
+                        <div class="flex h-[170px] flex-col items-center justify-center gap-2 text-xs text-faint">
                           <Show when={q()?.isError} fallback="Reading…">
                             <span>Could not read this series.</span>
                             <Button size="xs" intent="quiet" loading={q()?.isFetching} onClick={() => void q()?.refetch()}>Retry</Button>
@@ -124,7 +124,7 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
                       <Show
                         when={hasData(buckets())}
                         fallback={
-                          <div data-testid="metric-no-data" class="flex h-[170px] items-center justify-center rounded-field border border-dashed border-base-300 text-xs text-base-content/50">
+                          <div data-testid="metric-no-data" class="flex h-[170px] items-center justify-center rounded-field border border-dashed border-base-300 text-xs text-faint">
                             No data in range
                           </div>
                         }

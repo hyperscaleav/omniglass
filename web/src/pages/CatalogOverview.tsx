@@ -42,7 +42,7 @@ function GroupCard(props: { group: CatalogGroup }) {
         <h2 class="card-title text-base">{props.group.header}</h2>
         {/* grow-0: daisyUI gives a card-body paragraph flex-grow, which would hand the
             card's surplus height to the copy and push the counts to the bottom. */}
-        <p class="grow-0 text-sm text-base-content/60">{props.group.copy}</p>
+        <p class="grow-0 text-sm text-muted">{props.group.copy}</p>
         <ul class="mt-1 flex flex-col gap-0.5">
           <For each={props.group.entries}>
             {(e) => (

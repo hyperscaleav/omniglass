@@ -387,7 +387,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
     <div class="mt-2 flex items-center gap-1 border-b border-base-300 pb-0.5">
       <Tooltip
         type="button"
-        class="flex cursor-pointer items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-base-content/60 hover:text-base-content"
+        class="flex cursor-pointer items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-muted hover:text-base-content"
         aria-expanded={isOpen(p.group)}
         data-testid={`timeline-lane-${p.group}`}
         content={p.hint}
@@ -398,7 +398,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
         </Show>
         {p.label}
         <Show when={p.count !== undefined}>
-          <span class="font-normal normal-case tabular-nums text-base-content/45">{p.count}</span>
+          <span class="font-normal normal-case tabular-nums text-faint">{p.count}</span>
         </Show>
       </Tooltip>
       <span class="ml-auto flex items-center gap-1">{p.right}</span>
@@ -499,10 +499,10 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
       <Eyebrow
         label="Timeline"
         hint="Everything this recorded over the page's time range on one axis: health, each alarm from raise to clear, the properties and metrics you pick, events, log lines and commands. Hover a lane, or focus the lanes and use the arrow keys, to read every lane at one instant; click a mark to open it."
-        right={<span class="hidden text-xs text-base-content/50 @lg:inline">{rangeLabel(props.range)}</span>}
+        right={<span class="hidden text-xs text-faint @lg:inline">{rangeLabel(props.range)}</span>}
       />
       <Tooltip as="p" data-testid="timeline-readout" data-at={cursorX() === undefined ? undefined : "cursor"} class="min-h-[1.25rem] truncate text-[11.5px] tabular-nums text-base-content/75" aria-live="polite" content={hovered() ?? readout()}>
-        {hovered() ?? readout() ?? <span class="text-base-content/45">Hover the lanes to read them at one instant.</span>}
+        {hovered() ?? readout() ?? <span class="text-faint">Hover the lanes to read them at one instant.</span>}
       </Tooltip>
       <Show when={failed()}>
         <div role="alert" class="alert alert-warning alert-soft py-1 text-xs">
@@ -543,7 +543,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
             )}
           </For>
           <Show when={!loading() && health().length === 0}>
-            <p class="pl-24 @lg:pl-36 text-[11px] text-base-content/45">No health recorded in this range.</p>
+            <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No health recorded in this range.</p>
           </Show>
         </Show>
 
@@ -561,7 +561,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
           }
         />
         <Show when={isOpen("alarms")}>
-          <Show when={alarms().length > 0} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-base-content/45">{loading() ? "Reading…" : "No alarm raised in this range."}</p>}>
+          <Show when={alarms().length > 0} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">{loading() ? "Reading…" : "No alarm raised in this range."}</p>}>
             <For each={shownAlarms()}>
               {(a) => {
                 const tip = () => alarmTip(a, fmt);
@@ -618,7 +618,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
           right={<KeyPicker label="Properties" all={propertyKeys()} shown={shownProps()} onChange={setPickedProps} />}
         />
         <Show when={isOpen("properties")}>
-          <For each={propertyRows()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-base-content/45">No property changed in this range; pick one to show it.</p>}>
+          <For each={propertyRows()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No property changed in this range; pick one to show it.</p>}>
             {(r) => (
               <Row label={<span class="truncate font-data">{r.label}</span>} title={r.label} height={16} testid="timeline-property-row">
                 <Spans
@@ -640,7 +640,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
           right={<KeyPicker label="Metrics" all={metricNames()} shown={shownMetrics()} onChange={setPickedMetrics} />}
         />
         <Show when={isOpen("metrics")}>
-          <For each={metricLines()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-base-content/45">No metric picked; pick one to lay it on the timeline.</p>}>
+          <For each={metricLines()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No metric picked; pick one to lay it on the timeline.</p>}>
             {(m) => (
               <Row label={<span class="truncate font-data">{m.name}{m.unit ? ` (${m.unit})` : ""}</span>} title={m.name} height={METRIC_H} testid="timeline-metric-row">
                 <path d={m.layout.bandPath} class="fill-primary/20" />
@@ -655,7 +655,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
 
         <Header group="events" label="Events" count={count(eventClusters())} hint="Each event recorded in range; a crowd of them is one marker with its count." />
         <Show when={isOpen("events")}>
-          <Row label={<span class="text-base-content/50">{!views() ? "needs view:read" : eventsQ.isLoading ? "Reading…" : eventsQ.data?.more ? "newest 3000" : ""}</span>} height={20} testid="timeline-events-row">
+          <Row label={<span class="text-faint">{!views() ? "needs view:read" : eventsQ.isLoading ? "Reading…" : eventsQ.data?.more ? "newest 3000" : ""}</span>} height={20} testid="timeline-events-row">
             <Markers
               clusters={eventClusters()}
               height={20}
@@ -684,7 +684,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
           }
         />
         <Show when={isOpen("logs")}>
-          <Row label={<span class="text-base-content/50">{!views() ? "needs view:read" : logsQ.isLoading ? "Reading…" : logsQ.data?.more ? "newest 3000" : ""}</span>} height={20} testid="timeline-logs-row">
+          <Row label={<span class="text-faint">{!views() ? "needs view:read" : logsQ.isLoading ? "Reading…" : logsQ.data?.more ? "newest 3000" : ""}</span>} height={20} testid="timeline-logs-row">
             <Markers
               clusters={logClusters()}
               height={20}
@@ -698,7 +698,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
 
         <Header group="commands" label="Commands" count={count(commandClusters())} hint="Each command issued in range; open one to follow its arc from issue to settle." />
         <Show when={isOpen("commands")}>
-          <Row label={<span class="text-base-content/50">{commandsMore() ? "newest 500 each" : ""}</span>} height={20} testid="timeline-commands-row">
+          <Row label={<span class="text-faint">{commandsMore() ? "newest 500 each" : ""}</span>} height={20} testid="timeline-commands-row">
             <Markers
               clusters={commandClusters()}
               height={20}
@@ -798,7 +798,7 @@ function Detail(props: { sel: Selected; onClose: () => void; fmt: (iso: string) 
             <For each={rows()}>
               {(e) => (
                 <li class="flex gap-2">
-                  <span class="shrink-0 tabular-nums text-base-content/50">{props.fmt(e.ts)}</span>
+                  <span class="shrink-0 tabular-nums text-faint">{props.fmt(e.ts)}</span>
                   <span class="shrink-0 font-data">{e.key}</span>
                   <span class="min-w-0 truncate text-base-content/70">{e.message}</span>
                 </li>
@@ -813,7 +813,7 @@ function Detail(props: { sel: Selected; onClose: () => void; fmt: (iso: string) 
             <For each={rows()}>
               {(l) => (
                 <li class="flex gap-2">
-                  <span class="shrink-0 tabular-nums text-base-content/50">{props.fmt(l.ts)}</span>
+                  <span class="shrink-0 tabular-nums text-faint">{props.fmt(l.ts)}</span>
                   <span class="shrink-0 font-data" style={{ color: logFill(l.severity) }}>{l.severity ?? "-"}</span>
                   <Tooltip as="span" class="min-w-0 truncate text-base-content/70" content={l.message}>{l.message}</Tooltip>
                 </li>
@@ -828,9 +828,9 @@ function Detail(props: { sel: Selected; onClose: () => void; fmt: (iso: string) 
             <For each={rows()}>
               {(c) => (
                 <li class="flex items-baseline gap-2">
-                  <span class="shrink-0 tabular-nums text-base-content/50">{props.fmt(c.issued_at)}</span>
+                  <span class="shrink-0 tabular-nums text-faint">{props.fmt(c.issued_at)}</span>
                   <span class="shrink-0 font-data">{c.command_type}</span>
-                  <span class="text-base-content/60">{c.status}</span>
+                  <span class="text-muted">{c.status}</span>
                   <A class="link link-primary ml-auto shrink-0" href={`/components/${c.component_id}?tab=activity&command=${c.id}`}>
                     Open its arc
                   </A>

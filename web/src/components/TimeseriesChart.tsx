@@ -114,8 +114,8 @@ export default function TimeseriesChart(props: {
     <Show
       when={layout().linePath !== ""}
       fallback={
-        <Show when={!props.spark} fallback={<span class="text-[10px] text-base-content/40">no samples</span>}>
-          <p class="text-sm text-base-content/50">No samples in the window.</p>
+        <Show when={!props.spark} fallback={<span class="text-[10px] text-faint">no samples</span>}>
+          <p class="text-sm text-faint">No samples in the window.</p>
         </Show>
       }
     >

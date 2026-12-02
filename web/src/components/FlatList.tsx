@@ -283,7 +283,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                               <Show
                                 when={!cfg.loading?.() && !filtering() && typeof cfg.empty === "function"}
                                 fallback={
-                                  <td colspan={span()} class="py-8 text-center text-base-content/40">
+                                  <td colspan={span()} class="py-8 text-center text-faint">
                                     {cfg.loading?.() ? "Loading…" : filtering() ? `No ${cfg.entity.plural.toLowerCase()} match the filter.` : ((cfg.empty as string | undefined) ?? `No ${cfg.entity.plural.toLowerCase()} yet.`)}
                                   </td>
                                 }
@@ -312,7 +312,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                         >
                           <For each={cfg.columns}>{(c) => <td>{c.cell(r)}</td>}</For>
                           <Show when={openable}>
-                            <td class="text-base-content/30">
+                            <td class="text-faint">
                               {/* The keyboard stop for the row: Enter/Space clicks it and the click bubbles to the row's onClick, so no second handler. */}
                               <button type="button" class="inline-flex cursor-pointer" aria-label={`Open ${openName(r)}`}>
                                 <ChevronRight size={15} />
@@ -326,7 +326,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                 </table>
               </div>
               <Show when={cfg.footer}>
-                <div class="flex items-center justify-between border-t border-base-300 px-3 py-2.5 text-xs text-base-content/50">
+                <div class="flex items-center justify-between border-t border-base-300 px-3 py-2.5 text-xs text-faint">
                   {cfg.footer!({ shown: shown().length, total: cfg.rows().length, filtering: filtering() })}
                 </div>
               </Show>
