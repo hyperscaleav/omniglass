@@ -24,6 +24,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"gopkg.in/yaml.v3"
 )
 
@@ -712,7 +713,18 @@ func runDoc(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, op
 	// its uuid here: most components are platform-named, so the minted name is
 	// not the fixture's to know, and a bare name could be ambiguous across
 	// rooms anyway.
-	for _, a := range doc.Alarms {
+	// Beside the simulator a simulated component collects healthy, so an alarm
+	// raised by hand on it has no rule behind it and contradicts the device
+	// (#2468): those are left to the simulator's faults and the rules.
+	alarms := doc.Alarms
+	if opts.SimFleet {
+		kept, err := simulatedAlarmsDropped(doc)
+		if err != nil {
+			return err
+		}
+		alarms = kept.Alarms
+	}
+	for _, a := range alarms {
 		compID, ok := compIDs[a.Component]
 		if !ok {
 			return fmt.Errorf("devseed: alarm references unknown component key %q", a.Component)
@@ -1678,4 +1690,22 @@ func bindTagOnce(ctx context.Context, gw storage.Gateway, actorID, key, ownerKin
 	}
 	_, err = gw.SetTagBinding(ctx, actorID, key, ownerKind, ownerName, value, all, all)
 	return err
+}
+
+// simulatedAlarmsDropped is doc without its hand-raised alarms on the example
+// fleet's simulated components (WithoutSimulatedAlarms), read against the
+// simulator's own catalog.
+func simulatedAlarmsDropped(doc Doc) (Doc, error) {
+	base, err := Fixtures()
+	if err != nil {
+		return Doc{}, err
+	}
+	cat, err := component.Catalog()
+	if err != nil {
+		return Doc{}, fmt.Errorf("devseed: load simulator catalog: %w", err)
+	}
+	return WithoutSimulatedAlarms(doc, base, func(product string) bool {
+		_, ok := cat.ProfileFor(product)
+		return ok
+	}), nil
 }
