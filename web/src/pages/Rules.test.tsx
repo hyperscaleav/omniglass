@@ -124,9 +124,9 @@ function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: { state?
   qc.setQueryData([...METRICS_KEY], metrics);
   qc.setQueryData([...COMPONENT_TYPES_KEY], []);
   qc.setQueryData([...COMPONENTS_KEY], opts.components ?? []);
-  for (const [name, own] of Object.entries(opts.own ?? {})) {
-    qc.setQueryData([...effectiveMetricsKey(name)], own.metrics);
-    qc.setQueryData([...ownerPropertiesKey("component", name)], own.properties);
+  for (const [key, own] of Object.entries(opts.own ?? {})) {
+    qc.setQueryData([...effectiveMetricsKey(key)], own.metrics);
+    qc.setQueryData([...ownerPropertiesKey("component", key)], own.properties);
   }
   qc.setQueryData([...EVENT_TYPES_KEY], eventTypes);
   qc.setQueryData([...ME_KEY], me);
@@ -898,7 +898,7 @@ describe("the rule form, found and explained (#2432)", () => {
     comp("d1b", "display-1", "Display 1", "Room B"),
   ];
   const own = {
-    "display-1": {
+    [uuidFor("d1a")]: {
       metrics: [{ metric_type_name: "temperature-c", label: "Temperature", data_type: "float", is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, metric_type_id: "m" }],
       properties: [{ property_type_name: "endpoint-reachable", label: "Endpoint reachable", data_type: "string", from_contract: true, is_set: false, required: false, property_type_id: "p" }],
     },
@@ -932,7 +932,7 @@ describe("the rule form, found and explained (#2432)", () => {
   });
 
   it("lists a watched component's own metrics and properties first", async () => {
-    mount(admin, [reach, hot], { ...opts, own: { "display-1": { metrics: own["display-1"].metrics, properties: [] } } });
+    mount(admin, [reach, hot], { ...opts, own: { [uuidFor("d1a")]: { metrics: own[uuidFor("d1a")].metrics, properties: [] } } });
     fireEvent.click(screen.getByText("New rule"));
     const watches = await waitFor(() => screen.getByLabelText("Watches components"));
     await pickInPicker(watches, "Display 1");
@@ -1043,6 +1043,29 @@ describe("the rule form, found and explained (#2432)", () => {
     const outlet = (await waitFor(() => screen.getByLabelText("Outlet"))) as HTMLSelectElement;
     expect([...outlet.options].map((o) => o.textContent)).toEqual(["Every outlet", "1", "2 (missing)"]);
     expect(screen.queryByLabelText("Instance")).toBeNull();
+  });
+
+  // Two components may share a name (#2909): the editor reads the chosen one
+  // by its id, and no request names it by the ambiguous name.
+  it("reads the chosen component's metrics and properties by its id, not a name two share", async () => {
+    const gets: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      gets.push(new URL(req.url).pathname);
+      if (req.url.includes("/components/display-1/")) return json({ title: "ambiguous", status: 409 }, 409);
+      if (req.url.endsWith("/metrics")) return json({ metrics: own[uuidFor("d1a")].metrics });
+      if (req.url.endsWith("/properties")) return json({ properties: own[uuidFor("d1a")].properties });
+      return json({ event_rules: [reach, hot] });
+    });
+    mount(admin, [reach, hot], { components: fleet });
+    fireEvent.click(screen.getByText("New rule"));
+    await pickInPicker(await waitFor(() => screen.getByLabelText("Watches components")), "Display 1");
+    const reads = await waitFor(() => screen.getByLabelText("Reads"));
+    await waitFor(async () => expect((await typeInPicker(reads, "")).some((o) => o.startsWith("Temperature"))).toBe(true));
+    const own_ = gets.filter((p) => /\/components\/[^/]+\/(metrics|properties)$/.test(p));
+    expect(own_.length).toBe(2);
+    expect(own_.every((p) => p.includes(uuidFor("d1a")))).toBe(true);
+    expect(gets.some((p) => p.includes("/components/display-1/"))).toBe(false);
   });
 
   it("opens from a component's metric with the key and the component filled in", async () => {
