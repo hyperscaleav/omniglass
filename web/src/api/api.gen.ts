@@ -10240,10 +10240,16 @@ export type ListComponentsParams = {
   /** Only components of a product classified under exactly this component type (name or uuid) */
   component_type?: string;
   /**
-   * Cap the page at this many rows; 0 or absent is no cap. total still counts every match.
-   * @minimum 0
+   * The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by stepping offset.
+   * @minimum 1
+   * @maximum 1000
    */
   limit?: number;
+  /**
+   * How many matching rows to skip, in name order, before the page starts
+   * @minimum 0
+   */
+  offset?: number;
 };
 
 export type ListComponentAlarmsParams = {
@@ -13714,7 +13720,7 @@ export const getListComponentsUrl = (params?: ListComponentsParams,) => {
 }
 
 /**
- * Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and limit caps the page while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
+ * Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and offset step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
  * @summary List components in scope
  */
 export const listComponents = async (params?: ListComponentsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentsResponse> => {

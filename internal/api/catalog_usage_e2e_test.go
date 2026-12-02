@@ -89,6 +89,13 @@ func TestCatalogUsageFilters(t *testing.T) {
 	if got.Total != 3 || len(got.Components) != 2 {
 		t.Fatalf("limit=2 = total %d, %d rows; want 3 and 2", got.Total, len(got.Components))
 	}
+	// An offset steps to the rest: the next page continues where the first
+	// stopped, with no row repeated, and the total stays whole (#2942).
+	first := get("/components?product=" + driven.Name + "&limit=2")
+	rest := get("/components?product=" + driven.Name + "&limit=2&offset=2")
+	if rest.Total != 3 || len(rest.Components) != 1 || rest.Components[0].Name == first.Components[0].Name || rest.Components[0].Name == first.Components[1].Name {
+		t.Fatalf("offset=2 = total %d, %+v after %+v; want the third row only", rest.Total, rest.Components, first.Components)
+	}
 	// By driver: every component of every product that driver serves.
 	got = get("/components?driver=" + driven.Driver)
 	if got.Total < 3 {

@@ -59,7 +59,8 @@ type listComponentsInput struct {
 	Product       string `query:"product" doc:"Only components of this product (name or uuid)"`
 	Driver        string `query:"driver" doc:"Only components of a product this driver serves (name or uuid)"`
 	ComponentType string `query:"component_type" doc:"Only components of a product classified under exactly this component type (name or uuid)"`
-	Limit         int    `query:"limit" minimum:"0" doc:"Cap the page at this many rows; 0 or absent is no cap. total still counts every match."`
+	Limit         int    `query:"limit" minimum:"1" maximum:"1000" default:"1000" doc:"The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by stepping offset."`
+	Offset        int    `query:"offset" minimum:"0" default:"0" doc:"How many matching rows to skip, in name order, before the page starts"`
 }
 
 // productIDsMatching resolves the catalog filters of a fleet list to the set of
@@ -228,7 +229,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/components",
 		Summary:     "List components in scope",
-		Description: "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and limit caps the page while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
+		Description: "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and offset step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
 	}, "component", "read"), func(ctx context.Context, in *listComponentsInput) (*listComponentsOutput, error) {
 		comps, err := gw.ListComponents(ctx, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -246,9 +247,8 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			comps = kept
 		}
 		total := len(comps)
-		if in.Limit > 0 && len(comps) > in.Limit {
-			comps = comps[:in.Limit]
-		}
+		from, to := pageWindow(total, in.Offset, in.Limit)
+		comps = comps[from:to]
 		ids := make([]string, len(comps))
 		for i := range comps {
 			ids[i] = comps[i].ID
@@ -526,4 +526,18 @@ func mapComponentErr(err error) error {
 	default:
 		return huma.Error500InternalServerError("component operation failed")
 	}
+}
+
+// componentsDefaultPage is the page GET /components returns when the caller
+// names no limit (#2942), and its ceiling: a fleet-wide list is read a page at
+// a time, with total saying how many pages there are.
+const componentsDefaultPage = 1000
+
+// pageWindow is the half-open [from, to) slice of n rows that a page starting at
+// offset and holding at most limit rows covers; an offset past the end is an
+// empty window at the end.
+func pageWindow(n, offset, limit int) (from, to int) {
+	from = min(max(offset, 0), n)
+	to = min(from+max(limit, 0), n)
+	return from, to
 }

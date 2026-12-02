@@ -25110,7 +25110,7 @@
     },
     "/components": {
       "get": {
-        "description": "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and limit caps the page while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
+        "description": "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and offset step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
         "operationId": "list-components",
         "parameters": [
           {
@@ -25144,12 +25144,27 @@
             }
           },
           {
-            "description": "Cap the page at this many rows; 0 or absent is no cap. total still counts every match.",
+            "description": "The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by stepping offset.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
-              "description": "Cap the page at this many rows; 0 or absent is no cap. total still counts every match.",
+              "default": 1000,
+              "description": "The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by stepping offset.",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many matching rows to skip, in name order, before the page starts",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "description": "How many matching rows to skip, in name order, before the page starts",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
