@@ -6,10 +6,11 @@ set -euo pipefail
 # and the server in lab mode, with the Playwright capture in a container on the
 # lab's own network.
 #
-# The lab runs with --no-outpost: the dev fleet without the simulated fleet's
-# wiring (whose hundred-odd audited endpoint creates would fill the pages it
-# photographs) and no outpost collecting, so every page holds still between
-# captures. The lab's banner is a fact about the lab, not the product the docs
+# The lab is the default world (the corporate scenario at 20 systems with the
+# training scene, ADR-2863: lab run's own default, stated once, in the binary),
+# run with --no-outpost: the world without the simulated wiring (whose audited
+# endpoint creates would fill the pages it photographs) and no outpost, so
+# nothing collects and every page holds still between captures. The lab's banner is a fact about the lab, not the product the docs
 # teach, so the capture hides it (docs-shots.mjs) and the shots show the console
 # an operator runs.
 #
@@ -21,7 +22,7 @@ set -euo pipefail
 # test, so no shot depends on reaching a font CDN (#775: two shots that lost that
 # race rendered in fallback metrics and were written anyway). A shot not rendering
 # in those faces aborts the capture rather than being written.
-# The dev seed still generates random UUIDs (avatar hues, audit ids),
+# The seed still generates random UUIDs (avatar hues, audit ids),
 # so the regions that render them (id subtexts, seed-time stamps) are masked in
 # each page's frontmatter; the freshness gate (docs-shots-diff.mjs) then compares
 # at zero tolerance, any unmasked pixel change failing it (#398, #623).
@@ -67,48 +68,50 @@ lab_init ogshots
 export OMNIGLASS_SETTING__SSO__ISSUER=https://login.example.com
 # --platform-history: an hour of made-up server figures, so platform health's
 # sparklines draw full lines; for a capture only, never a learner's lab (#1790).
-STACK_SCENARIO=dev lab_up --no-outpost --platform-history
+lab_up --no-outpost --platform-history
 
-# The lab's standing alarms, raised by rules after the seed: the dev fleet's
-# faults (#2434; reachability-lost on DSP 1 and response-slow on Display 1,
-# internal/devseed/fixtures.yaml) once each rule's sustain has passed, and
-# outpost-silent on edge-hq, which no outpost checks in for, once its
-# check-in age passes 90 s. Wait until those rules hold no pending streak and
-# outpost-silent's alarm is open, before any write of the capture's own, so
-# every capture starts from the same settled fleet: no shot lands before an
-# alarm, no age reads from a different start, and the audit trail holds the
-# same order. Only those rules: a platform rule such as ingest-lag-high can sit
-# pending on a loaded host, and no shot waits on it. LOUD past the deadline: a
+# The lab's standing alarms, raised by rules after the seed: the training
+# scene's two device faults (#2434, internal/lab/scenario/scenes/training.yaml:
+# the headquarters auditorium's DSP unplugged, so reachability-lost, and its
+# signage panel's congested link, so response-slow), each once its rule's
+# sustain has passed. Wait until both rules hold no pending streak and each has
+# its alarm open, before any write of the capture's own, so every capture
+# starts from the same settled fleet: no shot lands before an alarm, no age
+# reads from a different start, and the audit trail holds the same order. Only
+# those rules: a platform rule such as ingest-lag-high can sit pending on a
+# loaded host, and no shot waits on it. A lab with no outpost enrolls none, so
+# no outpost-silent alarm is part of this fleet. LOUD past the deadline: a
 # capture that cannot see the fleet's alarms is not a capture of it.
+faults='.name == "reachability-lost" or .name == "response-slow"'
 for i in $(seq 1 90); do
   settled="$(curl -fsS -H "Authorization: Bearer $LAB_TOKEN" "$LAB_HOST_URL/api/v1/event-rules" |
-    jq '([.event_rules[] | select(.name == "reachability-lost" or .name == "response-slow") | .pending_streaks] | add) == 0
-      and ([.event_rules[] | select(.name == "outpost-silent") | .open_alarms] | add) > 0')"
+    jq "([.event_rules[] | select($faults) | .pending_streaks] | add) == 0
+      and ([.event_rules[] | select($faults) | select(.open_alarms > 0)] | length) == 2")"
   [ "$settled" = true ] && break
-  [ "$i" = 90 ] && { echo "capture: the lab's standing alarms had not all opened after 180s" >&2; exit 1; }
+  [ "$i" = 90 ] && { echo "capture: the training scene's fault alarms had not both opened after 180s" >&2; exit 1; }
   sleep 2
 done
 
-# The dev user's inbox holds exactly the outpost-silent entry before any shot
-# (#2292): the alarm opening is not the entry arriving, since a rule's action
-# queues it and the tick delivers it a moment later, and the inbox shot is a
-# different page, empty or populated, depending on which side of that it lands.
-# Wait for that entry by its alarm's subject, not for any raised entry, so
-# another platform alarm told to the admins first cannot end the wait early; and
-# for the count to be one, so the shot holds the same page every capture. LOUD
-# past the deadline, like the wait above.
+# The dev user's inbox holds both raises before any shot (#2292): the training
+# scene subscribes dev to the fleet's alarms, and an alarm opening is not its
+# entry arriving, since the subscription queues it and the tick delivers it a
+# moment later, so the inbox shot is a different page depending on which side
+# of that it lands. Wait for both entries by their alarms' subjects, and for the
+# count to be four (the two raises beside the scene's healed alarm, raised and
+# cleared at seed), so the shot holds the same page every capture. LOUD past the
+# deadline, like the wait above.
 for i in $(seq 1 60); do
   held="$(curl -fsS -H "Authorization: Bearer $LAB_TOKEN" "$LAB_HOST_URL/api/v1/auth/me/notifications" |
-    jq '([.notifications[] | select(.transition == "raised" and (.subject | test("Outpost silent")))] | length) == 1
-      and (.notifications | length) == 1')"
+    jq '([.notifications[] | select(.transition == "raised" and (.subject | test("Reachability lost|Response slow")))] | length) == 2
+      and (.notifications | length) == 4')"
   [ "$held" = true ] && break
-  [ "$i" = 60 ] && { echo "capture: the dev user's inbox did not hold exactly the outpost-silent entry after 120s" >&2; exit 1; }
+  [ "$i" = 60 ] && { echo "capture: the dev user's inbox did not hold the scene's two raised entries after 120s" >&2; exit 1; }
   sleep 2
 done
 
-# A second person for the inbox's empty state (#2292): the fleet viewer, whom no
-# action rule tells about the platform's alarms (they go to admins and owners),
-# so their inbox is genuinely empty and the shot is the page a person with
+# A second person for the inbox's empty state (#2292): the training scene's fleet
+# viewer, whom no action rule tells about the platform's alarms (they go to
+# admins and owners) and who holds no subscription, so their inbox is genuinely empty and the shot is the page a person with
 # nothing told to them sees. Signed in here, before any shot, so the one login
 # row and session sit in the audit trail the same way on every capture; a shot
 # marked `as: viewer` carries this session as its token (docs-shots.mjs).
@@ -133,12 +136,13 @@ sec secret create --name core-snmp --secret-type snmp-community --owner-kind pla
 
 # One write by an agent through an MCP tool call, so the audit trail shows a row
 # with its channel, its declared client and its agent (#1178): an agent token
-# limited to MCP, then a tag set over `omniglass mcp call`. The component sits in
-# a place no shot photographs, so only the audit page moves. Just as LOUD.
+# limited to MCP, then a tag set over `omniglass mcp call`. The component, the
+# regional office's mr75 video bar, sits in a room no shot photographs, so only
+# the audit page moves. Just as LOUD.
 agent_token="$(lab_run -e OMNIGLASS_SERVER="$LAB_SERVER_URL" -e OMNIGLASS_TOKEN="$LAB_TOKEN" "$LAB_IMAGE" \
   auth create-token --description "docs capture agent" --agent claude-code --ttl-days 1 --channels '["mcp"]' | jq -er .token)"
 out="$(lab_run -e OMNIGLASS_SERVER="$LAB_SERVER_URL" -e OMNIGLASS_TOKEN="$agent_token" "$LAB_IMAGE" \
-  mcp call set-component-tag --args '{"name":"hq.west.level-4.meeting-405.$comp.videobar-1","key":"asset-id","value":"AV-0415"}')" || { echo "$out" >&2; exit 1; }
+  mcp call set-component-tag --args '{"name":"regional-01-mr75-1-video-bar-1","key":"asset-id","value":"AV-0415"}')" || { echo "$out" >&2; exit 1; }
 
 mkdir -p "$OUT" "$BASELINE"
 lab_run -v "$ROOT:/w" -w /w \

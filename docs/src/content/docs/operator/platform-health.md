@@ -8,17 +8,16 @@ sidebar:
     text: Partial
     variant: note
 screenshots:
-  # The docs lab runs with no outpost collecting, so the one outpost reads never and
-  # its only figure is the check-in age the server writes for it. That age, the
-  # build and the uptime change with every capture, so they are masked: the
-  # header cards whole (a build id and an age, whose width moves with them) and
-  # the check-in cell. The server's panels fill at its first report window, a
+  # The docs lab runs no outpost (a lab with --no-outpost enrolls none), so the
+  # outposts section reads no outposts yet. The build and the uptime change with
+  # every capture, so they are masked: the header cards whole (a build id and an
+  # age, whose width moves with them). The server's panels fill at its first report window, a
   # minute after the lab boots, so each shot waits for the Requests panel's
   # ranked routes; their figures, and how many routes the window saw, move with
   # every capture, so the panel grid is masked whole in the baseline.
   - id: platform-health
     path: /web/platform
-    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Where work is lost with its end to end loss, the server with its health and open alarms, the outposts with how many are up, and With a simulator with its loss and device count, each its health and the one number that matters."
+    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Where work is lost with its end to end loss, the server with its health and open alarms, and the outposts with how many are up, each its health and the one number that matters; the docs lab runs no outpost, so the outposts read no outposts yet and no simulator section shows."
     steps:
       - action: wait
         selector: "[data-testid=section-server-server] [data-testid=section-summary]"
@@ -60,36 +59,24 @@ screenshots:
       - "[data-testid=section-pipeline] [data-testid=section-summary]"
       - "[data-testid=server-panels-server] .grid"
   # The outposts section opens under the folded ones, so the table sits at a
-  # fixed position under the header.
+  # fixed position under the header. The docs lab enrolls no outpost, so the
+  # table is its empty state under the full set of headers.
   - id: platform-health-outposts
     path: /web/platform?open=outposts
-    alt: "Platform health with the outposts section open under the folded ones: one row per outpost, its liveness pill and health, and every group of platform keys (Checkin, Schedule, Commands, Worklist and Loss) in view, headed in two or three lines so the table fits the page."
+    alt: "Platform health with the outposts section open under the folded ones: the table that holds one row per outpost, its liveness pill and health, with every group of platform keys (Checkin, Schedule, Commands, Worklist and Loss) in view, headed in two or three lines so the table fits the page; the docs lab runs no outpost, so it reads No outposts yet."
     steps:
-      # The lab's outpost never checks in, and the outpost-silent alarm raises
-      # partway through a capture: the liveness pill reads healthy before and
-      # outage after, so the shot holds until the alarm has landed (#2168).
       - action: wait
-        selector: "table >> text=outage"
-        timeout: 60000
-        message: "the outpost-silent alarm never raised, so the liveness pill never read outage"
+        selector: "[data-testid=platform-outposts]"
     mask:
       - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
       - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"
-      - "[data-figure=checkin-age]"
       - "[data-testid=section-pipeline] [data-testid=section-summary]"
   # This shot hovers the Worklist Pull Loss header and opens the key's
-  # description. The lab's outpost never checks in, so its figures read not
-  # reported.
+  # description, which the table carries with or without a row.
   - id: platform-health-outpost-worklist
     path: /web/platform?open=outposts
-    alt: "The outpost table with the Worklist Pull Loss header hovered: its tooltip says the figure is the share of the outpost's worklist pulls the bus refused or the outpost could not read, 0 healthy and 1 an outpost running a stale worklist. The lab's outpost has never checked in, so its figure reads not reported."
+    alt: "The outpost table with the Worklist Pull Loss header hovered: its tooltip says the figure is the share of the outpost's worklist pulls the bus refused or the outpost could not read, 0 healthy and 1 an outpost running a stale worklist."
     steps:
-      # Same table as platform-health-outposts: hold until the outpost-silent
-      # alarm has raised, so the row's tone and pill read the same every run (#2291).
-      - action: wait
-        selector: "table >> text=outage"
-        timeout: 60000
-        message: "the outpost-silent alarm never raised, so the liveness pill never read outage"
       - action: hover
         selector: "[data-testid=platform-outposts] button[aria-label='Worklist Pull Loss']"
       - action: wait
@@ -97,7 +84,6 @@ screenshots:
     mask:
       - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
       - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"
-      - "[data-figure=checkin-age]"
       - "[data-testid=section-pipeline] [data-testid=section-summary]"
   # The ingest hop's explainer: what it does, what counts as lost there and
   # the keys it is read from are the hop's own text; its components column
@@ -483,8 +469,8 @@ server that restarts starts it over, and nothing of it is stored.
   applied, which loses traffic on purpose below the simulator's view. The gap is expected, not a
   fault, and reads blue. The attribution is outpost-wide: every gap on that outpost reads impaired while
   any device on it is. A fresh lab plants two faults as impairments (see
-  [two faults the lab starts with](/operator/simulation/#two-faults-the-lab-starts-with)), so on one
-  every gap carries the label and the faulted devices' own drops keep their protocol's gap above 0
+  [two faults the lab starts with](/operator/simulation/#two-faults-the-lab-starts-with)), both at the
+  headquarters, so on its outpost (`edge-hq`) every gap carries the label and the faulted devices' own drops keep their protocol's gap above 0
   until a presenter lifts them. Once the window slides past the repair, it clears.
 - **restarted**: a counter went backwards inside the window, because the outpost or its simulator started
   again, or the fleet the simulator serves changed (a device added or removed, or the simulator's

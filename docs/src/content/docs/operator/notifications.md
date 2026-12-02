@@ -10,10 +10,10 @@ sidebar:
 screenshots:
   - id: notifications-inbox
     path: /web/inbox
-    alt: "The inbox with one entry: the lab's outpost-silent alarm told to the admins, its subject, the component, the raised chip and the rule it came through, with Unread only and Mark all read above it."
-    # The capture waits for the dev user's inbox to hold the lab's outpost-silent
-    # entry (capture.sh), so the page is the same populated one every time. Two
-    # regions of the entry move with the capture's clock and are masked, nothing
+    alt: "The inbox with four entries, told to you through your Fleet alarms subscription: the DSP's Reachability lost and the signage display's Response slow, each with its subject, the component, the raised chip and the subscription it came through, then a video bar's packet-loss alarm raised and cleared, with Unread only and Mark all read above them."
+    # The capture waits for the dev user's inbox to hold the training scene's two
+    # raised entries beside its healed alarm (capture.sh), so the page is the same
+    # populated one every time. Two regions of each entry move with the capture's clock and are masked, nothing
     # else is (#2292): the message text (it quotes the raise time) and the meta
     # line (the entry's relative age changes the width of the chips that follow
     # it), each a box the layout pins. The title, the strip with the counts, the

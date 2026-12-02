@@ -11,11 +11,11 @@ screenshots:
   - id: entity-blade
     path: /web/explore
     alt: "A location's blade slides in from the right with its detail page's card: type, health, since-when, tags, its tabs and what it holds."
-    # Harbor Point holds two buildings and no system, so its row opens the
+    # Headquarters holds two buildings and no system, so its row opens the
     # location's own blade (a location holding one system opens that system).
     steps:
       - action: click
-        selector: "[role=treeitem]:has-text('Harbor Point')"
+        selector: "[role=treeitem]:has-text('Headquarters')"
     # The blade renders one region no clock can pin: the header's since line's age
     # counts from the capture's own seed-to-shoot latency.
     #
@@ -34,7 +34,7 @@ screenshots:
       - selector: "[data-testid=since-line]"
         width: 184
   - id: entity-edit-face
-    path: /web/locations/east?edit=1
+    path: /web/locations/hq?edit=1
     alt: "An ?edit=1 deep link lands a location's view on its Configure tab, already editing."
     # The location header's since line ages with the capture on every tab
     # (#2423); the form below renders from the seed deterministically.
@@ -151,7 +151,7 @@ location's address lands on the system's Configure with the location's own form 
 `?open=<id>&edit=1` deep link on the identity pages (the older `?u=<id>` still opens). Creating a
 location, system or component does not: it lands on the new row's **Overview** with a "created" notice
 (#2465), since what you want next is to see it. The **back** link above a create form names the location
-you pressed **+** on (`← West Building`) and goes there; opened from nowhere in particular it is
+you pressed **+** on (`← Hq Tower`) and goes there; opened from nowhere in particular it is
 `← Explore`.
 
 ::screenshot{#entity-edit-face}
@@ -249,10 +249,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 
   A system's shipped rule reads its **location**, because a system is what makes that location work: a
   system you create in Boardroom 204B shows the label **Boardroom 204B**. Once a location holds several
-  systems, each adds its **type**: **Media Lab Meeting** beside **Media Lab Signage**, and the
+  systems, each adds its **type**: **Lobby Meeting** beside **Lobby Signage**, and the
   first one restamps when the second arrives (and back when it leaves). Two of the same type add
   the number their names carry: `board-meeting-2` shows **Boardroom 204B Board Meeting 2**. A system with
-  no type names itself instead ("Media Lab Lobby Wall"). The two fields are one answer, so a label
+  no type names itself instead ("Lobby Video Wall"). The two fields are one answer, so a label
   with a number in it means a name with the same number in it, and neither is a guess: both are read
   from the placement you have just picked. A system with no location reads its type.
 

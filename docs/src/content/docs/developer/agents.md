@@ -9,8 +9,8 @@ screenshots:
       - { action: click, selector: 'button[aria-label="Ask omnibot"]' }
       - { action: wait, selector: '[data-testid="omnibot-empty"]' }
   - id: omnibot-page
-    path: /web/systems/auditorium
-    alt: "Omnibot open over the auditorium's page: above the prompt, a Looking at chip names the page it will be handed, the system by its name."
+    path: /web/systems/hq-auditorium-1
+    alt: "Omnibot open over the Hall's page, the headquarters' auditorium: above the prompt, a Looking at chip names the page it will be handed, the system by its name."
     steps:
       - { action: click, selector: 'button[aria-label="Ask omnibot"]' }
       - { action: wait, selector: "[data-testid=omnibot-page]" }

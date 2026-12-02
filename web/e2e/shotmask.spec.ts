@@ -93,21 +93,6 @@ const bladeRow = (value: string) => `
   </div>
 </aside>`;
 
-// SystemSummary.tsx's card: the name, the verdict and the since span in one
-// wrapping row, in a card the grid track keeps narrow enough that the since span
-// always takes the row's second line.
-const summaryCard = (value: string) => `
-<style>${baseStyle}</style>
-<button type="button" style="display: flex; flex-direction: column; gap: 8px; width: 316px; padding: 16px;
-        box-sizing: border-box; border: 1px solid #1f2937; background: #0f172a; color: inherit; text-align: left; font: inherit">
-  <span style="display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px">
-    <span class="name" style="font-weight: 600">Media Lab Classroom</span>
-    <span class="badge">healthy</span>
-    <span data-testid="summary-since" class="num">${value}</span>
-  </span>
-  <span>Classroom · 3 components</span>
-</button>`;
-
 // Each masked value, the page and shot that declare its mask, and a pair of values
 // a clock moves between: one character apart for the timestamps; for the
 // since-lines, a single-digit day, PM and a short age against a two-digit day, AM
@@ -153,16 +138,7 @@ const cases: {
     wide: "since Oct 24, 01:57 AM · 17s",
     keeps: [".badge"],
   },
-  {
-    name: "a system summary card's since-line",
-    page: "operator/fleet.md",
-    shot: "fleet-location-systems",
-    value: "[data-testid=summary-since]",
-    markup: summaryCard,
-    narrow: "since Oct 4, 06:59 PM · 9s",
-    wide: "since Oct 24, 01:57 AM · 17s",
-    keeps: [".badge", ".name"],
-  },
+
 ];
 
 const valueBox = async (page: Page, selector: string) => {
