@@ -18,3 +18,7 @@ outpost would have, so the room rules compute the room's occupancy and temperatu
 and marketing shots that named a rendered address name the place's label, the six walkthroughs that
 put a device in the signage room put it in the conference room, and the recorders' guard holds every
 room a recording names to the default world.
+
+A learner's lab kept from before this change holds the headquarters' sign in a room of its own and
+the generated labels, so its next run is refused as another plan's lab: start it over with
+`omniglass lab run --fresh`.
