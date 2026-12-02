@@ -4828,7 +4828,7 @@ export type InstanceTableBody = {
   poll: string;
   /** When the table's latest complete read arrived; a row it saw is live */
   read_at: string;
-  /** Since when the table's reads have failed (a timeout, a refusal, a cap): its rows are as the read at read_at left them, none made missing by the failure; absent while its reads complete */
+  /** Since when the table's reads have failed (a timeout, a refusal, a cap) or its endpoint's gate has held them (unreachable, disrupted, upstream: no read is attempted), the earlier of the two: its rows are as the read at read_at left them, none made missing; absent while its reads complete and its gate is open */
   stale_since?: string;
 };
 

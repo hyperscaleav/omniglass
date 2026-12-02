@@ -41,7 +41,7 @@ type instanceTableBody struct {
 	Poll          string     `json:"poll" doc:"The poll (a function of the endpoint's driver) that reads the table"`
 	ExpirySeconds int64      `json:"expiry_seconds" doc:"How long after it was last observed a missing row of the table ends: the poll's expiry, 7 days when it declares none"`
 	ReadAt        time.Time  `json:"read_at" doc:"When the table's latest complete read arrived; a row it saw is live"`
-	StaleSince    *time.Time `json:"stale_since,omitempty" required:"false" doc:"Since when the table's reads have failed (a timeout, a refusal, a cap): its rows are as the read at read_at left them, none made missing by the failure; absent while its reads complete"`
+	StaleSince    *time.Time `json:"stale_since,omitempty" required:"false" doc:"Since when the table's reads have failed (a timeout, a refusal, a cap) or its endpoint's gate has held them (unreachable, disrupted, upstream: no read is attempted), the earlier of the two: its rows are as the read at read_at left them, none made missing; absent while its reads complete and its gate is open"`
 }
 
 type keyInstanceBody struct {
