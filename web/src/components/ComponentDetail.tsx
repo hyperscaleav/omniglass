@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
+import { For, Index, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -55,7 +55,7 @@ import { DEFAULT_RANGE, useHostTimeRange, type TimeRange } from "../lib/time_ran
 import { getOutpost, outpostKey } from "../lib/outposts";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
-import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, instanceName, runningDrivers, leafAlarmSince, membershipRows, spreadSummary, vitalRows, vitalValueText } from "../lib/component_leaf";
+import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, instanceName, runningDrivers, leafAlarmSince, membershipRows, probeRows, spreadSummary, vitalRows, vitalValueText } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { createToggles } from "../lib/toggles";
@@ -238,6 +238,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const identity = createMemo(() => identityRows(propsQ.data ?? []).filter((r) => !instanceKeys().has(r.name)));
   const lifecycle = createMemo(() => lifecycleRows(propsQ.data ?? [], metricsQ.data ?? []));
   const vitals = createMemo(() => vitalRows(metricsQ.data ?? []).filter((v) => !instanceKeys().has(v.name)));
+  // A probe's up or down is a property, not a metric (#1595, #1729): it rides
+  // the reachability read, so Vitals draws it beside the timings it explains.
+  const probes = createMemo(() => probeRows(reach.data?.endpoints ?? []));
+  const probeEndpoints = createMemo(() => new Set(probes().map((p) => p.endpoint)).size);
   // The vitals rows are kept by metric name, never by the objects a poll
   // hands back (each poll is fresh), so an opened row and its tooltip survive
   // the next poll, the rule the collection rows below follow (#1059).
@@ -529,9 +533,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     </Show>
                   </section>
                 </div>
-            <Show when={vitals().length > 0}>
+            <Show when={vitals().length > 0 || probes().length > 0}>
               <section data-testid="leaf-vitals" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                <Eyebrow label="Vitals" hint="The latest sample per series; a dot marks the component speaking, not a contract default standing in. A metric several endpoints collect shows the newest of them and says which." />
+                <Eyebrow label="Vitals" hint="The latest sample per series; a dot marks the component speaking, not a contract default standing in. A probe row is its last result, up or down, with its age. A metric several endpoints collect shows the newest of them and says which." />
                 {/* Rows align on their first baseline (#1379): the label is
                     the card's text and the value smaller monospace, and a
                     stretched row would start each at the top, lifting the
@@ -612,6 +616,24 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                       </Show>
                     )}
                   </For>
+                  {/* Each probe's last result, up or down, with its age (#1729). */}
+                  <Index each={probes()}>
+                    {(p) => (
+                      <>
+                        <dt class="text-base-content/50">
+                          {p().label}
+                          <Show when={probeEndpoints() > 1}>
+                            <span class="ml-1 text-[11px] text-base-content/40">{p().endpoint}</span>
+                          </Show>
+                        </dt>
+                        <dd data-testid={`vital-${p().check}`} class="flex items-baseline gap-x-1.5 font-mono text-xs">
+                          {p().word}
+                          <span class="inline-block size-1.5 flex-none -translate-y-px self-center rounded-full" classList={{ "bg-success": p().up, "bg-error": !p().up }} />
+                        </dd>
+                        <dd data-testid={`vital-probe-age-${p().check}`} class="text-[11px] text-base-content/45">{ageWords(p().ts, pageNow())}</dd>
+                      </>
+                    )}
+                  </Index>
                 </dl>
               </section>
             </Show>

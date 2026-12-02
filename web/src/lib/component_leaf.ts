@@ -13,7 +13,7 @@ import type { Member } from "./members";
 import type { Outpost } from "./outposts";
 import { outpostStatus } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
-import { STALENESS_WINDOW_MS, endpointWord, lastSeenAt } from "./reachability";
+import { STALENESS_WINDOW_MS, endpointWord, lastSeenAt, layerUp, layerWord } from "./reachability";
 import { pollsHeld, portClosedDatagram, silentDatagram } from "./session";
 import { entityLabel } from "./entities";
 import { isLifecycleDate, isLifecycleMetric } from "./lifecycle";
@@ -187,6 +187,22 @@ export function vitalRows(metrics: EffectiveMetricBody[]): VitalRow[] {
       }
       return row;
     });
+}
+
+// A probe's result is a state kept on transition only (#1595), a property and
+// not a metric, so the Vitals card's metric lane never carries it. The
+// component's reachability read does: each endpoint's ping and port layers,
+// with the time of the last result. The labels are the seeded property types'.
+const PROBE_LABELS: Record<string, string> = { "icmp-reachable": "ICMP Reachable", "tcp-open": "TCP Port Open" };
+
+export type ProbeRow = { key: string; check: string; label: string; word: string; up: boolean; ts: string; endpoint: string };
+
+export function probeRows(endpoints: ReachEndpoint[]): ProbeRow[] {
+  return (endpoints ?? []).flatMap((e) =>
+    (e.layers ?? [])
+      .filter((l) => l.check in PROBE_LABELS)
+      .map((l) => ({ key: `${e.endpoint}:${l.check}`, check: l.check, label: PROBE_LABELS[l.check], word: layerWord(l), up: layerUp(l), ts: l.ts, endpoint: e.endpoint })),
+  );
 }
 
 // vitalValueText is how a metric's value reads on the console (#1550): a

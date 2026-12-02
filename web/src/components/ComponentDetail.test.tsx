@@ -419,6 +419,31 @@ describe("which keys are drawn as instance tables", () => {
     instances: [{ instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) }],
   };
 
+  // #1729: since #1595 a probe's up/down is a property the metric lane never
+  // carries, so Vitals showed ICMP RTT and no word that the device is up or down.
+  it("reads each probe's up or down state with its age in Vitals", async () => {
+    const qc = seed();
+    qc.setQueryData([...REACHABILITY_KEY(CID)], {
+      component: "videobar-1",
+      endpoints: [{
+        endpoint: "https", transport: "https", outpost: "edge-1", last_seen: iso(4), reachability: { value: "up", ts: iso(4) },
+        layers: [
+          { layer: "ping", check: "icmp-reachable", value: "down", ts: iso(95) },
+          { layer: "port", check: "tcp-open", value: "open", ts: iso(7), detail: "0.4 ms" },
+        ],
+        history: [],
+      }],
+    });
+    mountPage(`/web/components/${CID}`, qc);
+    const icmp = await screen.findByTestId("vital-icmp-reachable");
+    expect(icmp.textContent).toContain("down");
+    expect(screen.getByTestId("vital-probe-age-icmp-reachable").textContent).toBe("2 min ago");
+    expect(screen.getByTestId("vital-tcp-open").textContent).toContain("open");
+    expect(screen.getByTestId("vital-probe-age-tcp-open").textContent).toBe("7 s ago");
+    expect(screen.getByTestId("leaf-vitals").textContent).toContain("ICMP Reachable");
+    expect(screen.getByTestId("leaf-vitals").textContent).toContain("TCP Port Open");
+  });
+
   it("keeps a probe key in Vitals, and draws the table key and the static key as tables", async () => {
     const qc = seed();
     qc.setQueryData([...componentInstancesKey(CID)], [probe, fans, outlets]);

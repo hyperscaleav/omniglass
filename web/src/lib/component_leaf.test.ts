@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDrivers, membershipRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
+import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDrivers, membershipRows, probeRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
 import type { FleetView } from "./fleet";
 import type { Outpost } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
@@ -389,6 +389,28 @@ describe("the leaf's dispatch facts (#786)", () => {
     } as never;
     expect(dotHealth(v, uuidFor("cl-dv-c9"))).toBe("outage");
     expect(dotHealth(v, "cX")).toBeNull();
+  });
+});
+
+// probeRows (#1729): a probe's up/down state is a property since #1595, kept on
+// transition only, so the metric lane that Vitals reads never carries it. The
+// component's reachability read does: each endpoint's ping and port layers.
+describe("probeRows (#1729)", () => {
+  const probed = (name: string, layers: { layer: string; check: string; value: string; ts: string }[]): ReachEndpoint =>
+    ({ endpoint: name, transport: "https", reachability: null, layers, history: [] }) as unknown as ReachEndpoint;
+
+  it("reads each ICMP and TCP probe's state with its age", () => {
+    const rows = probeRows([probed("https", [
+      { layer: "ping", check: "icmp-reachable", value: "up", ts: iso(12) },
+      { layer: "port", check: "tcp-open", value: "closed", ts: iso(3) },
+    ])]);
+    expect(rows).toEqual([
+      { key: "https:icmp-reachable", check: "icmp-reachable", label: "ICMP Reachable", word: "up", up: true, ts: iso(12), endpoint: "https" },
+      { key: "https:tcp-open", check: "tcp-open", label: "TCP Port Open", word: "closed", up: false, ts: iso(3), endpoint: "https" },
+    ]);
+  });
+  it("leaves out the layers that are not probe properties, and an endpoint with none", () => {
+    expect(probeRows([probed("ssh", [{ layer: "request", check: "udp-response", value: "up", ts: iso(1) }]), probed("x", [])])).toEqual([]);
   });
 });
 
