@@ -20,9 +20,13 @@ test.describe("the location path on a phone", () => {
       await page.waitForURL((url) => !url.pathname.endsWith("/login"));
       // A row whose path is long enough to fold: the first with a "Show hidden path" menu.
       const list = await (await ctx.request.get(`/api/v1/${kind}?limit=200`)).json();
+      // The list read keys its rows by the collection name and each row by `id`;
+      // a change to that shape fails here instead of opening a wrong address.
+      expect(Array.isArray(list[kind]), `GET /api/v1/${kind} lists its rows under "${kind}"`).toBe(true);
       let found = false;
       for (const item of list[kind]) {
-        await page.goto(`/web/${kind}/${item.id ?? item.uuid ?? item.name}`);
+        expect(typeof item.id, `a ${kind} row has an id`).toBe("string");
+        await page.goto(`/web/${kind}/${item.id}`);
         const nav = page.getByTestId("breadcrumb");
         await expect(nav).toBeVisible();
         const menu = page.getByRole("button", { name: "Show hidden path" });
@@ -39,9 +43,11 @@ test.describe("the location path on a phone", () => {
         break;
       }
       await ctx.close();
-      // A fleet whose rows are all shallow has nothing to fold here; the collapse
-      // rule itself is pinned in breadcrumb.test.ts.
-      test.skip(!found, `no seeded ${kind} row has a path long enough to fold`);
+      // Systems and locations always nest in the seeded fleet, so the fold case
+      // must run for them; a component fleet can be all shallow, where the rule
+      // itself is pinned in breadcrumb.test.ts.
+      if (kind === "components") test.skip(!found, "no seeded component row has a path long enough to fold");
+      else expect(found, `a seeded ${kind} row has a path long enough to fold`).toBe(true);
     });
   }
 });
