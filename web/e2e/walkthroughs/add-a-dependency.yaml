@@ -10,7 +10,7 @@
 title: Add and remove a dependency
 description: Read what a power device feeds, try an edge that would close a cycle and read the server's refusal, then add a real upstream and remove it again.
 steps:
-  - goto: /locations/hq-tower-12-01
+  - goto: /systems/hq-divisible-conference-1
     caption: The headquarters conference room holds one system. Its power device feeds the video bar, the displays and the rest of the rack.
   - click: 'button:has([data-label]:text-is("Power Device"))'
     caption: Open the power device.
