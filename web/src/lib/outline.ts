@@ -71,7 +71,7 @@ type TypeInfo = { name: string; label: string; icon: string };
 export type OutlineInput = {
   view: FleetView;
   components: Array<{ id: string; name: string; label?: string; product?: string; system_id?: string; system_count?: number; location_id?: string }>;
-  systems: Array<{ id: string; standard?: string }>;
+  systems: Array<{ id: string; standard?: string; system_type?: string }>;
   types: TypeInfo[];
   standardLabel: (handle: string) => string;
   productLabel: (handle: string) => string;
@@ -107,9 +107,16 @@ export function countWord(label: string, n: number): string {
 // empty one (#2464).
 export const NO_COMPONENTS = "no components yet";
 
+// PLATFORM_SYSTEM_TYPE is the reserved system type of the one system that holds
+// Omniglass's own parts (its servers' and outposts' components). It is placed
+// nowhere by design and the platform refuses to move it, so it is not a place
+// for Explore to ask an operator to fill (#2989); its own page is Platform.
+const PLATFORM_SYSTEM_TYPE = "platform";
+
 export function buildOutline(input: OutlineInput): Outline {
   const locations = input.view.locations ?? [];
-  const fleetSystems = input.view.systems ?? [];
+  const platformIds = new Set(input.systems.filter((s) => s.system_type === PLATFORM_SYSTEM_TYPE).map((s) => s.id));
+  const fleetSystems = (input.view.systems ?? []).filter((s) => !platformIds.has(s.id));
   const typeOf = new Map(input.types.map((t) => [t.name, t] as const));
   const standardOf = new Map(input.systems.map((s) => [s.id, s.standard ?? ""] as const));
   const componentOf = new Map(input.components.map((c) => [c.id, c] as const));
