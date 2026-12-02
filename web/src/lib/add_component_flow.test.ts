@@ -3,6 +3,8 @@ import {
   STEPS,
   addComponentHref,
   commitFlow,
+  commitReplanning,
+  isSimAddressTaken,
   driverChoices,
   emptyDraft,
   failureStep,
@@ -244,6 +246,59 @@ describe("commitFlow", () => {
     const io = fakeIO("component");
     await expect(commitFlow(full, io)).rejects.toThrow("refused");
     expect(io.deleteComponent).not.toHaveBeenCalled();
+  });
+});
+
+// Two operators adding a simulated device at once can be planned one address
+// (#2557): the server refuses the second attach with a 409 naming the address,
+// and the flow plans again and commits again without the operator retyping.
+const taken = (addr: string) => ({ status: 409, title: "Conflict", detail: `${addr} is already taken by component display-1` });
+
+describe("isSimAddressTaken", () => {
+  it("reads the server's 409 naming a simulated address and its holder", () => {
+    expect(isSimAddressTaken(taken("127.60.0.9"))).toBe(true);
+  });
+  it("is not any other refusal", () => {
+    expect(isSimAddressTaken({ status: 409, detail: "an endpoint of that transport already exists on this component" })).toBe(false);
+    expect(isSimAddressTaken({ status: 422, detail: "127.60.0.9 is already taken by component x" })).toBe(false);
+    expect(isSimAddressTaken(new Error("boom"))).toBe(false);
+    expect(isSimAddressTaken(null)).toBe(false);
+  });
+});
+
+describe("commitReplanning", () => {
+  it("plans again after a taken address and commits the fresh address, leaving no component behind", async () => {
+    const io = fakeIO();
+    let first = true;
+    vi.mocked(io.createEndpoint).mockImplementation(async (b) => {
+      if (first) {
+        first = false;
+        throw taken("127.60.0.9");
+      }
+      io.log.push(`create endpoint ${b.driver} on ${b.component} ${JSON.stringify(b.inputs)}`);
+      return { id: "e-2" };
+    });
+    const replan = vi.fn(async (d: FlowDraft) => ({ ...d, inputs: { ...d.inputs, host: "127.60.0.10" } }));
+    const made = await commitReplanning(full, io, replan);
+    expect(made.endpoint).toBe("e-2");
+    expect(replan).toHaveBeenCalledTimes(1);
+    expect(io.log).toContain("delete component c-1");
+    expect(io.log.at(-1)).toContain('"host":"127.60.0.10"');
+  });
+
+  it("does not plan again for any other refusal", async () => {
+    const io = fakeIO("endpoint");
+    const replan = vi.fn(async (d: FlowDraft) => d);
+    await expect(commitReplanning(full, io, replan)).rejects.toThrow("endpoint refused");
+    expect(replan).not.toHaveBeenCalled();
+  });
+
+  it("gives up and throws the refusal after a few plans that keep losing the race", async () => {
+    const io = fakeIO();
+    vi.mocked(io.createEndpoint).mockRejectedValue(taken("127.60.0.9"));
+    const replan = vi.fn(async (d: FlowDraft) => d);
+    await expect(commitReplanning(full, io, replan)).rejects.toMatchObject({ status: 409 });
+    expect(replan).toHaveBeenCalledTimes(3);
   });
 });
 

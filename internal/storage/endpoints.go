@@ -27,10 +27,13 @@ import (
 // through that component (see componentInScope). NotFound doubles as the
 // non-disclosing "out of read scope"; Forbidden is readable-but-not-actionable.
 var (
-	ErrEndpointNotFound          = errors.New("storage: endpoint not found")
-	ErrEndpointForbidden         = errors.New("storage: action not permitted on this endpoint")
-	ErrEndpointExists            = errors.New("storage: endpoint name already exists on this component")
-	ErrUnknownTransport          = errors.New("storage: unknown transport")
+	ErrEndpointNotFound  = errors.New("storage: endpoint not found")
+	ErrEndpointForbidden = errors.New("storage: action not permitted on this endpoint")
+	ErrEndpointExists    = errors.New("storage: endpoint name already exists on this component")
+	ErrUnknownTransport  = errors.New("storage: unknown transport")
+	// ErrSimAddressTaken refuses a driver attach aimed at a simulated address
+	// another component's endpoint on the same outpost already targets (#2557).
+	ErrSimAddressTaken           = errors.New("storage: simulated address already taken")
 	ErrEndpointComponentNotFound = errors.New("storage: endpoint component not found")
 	ErrEndpointOutpostNotFound   = errors.New("storage: endpoint outpost not found")
 	// ErrEndpointPatchInvalid refuses an edit naming the field: a value the
@@ -574,6 +577,11 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, fmt.Errorf("%w: component: a %s endpoint lands what it is sent on one component; name it", ErrEndpointParamsInvalid, spec.Transport)
 		case plan == nil && string(params) != "{}" && string(params) != "null":
 			return nil, fmt.Errorf("%w: params: a %s endpoint dials nothing, so it takes no params", ErrEndpointParamsInvalid, spec.Transport)
+		}
+	}
+	if plan != nil && outpostID != nil {
+		if err := claimSimAddress(ctx, tx, *outpostID, componentID, params); err != nil {
+			return nil, err
 		}
 	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `

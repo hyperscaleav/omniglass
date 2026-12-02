@@ -418,6 +418,23 @@ func TestSimulationFleetAPI(t *testing.T) {
 			t.Fatalf("planned input %s=%q, the add stored %q (all: %v)", k, v, storedInputs[k], storedInputs)
 		}
 	}
+	// The flow commits through the generic create routes with an address it
+	// planned earlier (#2557): a second driver attach aimed at panel-9's
+	// address is a 409 naming the address and the holder, never a second
+	// component on one simulated address.
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "claimant", ProductName: &panel}, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	var refusal struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/endpoints",
+		map[string]any{"driver": driver, "component": "claimant", "outpost": "site-a", "inputs": planned.Endpoints[0].Inputs}, http.StatusConflict), &refusal); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(refusal.Detail, added.Address) || !strings.Contains(refusal.Detail, "panel-9") {
+		t.Fatalf("409 detail %q does not name the address %s and its holder panel-9", refusal.Detail, added.Address)
+	}
 	var withNew simulationBody
 	get(ownerTok, "/outposts/site-a/simulation", &withNew)
 	if len(withNew.Devices) != 2 {

@@ -1,0 +1,107 @@
+package storage_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/seed"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+)
+
+// TestSimAddressClaim proves two driver attaches aimed at one simulated
+// address on one outpost cannot both land (#2557): the add-a-component flow
+// plans an address that reserves nothing, so two operators committing at once
+// can each be handed the same one. Exactly one attach stands; the other is
+// refused naming the address and the component that holds it. A reachability
+// probe aimed at a simulated device is still allowed (#2461's alias).
+func TestSimAddressClaim(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	drv, outpost := "line-proto", "edge"
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: outpost}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: drv, Label: "Line Proto", Version: "1.0.0", Spec: []byte(lineProtoSpec)}); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"racer-a", "racer-b", "late", "prober", "outside"}
+	for _, n := range names {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	attach := func(comp, host string) error {
+		_, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+			Inputs: map[string]string{"host": host}}, all)
+		return err
+	}
+
+	// Two at once for one address: one stands, one is refused.
+	start := make(chan struct{})
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i, n := range names[:2] {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs[i] = attach(n, "127.60.0.9")
+		}()
+	}
+	close(start)
+	wg.Wait()
+	var refused error
+	for _, err := range errs {
+		if err != nil {
+			if refused != nil {
+				t.Fatalf("both attaches failed: %v, %v", errs[0], errs[1])
+			}
+			refused = err
+		}
+	}
+	if refused == nil {
+		t.Fatal("both attaches to 127.60.0.9 landed: two components claim one simulated address")
+	}
+	if !errors.Is(refused, storage.ErrSimAddressTaken) {
+		t.Fatalf("refusal = %v, want ErrSimAddressTaken", refused)
+	}
+	holder := names[0]
+	if errs[0] != nil {
+		holder = names[1]
+	}
+	if msg := refused.Error(); !strings.Contains(msg, "127.60.0.9") || !strings.Contains(msg, holder) {
+		t.Fatalf("refusal %q does not name the address and its holder %q", msg, holder)
+	}
+
+	// A later attach to a free address lands.
+	if err := attach("late", "127.60.0.10"); err != nil {
+		t.Fatalf("attach to a free simulated address: %v", err)
+	}
+	// A probe aimed at a simulated device is an alias, not a claim (#2461).
+	probe := "prober"
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &probe, Outpost: &outpost,
+		Params: []byte(`{"target":"127.60.0.10:8080"}`)}, all); err != nil {
+		t.Fatalf("probe aimed at a simulated device: %v", err)
+	}
+	// An address outside the simulated block is never a claim.
+	if err := attach("outside", "10.20.4.50"); err != nil {
+		t.Fatalf("attach outside the simulated block: %v", err)
+	}
+}

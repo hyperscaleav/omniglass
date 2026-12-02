@@ -231,7 +231,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Path:          "/endpoints",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an endpoint",
-		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component. Gated by endpoint:create.",
+		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address and its holder, so two adds at once never land one simulated address twice. Gated by endpoint:create.",
 	}, "endpoint", "create"), "secret", "bind"), func(ctx context.Context, in *createEndpointInput) (*endpointOutput, error) {
 		if in.Body.Transport == "" && in.Body.Driver == nil {
 			return nil, huma.Error422UnprocessableEntity("set a transport (a bare probe endpoint) or a driver (an attach)")
@@ -364,6 +364,8 @@ func mapEndpointErr(err error) error {
 		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
 	case errors.Is(err, storage.ErrEndpointExists):
 		return huma.Error409Conflict("an endpoint of that transport already exists on this component")
+	case errors.Is(err, storage.ErrSimAddressTaken):
+		return huma.Error409Conflict(strings.TrimPrefix(err.Error(), "storage: simulated address already taken: "))
 	case errors.Is(err, storage.ErrUnknownTransport):
 		return huma.Error422UnprocessableEntity("unknown transport")
 	case errors.Is(err, storage.ErrEndpointComponentNotFound):

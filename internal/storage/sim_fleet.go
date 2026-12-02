@@ -2,8 +2,10 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -83,4 +85,60 @@ func (p *PG) WithSimAddressLock(ctx context.Context, fn func() error) error {
 		_, _ = conn.Exec(context.WithoutCancel(ctx), `select pg_advisory_unlock(hashtext($1))`, simAddressLockKey)
 	}()
 	return fn()
+}
+
+// simAddressClaimKey names the transaction lock a driver attach to a
+// simulated address takes, so two attaches at once see each other's row. It is
+// not simAddressLockKey: the add route holds that one (on a connection of its
+// own) while it creates its endpoints, and taking it again here would wait on
+// itself.
+const simAddressClaimKey = "omniglass.sim_address_claim"
+
+// simBlock is the loopback block simulated devices answer on.
+var simBlock = netip.MustParsePrefix("127.60.0.0/16")
+
+// claimSimAddress refuses a driver attach whose host is a simulated address
+// another component's endpoint on the same outpost already targets (#2557).
+// The add-a-component flow plans an address that reserves nothing, so two
+// operators committing at once can each be handed the same one; the second
+// attach to land is refused here, naming the address and the holder, and the
+// flow plans again. A bare reachability probe is never refused: aimed at a
+// simulated device it is that device's alias (#2461). A host outside the
+// simulated block is never a claim.
+func claimSimAddress(ctx context.Context, tx pgx.Tx, outpostID string, component *string, params []byte) error {
+	var p struct {
+		Target string `json:"target"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.Target == "" {
+		return nil
+	}
+	host := TargetHost(p.Target)
+	addr, err := netip.ParseAddr(host)
+	if err != nil || !simBlock.Contains(addr) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, simAddressClaimKey); err != nil {
+		return fmt.Errorf("storage: take sim address claim lock: %w", err)
+	}
+	rows, err := tx.Query(ctx, `
+		select c.name, i.params->>'target'
+		from endpoint i join component c on c.id = i.component
+		where i.outpost_id = $1 and i.driver_id is not null
+		  and ($2::uuid is null or i.component <> $2::uuid)
+		  and i.params->>'target' like '127.60.%'
+		order by c.name`, outpostID, component)
+	if err != nil {
+		return fmt.Errorf("storage: sim address holders: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var holder, target string
+		if err := rows.Scan(&holder, &target); err != nil {
+			return fmt.Errorf("storage: scan sim address holder: %w", err)
+		}
+		if TargetHost(target) == host {
+			return fmt.Errorf("%w: %s is already taken by component %s", ErrSimAddressTaken, host, holder)
+		}
+	}
+	return rows.Err()
 }
