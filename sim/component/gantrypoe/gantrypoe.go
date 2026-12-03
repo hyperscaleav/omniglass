@@ -277,7 +277,7 @@ func (p port) plugged() bool { return p.uplink || resolved(p.neighbor) }
 // up is whether the port has a link: something plugged in, the port not taken
 // down, and the far end answering. The engine pins link down while the peer is
 // dark (unplugged, or unpowered by its outlet, #2875), as a switch loses the
-// link when the device at the end of its cable dies.
+// link when the component at the end of its cable dies.
 func (p port) up() bool { return p.plugged() && p.admin == "up" && p.link != "down" }
 
 // speedMbps is the negotiated rate, none without a link.

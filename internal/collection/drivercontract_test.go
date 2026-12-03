@@ -650,7 +650,9 @@ func TestThePoESwitchTablesProposeWhatIsPluggedIntoEachPort(t *testing.T) {
 	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	rack := map[string]string{"sw-r": "gantry-poe-8", "bar-r": "kestrel-vroom", "tp-r": "newtron-panel-7"}
+	// The switch's first model, and the peers its wiring rule plugs into
+	// ports 1 and 4 (gantrypoe.Peers), named by the family, never pinned here.
+	rack := map[string]string{"sw-r": gantrypoe.Rows[0].Product, "bar-r": gantrypoe.Peers[0].Product, "tp-r": gantrypoe.Peers[3].Product}
 	addrs := map[string]string{}
 	var snaps []sim.ComponentSnapshot
 	for _, host := range []string{"sw-r", "bar-r", "tp-r"} {
