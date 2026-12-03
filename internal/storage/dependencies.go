@@ -22,8 +22,8 @@ var (
 	// discloses a component the caller cannot see.
 	ErrDependencyUpstreamNotFound = errors.New("storage: upstream component not found")
 	// ErrDependencyInvalid is an edge whose shape is wrong on its own: an
-	// unknown kind, a power edge without an outlet, another kind with one,
-	// or a component depending on itself.
+	// unknown kind, a power edge without an outlet, another kind with one, a
+	// port on any kind but path, or a component depending on itself.
 	ErrDependencyInvalid = errors.New("storage: component dependency is invalid")
 	// ErrDependencyCycle is an edge whose upstream already depends, through
 	// edges of the same kind, on the dependent.
@@ -34,12 +34,26 @@ var (
 )
 
 // DependencyOutletMax is the longest outlet name a power edge holds, in
-// characters; the table's CHECK holds the same bound.
-const DependencyOutletMax = 64
+// characters; the table's CHECK holds the same bound. A path edge's port
+// (#2875) has the same bound, DependencyPortMax.
+const (
+	DependencyOutletMax = 64
+	DependencyPortMax   = 64
+)
+
+// The port states a path edge's port reads as (#2875): the upstream's own
+// link-state of the port, up or down, or unknown while it reports none.
+const (
+	PortUp      = "up"
+	PortDown    = "down"
+	PortUnknown = ""
+)
 
 // ComponentDependency is one edge: Component depends on Upstream, of Kind
-// (power, host or path), with Outlet set on a power edge only. Each end comes
-// back as uuid and name.
+// (power, host or path), with Outlet set on a power edge only and Port on a
+// path edge that names the upstream's port it hangs off (#2875). Each end
+// comes back as uuid and name. PortState is the port as the upstream last
+// reported it (PortUp, PortDown, PortUnknown), filled by the list.
 type ComponentDependency struct {
 	ID            string
 	ComponentID   string
@@ -48,15 +62,18 @@ type ComponentDependency struct {
 	UpstreamName  string
 	Kind          string
 	Outlet        string
+	Port          string
+	PortState     string
 	CreatedAt     time.Time
 }
 
 // ComponentDependencySpec is a create's input: the upstream (name or uuid),
-// the kind and, for a power edge, the outlet.
+// the kind and, for a power edge, the outlet, or, for a path edge, the port.
 type ComponentDependencySpec struct {
 	Upstream string
 	Kind     string
 	Outlet   string
+	Port     string
 }
 
 // ComponentDependencyList is one component's edges in both directions as the
@@ -71,8 +88,16 @@ type ComponentDependencyList struct {
 
 // ValidateDependencyEdge is the edge's shape on its own, before any row is
 // read: a known kind, an outlet of 1 to 64 characters on a power edge and
-// none on another kind. Every refusal wraps ErrDependencyInvalid.
-func ValidateDependencyEdge(kind, outlet string) error {
+// none on another kind, and a port of at most 64 characters on a path edge
+// alone (optional: a gateway names none). Every refusal wraps
+// ErrDependencyInvalid.
+func ValidateDependencyEdge(kind, outlet, port string) error {
+	if port != "" && kind != DependencyPath {
+		return fmt.Errorf("%w: only a path dependency names a port", ErrDependencyInvalid)
+	}
+	if utf8.RuneCountInString(port) > DependencyPortMax {
+		return fmt.Errorf("%w: a port is at most %d characters", ErrDependencyInvalid, DependencyPortMax)
+	}
 	switch kind {
 	case DependencyPower:
 		if outlet == "" {
@@ -96,13 +121,14 @@ type componentDependencyAudit struct {
 	Upstream  string `json:"upstream"`
 	Kind      string `json:"kind"`
 	Outlet    string `json:"outlet,omitempty"`
+	Port      string `json:"port,omitempty"`
 }
 
 func (d *ComponentDependency) audit() componentDependencyAudit {
-	return componentDependencyAudit{Component: d.ComponentName, Upstream: d.UpstreamName, Kind: d.Kind, Outlet: d.Outlet}
+	return componentDependencyAudit{Component: d.ComponentName, Upstream: d.UpstreamName, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
 }
 
-const dependencyCols = `d.id, d.component_id, dc.name, d.upstream_id, uc.name, d.kind, coalesce(d.outlet, ''), d.created_at`
+const dependencyCols = `d.id, d.component_id, dc.name, d.upstream_id, uc.name, d.kind, coalesce(d.outlet, ''), coalesce(d.port, ''), d.created_at`
 
 const dependencyFrom = ` from component_dependency d
 	join component dc on dc.id = d.component_id
@@ -110,7 +136,7 @@ const dependencyFrom = ` from component_dependency d
 
 func scanDependency(row pgx.Row) (*ComponentDependency, error) {
 	var d ComponentDependency
-	if err := row.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.CreatedAt); err != nil {
+	if err := row.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.Port, &d.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &d, nil
@@ -137,7 +163,7 @@ func resolveUpstream(ctx context.Context, q querier, ref string, read scope.Set)
 // is a cycle and refused: a per-kind advisory lock serializes the check and
 // the insert, so two racing creates cannot close one between them.
 func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component string, spec ComponentDependencySpec, read, update scope.Set) (*ComponentDependency, error) {
-	if err := ValidateDependencyEdge(spec.Kind, spec.Outlet); err != nil {
+	if err := ValidateDependencyEdge(spec.Kind, spec.Outlet, spec.Port); err != nil {
 		return nil, err
 	}
 	tx, err := p.pool.Begin(ctx)
@@ -154,7 +180,22 @@ func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component s
 	if err != nil {
 		return nil, err
 	}
-	if dep.ID == up.ID {
+	after, err := insertDependency(ctx, tx, actorID, dep.ID, up.ID, spec)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit create component dependency: %w", err)
+	}
+	return after, nil
+}
+
+// insertDependency writes the edge from dep to up, both already resolved in
+// the caller's scope, with its audit row, inside tx: the self and cycle
+// checks under the kind's advisory lock, the insert, and a path edge's
+// worklist announcement. spec's shape is the caller's to have validated.
+func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID string, spec ComponentDependencySpec) (*ComponentDependency, error) {
+	if depID == upID {
 		return nil, fmt.Errorf("%w: a component does not depend on itself", ErrDependencyInvalid)
 	}
 	if err := lockAdvisory(ctx, tx, "component_dependency:"+spec.Kind); err != nil {
@@ -167,15 +208,15 @@ func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component s
 			union
 			select d.upstream_id from component_dependency d join up on d.component_id = up.id where d.kind = $3
 		)
-		select exists(select 1 from up where id = $2)`, up.ID, dep.ID, spec.Kind).Scan(&cycle); err != nil {
+		select exists(select 1 from up where id = $2)`, upID, depID, spec.Kind).Scan(&cycle); err != nil {
 		return nil, fmt.Errorf("storage: check dependency cycle: %w", err)
 	}
 	if cycle {
 		return nil, ErrDependencyCycle
 	}
 	var id string
-	err = tx.QueryRow(ctx, `insert into component_dependency (component_id, upstream_id, kind, outlet)
-		values ($1, $2, $3, nullif($4, '')) returning id`, dep.ID, up.ID, spec.Kind, spec.Outlet).Scan(&id)
+	err := tx.QueryRow(ctx, `insert into component_dependency (component_id, upstream_id, kind, outlet, port)
+		values ($1, $2, $3, nullif($4, ''), nullif($5, '')) returning id`, depID, upID, spec.Kind, spec.Outlet, spec.Port).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) {
@@ -193,15 +234,12 @@ func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component s
 		return nil, fmt.Errorf("storage: read component dependency: %w", err)
 	}
 	if spec.Kind == DependencyPath {
-		if err := announceOutpostsOf(ctx, tx, pathEdgeOutpostsSQL, dep.ID, up.ID); err != nil {
+		if err := announceOutpostsOf(ctx, tx, pathEdgeOutpostsSQL, depID, upID); err != nil {
 			return nil, err
 		}
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "component_dependency", after.ID, nil, after.audit()); err != nil {
 		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("storage: commit create component dependency: %w", err)
 	}
 	return after, nil
 }
@@ -231,7 +269,7 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 	for rows.Next() {
 		var d ComponentDependency
 		var visible bool
-		if err := rows.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.CreatedAt, &visible); err != nil {
+		if err := rows.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.Port, &d.CreatedAt, &visible); err != nil {
 			return nil, fmt.Errorf("storage: scan component dependency: %w", err)
 		}
 		switch {
@@ -246,7 +284,51 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: list component dependencies: %w", err)
 	}
+	if err := p.fillPortStates(ctx, out.Upstreams); err != nil {
+		return nil, err
+	}
+	if err := p.fillPortStates(ctx, out.Dependents); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// PortLinkKey is the property a switch reports each port's link on, one
+// instance per port named as its port table names it (link-state[ge3]): the
+// state a path edge's port reads as (#2875).
+const PortLinkKey = "link-state"
+
+// fillPortStates reads, for each listed edge naming a port, the port's link
+// as its upstream last reported it: up, down, or unknown while it reports
+// none. A port that is down explains the component plugged into it being
+// dark, the way an outlet switched off does (#2875). Both ends of a listed
+// edge are already within the caller's read.
+func (p *PG) fillPortStates(ctx context.Context, edges []ComponentDependency) error {
+	for i := range edges {
+		d := &edges[i]
+		if d.Port == "" {
+			continue
+		}
+		s, err := p.LatestProperty(ctx, d.UpstreamID, PortLinkKey, d.Port)
+		if err != nil {
+			return fmt.Errorf("storage: port state of %s on %s: %w", d.Port, d.UpstreamName, err)
+		}
+		d.PortState = PortStateOf(s)
+	}
+	return nil
+}
+
+// PortStateOf reads a port's link-state sample as a port state: up or down
+// as reported, unknown for no sample or any other word. Pure.
+func PortStateOf(s *PropertySample) string {
+	if s == nil {
+		return PortUnknown
+	}
+	switch s.Value {
+	case PortUp, PortDown:
+		return s.Value
+	}
+	return PortUnknown
 }
 
 // DeleteComponentDependency removes component's edge of kind to upstream, in

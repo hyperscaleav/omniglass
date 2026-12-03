@@ -91,6 +91,19 @@ func TestThePortTableFollowsTheState(t *testing.T) {
 	}
 }
 
+// Each port serves its ifIndex, its number: the index LLDP's local port and
+// the forwarding table's port name a port by, which a driver reads beside
+// ifName to join them (#2875).
+func TestEachPortServesItsIfIndex(t *testing.T) {
+	f := spectest.NewFake(Spec(), "gantry-poe-24")
+	got := oids(f)
+	for _, port := range []int{1, 7, 24} {
+		if v := read(t, got, ifOID(1, port)); v != port {
+			t.Errorf("port %d ifIndex = %v (%T), want %d", port, v, v, port)
+		}
+	}
+}
+
 // plug puts a peer on a port the way the engine's identity tokens do: the
 // room-peer tokens in the port's defaults become the peer's hostname and MAC.
 func plug(f *spectest.Fake, port int, host, mac string) {

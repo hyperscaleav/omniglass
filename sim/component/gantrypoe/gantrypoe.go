@@ -8,7 +8,7 @@
 //
 //   - the MIB-II system group;
 //   - the port table (#2892), one row a port indexed by its number, served as a table
-//     read as each request arrives: IF-MIB's ifTable (ifDescr, ifSpeed, ifAdminStatus,
+//     read as each request arrives: IF-MIB's ifTable (ifIndex, ifDescr, ifSpeed, ifAdminStatus,
 //     ifOperStatus, ifInErrors, ifOutErrors) and ifXTable (ifName, ifHighSpeed), and
 //     the Gantry enterprise arc's port columns at 1.3.6.1.4.1.55570.2.1.<column>.<port>
 //     (column 1 the PoE draw in milliwatts, 2 the frames in error, received and sent
@@ -428,6 +428,9 @@ func portTable(d spec.Component) surface.Subtree {
 		Path: pathPorts,
 		Rows: rowsOf(d, ""),
 		Columns: []snmp.Column{
+			// ifIndex, the port's number: what LLDP and the forwarding table
+			// name it by.
+			col(ifColumn(1), surface.KindInteger, at(d, "", func(p port) int { return int(spec.Int64(d, portPath(p.index, "id"))) })),
 			col(ifColumn(2), surface.KindOctetString, at(d, "", field("descr"))),
 			col(ifColumn(5), surface.KindGauge32, at(d, "", func(p port) uint { return uint(p.speedMbps()) * 1000000 })),
 			col(ifColumn(7), surface.KindInteger, at(d, "", func(p port) int { return status(p.admin == "up") })),

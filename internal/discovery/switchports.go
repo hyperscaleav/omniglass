@@ -123,7 +123,7 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 
 	// LLDP: the neighbor names itself. A row naming two components (its name
 	// one's, its chassis another's) is ambiguous and proposes neither.
-	occupied := map[string]bool{}           // a port with any LLDP neighbor
+	occupied := map[string]bool{}            // a port with any LLDP neighbor
 	neighbor := map[string]map[string]bool{} // the known components a port's neighbors are
 	for _, r := range t.Neighbors {
 		local, ok := LLDPLocalPort(r.Row)
