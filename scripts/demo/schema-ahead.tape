@@ -11,7 +11,7 @@
 Type "# A fresh database, brought to this build's head"
 Enter
 Wait
-Type "omniglass migrate"
+Type "omniglass migrate 2>&1 | tail -n 3"
 Enter
 Wait@90s
 Type "# Its newest applied migration"
