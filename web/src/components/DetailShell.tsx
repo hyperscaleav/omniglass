@@ -37,7 +37,7 @@ export function RelatedList(props: {
       <span class="min-w-0 truncate">
         <span class="font-data text-sm">{p.item.name}</span>
         <Show when={p.item.badge}><span class="ml-1.5 badge badge-ghost badge-xs">{p.item.badge}</span></Show>
-        <Show when={p.item.sub}><span class="ml-1.5 text-xs text-base-content/40">{p.item.sub}</span></Show>
+        <Show when={p.item.sub}><span class="ml-1.5 text-xs text-faint">{p.item.sub}</span></Show>
       </span>
       <span class="flex flex-none items-center gap-1">
         <Show when={props.onRemove}>
@@ -47,7 +47,7 @@ export function RelatedList(props: {
             icon={Trash}
             title="Remove"
             label="Remove"
-            class="text-base-content/50"
+            class="text-faint"
             onClick={(e) => { e.stopPropagation(); props.onRemove!(p.item); }}
           />
         </Show>
@@ -60,7 +60,7 @@ export function RelatedList(props: {
     <div class="flex flex-col gap-1.5">
       <div class="eyebrow">{props.label}</div>
       <div class="flex flex-col gap-1.5">
-        <For each={props.items} fallback={<p class="text-sm text-base-content/40">{props.empty}</p>}>
+        <For each={props.items} fallback={<p class="text-sm text-faint">{props.empty}</p>}>
           {(item) => (
             <Show
               when={props.onOpen}

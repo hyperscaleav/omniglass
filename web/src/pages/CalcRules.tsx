@@ -119,12 +119,12 @@ function inputsCell(r: CalcRule): JSX.Element {
       <For each={r.inputs.slice(0, 2)}>
         {(i) => (
           <span class="truncate text-[12px]">
-            <span class="font-data text-base-content/50">{i.alias}</span> <span class="font-data">{i.key}</span>
+            <span class="font-data text-faint">{i.alias}</span> <span class="font-data">{i.key}</span>
           </span>
         )}
       </For>
       <Show when={r.inputs.length > 2}>
-        <span class="text-[11px] text-base-content/40">and {r.inputs.length - 2} more</span>
+        <span class="text-[11px] text-faint">and {r.inputs.length - 2} more</span>
       </Show>
     </Tooltip>
   );
@@ -168,7 +168,7 @@ function CalcLive(p: { rule: CalcRule }): JSX.Element {
         <span class="badge badge-soft badge-error badge-sm whitespace-nowrap tabular-nums">{r().owners_failed} failing</span>
       </Show>
       <Show when={r().enabled && r().owners_computed + r().owners_pending + r().owners_unsupported + r().owners_failed === 0}>
-        <span class="text-[12px] text-base-content/40">nothing yet</span>
+        <span class="text-[12px] text-faint">nothing yet</span>
       </Show>
     </Tooltip>
   );
@@ -227,7 +227,7 @@ export default function CalcRules(): JSX.Element {
             legacyParam: "rule",
             blades: { registry: { "calc-rule": calcRuleBlade }, rootKind: "calc-rule", controller: blades },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-base-content/50">
+              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
                 What a calc rule does
                 <InfoTip
                   label="calc rules"
@@ -291,7 +291,7 @@ function SelectorFacts(p: { rule: CalcRule }): JSX.Element {
     return hit ? entityLabel(hit) : id;
   };
   return (
-    <Show when={types().length + ids().length > 0} fallback={<span class="text-sm text-base-content/60">{sys() ? "Every system" : "Every component"}</span>}>
+    <Show when={types().length + ids().length > 0} fallback={<span class="text-sm text-muted">{sys() ? "Every system" : "Every component"}</span>}>
       <div class="flex flex-wrap gap-1.5">
         <For each={types()}>{(t) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content={sys() ? "System type" : "Component type"}><CatalogRef kind={sys() ? "system_type" : "component_type"} name={t} /></Tooltip>}</For>
         <For each={ids()}>
@@ -341,7 +341,7 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
             <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-info badge-sm" content={p.o.due_at ? `due ${fmtTime(p.o.due_at)}` : "computes on the next tick"}>pending</Tooltip>
           </Show>
           <Show when={p.o.computed_at}>
-            {(at) => <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] text-base-content/50" content={`${fmtTime(at())}, version ${p.o.rule_version}`}>{rel(at())}</Tooltip>}
+            {(at) => <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] text-faint" content={`${fmtTime(at())}, version ${p.o.rule_version}`}>{rel(at())}</Tooltip>}
           </Show>
         </span>
       </span>
@@ -361,7 +361,7 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
       </Show>
       <For each={skippedByKey(p.o.skipped)}>
         {(g) => (
-          <span class="text-[11px] text-base-content/55">
+          <span class="text-[11px] text-muted">
             No <span class="font-data">{g.key}</span> on:{" "}
             <For each={g.members.slice(0, SKIPPED_NAMES)}>
               {(m, i) => (
@@ -376,10 +376,10 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
         )}
       </For>
       <Show when={p.o.skipped_hidden > 0}>
-        <span class="text-[11px] text-base-content/55">Skipped: {hiddenWords(p.o.skipped_hidden, "member")}</span>
+        <span class="text-[11px] text-muted">Skipped: {hiddenWords(p.o.skipped_hidden, "member")}</span>
       </Show>
       <Show when={p.o.stale.length + p.o.stale_hidden > 0}>
-        <span class="text-[11px] text-base-content/55">
+        <span class="text-[11px] text-muted">
           Stale, left out:{" "}
           {p.o.stale.map((s) => `${s.component} ${s.instance}`).join(", ")}
           <Show when={p.o.stale_hidden > 0}>{p.o.stale.length ? "; " : ""}{hiddenWords(p.o.stale_hidden, "instance")}</Show>
@@ -462,8 +462,8 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     <Show
       when={row()}
       fallback={
-        <Show when={lookup.loaded()} fallback={<p class="text-sm text-base-content/40">Loading…</p>}>
-          <p class="text-sm text-base-content/50">Calc rule not found.</p>
+        <Show when={lookup.loaded()} fallback={<p class="text-sm text-faint">Loading…</p>}>
+          <p class="text-sm text-faint">Calc rule not found.</p>
         </Show>
       }
     >
@@ -497,7 +497,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               }
             />
             <KVStacked label="Version" value={<span class="tabular-nums">{r().version}</span>} />
-            <KVStacked label="Writes" value={<span class="inline-flex items-center gap-1.5"><CatalogRef kind={r().output_lane === "property" ? "property" : "metric"} name={r().output_key} /><span class="text-[11px] text-base-content/40">{r().output_lane}</span><InfoTip label="output" text={CALC_HINTS.output} /></span>} />
+            <KVStacked label="Writes" value={<span class="inline-flex items-center gap-1.5"><CatalogRef kind={r().output_lane === "property" ? "property" : "metric"} name={r().output_key} /><span class="text-[11px] text-faint">{r().output_lane}</span><InfoTip label="output" text={CALC_HINTS.output} /></span>} />
           </div>
           <Show when={r().description}>
             <KVStacked label="Description" value={<span class="text-base-content/80">{r().description}</span>} />
@@ -511,7 +511,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               <For each={r().inputs}>
                 {(i) => (
                   <>
-                    <code class="font-data text-[12px] text-base-content/60">{i.alias}</code>
+                    <code class="font-data text-[12px] text-muted">{i.alias}</code>
                     <span class="text-[12px]"><KeyRef name={i.key} /></span>
                   </>
                 )}
@@ -531,8 +531,8 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               label={`State${state.data ? ` (${state.data.total} owners, ${state.data.pending_depth} pending)` : ""}`}
               hint={CALC_HINTS.state}
             />
-            <Show when={state.data} fallback={<span class="text-[12px] text-base-content/40">{state.isError ? describeError(state.error) : "Loading…"}</span>}>
-              <Show when={state.data!.owners.length > 0} fallback={<span class="text-[12px] text-base-content/40">Nothing computed yet on an owner you can read.</span>}>
+            <Show when={state.data} fallback={<span class="text-[12px] text-faint">{state.isError ? describeError(state.error) : "Loading…"}</span>}>
+              <Show when={state.data!.owners.length > 0} fallback={<span class="text-[12px] text-faint">Nothing computed yet on an owner you can read.</span>}>
                 {/* In the server's order: failing, pending, missing an input,
                     valued, each by name. */}
                 <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
@@ -626,14 +626,14 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
   // Each field's caption is visible, and contained in its accessible name.
   const field = (f: string, labelText: string, input: JSX.Element) => (
     <div class="flex flex-col gap-0.5">
-      <span class="text-[11px] text-base-content/60" aria-hidden="true">{labelText}</span>
+      <span class="text-[11px] text-muted" aria-hidden="true">{labelText}</span>
       {input}
       <Show when={err(f)}>{(m) => <p id={`${id}-${f}`} class="text-[11px] text-error">{labelText}: {m()}</p>}</Show>
     </div>
   );
   return (
     <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5" role="group" aria-label={`New ${noun}`}>
-      <span class="text-[11px] text-base-content/60">
+      <span class="text-[11px] text-muted">
         A new {noun} for the rule to write{p.lane === "metric" ? ": its values are numbers." : "."}
       </span>
       {field("name", "Name", (
@@ -885,7 +885,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         </select>
       </FieldRow>
       <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
-        <Show when={typeChoices().length + idChoices().length > 0} fallback={<span class="text-[12px] text-base-content/50">{sys() ? "Every system" : "Every component"}</span>}>
+        <Show when={typeChoices().length + idChoices().length > 0} fallback={<span class="text-[12px] text-faint">{sys() ? "Every system" : "Every component"}</span>}>
           <For each={typeChoices()}>
             {(t) => (
               <span class="badge badge-ghost badge-sm gap-1 font-data">
@@ -912,8 +912,8 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       <section class="flex flex-col gap-2" aria-label="Inputs">
         <Eyebrow label="Reads" hint={CALC_HINTS.inputs} />
         <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_auto] items-center gap-x-2 gap-y-1">
-          <span class="text-[11px] text-base-content/50">Key</span>
-          <span class="text-[11px] text-base-content/50">Alias in the expression</span>
+          <span class="text-[11px] text-faint">Key</span>
+          <span class="text-[11px] text-faint">Alias in the expression</span>
           <span />
           <Index each={d.inputs}>
             {(x, i) => {
@@ -1051,7 +1051,7 @@ function CalcPreviewPanel(p: { draft: CalcDraft; editing?: string; ready: boolea
                 <span>Computed {r().owners_judged} of {r().owners_total} owners: a preview stops at {r().owner_cap}.</span>
               </div>
             </Show>
-            <Show when={r().owners.length > 0} fallback={<span class="text-[12px] text-base-content/50">It selects no owner you can read.</span>}>
+            <Show when={r().owners.length > 0} fallback={<span class="text-[12px] text-faint">It selects no owner you can read.</span>}>
               <ul class="flex max-h-60 flex-col gap-1 overflow-y-auto">
                 {/* In the server's order: owners holding a value or that the
                     rule would write one on first, then by name. */}
@@ -1068,11 +1068,11 @@ function CalcPreviewPanel(p: { draft: CalcDraft; editing?: string; ready: boolea
                           <span class={`badge badge-sm ${o.differs ? "badge-soft badge-info" : "badge-ghost"}`}>{o.differs ? "would write" : "unchanged"}</span>
                         </Show>
                         <Show when={o.current !== undefined && o.current !== null && o.differs}>
-                          <span class="ml-auto text-[11px] text-base-content/50">now <span class="font-data">{stateValue(o.current)}</span></span>
+                          <span class="ml-auto text-[11px] text-faint">now <span class="font-data">{stateValue(o.current)}</span></span>
                         </Show>
                       </span>
                       <Show when={o.skipped.length + o.skipped_hidden > 0}>
-                        <span class="text-[11px] text-base-content/50">
+                        <span class="text-[11px] text-faint">
                           skipped {o.skipped.map((m) => m.component).join(", ")}
                           <Show when={o.skipped_hidden > 0}>{o.skipped.length ? "; " : ""}{hiddenWords(o.skipped_hidden, "member")}</Show>
                         </span>

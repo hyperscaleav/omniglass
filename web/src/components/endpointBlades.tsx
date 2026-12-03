@@ -210,11 +210,11 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={i()} fallback={<p class="text-sm text-base-content/50">This endpoint is no longer available.</p>}>
+    <Show when={i()} fallback={<p class="text-sm text-faint">This endpoint is no longer available.</p>}>
       {(iface) => (
         <div class="flex flex-col gap-4">
           <div class="flex items-center gap-3">
-            <span class="text-base-content/40"><Sliders size={22} /></span>
+            <span class="text-faint"><Sliders size={22} /></span>
             <span class="badge badge-ghost badge-sm">{iface().transport}</span>
           </div>
 
@@ -234,7 +234,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
             }
           >
             <div class="flex flex-col gap-3">
-              <p class="text-xs text-base-content/50">Set the label an operator reads, reassign the outpost placement, or change where the endpoint connects. The name, type, and component are fixed after creation.</p>
+              <p class="text-xs text-faint">Set the label an operator reads, reassign the outpost placement, or change where the endpoint connects. The name, type, and component are fixed after creation.</p>
               <div>
                 <label class="eyebrow mb-1.5 block" for="edit-iface-label">Label</label>
                 <input id="edit-iface-label" autocomplete="off" class="input input-bordered w-full" value={label()} placeholder="Control processor" onInput={(e) => setLabel(e.currentTarget.value)} />
@@ -407,7 +407,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
 
   return (
     <form class="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <p class="text-xs text-base-content/50">An API on a component, named by the transport it speaks. The label is yours: say what the connection is for, since the name only says how it is reached. Its reachability task derives automatically.</p>
+      <p class="text-xs text-faint">An API on a component, named by the transport it speaks. The label is yours: say what the connection is for, since the name only says how it is reached. Its reachability task derives automatically.</p>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
@@ -441,7 +441,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
             <option value="">Pick a driver…</option>
             <For each={attachable()}>{(d) => <option value={d.name}>{entityLabel(d)}</option>}</For>
           </select>
-          <p class="mt-1 text-[11px] text-base-content/40">The spec derives the transport and the endpoint's tasks; you supply only its inputs.</p>
+          <p class="mt-1 text-[11px] text-faint">The spec derives the transport and the endpoint's tasks; you supply only its inputs.</p>
         </div>
         <Show when={chosenDriver()}>
           {(d) => (
@@ -480,7 +480,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
         <div>
           <label class="eyebrow mb-1.5 block" for="new-iface-target">Target</label>
           <input id="new-iface-target" autocomplete="off" class="input input-bordered w-full font-data" value={target()} placeholder="10.0.0.1:22" onInput={(e) => setTarget(e.currentTarget.value)} disabled={busy()} />
-          <p class="mt-1 text-[11px] text-base-content/40">host:port for tcp, host for icmp.</p>
+          <p class="mt-1 text-[11px] text-faint">host:port for tcp, host for icmp.</p>
         </div>
       </Show>
     </form>

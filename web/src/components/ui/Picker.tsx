@@ -125,7 +125,7 @@ export default function Picker(props: PickerProps) {
     },
     sectionComponent: (p: ComboboxRootSectionComponentProps<Row>) => (
       <Show when={p.section.rawValue.label}>
-        <Section class="px-3 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-base-content/50">{p.section.rawValue.label}</Section>
+        <Section class="px-3 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-faint">{p.section.rawValue.label}</Section>
       </Show>
     ),
     defaultFilter: (o: Row, input: string) => !!o.create || matches(o, input),
@@ -144,7 +144,7 @@ export default function Picker(props: PickerProps) {
     itemComponent: (p: ComboboxRootItemComponentProps<Row>) => (
       <Item
         item={p.item}
-        class="flex cursor-pointer flex-col rounded-field px-3 py-1.5 text-sm outline-none data-[highlighted]:bg-base-200 data-[selected]:font-semibold data-[disabled]:cursor-default data-[disabled]:text-base-content/40"
+        class="flex cursor-pointer flex-col rounded-field px-3 py-1.5 text-sm outline-none data-[highlighted]:bg-base-200 data-[selected]:font-semibold data-[disabled]:cursor-default data-[disabled]:text-faint"
       >
         <Show
           when={!p.item.rawValue.create}
@@ -157,7 +157,7 @@ export default function Picker(props: PickerProps) {
         >
           <ItemLabel>{p.item.rawValue.label}</ItemLabel>
           <Show when={p.item.rawValue.detail}>
-            <ItemDescription class="text-xs font-normal text-base-content/60">{p.item.rawValue.detail}</ItemDescription>
+            <ItemDescription class="text-xs font-normal text-muted">{p.item.rawValue.detail}</ItemDescription>
           </Show>
         </Show>
       </Item>
@@ -172,18 +172,18 @@ export default function Picker(props: PickerProps) {
       aria-labelledby={props["aria-labelledby"]}
       aria-required={props["aria-required"]}
       data-field-target=""
-      class="min-w-24 flex-1 bg-transparent py-1 text-sm outline-none placeholder:text-base-content/40"
+      class="min-w-24 flex-1 bg-transparent py-1 text-sm outline-none placeholder:text-faint"
     />
   );
   const button = () => (
-    <Trigger aria-label="Show suggestions" class="flex-none text-base-content/50 hover:text-base-content">
+    <Trigger aria-label="Show suggestions" class="flex-none text-faint hover:text-base-content">
       <ChevronDown size={15} />
     </Trigger>
   );
   const list = () => (
     <Portal>
       <Content class="z-100 rounded-box border border-base-300 bg-base-100 shadow-lg">
-        <Show when={leaves().some((r) => matches(r, text()) || r.create)} fallback={<p class="px-3 py-2 text-sm text-base-content/50">{props.emptyText ?? "No matches"}</p>}>
+        <Show when={leaves().some((r) => matches(r, text()) || r.create)} fallback={<p class="px-3 py-2 text-sm text-faint">{props.emptyText ?? "No matches"}</p>}>
           <Listbox class="max-h-72 overflow-y-auto p-1 focus:outline-none" />
         </Show>
       </Content>
@@ -217,7 +217,7 @@ export default function Picker(props: PickerProps) {
                     <button
                       type="button"
                       aria-label={`Remove ${o.label}`}
-                      class="text-base-content/50 hover:text-base-content"
+                      class="text-faint hover:text-base-content"
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={() => state.remove(o)}
                     >

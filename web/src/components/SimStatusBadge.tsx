@@ -78,7 +78,7 @@ export default function SimStatusBadge(props: {
         </Show>
       </span>
       <Show when={status().impairment && !status().impairment!.applied}>
-        <Tooltip as="span" tabIndex={0} class="text-[11px] leading-tight text-base-content/50" content={NOT_APPLIED_HINT} data-testid="sim-not-applied">
+        <Tooltip as="span" tabIndex={0} class="text-[11px] leading-tight text-faint" content={NOT_APPLIED_HINT} data-testid="sim-not-applied">
           impairment not applied
         </Tooltip>
       </Show>

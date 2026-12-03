@@ -55,14 +55,14 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
         <span class="font-semibold">{system() ? entityLabel(system()!) : ""}</span>
         <HealthBadge health={system()?.health ?? undefined} size="sm" />
         <Show when={health.data && sinceOf(health.data, now)}>
-          {(sc) => <span data-testid="summary-since" class="tabular-nums text-base-content/60">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
+          {(sc) => <span data-testid="summary-since" class="tabular-nums text-muted">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
         </Show>
       </span>
-      <span class="flex flex-wrap items-center gap-x-2 text-base-content/60">
-        <Show when={standard()}><span>{standard()}</span><span class="text-base-content/30">·</span></Show>
+      <span class="flex flex-wrap items-center gap-x-2 text-muted">
+        <Show when={standard()}><span>{standard()}</span><span class="text-faint">·</span></Show>
         <span class="tabular-nums">{count()} {count() === 1 ? "component" : "components"}</span>
         <Show when={strip() && strip()!.empty > 0}>
-          <span class="text-base-content/30">·</span>
+          <span class="text-faint">·</span>
           <span class="tabular-nums text-incomplete">{strip()!.filled} of {strip()!.total} slots filled</span>
         </Show>
       </span>
@@ -71,7 +71,7 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
           <span class="flex items-baseline gap-2 text-xs">
             <SeverityBadge name={a.severity} size="xs" />
             <span class="font-data text-base-content/80">{a.component}</span>
-            <span class="min-w-0 flex-1 truncate text-base-content/60">{a.message}<AlarmInstance instance={a.instance} /></span>
+            <span class="min-w-0 flex-1 truncate text-muted">{a.message}<AlarmInstance instance={a.instance} /></span>
           </span>
         )}
       </For>

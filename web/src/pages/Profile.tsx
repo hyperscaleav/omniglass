@@ -238,7 +238,7 @@ export default function Profile() {
         <div>
           <label class="eyebrow mb-1.5 block" for="pw-new">New password</label>
           <PasswordField id="pw-new" value={next()} onInput={(v) => { setNext(v); setPwFieldError(null); }} username={human()?.username} disabled={pwBusy()} serverError={pwFieldError()} required generate />
-          <p class="mt-1 text-[11px] text-base-content/40">At least 12 characters, not a common password.</p>
+          <p class="mt-1 text-[11px] text-faint">At least 12 characters, not a common password.</p>
         </div>
         <div>
           <label class="eyebrow mb-1.5 block" for="pw-confirm">Confirm new password</label>
@@ -283,7 +283,7 @@ export default function Profile() {
             disabled={tokenBusy()}
             aria-required="true"
           />
-          <p class="mt-1 text-[11px] text-base-content/40">Required, so you can tell your tokens apart later.</p>
+          <p class="mt-1 text-[11px] text-faint">Required, so you can tell your tokens apart later.</p>
         </div>
         <div>
           <label class="eyebrow mb-1.5 block" for="tok-ttl">Expires in (days)</label>
@@ -297,7 +297,7 @@ export default function Profile() {
             disabled={tokenBusy()}
           />
           <Show when={tokenTtlError(tokenTtl())}>{(msg) => <p class="mt-1 text-[11px] text-error">{msg()}</p>}</Show>
-          <p class="mt-1 text-[11px] text-base-content/40">Default 90, maximum 365. Every token is time-bounded.</p>
+          <p class="mt-1 text-[11px] text-faint">Default 90, maximum 365. Every token is time-bounded.</p>
         </div>
         <Show when={tokenErr()}>
           <div role="alert" class="alert alert-error alert-soft text-sm"><span>{tokenErr()}</span></div>
@@ -382,7 +382,7 @@ export default function Profile() {
             <KVStacked
               label="Email"
               hint="An administrator sets your email."
-              value={human()?.email || <span class="text-base-content/40">not set</span>}
+              value={human()?.email || <span class="text-faint">not set</span>}
             />
             <Note note={profileMsg()} />
             <div class="card-actions mt-1 justify-between border-t border-base-300 pt-3">
@@ -396,20 +396,20 @@ export default function Profile() {
         <div class="card border border-base-300 bg-base-200">
           <div class="card-body gap-3">
             <h2 class="card-title text-base">Access</h2>
-            <p class="text-xs text-base-content/50">
+            <p class="text-xs text-faint">
               You are a <span class="font-data text-base-content/70">{kindLabel(me.data?.user.kind ?? "")}</span> user. Your
               permissions are the flattened union of the roles granted to you; the server enforces them on every request
               (this is a hint, not the authority).
             </p>
             <dl class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300" data-testid="access-rows">
-              <For each={me.data?.grants ?? []} fallback={<AccessRow label="Roles" value={<span class="text-base-content/40">none</span>} />}>
+              <For each={me.data?.grants ?? []} fallback={<AccessRow label="Roles" value={<span class="text-faint">none</span>} />}>
                 {(g) => (
                   <AccessRow
                     label="Role"
                     value={
                       <span class="flex flex-wrap items-baseline gap-x-2">
                         <span class="font-data text-sm">{g.role}</span>
-                        <Tooltip as="span" tabIndex={0} class="text-xs text-base-content/60" content={g.scope_id}>{scopeWords(g)}</Tooltip>
+                        <Tooltip as="span" tabIndex={0} class="text-xs text-muted" content={g.scope_id}>{scopeWords(g)}</Tooltip>
                       </span>
                     }
                   />
@@ -419,7 +419,7 @@ export default function Profile() {
                 <AccessRow
                   label="Groups"
                   value={
-                    <Show when={groups.data!.length} fallback={<span class="text-base-content/40">none</span>}>
+                    <Show when={groups.data!.length} fallback={<span class="text-faint">none</span>}>
                       <span class="flex flex-wrap gap-1.5">
                         <For each={groups.data}>{(g) => <span class="badge badge-ghost badge-sm">{g.name}</span>}</For>
                       </span>
@@ -436,7 +436,7 @@ export default function Profile() {
                 triggerClass="eyebrow group mb-1.5 flex cursor-pointer items-center gap-1 rounded-field focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
               >
                 <div class="flex flex-wrap gap-1.5">
-                  <For each={me.data?.permissions ?? []} fallback={<span class="text-xs text-base-content/40">none</span>}>
+                  <For each={me.data?.permissions ?? []} fallback={<span class="text-xs text-faint">none</span>}>
                     {(p) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost font-data text-[11px]" content={p === ">" ? "The > wildcard: every permission" : undefined}>{permissionLabel(p)}</Tooltip>}
                   </For>
                 </div>
@@ -476,7 +476,7 @@ export default function Profile() {
                 <Button intent="danger" size="xs" icon={LogOut} loading={revokingAll() === "session"} onClick={() => revokeAll("session")}>Revoke all</Button>
               </Show>
             </div>
-            <p class="text-xs text-base-content/50">
+            <p class="text-xs text-faint">
               Devices and browsers you are signed in from. Each <span class="font-data text-base-content/70">session</span>
               {" "}expires on its own; revoke anything you do not recognize, and revoking the one you are using signs you out.
               The credential secret is never shown here, only its <span class="font-data text-base-content/70">ogp_</span> locator.
@@ -500,7 +500,7 @@ export default function Profile() {
                 <Button intent="action" size="xs" icon={Plus} onClick={openCreateToken}>Create token</Button>
               </div>
             </div>
-            <p class="text-xs text-base-content/50">
+            <p class="text-xs text-faint">
               Tokens you minted for the CLI or API. Each <span class="font-data text-base-content/70">token</span> is
               time-bounded and expires on its own; revoke any you no longer use. The token secret is never shown here, only
               its <span class="font-data text-base-content/70">ogp_</span> locator.

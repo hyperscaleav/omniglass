@@ -48,7 +48,7 @@ export function FleetLink(props: { kind: "component" | "system"; row: Labelled &
   const href = () => `/${props.kind === "component" ? "components" : "systems"}/${props.row.id}`;
   const cls = () => `text-primary hover:underline underline-offset-2 truncate ${props.class ?? ""}`;
   // Generated labels repeat across rooms ("Display 1"), so the place disambiguates.
-  const where = () => (props.row.location ? <span class="ml-1.5 shrink-0 text-xs text-base-content/45">{props.row.location}</span> : null);
+  const where = () => (props.row.location ? <span class="ml-1.5 shrink-0 text-xs text-faint">{props.row.location}</span> : null);
   return (
     <span class="flex min-w-0 items-baseline">
       <Show when={inRouter} fallback={<a href={href()} class={cls()} data-fleet-link={props.kind}>{entityLabel(props.row)}</a>}>

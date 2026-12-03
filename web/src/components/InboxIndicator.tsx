@@ -20,7 +20,7 @@ export default function InboxIndicator() {
     <Show when={can(me.data, "notification", "read")}>
       <Tooltip as={A}
         href="/inbox"
-        class="relative inline-flex h-8 w-8 flex-none items-center justify-center rounded-field text-base-content/60 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-primary"
+        class="relative inline-flex h-8 w-8 flex-none items-center justify-center rounded-field text-muted transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-primary"
         activeClass="bg-base-200 text-base-content"
         content={name()}
         aria-label={name()}

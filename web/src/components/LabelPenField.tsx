@@ -115,7 +115,7 @@ export default function LabelPenField(props: {
           "input-locked": state() === "generated",
           // The name standing in for an absent label is not a label, so it does
           // not read as one. Same treatment the create form gives the same fact.
-          "italic text-base-content/60": state() === "generated" && platform() && !available(),
+          "italic text-muted": state() === "generated" && platform() && !available(),
         }}
         value={state() === "generated" ? (available() ? rendered() : entityLabel(props.entity())) : props.pen.value()}
         readOnly={state() === "generated"}

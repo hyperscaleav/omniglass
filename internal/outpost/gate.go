@@ -109,7 +109,7 @@ const (
 	// endpoint's component (#1651): added before the command is sent,
 	// removed by the endpoint's first up verdict after the quiet period, or
 	// at the hold backstop.
-	reasonDisrupted reasonKind = "disrupted"
+	reasonDisrupted reasonKind = rejection.KindDisrupted
 	// reasonRefused is a terminal refusal at a rung (ADR-0158).
 	reasonRefused reasonKind = "refused"
 	// reasonUnreachable is the endpoint's own probe reading down twice in a
@@ -737,7 +737,7 @@ func (g *gates) disrupt(endpoints []string, commandType string, commandID int64,
 			g.others[ep] = map[reasonKind]reason{}
 		}
 		g.others[ep][reasonDisrupted] = reason{kind: reasonDisrupted, since: since,
-			source: "command-" + strconv.FormatInt(commandID, 10), text: disruptedText(commandType, commandID, since)}
+			source: rejection.CommandSource(commandID), text: disruptedText(commandType, commandID, since)}
 		g.quiet[ep] = disruption{quietUntil: since.Add(quiet), holdUntil: since.Add(hold)}
 		delete(g.streak, ep)
 	}

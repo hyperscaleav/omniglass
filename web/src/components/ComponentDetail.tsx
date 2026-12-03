@@ -352,8 +352,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
               </Show>
               <SimFaultChipFor componentId={component()?.id ?? id()} name={component()?.name} />
-              <span class="text-base-content/30">·</span>
-              <span class="font-data text-xs text-base-content/60">{component()?.name}</span>
+              <span class="text-faint">·</span>
+              <span class="font-data text-xs text-muted">{component()?.name}</span>
             </div>
             <TabRail
               tabs={leafTabs()}
@@ -419,13 +419,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                           <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
                             <SeverityBadge name={a.severity} />
                             <Show when={scale().effect(a.severity) === "none"}>
-                              <span class="shrink-0 text-[11px] text-base-content/45" data-testid="alarm-no-effect">does not affect health</span>
+                              <span class="shrink-0 text-[11px] text-faint" data-testid="alarm-no-effect">does not affect health</span>
                             </Show>
                             <span class="min-w-0 flex-1 basis-48 break-words" data-testid="alarm-message">{a.message}<AlarmInstance instance={a.instance} /></span>
                             <Show when={a.raised_by_rule}>
-                              {(rule) => <span class="shrink-0 text-[11px] text-base-content/45">by rule <span class="font-data">{rule()}</span></span>}
+                              {(rule) => <span class="shrink-0 text-[11px] text-faint">by rule <span class="font-data">{rule()}</span></span>}
                             </Show>
-                            <span class="shrink-0 text-xs text-base-content/50">
+                            <span class="shrink-0 text-xs text-faint">
                               {durationText(pageNow() - Date.parse(a.raised_at))} · {a.acknowledged ? "acknowledged" : "unacknowledged"}
                             </span>
                             <span data-testid="alarm-controls" class="ml-auto flex shrink-0 items-center gap-1">
@@ -448,15 +448,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     Vitals below do: a monospace driver or model number
                     beside the card's text label. */}
                 <dl class="mt-2 grid grid-cols-[6rem_1fr] items-baseline gap-x-3 gap-y-1">
-                  <dt class="text-base-content/50">Product</dt>
+                  <dt class="text-faint">Product</dt>
                   <dd class="flex flex-wrap items-baseline gap-x-2">
                     <span>{product() ? entityLabel(product()!) : (component()?.product ?? "no product")}</span>
                     <Show when={product() && entityLabel(product()!) !== product()!.name}>
-                      <span class="font-mono text-xs text-base-content/45">{product()!.name}</span>
+                      <span class="font-mono text-xs text-faint">{product()!.name}</span>
                     </Show>
                   </dd>
                   <Show when={product()?.vendor}>
-                    <dt class="text-base-content/50">Vendor</dt>
+                    <dt class="text-faint">Vendor</dt>
                     <dd>{product()!.vendor}</dd>
                   </Show>
                   {/* What runs: the drivers its endpoints were attached with
@@ -466,20 +466,20 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     when={drivers().length > 0}
                     fallback={
                       <Show when={product()?.driver}>
-                        <dt class="text-base-content/50">Driver</dt>
+                        <dt class="text-faint">Driver</dt>
                         <dd class="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
                           <span>{product()!.driver}</span>
                           {/* Said only once the endpoints list has answered: a
                               reader who cannot list endpoints, or a read still
                               in flight, has not learned that none is attached. */}
                           <Show when={endpointsQ.isSuccess}>
-                            <span class="font-sans text-base-content/45">suggested by the product, none attached</span>
+                            <span class="font-sans text-faint">suggested by the product, none attached</span>
                           </Show>
                         </dd>
                       </Show>
                     }
                   >
-                    <dt class="text-base-content/50">Driver</dt>
+                    <dt class="text-faint">Driver</dt>
                     <dd class="font-mono text-xs">{drivers().join(", ")}</dd>
                   </Show>
                   {/* The resolved properties with a value: serial, firmware,
@@ -487,7 +487,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   <For each={identity()}>
                     {(row) => (
                       <>
-                        <dt class="text-base-content/50">{row.label}</dt>
+                        <dt class="text-faint">{row.label}</dt>
                         <dd class="flex items-baseline gap-1.5 font-mono text-xs">
                           <span>{String(row.value)}</span>
                           <Show when={row.sourceRuleId}>
@@ -506,7 +506,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                         <For each={lifecycle()}>
                           {(row) => (
                             <>
-                              <dt class="text-base-content/50">{row.label}</dt>
+                              <dt class="text-faint">{row.label}</dt>
                               <dd class="font-mono text-xs" data-lifecycle={row.name}>{row.text}</dd>
                             </>
                           )}
@@ -516,7 +516,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   </Show>
                   <section data-testid="leaf-memberships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
                     <Eyebrow label="Systems it serves" hint="Each system this component belongs to, and the slot it fills there. The primary is the system answered when a question names none." />
-                    <Show when={rows().length > 0} fallback={<p class="mt-2 text-base-content/60">Not in any system yet.</p>}>
+                    <Show when={rows().length > 0} fallback={<p class="mt-2 text-muted">Not in any system yet.</p>}>
                       <ul class="mt-2 divide-y divide-base-300 rounded-field border border-base-300">
                         <For each={rows()}>
                           {(row) => (
@@ -551,16 +551,16 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                       <Show when={vitalByKey().get(key)}>
                         {(row) => (
                           <>
-                            <dt class="text-base-content/50">{row().label}</dt>
+                            <dt class="text-faint">{row().label}</dt>
                             <dd data-testid={`vital-${key}`} class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono text-xs">
                               <Tooltip as="span" tabIndex={0} content={vitalValueText(row().value) !== String(row().value) ? String(row().value) : undefined}>
                                 {vitalValueText(row().value)}
                                 <Show when={row().unit}>
                                   {" "}
-                                  <span data-testid="vital-unit" class="text-base-content/50">{row().unit}</span>
+                                  <span data-testid="vital-unit" class="text-faint">{row().unit}</span>
                                 </Show>
                               </Tooltip>
-                              <Show when={row().sampled} fallback={<span class="text-[10px] text-base-content/40">contract default</span>}>
+                              <Show when={row().sampled} fallback={<span class="text-[10px] text-faint">contract default</span>}>
                                 {/* Centered on the value's digits, not on its line box,
                                     which rests the dot on the baseline (#1379). */}
                                 <Tooltip as="span" tabIndex={0} class="h-1.5 w-1.5 flex-none -translate-y-px self-center rounded-full bg-success" content="live series" />
@@ -577,7 +577,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                             <dd data-testid={`vital-spread-${key}`} class="flex items-baseline">
                               <Show when={row().spread}>
                                 {(sp) => (
-                                  <span class="inline-flex items-center gap-1 self-center text-[11px] text-base-content/55">
+                                  <span class="inline-flex items-center gap-1 self-center text-[11px] text-muted">
                                     <button
                                       type="button"
                                       class="inline-flex cursor-pointer items-center gap-0.5 hover:text-base-content"
@@ -585,7 +585,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                       aria-controls={vitalSpreads.panelId(key)}
                                       onClick={() => vitalSpreads.toggle(key)}
                                     >
-                                      <span class={`text-base-content/40 transition-transform ${vitalSpreads.isOpen(key) ? "rotate-90" : ""}`}><ChevronRight size={11} /></span>
+                                      <span class={`text-faint transition-transform ${vitalSpreads.isOpen(key) ? "rotate-90" : ""}`}><ChevronRight size={11} /></span>
                                       {spreadSummary(sp())}
                                     </button>
                                     <InfoTip
@@ -603,12 +603,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                     <For each={sp().instances}>
                                       {(it) => (
                                         <li class="flex items-baseline gap-2">
-                                          <span class="min-w-14 text-base-content/60" classList={{ "font-medium text-base-content/85": it.instance === sp().shown }}>{instanceName(it.instance)}</span>
+                                          <span class="min-w-14 text-muted" classList={{ "font-medium text-base-content/85": it.instance === sp().shown }}>{instanceName(it.instance)}</span>
                                           <Tooltip as="span" tabIndex={0} class="font-data" content={vitalValueText(it.value) !== String(it.value) ? String(it.value) : undefined}>
                                             {vitalValueText(it.value)}
-                                            <Show when={row().unit}>{" "}<span class="text-base-content/50">{row().unit}</span></Show>
+                                            <Show when={row().unit}>{" "}<span class="text-faint">{row().unit}</span></Show>
                                           </Tooltip>
-                                          <span class="text-[11px] text-base-content/45">{ageWords(it.ts, pageNow())}</span>
+                                          <span class="text-[11px] text-faint">{ageWords(it.ts, pageNow())}</span>
                                         </li>
                                       )}
                                     </For>
@@ -625,17 +625,17 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   <Index each={probes()}>
                     {(p) => (
                       <>
-                        <dt class="text-base-content/50">
+                        <dt class="text-faint">
                           {p().label}
                           <Show when={probeEndpoints() > 1}>
-                            <span class="ml-1 text-[11px] text-base-content/40">{p().endpoint}</span>
+                            <span class="ml-1 text-[11px] text-faint">{p().endpoint}</span>
                           </Show>
                         </dt>
                         <dd data-testid={`vital-${p().check}`} class="flex items-baseline gap-x-1.5 font-mono text-xs">
                           {p().word}
                           <span class="inline-block size-1.5 flex-none -translate-y-px self-center rounded-full" classList={{ "bg-success": p().up, "bg-error": !p().up }} />
                         </dd>
-                        <dd data-testid={`vital-probe-age-${p().check}`} class="text-[11px] text-base-content/45">{ageWords(p().ts, pageNow())}</dd>
+                        <dd data-testid={`vital-probe-age-${p().check}`} class="text-[11px] text-faint">{ageWords(p().ts, pageNow())}</dd>
                       </>
                     )}
                   </Index>
@@ -664,7 +664,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             <MetricsGrid kind="components" id={id()} range={range()} omit={instanceKeys()} />
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
-              <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-base-content/60">No endpoint declared yet, so nothing collects from this component.</p>}>
+              <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-muted">No endpoint declared yet, so nothing collects from this component.</p>}>
                 <ul class="mt-1 flex flex-col gap-1.5">
                   <For each={reachKeys()}>
                     {(key) => (
@@ -694,13 +694,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                     </>
                                   }
                                 >
-                                  <span class="text-base-content/60">hosted by the server</span>
+                                  <span class="text-muted">hosted by the server</span>
                                 </Show>
                                 <Show when={iface().outpost}>
-                                  <span class="text-base-content/60">via {iface().outpost}</span>
+                                  <span class="text-muted">via {iface().outpost}</span>
                                 </Show>
                                 <Show when={lastSeenAt(iface())}>
-                                  {(ts) => <span class="text-base-content/50">{iface().webhook ? "last heard" : "last seen"} {ageWords(ts(), pageNow())}</span>}
+                                  {(ts) => <span class="text-faint">{iface().webhook ? "last heard" : "last seen"} {ageWords(ts(), pageNow())}</span>}
                                 </Show>
                                 <span data-testid={`collection-${iface().endpoint}`} class="rounded border border-base-content/20 px-1.5 py-0.5">
                                   {

@@ -170,7 +170,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           hint="What this component needs and what needs it, apart from where it sits. A power edge is fed from an outlet of the upstream, a host edge is hosted by it, a path edge is reached through it. When an upstream goes down it holds the components that depend on it."
           right={
             <span class="flex items-center gap-3">
-              <span class="text-xs tabular-nums text-base-content/55">{upstreams().length} upstream · {downstream().length + hidden()} downstream</span>
+              <span class="text-xs tabular-nums text-muted">{upstreams().length} upstream · {downstream().length + hidden()} downstream</span>
               <Show when={props.canUpdate}>
                 <Button size="xs" icon={Plus} expanded={adding()} controls={`dep-form-${formId}`} onClick={openForm}>Add upstream</Button>
               </Show>
@@ -189,7 +189,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
         <Show when={props.canUpdate && adding()}>
           <div id={`dep-form-${formId}`} data-testid="dep-form" class="mt-3 flex flex-col gap-1.5 rounded-field border border-base-300 bg-base-200/60 p-2.5">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-xs text-base-content/60">This component depends on</span>
+              <span class="text-xs text-muted">This component depends on</span>
               <input
                 type="search"
                 class="input input-bordered input-sm w-44 font-data"
@@ -231,11 +231,11 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           </div>
         </Show>
 
-        <Show when={upstreams().length + downstream().length + hidden() > 0} fallback={<p class="mt-2 text-base-content/60">No dependencies recorded.</p>}>
+        <Show when={upstreams().length + downstream().length + hidden() > 0} fallback={<p class="mt-2 text-muted">No dependencies recorded.</p>}>
         <div class="mt-3 grid gap-4 md:grid-cols-2">
           <div class="flex min-w-0 flex-col gap-1.5">
             <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, it holds this component." />
-            <Show when={upstreams().length > 0} fallback={<p class="text-base-content/60">Depends on nothing.</p>}>
+            <Show when={upstreams().length > 0} fallback={<p class="text-muted">Depends on nothing.</p>}>
               <ul data-testid="dep-upstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={upstreams()}>{(d) => <UpstreamRow d={d} />}</For>
               </ul>
@@ -248,11 +248,11 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           </div>
           <div class="flex min-w-0 flex-col gap-1.5">
             <Eyebrow label="Downstream" hint="What needs this component. If this one goes down, it holds these." />
-            <Show when={dependents().length + hidden() > 0} fallback={<p class="text-base-content/60">Nothing depends on it.</p>}>
+            <Show when={dependents().length + hidden() > 0} fallback={<p class="text-muted">Nothing depends on it.</p>}>
               <ul data-testid="dep-downstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={downstream()}>{(dep) => <DownstreamRow dep={dep} />}</For>
                 <Show when={hidden() > 0}>
-                  <li class="px-3 py-1.5 text-xs text-base-content/55">and {hidden()} more you cannot see</li>
+                  <li class="px-3 py-1.5 text-xs text-muted">and {hidden()} more you cannot see</li>
                 </Show>
               </ul>
             </Show>

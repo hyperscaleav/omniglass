@@ -120,7 +120,7 @@ export default function CommandsPanel(props: {
         right={
           <span class="flex items-center gap-2">
             <Show when={flying()}>
-              <span class="text-[11px] text-base-content/50" data-testid="commands-in-flight">{flying()} in flight</span>
+              <span class="text-[11px] text-faint" data-testid="commands-in-flight">{flying()} in flight</span>
             </Show>
             <Show when={canIssue() && bound().length > 0}>
               <Button size="xs" intent="action" icon={Zap} onClick={() => setIssuing(true)}>Issue a command</Button>
@@ -135,13 +135,13 @@ export default function CommandsPanel(props: {
         </div>
       </Show>
       <Show when={q.isPending}>
-        <div class="rounded-box border border-base-300 px-3 py-3 text-[11.5px] text-base-content/45">Reading the commands…</div>
+        <div class="rounded-box border border-base-300 px-3 py-3 text-[11.5px] text-faint">Reading the commands…</div>
       </Show>
       <Show when={q.data}>
         <Show
           when={ids().length}
           fallback={
-            <div class="rounded-box border border-base-300 px-3 py-3 text-sm text-base-content/55" data-testid="commands-empty">
+            <div class="rounded-box border border-base-300 px-3 py-3 text-sm text-muted" data-testid="commands-empty">
               <Show
                 when={canIssue() && reach.ready() && bound().length === 0}
                 fallback={<>No commands issued to this component yet.</>}
@@ -230,13 +230,13 @@ function CommandRow(props: { c: Command; asked: string; wait: string; now: numbe
   const want = () => intendedText(props.c);
   return (
     <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-      <Tooltip as="span" tabIndex={0} class="w-14 shrink-0 text-[11px] tabular-nums text-base-content/45" content={fmtTime(props.c.issued_at)}>{rel(props.c.issued_at, props.now)}</Tooltip>
+      <Tooltip as="span" tabIndex={0} class="w-14 shrink-0 text-[11px] tabular-nums text-faint" content={fmtTime(props.c.issued_at)}>{rel(props.c.issued_at, props.now)}</Tooltip>
       <span class="font-data">{props.c.command_type}</span>
       <Show
         when={props.asked}
         fallback={
           <Show when={want()}>
-            <span class="text-[11.5px] text-base-content/45">to</span>
+            <span class="text-[11.5px] text-faint">to</span>
             <span class="font-data">{want()}</span>
           </Show>
         }
@@ -248,8 +248,8 @@ function CommandRow(props: { c: Command; asked: string; wait: string; now: numbe
       </InfoTip>
       {/* Once terminal, why, on the line; an open row's detail says it whole
           instead of twice. */}
-      <Show when={inFlight(props.c)} fallback={<span class="min-w-0 flex-1 truncate text-[11.5px] text-base-content/55">{props.open ? "" : props.c.reason}</span>}>
-        <span class="min-w-0 flex-1 text-[11px] tabular-nums text-base-content/45">{windowWords(props.c, props.now)}</span>
+      <Show when={inFlight(props.c)} fallback={<span class="min-w-0 flex-1 truncate text-[11.5px] text-muted">{props.open ? "" : props.c.reason}</span>}>
+        <span class="min-w-0 flex-1 text-[11px] tabular-nums text-faint">{windowWords(props.c, props.now)}</span>
       </Show>
       <Button
         square
@@ -281,16 +281,16 @@ function CommandDetail(props: { c: Command; asked: string; id: string }): JSX.El
           {(s, i) => (
             <li class="flex items-center gap-1.5" data-step={s.key}>
               <Show when={i() > 0}>
-                <span class="text-base-content/25" aria-hidden="true">›</span>
+                <span class="text-faint" aria-hidden="true">›</span>
               </Show>
-              <span classList={{ "text-base-content/85": s.reached, "text-base-content/35": !s.reached }}>{s.label}</span>
+              <span classList={{ "text-base-content/85": s.reached, "text-faint": !s.reached }}>{s.label}</span>
               <Show when={s.reached && s.at}>
-                <Tooltip as="span" tabIndex={0} class="tabular-nums text-base-content/45" content={fmtTime(s.at!)}>
+                <Tooltip as="span" tabIndex={0} class="tabular-nums text-faint" content={fmtTime(s.at!)}>
                   {i() === 0 ? clockTime(s.at!) : offsetWords(props.c.issued_at, s.at!)}
                 </Tooltip>
               </Show>
               <Show when={s.note}>
-                <Tooltip as="span" tabIndex={0} class="text-base-content/55" data-testid="command-delivery-note" content={props.c.delivered_at ? `Last delivered ${fmtTime(props.c.delivered_at)}` : undefined}>
+                <Tooltip as="span" tabIndex={0} class="text-muted" data-testid="command-delivery-note" content={props.c.delivered_at ? `Last delivered ${fmtTime(props.c.delivered_at)}` : undefined}>
                   {s.note}
                 </Tooltip>
               </Show>
@@ -332,7 +332,7 @@ function CommandDetail(props: { c: Command; asked: string; id: string }): JSX.El
         </div>
       </Show>
       <Show when={observed()}>
-        <KVStacked label="Observed" hint="The sample of what it sets that decided it." value={<span class="font-data text-sm">{observed()} <span class="text-[11px] text-base-content/45">at {fmtTime(props.c.observed!.at)}</span></span>} />
+        <KVStacked label="Observed" hint="The sample of what it sets that decided it." value={<span class="font-data text-sm">{observed()} <span class="text-[11px] text-faint">at {fmtTime(props.c.observed!.at)}</span></span>} />
       </Show>
       <Show when={props.c.exec_error}>
         <KVStacked label="Execution error" value={<span class="font-data text-[12px] text-error">{props.c.exec_error}</span>} />

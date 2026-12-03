@@ -98,15 +98,15 @@ export default function HealthHistory(props: {
       <Eyebrow
         label="History"
         hint={`One entry per change, never a sample: ${props.window ?? "the recorded edges over the last 30 days"}. This is what answers "when exactly did it go unhealthy", read back weeks later.`}
-        right={<Show when={!props.compact}><span data-testid="history-window" class="shrink-0 text-[10.5px] text-base-content/40">{windowName()}</span></Show>}
+        right={<Show when={!props.compact}><span data-testid="history-window" class="shrink-0 text-[10.5px] text-faint">{windowName()}</span></Show>}
       />
 
       {/* In compact form the surface beside this strip owns the number (the
           history tab's uptime card), so the trailing hint would say it twice. */}
       <StateStrip segments={segments()} startLabel={startLabel()} endLabel={startLabel() ? (props.endLabel ?? "now") : undefined} tone={tone} height="h-2.5" title="Health over the recorded window">
         <Show when={!props.compact}>
-          <Show when={healthy() !== null} fallback={<span class="text-[11px] text-base-content/40">no data</span>}>
-            <span class="w-20 shrink-0 text-right text-[11px] tabular-nums text-base-content/60">{healthy()}% healthy</span>
+          <Show when={healthy() !== null} fallback={<span class="text-[11px] text-faint">no data</span>}>
+            <span class="w-20 shrink-0 text-right text-[11px] tabular-nums text-muted">{healthy()}% healthy</span>
           </Show>
         </Show>
       </StateStrip>
@@ -115,7 +115,7 @@ export default function HealthHistory(props: {
       <Show
         when={edges().length}
         fallback={
-          <p class="rounded-box border border-dashed border-base-300 px-3 py-3 text-center text-[12px] text-base-content/45">
+          <p class="rounded-box border border-dashed border-base-300 px-3 py-3 text-center text-[12px] text-faint">
             No change recorded in this window. Nothing has moved since before it began.
           </p>
         }
@@ -133,9 +133,9 @@ export default function HealthHistory(props: {
                     </Show>{" "}
                     {fmtTime(new Date(s.from).toISOString())}
                   </span>
-                  <span class="text-[11px] text-base-content/40">({rel(new Date(s.from).toISOString())})</span>
+                  <span class="text-[11px] text-faint">({rel(new Date(s.from).toISOString())})</span>
                   <span class="flex-1" />
-                  <span class="tnum shrink-0 text-[11.5px] text-base-content/60">
+                  <span class="tnum shrink-0 text-[11.5px] text-muted">
                     <Show when={current()} fallback={`held ${durationText(s.to - s.from)}`}>
                       {durationText(s.to - s.from)} and counting
                     </Show>

@@ -153,7 +153,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Event type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Event type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -180,7 +180,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
             <div class="flex flex-col gap-1.5">
               <span class="eyebrow">Payload schema (JSON Schema)</span>
               <pre class="overflow-x-auto rounded-box border border-base-300 bg-base-200 p-2.5 font-data text-xs">{JSON.stringify(r().payload_schema, null, 2)}</pre>
-              <span class="text-[11px] text-base-content/40">Editing the schema is a follow-up; set it via the API for now.</span>
+              <span class="text-[11px] text-faint">Editing the schema is a follow-up; set it via the API for now.</span>
             </div>
           </Show>
         </div>

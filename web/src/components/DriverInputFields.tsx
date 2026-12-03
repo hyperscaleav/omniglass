@@ -23,7 +23,7 @@ export default function DriverInputFields(props: {
           <div>
             <label class="eyebrow mb-1.5 block" for={id}>
               {input.name}
-              <Show when={!input.required}><span class="ml-1 normal-case text-base-content/40">optional</span></Show>
+              <Show when={!input.required}><span class="ml-1 normal-case text-faint">optional</span></Show>
             </label>
             <Show
               when={input.kind === "secret" && props.secretControl}
@@ -39,7 +39,7 @@ export default function DriverInputFields(props: {
                     disabled={props.disabled}
                   />
                   <Show when={input.kind === "secret"}>
-                    <p class="mt-1 text-[11px] text-base-content/40">A secret reference: the name of a {input.secret_type} secret, never the value itself.</p>
+                    <p class="mt-1 text-[11px] text-faint">A secret reference: the name of a {input.secret_type} secret, never the value itself.</p>
                   </Show>
                 </>
               }

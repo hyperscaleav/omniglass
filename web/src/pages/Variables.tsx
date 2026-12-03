@@ -51,7 +51,7 @@ const columns: FlatColumn<Variable>[] = [
   identityColumn<Variable>(),
   { key: "type", label: "Type", width: "120px", sortVal: (v) => v.value_type, cell: (v) => <span class="badge badge-ghost badge-sm">{v.value_type}</span> },
   { key: "owner", label: "Scope", width: "220px", sortVal: (v) => v.owner_kind, cell: (v) => <span class="text-base-content/70">{ownerLabel(v)}</span> },
-  { key: "value", label: "Value", cell: (v) => <span class="font-data text-xs text-base-content/60">{displayValue(v.value)}</span> },
+  { key: "value", label: "Value", cell: (v) => <span class="font-data text-xs text-muted">{displayValue(v.value)}</span> },
 ];
 
 export default function Variables() {
@@ -184,7 +184,7 @@ function VariableBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={variable()} fallback={<p class="text-sm text-base-content/50">Variable not found.</p>}>
+    <Show when={variable()} fallback={<p class="text-sm text-faint">Variable not found.</p>}>
       {(v) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>

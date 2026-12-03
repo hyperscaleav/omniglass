@@ -54,7 +54,7 @@ function Group(props: { group: UsedByGroup; limit: number }): JSX.Element {
         when={!props.group.loading && props.group.rows.length > 0}
         fallback={
           <Show when={!props.group.loading}>
-            <p class="text-xs text-base-content/45">{props.group.empty ?? "None"}</p>
+            <p class="text-xs text-faint">{props.group.empty ?? "None"}</p>
           </Show>
         }
       >

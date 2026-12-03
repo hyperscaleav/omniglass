@@ -31,8 +31,9 @@ type fedReboot struct {
 // dependency names. sink is the network the arbiter settles to, settled on a
 // beat as the simulator run mode does; dark says whether the sensor answers
 // now. The reboot's quiet is short and its hold long, so the hold ends on the
-// sensor's own up reading.
-func rebootAFedOutlet(t *testing.T, outpostName string, sink sim.NetSink, dark func(s *httpStack, sensor string) bool) fedReboot {
+// sensor's own up reading. Each of before runs on the stack once it is wired,
+// before the reboot is issued.
+func rebootAFedOutlet(t *testing.T, outpostName string, sink sim.NetSink, dark func(s *httpStack, sensor string) bool, before ...func(s *httpStack)) fedReboot {
 	t.Helper()
 	var pduProfile, sensorProfile string
 	s := newHTTPStack(t, outpostName, nil, func(store *fleetShape) []string {
@@ -86,6 +87,9 @@ func rebootAFedOutlet(t *testing.T, outpostName string, sink sim.NetSink, dark f
 	s.waitForAt("power-1", "outlet-state", "2", is("on"), "outlet 2 on, as the PDU starts")
 	if dark(s, sensorProfile) {
 		t.Fatal("the sensor is dark before the reboot")
+	}
+	for _, f := range before {
+		f(s)
 	}
 
 	var out fedReboot

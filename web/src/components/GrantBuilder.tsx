@@ -246,14 +246,14 @@ export default function GrantBuilder(props: {
       <div class="eyebrow mb-1.5">Role grants</div>
       {/* Chip row: existing grants (kept or marked for removal) then staged adds. */}
       <div class="flex flex-wrap items-center gap-1.5">
-        <For each={chipStates(props.current, draft())} fallback={<span class="text-xs text-base-content/40">No grants yet. This user can sign in but has no permissions.</span>}>
+        <For each={chipStates(props.current, draft())} fallback={<span class="text-xs text-faint">No grants yet. This user can sign in but has no permissions.</span>}>
           {(c) => (
             <Tooltip as="span" tabIndex={0}
               class="inline-flex items-center gap-1 rounded-field border py-[3px] pl-2.5 pr-1 font-data text-[11px]"
               classList={{
                 "border-primary/40 bg-primary/10": c.kind === "unchanged",
                 "border-success/50 bg-success/10 text-success": c.kind === "added",
-                "border-base-300 bg-base-100 text-base-content/40 line-through": c.kind === "removed",
+                "border-base-300 bg-base-100 text-faint line-through": c.kind === "removed",
               }}
               content={c.kind === "removed" ? "Marked for removal on save" : c.kind === "added" ? "New, applied on save" : undefined}
             >
@@ -262,12 +262,12 @@ export default function GrantBuilder(props: {
                 <Show
                   when={c.kind !== "removed"}
                   fallback={
-                    <button type="button" class="ml-px inline-flex text-base-content/40 no-underline hover:text-success" aria-label={`Restore ${chipLabel(c.grant)}`} onClick={() => setDraft(toggleGrant(props.current, draft(), grantKey(c.grant)))}>+</button>
+                    <button type="button" class="ml-px inline-flex text-faint no-underline hover:text-success" aria-label={`Restore ${chipLabel(c.grant)}`} onClick={() => setDraft(toggleGrant(props.current, draft(), grantKey(c.grant)))}>+</button>
                   }
                 >
                   <button
                     type="button"
-                    class="ml-px inline-flex text-base-content/40 hover:text-error"
+                    class="ml-px inline-flex text-faint hover:text-error"
                     aria-label={`${c.kind === "added" ? "Remove staged" : "Remove"} ${chipLabel(c.grant)}`}
                     onClick={() => setDraft(toggleGrant(props.current, draft(), grantKey(c.grant)))}
                   >
@@ -288,7 +288,7 @@ export default function GrantBuilder(props: {
             onClick={(e) => e.currentTarget === e.target && inputRef?.focus()}
           >
             <Show when={pendRole()}>
-              <span class="font-data text-[11px] text-base-content/60">
+              <span class="font-data text-[11px] text-muted">
                 {pendRole()} @
                 {stage() === "entity" ? ` ${pendKind()}:` : stage() === "op" ? ` ${pendKind()}:${(pendEntity() && props.scopeName(pendEntity())) || pendEntity()} ` : ""}
               </span>
@@ -296,7 +296,7 @@ export default function GrantBuilder(props: {
             <input
               ref={inputRef}
               type="text"
-              class="min-w-[140px] flex-1 bg-transparent px-0.5 py-0.5 text-sm outline-none placeholder:text-base-content/40"
+              class="min-w-[140px] flex-1 bg-transparent px-0.5 py-0.5 text-sm outline-none placeholder:text-faint"
               value={text()}
               placeholder={placeholder()}
               role="combobox"
@@ -336,13 +336,13 @@ export default function GrantBuilder(props: {
                     >
                       <span classList={{ "font-data": s.kind !== "scope" && s.kind !== "op" && s.kind !== "role" }}>{s.label}</span>
                       <Show when={s.kind === "role" && s.value !== s.label}>
-                        <span class="font-data text-[11px] text-base-content/40">{(s as { value: string }).value}</span>
+                        <span class="font-data text-[11px] text-faint">{(s as { value: string }).value}</span>
                       </Show>
                       <Show when={stage() === "role"}>
-                        <span aria-hidden="true" class="ml-auto text-xs text-base-content/40">?</span>
+                        <span aria-hidden="true" class="ml-auto text-xs text-faint">?</span>
                       </Show>
                       <Show when={s.kind === "op"}>
-                        <span class="ml-auto pl-2 text-right text-[11px] text-base-content/40">{(s as { hint: string }).hint}</span>
+                        <span class="ml-auto pl-2 text-right text-[11px] text-faint">{(s as { hint: string }).hint}</span>
                       </Show>
                     </Tooltip>
                   </li>

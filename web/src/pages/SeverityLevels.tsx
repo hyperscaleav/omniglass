@@ -78,7 +78,7 @@ function effectChip(l: SeverityLevel): JSX.Element {
   const e = effectOf(l);
   return e === "outage"
     ? <span class="badge badge-soft badge-error badge-sm">outage</span>
-    : <span class="text-[12px] text-base-content/60">{EFFECT_WORD[e]}</span>;
+    : <span class="text-[12px] text-muted">{EFFECT_WORD[e]}</span>;
 }
 
 function originBadge(official: boolean): JSX.Element {
@@ -134,7 +134,7 @@ export default function SeverityLevels(): JSX.Element {
           rowId: (l) => l.name,
           blades: { registry: { severity_level: severityLevelBlade }, rootKind: "severity_level", controller: blades },
           railExtra: () => (
-            <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-base-content/50">
+            <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
               What a level does
               <InfoTip label="severity levels" text={SEVERITY_HINTS.levels} />
             </span>
@@ -215,7 +215,7 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Severity level not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Severity level not found.</p>}>
       {(l) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -365,7 +365,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
         </select>
         {err("color")}
       </FieldRow>
-      <div class="-mt-2 flex items-center gap-2 text-[12px] text-base-content/60">
+      <div class="-mt-2 flex items-center gap-2 text-[12px] text-muted">
         Its alarms wear
         <span data-testid="level-preview" class={`badge badge-sm ${severityBadge(d.color || undefined)}`}>
           {d.label.trim() || d.name.trim() || "this level"}
@@ -385,7 +385,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       </FieldRow>
       <Show when={rank()}>
         {(r) => (
-          <span class="-mt-2 text-[12px] text-base-content/60" data-testid="level-place">{rankPlace(r(), all(), p.level?.name)}</span>
+          <span class="-mt-2 text-[12px] text-muted" data-testid="level-place">{rankPlace(r(), all(), p.level?.name)}</span>
         )}
       </Show>
       <FieldRow label="Health effect" info={SEVERITY_HINTS.effect}>

@@ -91,7 +91,7 @@ export default function TimeRangePicker(props: { range: TimeRange; onChange: (r:
                     onClick={() => pick({ kind: "preset", preset: p.key })}
                   >
                     {p.label}
-                    <span class="font-data text-[10.5px] text-base-content/45">{p.key}</span>
+                    <span class="font-data text-[10.5px] text-faint">{p.key}</span>
                   </button>
               )}
             </For>
@@ -104,7 +104,7 @@ export default function TimeRangePicker(props: { range: TimeRange; onChange: (r:
                 if (customOk()) pick({ kind: "absolute", from: fromMs()!, to: toMs()! });
               }}
             >
-              <span class="text-[10.5px] text-base-content/60">Custom range, your local time</span>
+              <span class="text-[10.5px] text-muted">Custom range, your local time</span>
               <div class="grid grid-cols-[2.5rem_1fr] items-center gap-x-2 gap-y-1.5">
                 <label for={fromId} class="text-xs text-base-content/70">From</label>
                 <input id={fromId} type="datetime-local" class="input input-bordered input-xs w-full min-w-0 font-data" value={from()} onInput={(e) => setFrom(e.currentTarget.value)} />

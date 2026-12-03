@@ -44,7 +44,7 @@ export default function ColumnMenu(props: ColumnMenuProps) {
                   classList={{ "opacity-40": drag() === i() }}
                 >
                   <div class="flex items-center gap-2 px-2 py-1.5">
-                    <span class="cursor-grab text-base-content/40"><GripVertical size={13} /></span>
+                    <span class="cursor-grab text-faint"><GripVertical size={13} /></span>
                     <button class="flex flex-1 items-center gap-2.5" onClick={() => props.onToggle(k)}>
                       <span class={box(true)}><Check size={11} /></span>
                       {props.columns[k].label}
@@ -56,7 +56,7 @@ export default function ColumnMenu(props: ColumnMenuProps) {
             <For each={props.columnKeys.filter((k) => !props.cols().includes(k))}>
               {(k) => (
                 <li>
-                  <button class="flex w-full items-center gap-2.5 px-2 py-1.5 text-base-content/60" onClick={() => props.onToggle(k)}>
+                  <button class="flex w-full items-center gap-2.5 px-2 py-1.5 text-muted" onClick={() => props.onToggle(k)}>
                     <span class="w-3.25 flex-none" />
                     <span class={box(false)} />
                     {props.columns[k].label}

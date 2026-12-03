@@ -1,0 +1,83 @@
+import { describe, it, expect } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Text meets WCAG AA in both themes (#972). Muted text used to be an opacity
+// of the ink at each use site (an ink opacity step and its neighbours, 475
+// of them), and most of those steps are under 4.5:1 on one theme or the other.
+// The fix is at the token: two named tiers, `text-muted` and `text-faint`,
+// whose per-theme alphas (app.css) are checked here against every surface the
+// theme paints, so a theme edit that breaks the ratio fails here before a
+// probe run has to find it on 91 pages.
+const SRC = dirname(fileURLToPath(import.meta.url));
+const css = readFileSync(join(SRC, "app.css"), "utf8");
+
+const AA = 4.5;
+// Headroom over AA for the translucent tints a muted line can sit on (a hovered
+// row, a soft badge, a selected row), which draw it nearer the ink's own tone.
+const TINT_HEADROOM = 0.3;
+
+type Rgb = [number, number, number];
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Rgb;
+const lum = ([r, g, b]: Rgb) => {
+  const f = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+};
+const ratio = (a: Rgb, b: Rgb) => {
+  const [x, y] = [lum(a), lum(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+const over = (ink: Rgb, ground: Rgb, alpha: number): Rgb => ink.map((v, i) => v * alpha + ground[i] * (1 - alpha)) as Rgb;
+
+const themeBlock = (name: string) => css.match(new RegExp(`name:\\s*"${name}";([^}]*)\\}`))?.[1] ?? "";
+const overrideBlock = (name: string) => css.match(new RegExp(`\\[data-theme="${name}"\\]\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+const token = (block: string, name: string) => block.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`))?.[1];
+const alpha = (block: string, name: string) => {
+  const m = block.match(new RegExp(`${name}:\\s*(\\d+)%`));
+  return m ? Number(m[1]) / 100 : undefined;
+};
+
+describe("muted text tiers", () => {
+  for (const theme of ["omniglass-dark", "omniglass-light"]) {
+    for (const tier of ["muted", "faint"]) {
+      it(`${tier} text clears AA on every ${theme} surface`, () => {
+        const t = themeBlock(theme);
+        const a = alpha(overrideBlock(theme), `--og-text-${tier}-alpha`);
+        expect(a, `--og-text-${tier}-alpha is defined for ${theme}`).toBeDefined();
+        const ink = rgb(token(t, "--color-base-content") as string);
+        for (const surface of ["base-100", "base-200", "base-300"]) {
+          const ground = rgb(token(t, `--color-${surface}`) as string);
+          const r = ratio(over(ink, ground, a as number), ground);
+          expect(r, `${tier} on ${surface}: ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA + TINT_HEADROOM);
+        }
+      });
+    }
+  }
+});
+
+function walk(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walk(full));
+    else if (/\.(tsx?|css)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+// An ink at 60% or less is under AA on the light ground (60% is 4.56:1 on the
+// base-300 tint, and falls under it on any tint), so no site may spell one: a
+// muted line wears a tier.
+describe("no opacity-stepped muted text", () => {
+  it("text-base-content/<=60 does not appear in the console", () => {
+    const bad: string[] = [];
+    for (const file of walk(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const m of text.matchAll(/text-base-content\/(\d+)/g)) {
+        if (Number(m[1]) <= 60) bad.push(`${file.slice(SRC.length + 1)}: ${m[0]}`);
+      }
+    }
+    expect(bad.slice(0, 20), `${bad.length} sites; use text-muted or text-faint`).toEqual([]);
+  });
+});

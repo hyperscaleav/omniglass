@@ -14,7 +14,7 @@ export default function Pager(props: { total: number; page: number; size: number
   const from = () => (props.total === 0 ? 0 : page() * props.size + 1);
   const to = () => Math.min(props.total, (page() + 1) * props.size);
   return (
-    <nav aria-label={props.label ?? "Pages"} class="flex items-center gap-2 text-xs text-base-content/60">
+    <nav aria-label={props.label ?? "Pages"} class="flex items-center gap-2 text-xs text-muted">
       <span class="tnum" data-testid="pager-range">{props.total === 0 ? "0" : `${from()}-${to()}`} of {props.total}</span>
       <Show when={last() > 0}>
         <Button square size="xs" icon={ChevronLeft} label="Previous page" disabled={page() === 0} onClick={() => props.onPage(page() - 1)} />

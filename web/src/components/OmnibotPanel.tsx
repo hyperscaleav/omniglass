@@ -65,7 +65,7 @@ function RecordedPrompts(props: { prompts: string[]; disabled: boolean; onPick: 
 function SubjectChip(props: { subject: Subject; onRemove?: () => void }) {
   return (
     <span class="badge badge-sm gap-1 max-w-full">
-      <span class="text-base-content/60">{props.subject.kind}</span>
+      <span class="text-muted">{props.subject.kind}</span>
       <span class="font-data truncate min-w-0">{props.subject.ref}</span>
       <Show when={props.onRemove}>
         <button type="button" class="cursor-pointer" aria-label={`Leave out ${props.subject.kind} ${props.subject.ref}`} onClick={() => props.onRemove?.()}>
@@ -207,7 +207,7 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
       <Show when={page()}>
         {(p) => (
           <div data-testid="omnibot-page" class="flex flex-wrap items-center gap-1.5" aria-label="Handed to omnibot with your next prompt">
-            <span class="text-xs text-base-content/60">Looking at</span>
+            <span class="text-xs text-muted">Looking at</span>
             <SubjectChip subject={p()} onRemove={() => setLeftOut(p().ref)} />
           </div>
         )}
@@ -328,9 +328,9 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
                 <Show when={i().destructive}>
                   <p class="mt-1 text-xs text-error">This cannot be undone.</p>
                 </Show>
-                <p class="mt-1 text-xs text-base-content/60">Your agent policy asks about this call. It runs as omnibot, on your behalf.</p>
+                <p class="mt-1 text-xs text-muted">Your agent policy asks about this call. It runs as omnibot, on your behalf.</p>
                 <Show when={replay()}>
-                  <p class="mt-1 text-xs text-base-content/60">This step is part of the recording; Confirm still runs it for real.</p>
+                  <p class="mt-1 text-xs text-muted">This step is part of the recording; Confirm still runs it for real.</p>
                 </Show>
                 <div class="mt-2 flex gap-2">
                   <Button intent={i().destructive ? "danger" : "action"} size="sm" onClick={() => decide(true)}>
@@ -345,7 +345,7 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
           </Show>
           <Switch>
             <Match when={state().status === "working"}>
-              <div data-testid="omnibot-working" class="flex items-center gap-2 text-xs text-base-content/60">
+              <div data-testid="omnibot-working" class="flex items-center gap-2 text-xs text-muted">
                 <span class="loading loading-dots loading-xs" /> Working
               </div>
             </Match>
@@ -377,7 +377,7 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
         </div>
       </Drawer>
       <Drawer open={credential()} onClose={() => setCredential(false)} above title="Add a credential">
-        <p class="mb-4 text-xs text-base-content/60">
+        <p class="mb-4 text-xs text-muted">
           The secret is sealed on the server. Omnibot gets its name, to use where a call takes a secret, and never its value.
         </p>
         <Show when={credential()}>

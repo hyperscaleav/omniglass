@@ -40,7 +40,7 @@ function officialBadge(official: boolean): JSX.Element {
 
 const columns: FlatColumn<Driver>[] = [
   identityColumn<Driver>(),
-  { key: "version", label: "Version", width: "110px", sortVal: (d) => d.version ?? "", cell: (d) => <span class="font-data text-xs text-base-content/60">{d.version || "—"}</span> },
+  { key: "version", label: "Version", width: "110px", sortVal: (d) => d.version ?? "", cell: (d) => <span class="font-data text-xs text-muted">{d.version || "—"}</span> },
   { key: "official", label: "Origin", width: "100px", sortVal: (d) => String(d.official), cell: (d) => officialBadge(d.official) },
 ];
 
@@ -155,7 +155,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Driver not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Driver not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -164,7 +164,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <BladeField
             bind="label"
@@ -182,7 +182,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
           />
           <Show
             when={r().spec}
-            fallback={<p class="text-xs text-base-content/40">A stub: no spec authored yet, so nothing can attach it. The spec is authored over the API (a driver's body is data, not code).</p>}
+            fallback={<p class="text-xs text-faint">A stub: no spec authored yet, so nothing can attach it. The spec is authored over the API (a driver's body is data, not code).</p>}
           >
             {(spec) => (
               <div class="border-t border-base-300 pt-3">

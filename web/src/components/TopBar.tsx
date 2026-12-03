@@ -44,11 +44,11 @@ function Trail(props: { crumbs: Crumb[]; lead?: Crumb }) {
   });
   const small = createPhone(SMALL_QUERY);
   const parts = () => collapseTrail(props.crumbs, trailBudget(width()), small());
-  const sep = () => <span class="flex-none text-base-content/30">/</span>;
+  const sep = () => <span class="flex-none text-faint">/</span>;
   return (
-    <nav ref={(node) => (el = node)} aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-xs text-base-content/60">
+    <nav ref={(node) => (el = node)} aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted">
       <Show when={props.lead}>
-        {(l) => <span data-testid="lead-system" class="flex min-w-0 max-w-[30%] flex-none items-baseline gap-1.5 sm:hidden"><TrailLink crumb={l()} class="min-w-0 truncate" /><span class="text-base-content/30">·</span></span>}
+        {(l) => <span data-testid="lead-system" class="flex min-w-0 max-w-[30%] flex-none items-baseline gap-1.5 sm:hidden"><TrailLink crumb={l()} class="min-w-0 truncate" /><span class="text-faint">·</span></span>}
       </Show>
       <For each={parts().head}>{(c, i) => <>{i() > 0 && sep()}<TrailLink crumb={c} class={parts().tail.length === 0 && i() === parts().head.length - 1 ? "min-w-0 truncate" : ""} /></>}</For>
       <Show when={parts().hidden.length > 0}>
@@ -73,28 +73,28 @@ export default function TopBar(props: { section: string; title?: string | JSX.El
   return (
     <header class="navbar sticky top-0 z-20 min-h-14 gap-3 border-b border-base-300 bg-base-100/80 px-3 backdrop-blur md:px-6">
       <Show when={props.onOpenNav}>
-        {(open) => <Button square icon={PanelLeft} onClick={open()} title="Open navigation" label="Open navigation" class="flex-none text-base-content/50" />}
+        {(open) => <Button square icon={PanelLeft} onClick={open()} title="Open navigation" label="Open navigation" class="flex-none text-faint" />}
       </Show>
       <div data-testid="page-header" class="flex min-w-0 flex-1 flex-col justify-center overflow-hidden py-1">
         <div data-testid="header-line-1" class="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
           <Show when={props.kind} fallback={<Show when={props.section}>
             <span class="eyebrow flex-none text-base-content/70">{props.section.replaceAll(" · ", " / ")} /</span>
           </Show>}>
-            {(k) => <span data-kind class="eyebrow hidden flex-none items-baseline gap-2 text-base-content/70 sm:flex"><TrailLink crumb={k()} /><span class="text-base-content/30">/</span></span>}
+            {(k) => <span data-kind class="eyebrow hidden flex-none items-baseline gap-2 text-base-content/70 sm:flex"><TrailLink crumb={k()} /><span class="text-faint">/</span></span>}
           </Show>
           <h1 class="min-w-[4ch] shrink truncate text-lg font-semibold leading-tight tracking-tight">{props.title}</h1>
           <Show when={props.system}>
-            {(sys) => <span class="hidden min-w-0 shrink truncate text-sm sm:inline text-base-content/60">(<TrailLink crumb={sys()} />)</span>}
+            {(sys) => <span class="hidden min-w-0 shrink truncate text-sm sm:inline text-muted">(<TrailLink crumb={sys()} />)</span>}
           </Show>
         </div>
         <Show when={props.trail?.length} fallback={<Show when={props.hint}>
-          <p data-testid="header-line-2" class="hidden truncate text-xs text-base-content/60 lg:block">{props.hint}</p>
+          <p data-testid="header-line-2" class="hidden truncate text-xs text-muted lg:block">{props.hint}</p>
         </Show>}>
           <div data-testid="header-line-2" class="min-w-0"><Trail crumbs={props.trail!} lead={props.system} /></div>
         </Show>
       </div>
       <Tooltip
-        class="hidden h-8 w-56 items-center gap-2 rounded-field border border-base-300 bg-base-200 px-3 text-sm text-base-content/40 sm:flex"
+        class="hidden h-8 w-56 items-center gap-2 rounded-field border border-base-300 bg-base-200 px-3 text-sm text-faint sm:flex"
         onClick={props.onOpenPalette}
         data-testid="topbar-search"
         content={`Search and jump (${hint})`}

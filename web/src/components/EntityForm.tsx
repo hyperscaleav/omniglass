@@ -841,9 +841,9 @@ export function EntityCreateForm(props: {
                   <span class="text-[12px] font-medium text-base-content/70">System</span>
                   <Show
                     when={bindNeedsPermission()}
-                    fallback={<p class="text-xs text-base-content/60">Putting a component in a system writes that system's membership, and none of the systems you can see is inside your <code>system:update</code> scope. Create it here, and someone whose grant covers the system can add it after.</p>}
+                    fallback={<p class="text-xs text-muted">Putting a component in a system writes that system's membership, and none of the systems you can see is inside your <code>system:update</code> scope. Create it here, and someone whose grant covers the system can add it after.</p>}
                   >
-                    <p class="text-xs text-base-content/60">Putting a component in a system writes that system's membership, which needs <code>system:update</code>. Create it here, and someone holding that permission can add it to a system after.</p>
+                    <p class="text-xs text-muted">Putting a component in a system writes that system's membership, which needs <code>system:update</code>. Create it here, and someone holding that permission can add it to a system after.</p>
                   </Show>
                 </div>
               }

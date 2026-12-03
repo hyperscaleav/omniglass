@@ -49,7 +49,7 @@ export default function Switch(props: SwitchProps) {
       <span class="flex flex-col" classList={{ "sr-only": !!props.hideLabel }}>
         <Label class="cursor-pointer text-sm">{props.label}</Label>
         <Show when={props.description}>
-          <Description class="text-xs text-base-content/50">{props.description}</Description>
+          <Description class="text-xs text-faint">{props.description}</Description>
         </Show>
       </span>
     </Root>

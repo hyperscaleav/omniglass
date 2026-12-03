@@ -72,7 +72,7 @@ export default function SessionPill(props: { iface: ReachEndpoint; now: number }
             <Dynamic component={SESSION_LOOK[w()].icon} size={12} />
             {w() === "stale" ? props.iface.session!.state : w()}
           </Tooltip>
-          <span data-testid="session-age" class="whitespace-nowrap text-[11px] tabular-nums text-base-content/50">
+          <span data-testid="session-age" class="whitespace-nowrap text-[11px] tabular-nums text-faint">
             {rel(props.iface.session!.ts, props.now)}
           </span>
         </span>

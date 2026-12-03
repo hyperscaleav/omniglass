@@ -143,7 +143,7 @@ export default function MoveEntity(props: {
         fallback={
           <span class="flex flex-wrap items-center gap-2">
             <Button size="sm" onClick={() => { setDone(null); setOpen(true); }}>Move to...</Button>
-            <Show when={done()}>{(d) => <span role="status" class="text-xs text-base-content/60">{d()}</span>}</Show>
+            <Show when={done()}>{(d) => <span role="status" class="text-xs text-muted">{d()}</span>}</Show>
           </span>
         }
       >
@@ -161,7 +161,7 @@ export default function MoveEntity(props: {
             <Picker aria-label="Slot (optional)" placeholder="Slot (optional)" options={slotOptions()} value={slot()} onChange={setSlot} />
           </Show>
           <Show when={mode() === "system"}>
-            <p class="text-xs text-base-content/60">
+            <p class="text-xs text-muted">
               Joins the system, makes it this component's primary, and leaves the one it is in now. To keep both, use Also serves below.
             </p>
           </Show>

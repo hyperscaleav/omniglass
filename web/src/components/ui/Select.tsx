@@ -20,7 +20,7 @@ import { Select as K } from "@kobalte/core/select";
 // The trigger carries data-field-target, so FieldRow's <label for> finds it,
 // and takes id, aria-labelledby and class.
 export const SELECT_ITEM_CLASS =
-  "flex cursor-pointer items-center rounded-field py-1.5 pr-3 text-sm outline-none data-[highlighted]:bg-base-200 data-[selected]:font-semibold data-[disabled]:cursor-default data-[disabled]:text-base-content/40";
+  "flex cursor-pointer items-center rounded-field py-1.5 pr-3 text-sm outline-none data-[highlighted]:bg-base-200 data-[selected]:font-semibold data-[disabled]:cursor-default data-[disabled]:text-faint";
 
 export interface SelectProps<T extends object> {
   options: T[];

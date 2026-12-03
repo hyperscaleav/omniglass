@@ -103,10 +103,10 @@ export default function Alarms() {
       key: "component", label: "Component", cell: (a) => (
         <span class="flex flex-col gap-0.5">
           <A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>
-          <span class="flex min-w-0 items-baseline gap-1.5 text-xs text-base-content/55">
+          <span class="flex min-w-0 items-baseline gap-1.5 text-xs text-muted">
             <Tooltip as="span" class="max-w-40 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
             <Show when={a.raised_by_rule}>
-              {(rule) => <Tooltip as={A} href={drawerHref("event_rule", rule())} class="flex-none font-data text-[11px] text-base-content/50 hover:text-base-content hover:underline" content="The rule that raised this alarm" onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>}
+              {(rule) => <Tooltip as={A} href={drawerHref("event_rule", rule())} class="flex-none font-data text-[11px] text-faint hover:text-base-content hover:underline" content="The rule that raised this alarm" onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>}
             </Show>
           </span>
         </span>
@@ -143,12 +143,12 @@ export default function Alarms() {
         // A fixed-width box: the age reads from the clock (9s, 17m ago), and its
         // width must not size the column, or the columns after it move between
         // two captures of the same page (the docs shot masks this cell).
-        <Time iso={a.raised_at} now={now()} class="inline-block w-[8ch] whitespace-nowrap text-xs text-base-content/60" />
+        <Time iso={a.raised_at} now={now()} class="inline-block w-[8ch] whitespace-nowrap text-xs text-muted" />
       ),
     },
     {
       key: "cleared", label: "Cleared", width: "84px", sortVal: (a) => (a.cleared_at ? ms(a.cleared_at) : Number.MAX_SAFE_INTEGER), cell: (a) => (
-        <Tooltip as="span" tabIndex={0} class="inline-block w-[8ch] whitespace-nowrap text-xs tnum text-base-content/60" data-testid="alarm-cleared" content={a.cleared_at ? fmtTime(a.cleared_at) : "Still raised"}>
+        <Tooltip as="span" tabIndex={0} class="inline-block w-[8ch] whitespace-nowrap text-xs tnum text-muted" data-testid="alarm-cleared" content={a.cleared_at ? fmtTime(a.cleared_at) : "Still raised"}>
           <Show when={a.cleared_at} fallback="open">{(at) => rel(at(), now())}</Show>
         </Tooltip>
       ),

@@ -71,7 +71,7 @@ export default function Login() {
               <BrandMark size={28} />
               <Wordmark class="text-xl" />
             </div>
-            <p class="mt-1.5 text-sm text-base-content/60">Sign in to the operator console.</p>
+            <p class="mt-1.5 text-sm text-muted">Sign in to the operator console.</p>
           </div>
           <Show when={ssoError()}>
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{ssoError()}</span></div>
@@ -82,7 +82,7 @@ export default function Login() {
                 <Button type="button" intent="action" size="md" class="w-full" onClick={() => window.location.assign(`/auth/oidc/start/${encodeURIComponent(provider())}`)}>
                   Sign in with SSO
                 </Button>
-                <div class="divider my-0 text-xs text-base-content/40">or with a password</div>
+                <div class="divider my-0 text-xs text-faint">or with a password</div>
               </>
             )}
           </Show>
@@ -144,7 +144,7 @@ export default function Login() {
           </form>
           <button
             type="button"
-            class="link self-start text-xs text-base-content/50"
+            class="link self-start text-xs text-faint"
             onClick={() => {
               setMode((m) => (m === "password" ? "token" : "password"));
               setError(null);
@@ -153,8 +153,8 @@ export default function Login() {
             {mode() === "password" ? "Use a bearer token instead" : "Use a username and password"}
           </button>
           <Show when={bootstrapped() === false}>
-            <p class="text-[11px] leading-relaxed text-base-content/40">
-              No account yet. Run <span class="font-data text-base-content/60">omniglass bootstrap &lt;username&gt; --password &lt;password&gt;</span> on the server to create the first owner.
+            <p class="text-[11px] leading-relaxed text-faint">
+              No account yet. Run <span class="font-data text-muted">omniglass bootstrap &lt;username&gt; --password &lt;password&gt;</span> on the server to create the first owner.
             </p>
           </Show>
         </div>

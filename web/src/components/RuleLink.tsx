@@ -19,12 +19,12 @@ export const ruleHref = (ref: string) => drawerHref("event_rule", ref);
 // written under, which a rename since (#977) has moved, and the id has not.
 export default function RuleLink(props: { name: string; id?: string }): JSX.Element {
   return (
-    <span class="max-w-[16rem] shrink-0 truncate text-[11px] text-base-content/45">
+    <span class="max-w-[16rem] shrink-0 truncate text-[11px] text-faint">
       by rule{" "}
       <Show
         when={props.id}
         fallback={
-          <Tooltip as="span" tabIndex={0} class="text-base-content/55" content="This rule has since been deleted; this is the name it had when it wrote the event">
+          <Tooltip as="span" tabIndex={0} class="text-muted" content="This rule has since been deleted; this is the name it had when it wrote the event">
             <span class="font-data">{props.name}</span> (deleted)
           </Tooltip>
         }
@@ -41,7 +41,7 @@ export default function RuleLink(props: { name: string; id?: string }): JSX.Elem
 // under.
 export function CalcRuleLink(props: { name: string; id: string }): JSX.Element {
   return (
-    <span class="shrink-0 text-[11px] text-base-content/45">
+    <span class="shrink-0 text-[11px] text-faint">
       by calc rule{" "}
       <A href={calcRuleHref(props.id)} class="font-data text-base-content/70 hover:underline">{props.name}</A>
     </span>
@@ -92,7 +92,7 @@ export function WriterCell(props: { row: { written_by?: CalcWriter | null; write
       {(x) => (
         <Show
           when={x().kind === "rule" ? (x() as Extract<ReturnType<typeof writerLabel>, { kind: "rule" }>) : undefined}
-          fallback={<Tooltip as="span" class="truncate text-[12px] text-base-content/60" content={(x() as { title: string }).title}>{(x() as { text: string }).text}</Tooltip>}
+          fallback={<Tooltip as="span" class="truncate text-[12px] text-muted" content={(x() as { title: string }).title}>{(x() as { text: string }).text}</Tooltip>}
         >
           {(rule) => <CalcWriterCell writer={{ rule: rule().rule, rule_id: rule().rule_id }} />}
         </Show>

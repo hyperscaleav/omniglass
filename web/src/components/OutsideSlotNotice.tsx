@@ -28,7 +28,7 @@ export default function OutsideSlotNotice(props: { members?: HealthMemberBody[];
           </For>
           .
         </span>
-        <span class="text-base-content/60">
+        <span class="text-muted">
           {outside().length === 1
             ? "Its alarms show here, but it does not count toward this system's health until placed in a slot."
             : "Their alarms show here, but they do not count toward this system's health until placed in a slot."}{" "}

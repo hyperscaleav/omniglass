@@ -33,8 +33,8 @@ export function AvailabilityStrip(p: { iface: ReachEndpoint }) {
   const up = createMemo(() => uptime(p.iface.history, p.iface.reachability, now()));
   return (
     <StateStrip segments={segs()} tone={segClass} title="Availability over the recent window">
-      <Show when={up() !== null} fallback={<span class="text-[11px] text-base-content/40">no data</span>}>
-        <span class="w-12 shrink-0 text-right text-[11px] tabular-nums text-base-content/60">{up()}% up</span>
+      <Show when={up() !== null} fallback={<span class="text-[11px] text-faint">no data</span>}>
+        <span class="w-12 shrink-0 text-right text-[11px] tabular-nums text-muted">{up()}% up</span>
       </Show>
     </StateStrip>
   );
@@ -66,38 +66,38 @@ function TlsRows(p: { tls: ReachTLS; responsive?: boolean; refused: boolean }) {
           an earlier probe's; beneath a certificate gate no handshake runs. */}
       <div class="flex items-center gap-2">
         <span class={`inline-block size-2 shrink-0 rounded-full ${p.refused || p.responsive === undefined ? TONE_DOT.unknown : p.responsive ? "bg-success" : "bg-error"}`} />
-        <span class="w-16 shrink-0 uppercase tracking-wide text-base-content/45 text-[10px]">tls</span>
+        <span class="w-16 shrink-0 uppercase tracking-wide text-faint text-[10px]">tls</span>
         <span class="font-data text-base-content/70">handshake</span>
-        <span class="text-base-content/50">
+        <span class="text-faint">
           {p.refused ? "not tried beneath the gate" : p.responsive === undefined ? "not answered yet" : p.responsive ? "answered" : "not answered"}
         </span>
         <Show when={!p.refused && p.responsive && p.tls.handshake_ms !== undefined}>
-          <span class="text-base-content/40">· {p.tls.handshake_ms!.toFixed(1)} ms</span>
+          <span class="text-faint">· {p.tls.handshake_ms!.toFixed(1)} ms</span>
         </Show>
         <InfoTip label="the tls handshake" text="The transport rung for tls: the outpost opens the port, then runs the TLS handshake and judges the certificate the component offers. A certificate it refuses holds this rung, and nothing above it is tried." />
       </div>
       <div class="flex items-center gap-2" data-testid="tls-cert" data-tone={tone()}>
         <span class={`inline-block size-2 shrink-0 rounded-full ${TONE_DOT[tone()]}`} />
-        <span class="w-16 shrink-0 uppercase tracking-wide text-base-content/45 text-[10px]">cert</span>
+        <span class="w-16 shrink-0 uppercase tracking-wide text-faint text-[10px]">cert</span>
         <Show
           when={days() !== undefined}
           fallback={
-            <span class="text-base-content/50">{p.refused ? "the offered certificate is refused" : "no certificate accepted yet"}</span>
+            <span class="text-faint">{p.refused ? "the offered certificate is refused" : "no certificate accepted yet"}</span>
           }
         >
           <span class="text-base-content/70">{daysLeftWord(days()!)}</span>
         </Show>
         <Show when={p.tls.expires}>
-          <span class="text-base-content/40">· expires {expiryDay(p.tls.expires!)}</span>
+          <span class="text-faint">· expires {expiryDay(p.tls.expires!)}</span>
         </Show>
         <InfoTip label="the certificate's days left" text="Days from the latest probe to the certificate's not-after (tls-certificate-days-left), the number a threshold rule reads; the not-after itself is tls-certificate-expiry. Amber inside a month, red once expired." />
       </div>
       <div class="flex items-center gap-2">
         <span class={`inline-block size-2 shrink-0 rounded-full ${TONE_DOT[mode().tone]}`} />
-        <span class="w-16 shrink-0 uppercase tracking-wide text-base-content/45 text-[10px]">trust</span>
+        <span class="w-16 shrink-0 uppercase tracking-wide text-faint text-[10px]">trust</span>
         <span class={mode().tone === "warn" ? "text-warning" : "text-base-content/70"}>{mode().word}</span>
         <Show when={p.tls.key}>
-          <Tooltip as="span" tabIndex={0} class="font-data text-base-content/40" content={p.tls.key}>· {shortKey(p.tls.key!)}</Tooltip>
+          <Tooltip as="span" tabIndex={0} class="font-data text-faint" content={p.tls.key}>· {shortKey(p.tls.key!)}</Tooltip>
         </Show>
         <InfoTip label="how the endpoint verifies" text={mode().hint} />
       </div>
@@ -125,14 +125,14 @@ export function GateBreakdown(p: { iface: ReachEndpoint }) {
           return (
             <div class="flex items-center gap-2">
               <span class={`inline-block size-2 shrink-0 rounded-full ${up ? "bg-success" : "bg-error"}`} />
-              <span class="w-16 shrink-0 uppercase tracking-wide text-base-content/45 text-[10px]">{l.layer}</span>
+              <span class="w-16 shrink-0 uppercase tracking-wide text-faint text-[10px]">{l.layer}</span>
               <span class="font-data text-base-content/70">{l.check}</span>
-              <span class="text-base-content/50">{layerWord(l)}</span>
+              <span class="text-faint">{layerWord(l)}</span>
               <Show when={l.detail}>
-                <span class="text-base-content/40">· {l.detail}</span>
+                <span class="text-faint">· {l.detail}</span>
               </Show>
               <Show when={l.ts}>
-                <Tooltip as="span" tabIndex={0} class="text-base-content/40" content={l.ts}>· {rel(l.ts, now())}</Tooltip>
+                <Tooltip as="span" tabIndex={0} class="text-faint" content={l.ts}>· {rel(l.ts, now())}</Tooltip>
               </Show>
             </div>
           );
@@ -143,11 +143,11 @@ export function GateBreakdown(p: { iface: ReachEndpoint }) {
             the driver's request answered, the layer its state follows. */}
         <div class="flex items-center gap-2" data-testid="request-rung">
           <span class={`inline-block size-2 shrink-0 rounded-full ${requestGated() ? TONE_DOT.unknown : requestRung(p.iface) ? "bg-success" : "bg-error"}`} />
-          <span class="w-16 shrink-0 uppercase tracking-wide text-base-content/45 text-[10px]">rung</span>
+          <span class="w-16 shrink-0 uppercase tracking-wide text-faint text-[10px]">rung</span>
           <span class="font-data text-base-content/70">{p.iface.transport === "snmp" ? "get" : "request"}</span>
-          <span class="text-base-content/50">{requestGated() ? "refused, not sent beneath the gate" : requestRung(p.iface) ? "answered" : "not answered"}</span>
+          <span class="text-faint">{requestGated() ? "refused, not sent beneath the gate" : requestRung(p.iface) ? "answered" : "not answered"}</span>
           <Show when={!requestGated() && requestRung(p.iface) && requestLayer(p.iface)?.detail}>
-            <span class="text-base-content/40">· {requestLayer(p.iface)!.detail}</span>
+            <span class="text-faint">· {requestLayer(p.iface)!.detail}</span>
           </Show>
           <InfoTip
             label="the request rung"
@@ -166,8 +166,8 @@ export function GateBreakdown(p: { iface: ReachEndpoint }) {
       </Show>
       <div class="flex items-center gap-2">
         <span class={`inline-block size-2 shrink-0 rounded-full ${reachable() ? "bg-success" : "bg-error"}`} />
-        <span class="min-w-16 shrink-0 uppercase tracking-wide text-base-content/45 text-[10px]">reachability</span>
-        <span class="text-base-content/60">endpoint {reachable() ? "up" : "down"}</span>
+        <span class="min-w-16 shrink-0 uppercase tracking-wide text-faint text-[10px]">reachability</span>
+        <span class="text-muted">endpoint {reachable() ? "up" : "down"}</span>
       </div>
       <Show when={why()}>
         <p class="mt-0.5 rounded-md bg-warning/10 px-2 py-1.5 text-[11.5px] text-base-content/70">{why()}</p>

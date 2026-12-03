@@ -65,7 +65,7 @@ export default function SelfIdentityLinks() {
               <Button intent="action" size="xs" onClick={() => ask("link")}>Link your identity</Button>
             </Show>
           </div>
-          <p class="text-xs text-base-content/50">
+          <p class="text-xs text-faint">
             The identities at your organization's identity provider you sign in through. Each is the provider's issuer and
             your subject there, <span class="font-data text-base-content/70">iss|sub</span>. Linking asks for your password
             because a link outlives this session, then sends you to the provider to sign in as the identity to link.

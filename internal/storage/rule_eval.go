@@ -492,6 +492,17 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 	}
 	action = unlessInForce(action, inForce)
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
+	if effect == rules.Fire {
+		// A planned disruption holds a due fire back: the streak waits
+		// (heldByPlannedDisruption).
+		held, err := heldByPlannedDisruption(ctx, tx, r, comp.ID, instance, now)
+		if err != nil {
+			return err
+		}
+		if held {
+			next, effect = rules.Continued(prev, action, now), rules.Hold
+		}
+	}
 	if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
 		if err := saveStreak(ctx, tx, r.ID, comp.ID, instance, next); err != nil {
 			return err
@@ -1016,7 +1027,7 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 			rows.Close()
 			return err
 		}
-		d.rule = r
+		d.rule, d.now = r, now
 		d.streak = rules.Streak{Pending: rules.Clear, Since: since}
 		if pending == "fire" {
 			d.streak.Pending = rules.Fire
@@ -1042,6 +1053,7 @@ type dueStreak struct {
 	component, instance string
 	streak              rules.Streak
 	rule                EventRule
+	now                 time.Time // the sweep's clock
 }
 
 // sweepStreak acts on one due streak, in its own transaction, holding the
@@ -1052,7 +1064,9 @@ type dueStreak struct {
 // sweep moved in the meantime comes back empty and the sweep does nothing.
 // It then acts only when the act still holds: the rule is still enabled and
 // still selects the component, and the series' newest sample still decides
-// the streak's action; otherwise the claimed streak is simply dropped.
+// the streak's action; otherwise the claimed streak is simply dropped. A fire
+// a planned disruption holds back (#2927) is not claimed: its streak stays,
+// due, for the first sweep after the hold ends.
 func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -1066,6 +1080,14 @@ func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 	}
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(d.rule.ID, d.component, d.instance)); err != nil {
 		return err
+	}
+	if live && d.streak.Pending == rules.Fire {
+		// A fire a planned disruption holds back keeps its streak unclaimed
+		// for a later sweep (heldByPlannedDisruption).
+		held, err := heldByPlannedDisruption(ctx, tx, r, d.component, d.instance, d.now)
+		if err != nil || held {
+			return err
+		}
 	}
 	var claimed int
 	err = tx.QueryRow(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3

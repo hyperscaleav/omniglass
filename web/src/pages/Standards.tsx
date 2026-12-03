@@ -52,7 +52,7 @@ function officialBadge(official: boolean): JSX.Element {
 }
 
 function refCell(id?: string): JSX.Element {
-  return <span class="font-data text-xs text-base-content/60">{id || "—"}</span>;
+  return <span class="font-data text-xs text-muted">{id || "—"}</span>;
 }
 
 const columns: FlatColumn<Standard>[] = [
@@ -175,7 +175,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Standard not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Standard not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -184,7 +184,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <BladeField
             bind="label"

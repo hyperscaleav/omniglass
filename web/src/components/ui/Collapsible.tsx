@@ -35,7 +35,7 @@ export default function Collapsible(props: CollapsibleProps) {
           "group flex cursor-pointer items-center gap-1 rounded-field text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
         }
       >
-        <span class="flex-none text-base-content/50 transition-transform group-data-[expanded]:rotate-90">
+        <span class="flex-none text-faint transition-transform group-data-[expanded]:rotate-90">
           <ChevronRight size={13} />
         </span>
         {props.title}

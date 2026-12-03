@@ -14,12 +14,12 @@ import Tooltip from "./ui/Tooltip";
 export default function Breadcrumb(props: { crumbs: Crumb[] }) {
   const styles = () => crumbLayout(props.crumbs.length);
   return (
-    <nav aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-center gap-1 text-xs text-base-content/60">
+    <nav aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-center gap-1 text-xs text-muted">
       <For each={props.crumbs}>
         {(crumb, i) => (
           <>
             <Show when={i() > 0}>
-              <span class="flex-none text-base-content/30">/</span>
+              <span class="flex-none text-faint">/</span>
             </Show>
             <Show
               when={crumb.href}

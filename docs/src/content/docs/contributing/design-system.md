@@ -275,6 +275,22 @@ also needs a darker teal for teal **text** on white (a `[data-theme=light] .text
 since the bright teal is unreadable as small text on white (1.9:1) while it reads 8.3:1 as a fill
 with dark ink; that rule is inert while the console is dark-only.
 
+## Muted text
+
+Secondary copy is one of two tiers, never an opacity of the ink at the use site. `text-muted` is
+a caption, a count, a timestamp; `text-faint` is the quietest readable tier, a placeholder, a
+column header, a hint. Each is the theme's `--color-base-content` at a per-theme alpha
+(`--og-text-muted-alpha` and `--og-text-faint-alpha` in `app.css`; dark 64% and 54%, light 74% and
+66%), defined once per theme as a Tailwind utility, so a `hover:` or `focus:` variant on the same
+element still wins. The rule is **4.5:1 on `base-100`, `base-200` and `base-300` in both themes,
+plus 0.3 of headroom for a tint under the text** (a hovered row, a soft badge). The light ground
+needs the heavier ink for the same ratio, which is why the two themes differ; the console used to
+spell these as `text-base-content/40` to `/60`, which is 3.4:1 or less on dark at `/40` and 4.6:1
+or less on light at `/60`. `contrast.test.ts` computes the ratios from `app.css` and fails a theme
+edit that breaks them, and fails any `text-base-content/<n>` of 60 or under anywhere in `web/src`.
+A line quieter than `text-faint` is not text a person is meant to read, so it is not text: use an
+icon, a border or a background. Ink opacity of 70 and over is not a tier and is left alone.
+
 ## Status pills
 
 Status badges use `badge badge-sm` with a **soft hue** for a signalled state (`badge-soft

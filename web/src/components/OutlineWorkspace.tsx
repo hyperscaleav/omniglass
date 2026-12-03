@@ -298,7 +298,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
               <Show
                 when={!empty()}
                 fallback={
-                  <div class="flex flex-col items-center gap-3 rounded-box border border-dashed border-base-300 px-4 py-10 text-center text-sm text-base-content/60">
+                  <div class="flex flex-col items-center gap-3 rounded-box border border-dashed border-base-300 px-4 py-10 text-center text-sm text-muted">
                     <Show
                       when={props.rootId}
                       fallback={
@@ -344,7 +344,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
                         />
                       }
                     >
-                      <Show when={shown().length > 0} fallback={<p class="px-4 py-8 text-center text-sm text-base-content/60">Nothing matches the filter.</p>}>
+                      <Show when={shown().length > 0} fallback={<p class="px-4 py-8 text-center text-sm text-muted">Nothing matches the filter.</p>}>
                         <Results entries={shown()} outlineRoots={roots()} onOpen={(e) => {
                           const t = targetOfEntry(e, roots());
                           if (!t) return revealResult(e.id);
@@ -404,22 +404,22 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
               }}
             >
               <span class="col-span-2 flex min-w-0 items-center gap-2 pr-4 @max-[40rem]:col-span-1">
-                <span class="flex-none text-base-content/45"><Icon size={16} /></span>
+                <span class="flex-none text-faint"><Icon size={16} /></span>
                 <span class="flex min-w-0 items-baseline">
                   <Show when={e.name}>
                     {(name) => (
                       <>
                         <span data-system-label class="min-w-0 shrink-[2] truncate font-semibold">{name()}</span>
-                        <span aria-hidden="true" class="mx-1.5 flex-none text-base-content/30">·</span>
+                        <span aria-hidden="true" class="mx-1.5 flex-none text-faint">·</span>
                       </>
                     )}
                   </Show>
-                  <Show when={e.path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-base-content/40">{e.path.join(" / ")} /</span></Show>
+                  <Show when={e.path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e.path.join(" / ")} /</span></Show>
                   <OutlineName kind={e.name ? "address" : nameKind} label={e.label} class="min-w-0 shrink-0 max-w-full" />
                 </span>
               </span>
               <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{e.kind === "component" ? e.product : e.standard}</span>
-              <span class={`pr-4 text-[13px] leading-4 text-base-content/55 ${NARROW_HIDDEN}`}><DetailText text={location()?.contents ?? ""} /></span>
+              <span class={`pr-4 text-[13px] leading-4 text-muted ${NARROW_HIDDEN}`}><DetailText text={location()?.contents ?? ""} /></span>
               <span>{e.health ? <HealthSlots single={e.health} /> : null}</span>
               <span />
             </Tooltip>

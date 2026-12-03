@@ -11,16 +11,16 @@ export default function NotFound() {
   return (
     <div class="flex min-h-[58vh] items-center justify-center">
       <div class="flex max-w-md flex-col items-center gap-3 text-center">
-        <span class="text-base-content/20"><Layers size={34} /></span>
+        <span class="text-faint"><Layers size={34} /></span>
         <span class="text-lg font-semibold">Not found</span>
-        <p class="text-sm text-base-content/55">
+        <p class="text-sm text-muted">
           Nothing in the console lives at <code class="font-data break-all text-base-content/80">{asked()}</code>.
         </p>
         <div class="flex items-center gap-2">
           <A href="/" class="btn btn-sm"><Home size={14} />Home</A>
           <A href="/explore" class="btn btn-sm"><Compass size={14} />Explore</A>
         </div>
-        <p class="text-xs text-base-content/45">
+        <p class="text-xs text-faint">
           <kbd class="kbd kbd-sm">{shortcutHint(hostPlatform(), "K")}</kbd> to search and jump
         </p>
       </div>

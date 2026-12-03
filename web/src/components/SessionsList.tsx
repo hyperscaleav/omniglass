@@ -36,17 +36,17 @@ export default function SessionsList(props: {
 }) {
   return (
     <ul class="flex flex-col divide-y divide-base-300">
-      <For each={props.sessions} fallback={<li class="py-2 text-xs text-base-content/40">{props.emptyLabel}</li>}>
+      <For each={props.sessions} fallback={<li class="py-2 text-xs text-faint">{props.emptyLabel}</li>}>
         {(s) => (
           <li class="flex items-center gap-3 py-2.5">
             <span class="badge badge-soft badge-sm" classList={{ "badge-primary": s.kind === "session", "badge-ghost": s.kind === "token" }}>{s.kind}</span>
             <div class="min-w-0 flex-1 leading-tight">
               <div class="flex items-center gap-2">
                 <span class="truncate text-xs font-medium text-base-content/80">{s.description || deviceLabel(s.user_agent)}</span>
-                <span class="truncate font-data text-[11px] text-base-content/40">ogp_{s.prefix}</span>
+                <span class="truncate font-data text-[11px] text-faint">ogp_{s.prefix}</span>
                 <Show when={s.current}><span class="badge badge-soft badge-success badge-xs flex-none">This session</span></Show>
               </div>
-              <div class="text-[11px] text-base-content/40">{meta(s)}</div>
+              <div class="text-[11px] text-faint">{meta(s)}</div>
             </div>
             <Show when={props.onRevoke}>
               <Show

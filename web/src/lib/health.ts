@@ -124,7 +124,7 @@ export const HEALTH_HUE: Record<HealthState, string> = {
 // (red) or the grey no-data tone.
 export function healthHue(v: HealthState | null, down = false): string {
   if (v) return HEALTH_HUE[v];
-  return down ? HEALTH_HUE.outage : "text-base-content/35";
+  return down ? HEALTH_HUE.outage : "text-faint";
 }
 
 const slots = (h: FleetHealth | undefined): HealthSlot[] => h?.slots ?? [];

@@ -54,7 +54,7 @@ function ComponentRows(p: { list: Placed[] }) {
             <li class="flex items-baseline gap-2">
               <ComponentLink c={c} />
               <Show when={placeOf(c)}>
-                <span data-testid="component-place" class="text-xs text-base-content/60">{placeOf(c)}</span>
+                <span data-testid="component-place" class="text-xs text-muted">{placeOf(c)}</span>
               </Show>
             </li>
           )}
@@ -75,7 +75,7 @@ export const STEP_RENDERERS: Record<string, StepRenderer> = {
       <div class="flex items-baseline gap-2">
         <ComponentLink c={r} />
         <Show when={entityLabel(r) !== r.name}>
-          <span class="font-mono text-xs text-base-content/60">{r.name}</span>
+          <span class="font-mono text-xs text-muted">{r.name}</span>
         </Show>
       </div>
     ) : null,
@@ -83,7 +83,7 @@ export const STEP_RENDERERS: Record<string, StepRenderer> = {
     const list = (r as { components?: unknown })?.components;
     if (!Array.isArray(list) || !list.every(isRef)) return null;
     return (
-      <Show when={list.length > 0} fallback={<p class="text-sm text-base-content/60">No components.</p>}>
+      <Show when={list.length > 0} fallback={<p class="text-sm text-muted">No components.</p>}>
         <ComponentRows list={list as Placed[]} />
       </Show>
     );
@@ -92,13 +92,13 @@ export const STEP_RENDERERS: Record<string, StepRenderer> = {
     const reach = r as Reachability;
     if (!reach || !Array.isArray(reach.endpoints)) return null;
     return (
-      <Show when={reach.endpoints.length > 0} fallback={<p class="text-sm text-base-content/60">No endpoints.</p>}>
+      <Show when={reach.endpoints.length > 0} fallback={<p class="text-sm text-muted">No endpoints.</p>}>
         <ul class="flex flex-col gap-1.5 text-sm">
           <For each={reach.endpoints}>
             {(e) => (
               <li class="flex flex-wrap items-center gap-2">
                 <span class="font-medium">{entityLabel({ name: e.endpoint, label: e.label })}</span>
-                <span class="text-xs text-base-content/60">{e.transport}{e.address ? ` ${e.address}` : ""}</span>
+                <span class="text-xs text-muted">{e.transport}{e.address ? ` ${e.address}` : ""}</span>
                 <ReachLadder iface={e} />
               </li>
             )}
@@ -130,7 +130,7 @@ export function StepArgs(p: { args: Record<string, unknown>; testid?: string }) 
         <For each={Object.entries(p.args)}>
           {([k, v]) => (
             <>
-              <dt class="text-base-content/60">{k}</dt>
+              <dt class="text-muted">{k}</dt>
               <dd class="font-mono break-all">{typeof v === "string" ? v : JSON.stringify(v)}</dd>
             </>
           )}
@@ -156,11 +156,11 @@ export default function OmnibotStep(props: { step: Step; waiting?: boolean }) {
     <details data-testid="omnibot-step" data-state={failed() ? "error" : undefined} class="group text-sm">
       <summary class="flex cursor-pointer select-none items-center gap-2 rounded-field px-1 py-0.5 hover:bg-base-200">
         <span class="shrink-0 transition-transform group-open:rotate-90"><ChevronRight size={12} /></span>
-        <Show when={failed()} fallback={<span class="shrink-0 text-base-content/60"><Wrench size={12} /></span>}>
+        <Show when={failed()} fallback={<span class="shrink-0 text-muted"><Wrench size={12} /></span>}>
           <span class="shrink-0 text-error"><TriangleAlert size={12} /></span>
         </Show>
         <span class="font-mono text-xs font-medium">{props.step.tool}</span>
-        <span class="min-w-0 flex-1 truncate font-mono text-xs text-base-content/60">{argSummary(props.step.args)}</span>
+        <span class="min-w-0 flex-1 truncate font-mono text-xs text-muted">{argSummary(props.step.args)}</span>
         <Show when={props.step.decision === "approved"}>
           <span class="badge badge-sm badge-soft badge-success">Approved</span>
         </Show>
@@ -177,7 +177,7 @@ export default function OmnibotStep(props: { step: Step; waiting?: boolean }) {
           <span class="badge badge-sm badge-soft badge-error">Error</span>
         </Show>
         <Show when={!failed() && props.step.result !== undefined}>
-          <span class="text-xs text-base-content/60">Done</span>
+          <span class="text-xs text-muted">Done</span>
         </Show>
       </summary>
       <div class="ml-4 mt-1 rounded-box border border-base-300 bg-base-100 p-2.5">
@@ -185,7 +185,7 @@ export default function OmnibotStep(props: { step: Step; waiting?: boolean }) {
         <Show when={parsed() !== undefined}>
           <div class="mt-2">{view()}</div>
           <details class="mt-1.5 text-xs" open={!view()}>
-            <summary class="cursor-pointer text-base-content/60">Result</summary>
+            <summary class="cursor-pointer text-muted">Result</summary>
             <pre data-testid="omnibot-step-raw" class="mt-1 max-h-60 overflow-auto rounded-field bg-base-200 p-2 whitespace-pre-wrap break-all">
               {pretty(parsed())}
             </pre>

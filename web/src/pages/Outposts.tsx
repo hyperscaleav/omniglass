@@ -77,7 +77,7 @@ const columns: FlatColumn<Outpost>[] = [
   },
   {
     key: "heartbeat", label: "Last heartbeat", width: "160px", sortVal: (n) => n.last_heartbeat_at ?? "",
-    cell: (n) => (n.last_heartbeat_at ? <span class="tnum text-base-content/60">{rel(n.last_heartbeat_at)}</span> : <span class="text-base-content/30">-</span>),
+    cell: (n) => (n.last_heartbeat_at ? <span class="tnum text-muted">{rel(n.last_heartbeat_at)}</span> : <span class="text-faint">-</span>),
   },
   {
     key: "tags", label: "Tags", width: "300px",
@@ -257,11 +257,11 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
   });
 
   return (
-    <Show when={n()} fallback={<p class="text-sm text-base-content/50">This outpost is no longer available.</p>}>
+    <Show when={n()} fallback={<p class="text-sm text-faint">This outpost is no longer available.</p>}>
       {(outpost) => (
         <div class="flex flex-col gap-4">
           <div class="flex items-center gap-3">
-            <span class="text-base-content/40"><Server size={22} /></span>
+            <span class="text-faint"><Server size={22} /></span>
             <StatusPill outpost={outpost()} />
           </div>
 
@@ -272,8 +272,8 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
           <div class="grid grid-cols-2 gap-4">
             <KVStacked bind="name" value={<span class="font-data">{outpost().name}</span>} />
             <KVStacked label="Status" value={STATUS[outpostStatus(outpost())].label} />
-            <KVStacked label="Last heartbeat" value={outpost().last_heartbeat_at ? rel(outpost().last_heartbeat_at!) : <span class="text-base-content/40">never</span>} />
-            <KVStacked label="Enrolled" value={outpost().enrolled ? (outpost().enrolled_at ? rel(outpost().enrolled_at!) : "yes") : <span class="text-base-content/40">not yet</span>} />
+            <KVStacked label="Last heartbeat" value={outpost().last_heartbeat_at ? rel(outpost().last_heartbeat_at!) : <span class="text-faint">never</span>} />
+            <KVStacked label="Enrolled" value={outpost().enrolled ? (outpost().enrolled_at ? rel(outpost().enrolled_at!) : "yes") : <span class="text-faint">not yet</span>} />
           </div>
 
           <BladeField
@@ -283,7 +283,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
             draft={label}
             onInput={setLabel}
             read={
-              <Show when={outpost().label} fallback={<span class="text-base-content/40">{outpost().name}</span>}>
+              <Show when={outpost().label} fallback={<span class="text-faint">{outpost().name}</span>}>
                 {outpost().label}
               </Show>
             }
@@ -292,7 +292,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
           <BladeField
             label="Location"
             read={
-              <Show when={outpost().location} fallback={<span class="text-base-content/40">unplaced</span>}>
+              <Show when={outpost().location} fallback={<span class="text-faint">unplaced</span>}>
                 {outpost().location}
               </Show>
             }
@@ -322,19 +322,19 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
           <div class="flex flex-col gap-1.5">
             <div class="flex items-baseline gap-1.5">
               <span class="eyebrow">Tasks</span>
-              <Show when={outpostTasks().length}><span class="text-xs text-base-content/40">{outpostTasks().length}</span></Show>
+              <Show when={outpostTasks().length}><span class="text-xs text-faint">{outpostTasks().length}</span></Show>
             </div>
             <Show
               when={outpostTasks().length}
-              fallback={<p class="text-xs text-base-content/40">No tasks. A task derives when an interface placed on this outpost is created.</p>}
+              fallback={<p class="text-xs text-faint">No tasks. A task derives when an interface placed on this outpost is created.</p>}
             >
               <div class="overflow-hidden rounded-box border border-base-300">
                 <For each={outpostTasks()}>
                   {(t, i) => (
                     <div class="flex items-center gap-2 px-3 py-1.5 text-sm" classList={{ "border-t border-base-300": i() > 0 }}>
                       <span class="font-data text-base-content/80">{t.iface}</span>
-                      <span class="text-base-content/25">/</span>
-                      <span class="text-base-content/50">reachability</span>
+                      <span class="text-faint">/</span>
+                      <span class="text-faint">reachability</span>
                       <span class="flex-1" />
                       <span class={`badge badge-xs ${t.enabled ? "badge-soft badge-success" : "bg-base-content/10 text-base-content/70 border-transparent"}`}>{t.enabled ? "enabled" : "disabled"}</span>
                     </div>
@@ -402,7 +402,7 @@ function CreateOutpostForm(props: { close: () => void; onCreated: (row: Outpost)
 
   return (
     <form class="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <p class="text-xs text-base-content/50">Registers an edge outpost. Enroll it from its detail when the device is ready to claim a token.</p>
+      <p class="text-xs text-faint">Registers an edge outpost. Enroll it from its detail when the device is ready to claim a token.</p>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
@@ -459,7 +459,7 @@ function EnrollTokenModal(props: { result: EnrollOutput | null; onClose: () => v
             <Show when={copied()} fallback={<><Copy size={14} /> Copy</>}><Check size={14} /> Copied</Show>
           </Button>
         </div>
-        <p class="text-xs text-base-content/50">Hand it to the outpost deployment; the outpost presents it to claim its NATS credential. The server stores only a hash and never logs it.</p>
+        <p class="text-xs text-faint">Hand it to the outpost deployment; the outpost presents it to claim its NATS credential. The server stores only a hash and never logs it.</p>
         <div class="flex justify-end">
           <Button intent="quiet" onClick={props.onClose}>Done</Button>
         </div>

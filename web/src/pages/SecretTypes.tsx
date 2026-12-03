@@ -90,24 +90,24 @@ function SecretTypeBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Secret type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Secret type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <div class="flex flex-col gap-1.5">
             <span class="eyebrow">Fields</span>
             <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5">
-              <For each={r().fields} fallback={<span class="text-[11px] text-base-content/40">No fields declared.</span>}>
+              <For each={r().fields} fallback={<span class="text-[11px] text-faint">No fields declared.</span>}>
                 {(f) => (
                   <div class="flex items-center justify-between gap-2 text-sm">
                     <span class="font-data">{f.name}</span>
-                    <span class="flex items-center gap-1.5 text-xs text-base-content/60">
+                    <span class="flex items-center gap-1.5 text-xs text-muted">
                       <span class="badge badge-ghost badge-sm font-data">{f.type}</span>
                       <Show when={f.secret}><span class="badge badge-ghost badge-sm">secret</span></Show>
-                      <span class="text-base-content/40">{f.origin}</span>
+                      <span class="text-faint">{f.origin}</span>
                     </span>
                   </div>
                 )}

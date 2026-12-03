@@ -55,7 +55,7 @@ function NameCell(p: { row: SystemType & { depth: number } }): JSX.Element {
     <span class="flex min-w-0 items-center gap-1.5 py-0.5" style={{ "padding-left": `${p.row.depth * 14}px` }}>
       <span class="flex min-w-0 flex-col gap-0.5">
         <span class="truncate" style={{ "font-weight": 500 }}>{p.row.label}</span>
-        <span class="truncate font-data text-[11px] text-base-content/40">{p.row.name}</span>
+        <span class="truncate font-data text-[11px] text-faint">{p.row.name}</span>
       </span>
     </span>
   );
@@ -91,7 +91,7 @@ export default function SystemTypes() {
     { key: "name", label: "Name", cell: (r) => <NameCell row={r} /> },
     // Parent is the row's own fact and never inherits: it IS the edge the other
     // three facts inherit along.
-    { key: "parent", label: "Parent", width: "140px", cell: (r) => <span class="font-data text-xs text-base-content/60">{r.parent ?? EMPTY_VALUE}</span> },
+    { key: "parent", label: "Parent", width: "140px", cell: (r) => <span class="font-data text-xs text-muted">{r.parent ?? EMPTY_VALUE}</span> },
     // Stem and Abbrev show what the row TAKES when it states nothing, and show
     // it undifferentiated (#743), the same treatment the component catalog
     // gives the same three facts. Provenance is the blade's answer.
@@ -231,7 +231,7 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">System type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">System type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -239,10 +239,10 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
             <KVStacked
               label="Parent"
-              value={r().parent ? <CatalogRef kind="system_type" name={r().parent} /> : <span class="text-base-content/50">Root</span>}
+              value={r().parent ? <CatalogRef kind="system_type" name={r().parent} /> : <span class="text-faint">Root</span>}
             />
           </div>
           <BladeField

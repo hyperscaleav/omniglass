@@ -70,12 +70,12 @@ const columns: FlatColumn<User>[] = [
   },
   {
     key: "grants", label: "Grants", width: "100px", sortVal: (p) => p.grants.length,
-    cell: (p) => <span class="tnum text-base-content/60">{p.grants.length}</span>,
+    cell: (p) => <span class="tnum text-muted">{p.grants.length}</span>,
   },
   {
     key: "groups", label: "User groups",
     cell: (p) => (
-      <Show when={p.groups?.length} fallback={<span class="text-base-content/30">—</span>}>
+      <Show when={p.groups?.length} fallback={<span class="text-faint">—</span>}>
         <span class="inline-flex flex-wrap gap-1">
           <For each={p.groups}>{(g) => <span class="badge badge-ghost badge-sm">{g.name}</span>}</For>
         </span>
@@ -110,7 +110,7 @@ export default function Users() {
           legacyParam: "u",
           blades: { registry: identityRegistry, rootKind: "user" },
           railExtra: () => (
-            <label class="flex cursor-pointer items-center gap-2 text-xs text-base-content/60">
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-muted">
               <input type="checkbox" class="toggle toggle-xs" checked={showArchived()} onChange={(e) => setShowArchived(e.currentTarget.checked)} />
               Show archived
             </label>
@@ -184,7 +184,7 @@ function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void
 
   return (
     <form class="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <p class="text-xs text-base-content/50">Creates a person. Assign roles afterwards; a user with no grants can sign in but has no permissions.</p>
+      <p class="text-xs text-faint">Creates a person. Assign roles afterwards; a user with no grants can sign in but has no permissions.</p>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
@@ -195,7 +195,7 @@ function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void
       <div>
         <label class="eyebrow mb-1.5 block" for="new-username">Username</label>
         <input id="new-username" autocomplete="off" class="input input-bordered w-full font-data" classList={{ "input-error": !!handleError(username()) }} value={username()} placeholder="jordan" onInput={(e) => setUsername(e.currentTarget.value)} disabled={busy()} aria-required="true" />
-        <Show when={handleError(username())} fallback={<p class="mt-1 text-[11px] text-base-content/40">{nameDerived() ? "Derived from the label. Edit to set your own." : "What they sign in with."}</p>}>
+        <Show when={handleError(username())} fallback={<p class="mt-1 text-[11px] text-faint">{nameDerived() ? "Derived from the label. Edit to set your own." : "What they sign in with."}</p>}>
           {(msg) => <p class="mt-1 text-[11px] text-error">{msg()}</p>}
         </Show>
       </div>
@@ -207,7 +207,7 @@ function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void
       <div>
         <label class="eyebrow mb-1.5 block" for="new-password">Initial password</label>
         <PasswordField id="new-password" value={password()} onInput={(v) => { setPassword(v); setPwServerError(null); }} username={username()} disabled={busy()} serverError={pwServerError()} generate />
-        <p class="mt-1 text-[11px] text-base-content/40">Optional. At least 12 characters. The user changes it after signing in.</p>
+        <p class="mt-1 text-[11px] text-faint">Optional. At least 12 characters. The user changes it after signing in.</p>
       </div>
     </form>
   );

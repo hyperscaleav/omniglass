@@ -64,7 +64,7 @@ export default function StateStrip(props: {
         {props.children}
       </div>
       <Show when={props.startLabel || props.endLabel}>
-        <div class="flex justify-between text-[10px] text-base-content/45">
+        <div class="flex justify-between text-[10px] text-faint">
           <span data-testid="strip-start">{props.startLabel}</span>
           <span data-testid="strip-end">{props.endLabel}</span>
         </div>

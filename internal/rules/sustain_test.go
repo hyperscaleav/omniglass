@@ -70,3 +70,17 @@ func TestStepTimedByReceipt(t *testing.T) {
 		t.Fatalf("a start ahead of now held at %v, want restarted at %v", s.Since, at(5))
 	}
 }
+
+// Continued is the streak an action makes, and the one a held-back fire keeps
+// (#2927): a continuing action keeps its start, a new one starts at now.
+func TestContinuedKeepsAContinuingStreaksStart(t *testing.T) {
+	if s := Continued(Streak{Pending: Fire, Since: at(0)}, Fire, at(40)); s.Pending != Fire || !s.Since.Equal(at(0)) {
+		t.Fatalf("a continuing fire = %+v, want pending since %v", s, at(0))
+	}
+	if s := Continued(Streak{Pending: Clear, Since: at(0)}, Fire, at(40)); s.Pending != Fire || !s.Since.Equal(at(40)) {
+		t.Fatalf("a fire after a clear streak = %+v, want pending since %v", s, at(40))
+	}
+	if s := Continued(Streak{}, Fire, at(40)); s.Pending != Fire || !s.Since.Equal(at(40)) {
+		t.Fatalf("a fire with no streak = %+v, want pending since %v", s, at(40))
+	}
+}

@@ -167,7 +167,7 @@ func (p *PG) RenderComponentDraftLabel(ctx context.Context, d ComponentLabelDraf
 	// lowest free one among the siblings in this exact bucket, so a draft that
 	// resolved the placement after minting would be answering about a different
 	// bucket than the create writes into.
-	parentID, err := draftParentID(componentConfig, d.ParentName, create, func(ref string) (*Component, error) {
+	parentID, err := draftParentID(componentConfig, d.ParentName, draftRootGate(create, d.LocationName, ErrComponentRootForbidden), func(ref string) (*Component, error) {
 		return resolveComponentParent(ctx, p.pool, ref, read, create)
 	})
 	if err != nil {
@@ -180,6 +180,9 @@ func (p *PG) RenderComponentDraftLabel(ctx context.Context, d ComponentLabelDraf
 	if d.LocationName != "" {
 		loc, err := p.GetLocation(ctx, d.LocationName, locationRead)
 		if err != nil {
+			return DraftLabel{}, err
+		}
+		if err := draftRootPlace(ctx, p.pool, d.ParentName, loc.ID, create, ErrComponentRootForbidden); err != nil {
 			return DraftLabel{}, err
 		}
 		pl.locationLabel = locationReadLabel(loc)
@@ -254,7 +257,7 @@ func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, rea
 	if err != nil {
 		return DraftLabel{}, err
 	}
-	parentID, err := draftParentID(systemConfig, d.ParentName, create, func(ref string) (*System, error) {
+	parentID, err := draftParentID(systemConfig, d.ParentName, draftRootGate(create, d.LocationName, ErrSystemRootForbidden), func(ref string) (*System, error) {
 		return resolveSystemParent(ctx, p.pool, ref, read, create)
 	})
 	if err != nil {
@@ -267,6 +270,9 @@ func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, rea
 	if d.LocationName != "" {
 		loc, err := p.GetLocation(ctx, d.LocationName, locationRead)
 		if err != nil {
+			return DraftLabel{}, err
+		}
+		if err := draftRootPlace(ctx, p.pool, d.ParentName, loc.ID, create, ErrSystemRootForbidden); err != nil {
 			return DraftLabel{}, err
 		}
 		pl.locationLabel = locationReadLabel(loc)
@@ -333,7 +339,13 @@ func (p *PG) RenderLocationDraftLabel(ctx context.Context, d LocationLabelDraft,
 	if err != nil {
 		return DraftLabel{}, err
 	}
-	parentID, err := draftParentID(locationConfig, d.ParentName, create, func(ref string) (*Location, error) {
+	// A location root is placed by nothing but the fleet itself, so only an
+	// all-scoped create admits one, the same rule CreateLocation applies.
+	var rootRefusal error
+	if !create.All {
+		rootRefusal = locationConfig.forbidden
+	}
+	parentID, err := draftParentID(locationConfig, d.ParentName, rootRefusal, func(ref string) (*Location, error) {
 		return resolveCreateParent(ctx, p.pool, ref, read, create)
 	})
 	if err != nil {
@@ -375,12 +387,14 @@ func (p *PG) RenderLocationDraftLabel(ctx context.Context, d LocationLabelDraft,
 // discloses is one the caller could allocate for themselves by creating, which
 // is what makes previewing it disclose nothing new.
 //
-// An empty ref is the PARENTLESS bucket, and it takes the create's own all-scope
-// gate rather than resolving to nil unguarded (#702 review). Every one of the
-// three creates refuses a parentless row to a caller whose create scope is not
-// all (CreateLocation, CreateComponent, CreateSystem each answer cfg.forbidden),
-// so a draft that answered it previewed a bucket the caller could never write
-// into.
+// An empty ref is the PARENTLESS bucket, and it takes the create's own root gate
+// rather than resolving to nil unguarded (#702 review): rootRefusal is the
+// refusal the create gives a root before any reference resolves, nil when the
+// create could admit one. A location root needs an all-scoped create; a system
+// or component root also admits a location named under a location grant
+// (#1498), which draftRootGate answers here and draftRootPlace finishes once
+// the location resolves (#3006). A draft that answered a root its create
+// refuses previewed a bucket the caller could never write into.
 //
 // That was a disclosure and not only an inconsistency. previewName reads the
 // bucket's sibling NAMES and returns the lowest free ordinal, so the answer
@@ -395,12 +409,9 @@ func (p *PG) RenderLocationDraftLabel(ctx context.Context, d LocationLabelDraft,
 // the same reason the create's is: what a caller cannot create, a form has no
 // business rehearsing. The permission to ASK is still the route's gate; this is
 // the scope, which is the other layer and enforced separately.
-func draftParentID[T any](cfg scopedConfig[T], ref string, create scope.Set, resolve func(ref string) (*T, error)) (*string, error) {
+func draftParentID[T any](cfg scopedConfig[T], ref string, rootRefusal error, resolve func(ref string) (*T, error)) (*string, error) {
 	if ref == "" {
-		if !create.All {
-			return nil, cfg.forbidden
-		}
-		return nil, nil
+		return nil, rootRefusal
 	}
 	parent, err := resolve(ref)
 	if err != nil {
@@ -408,6 +419,38 @@ func draftParentID[T any](cfg scopedConfig[T], ref string, create scope.Set, res
 	}
 	id := cfg.idOf(parent)
 	return &id, nil
+}
+
+// draftRootGate is the first half of a system or component create's root rule,
+// for a draft: the refusal a root draft is owed before any reference resolves,
+// or nil when rootPlaceable says the create could admit one (an all-scoped
+// create, or a location named under a location grant). refusal is the tier's
+// root sentinel, the one its create answers, so the draft's 403 says what
+// would admit the root in the create's own words.
+func draftRootGate(create scope.Set, locationName string, refusal error) error {
+	if rootPlaceable(create, locationName != "") {
+		return nil
+	}
+	return refusal
+}
+
+// draftRootPlace is the second half: once the location a root draft names has
+// resolved (within location:read, so an unreadable one has already answered
+// the create's non-disclosing not-found), placeAdmits decides whether the
+// create grants reach it. A draft with a parent is placed by the parent and
+// skips the check, as the create does.
+func draftRootPlace(ctx context.Context, q querier, parentName, locationID string, create scope.Set, refusal error) error {
+	if parentName != "" {
+		return nil
+	}
+	ok, err := placeAdmits(ctx, q, locationID, create)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return refusal
+	}
+	return nil
 }
 
 // draftedLabel executes a resolved rule over a drafted map and returns it with

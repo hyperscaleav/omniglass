@@ -21,14 +21,14 @@ const columns: FlatColumn<Role>[] = [
   identityColumn<Role>(),
   {
     key: "inherits", label: "Inherits", width: "200px", cell: (r) => (
-      <Show when={r.inherits.length} fallback={<span class="text-base-content/30">—</span>}>
-        <span class="font-data text-xs text-base-content/60">{r.inherits.join(", ")}</span>
+      <Show when={r.inherits.length} fallback={<span class="text-faint">—</span>}>
+        <span class="font-data text-xs text-muted">{r.inherits.join(", ")}</span>
       </Show>
     ),
   },
   {
     key: "perms", label: "Permissions", width: "130px", sortVal: (r) => effectivePerms(r).length,
-    cell: (r) => <span class="tnum text-base-content/60">{effectivePerms(r).length}</span>,
+    cell: (r) => <span class="tnum text-muted">{effectivePerms(r).length}</span>,
   },
   // Origin rides its own column now that the name cell is the shared identity
   // treatment. It is the fact that separates a seeded role from one this fleet

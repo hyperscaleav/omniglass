@@ -96,7 +96,7 @@ export default function ListShell<T>(props: {
         </div>
         {props.children(filtered, chips)}
         <Show when={props.pageSize && matched().length > filtered().length}>
-          <div class="flex items-center justify-between gap-3 border-t border-base-300 px-3 py-2 text-xs text-base-content/60" data-testid="list-more">
+          <div class="flex items-center justify-between gap-3 border-t border-base-300 px-3 py-2 text-xs text-muted" data-testid="list-more">
             <span class="tnum">Showing {fmtCount(filtered().length)} of {fmtCount(matched().length)}</span>
             <Button size="xs" onClick={() => setShown(shown() + props.pageSize!)}>
               Show {fmtCount(Math.min(props.pageSize!, matched().length - filtered().length))} more

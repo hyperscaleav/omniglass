@@ -448,7 +448,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 		// A root is placed by its location alone: with neither an all scope
 		// nor a location named under a location grant there is nothing that
 		// could admit it, so it is refused before any reference resolves.
-		if !create.All && (spec.LocationName == nil || len(create.LocationIDs) == 0) {
+		if !rootPlaceable(create, spec.LocationName != nil) {
 			return nil, ErrComponentRootForbidden
 		}
 	} else {
