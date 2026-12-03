@@ -88,7 +88,6 @@ func TestAWalkPollIsHeldToItsShape(t *testing.T) {
 	}
 	other := validSpec()
 	other.Polls[0].Request.Walk = &driver.Walk{Columns: []string{ifName}}
-	other.Polls[0].Row = "interface"
 	if err := other.Validate(catalog()); err == nil || !strings.Contains(err.Error(), "walk") {
 		t.Fatalf("a walk over tcp = %v, want refused naming walk", err)
 	}

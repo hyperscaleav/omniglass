@@ -290,7 +290,6 @@ func TestIdentityAndRecordsRefusals(t *testing.T) {
 		{"records on a line transport", func() *driver.Spec {
 			s := validSpec()
 			s.Polls[0].Records = "rooms"
-			s.Polls[0].Row = "room"
 			return s
 		}, "records"},
 		{"records on a form webhook", func() *driver.Spec {

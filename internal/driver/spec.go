@@ -879,9 +879,6 @@ func (s *Spec) Validate(cat Catalog) error {
 		if err := validateExpiry(p); err != nil {
 			return err
 		}
-		if err := validateRow(p); err != nil {
-			return err
-		}
 		if err := validateIdentity("poll", p.Name, p.Identity, p.Records, p.Emits, cat); err != nil {
 			return err
 		}
@@ -913,6 +910,11 @@ func (s *Spec) Validate(cat Catalog) error {
 			return err
 		}
 		if err := checkPollShape(s.Transport, p); err != nil {
+			return err
+		}
+		// Last, so a table read on a transport that cannot read one is told so
+		// before it is told to declare a row.
+		if err := validateRow(p); err != nil {
 			return err
 		}
 	}
