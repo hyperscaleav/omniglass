@@ -291,6 +291,7 @@ describe("lossPercent", () => {
     expect(lossPercent(0.0002)).toBe("0.02%");
     expect(lossPercent(1 / 3)).toBe("33%");
     expect(lossPercent(1)).toBe("100%");
+    expect(lossPercent(0.045)).toBe("4.5%");
   });
 });
 

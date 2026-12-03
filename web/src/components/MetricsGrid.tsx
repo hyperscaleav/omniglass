@@ -10,7 +10,8 @@ import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
 import { SERIES_POLL_MS, metricBuckets, metricBucketsBetween, metricBucketsBetweenKey, metricBucketsKey } from "../lib/series";
 import { rangeLabel, type TimeRange } from "../lib/time_range";
 import { createClock } from "../lib/clock";
-import { LEAF_POLL_MS, vitalValueText } from "../lib/component_leaf";
+import { LEAF_POLL_MS } from "../lib/component_leaf";
+import { displayUnit, formatValue } from "../lib/value_format";
 import { entityLabel } from "../lib/entities";
 import { gridWindow, hasData } from "../lib/metrics_grid";
 import Tooltip from "./ui/Tooltip";
@@ -96,7 +97,7 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
                     <header class="flex items-baseline gap-2">
                       <Tooltip as="h3" class="min-w-0 truncate text-sm font-medium" content={name}>{entityLabel({ name: name, label: m().label })}</Tooltip>
                       <Show when={m().unit}>
-                        <span class="text-xs text-faint">{m().unit}</span>
+                        <span class="text-xs text-faint">{displayUnit(m().unit)}</span>
                       </Show>
                       <span class="ml-auto flex items-baseline gap-1.5">
                         <ValueOrigin quiet origin={m().value_origin} />
@@ -104,7 +105,7 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
                           <span class="text-[10px] text-faint">contract default</span>
                         </Show>
                         <Show when={m().value !== null && m().value !== undefined}>
-                          <span data-testid="metric-current" class="font-mono text-sm tabular-nums">{vitalValueText(m().value)}</span>
+                          <span data-testid="metric-current" class="font-mono text-sm tabular-nums">{formatValue(m().value, m().unit).text}</span>
                         </Show>
                       </span>
                     </header>
@@ -133,7 +134,7 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
                           resolutionMs={win().stepSeconds * 1000}
                           now={edge()}
                           windowMs={win().to - win().from}
-                          unit={m().unit ? ` ${m().unit}` : ""}
+                          unit={m().unit}
                         />
                       </Show>
                     </Show>
