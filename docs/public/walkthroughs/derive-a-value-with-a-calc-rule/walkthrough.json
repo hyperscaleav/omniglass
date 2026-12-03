@@ -83,28 +83,28 @@
     },
     {
       "n": 14,
-      "kind": "wait",
-      "caption": "Its blade shows the value it last computed on each component.",
+      "kind": "click",
+      "caption": "Its blade lists the value it last computed on each component. Open one.",
       "still": "step-14.png"
     },
     {
       "n": 15,
       "kind": "click",
-      "caption": "Open one of those components.",
+      "caption": "It opens on Telemetry, every value the component holds. The derived one's menu says where it came from.",
       "still": "step-15.png"
     },
     {
       "n": 16,
       "kind": "wait",
-      "caption": "Among its vitals is the derived value, linked to the calc rule that wrote it.",
+      "caption": "And leads to the calc rule that wrote it.",
       "still": "step-16.png"
     }
   ],
   "poster": "step-12.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 57.1,
-    "bytes": 999719,
-    "previewBytes": 756916
+    "seconds": 56.9,
+    "bytes": 1009149,
+    "previewBytes": 787190
   }
 }
