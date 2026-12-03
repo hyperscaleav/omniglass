@@ -18,14 +18,14 @@ import (
 // criteriaBody is a criterion as the API returns it: always an expression
 // (#957).
 type criteriaBody struct {
-	Expr string `json:"expr" doc:"The criterion, an expression over the sample (value, key, instance, component.name, component.type) that yields true or false, e.g. value > 80 && instance != \"aux\""`
+	Expr string `json:"expr" doc:"The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) that yields true or false, e.g. value > 80 && instance != \"aux\""`
 }
 
 // criteriaInput is a criterion as a body may give it: an expression, or the
 // short form {op, value} (one comparison of value against a threshold),
 // which is lowered to its expression (eq "down" is value == "down").
 type criteriaInput struct {
-	Expr  string `json:"expr,omitempty" required:"false" doc:"The criterion as an expression over the sample (value, key, instance, component.name, component.type), yielding true or false; give this or op and value"`
+	Expr  string `json:"expr,omitempty" required:"false" doc:"The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports), yielding true or false; give this or op and value"`
 	Op    string `json:"op,omitempty" required:"false" enum:"eq,ne,gt,ge,lt,le" doc:"The short form's comparison: a property compares text with eq or ne; a metric compares numbers with any of them"`
 	Value any    `json:"value,omitempty" required:"false" doc:"The short form's threshold: text for a property, a number for a metric"`
 }
@@ -240,7 +240,7 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/event-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an event rule",
-		Description:   "Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, component.name, component.type) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
+		Description:   "Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createEventRuleInput) (*eventRuleOutput, error) {
 		b := in.Body
 		fire, err := fromCriteriaBody(b.FireCriteria)

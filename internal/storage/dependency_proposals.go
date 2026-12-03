@@ -287,6 +287,7 @@ func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, r
 	if err := tx.Commit(ctx); err != nil {
 		return nil, nil, fmt.Errorf("storage: commit accept dependency proposal: %w", err)
 	}
+	p.rejudgePortRules(ctx, edge)
 	return d, edge, nil
 }
 

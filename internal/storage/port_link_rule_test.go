@@ -93,3 +93,53 @@ func TestTheShippedPortRuleRootsWhatIsPluggedIntoTheDownPort(t *testing.T) {
 		t.Errorf("ge2 back up left %+v open", got)
 	}
 }
+
+// A port's dependency declared while the port is already dark, and removed
+// while its alarm is open, is judged at the write: no further link reading
+// comes while the value holds, so the port rule is judged again on the
+// switch's port when an edge naming it is written or removed.
+func TestAPortRuleIsJudgedAgainWhenAnEdgeOnItsPortIsWritten(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(f.ctx) })
+	if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switch-1",
+		Key: storage.PortLinkKey, Instance: "ge2", Value: "down", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	open := func() int {
+		t.Helper()
+		as, err := f.gw.ListAlarms(f.ctx, "switch-1", storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, a := range as {
+			if a.RaisedByRule != nil && *a.RaisedByRule == storage.PortLinkRule {
+				n++
+			}
+		}
+		return n
+	}
+	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(f.ctx, `update event_rule_state set since = since - interval '20 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := open(); n != 1 {
+		t.Fatalf("ge2, dark before speaker-1 was declared on it, holds %d port alarms after the sustain, want 1", n)
+	}
+	if err := f.gw.DeleteComponentDependency(f.ctx, "", "speaker-1", "path", "switch-1", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if n := open(); n != 0 {
+		t.Errorf("with nothing declared on ge2 any more, %d port alarms stay open", n)
+	}
+}

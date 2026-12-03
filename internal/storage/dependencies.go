@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 	"unicode/utf8"
 
@@ -209,7 +210,39 @@ func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component s
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit create component dependency: %w", err)
 	}
+	p.rejudgePortRules(ctx, after)
 	return after, nil
+}
+
+// rejudgePortRules judges every enabled rule on a port's link again for the
+// port an edge names (#2895), after the edge's write commits: a rule reading
+// component.dependent_ports decides differently once a dependent is declared
+// on the port or removed from it, and a port whose link holds sends no
+// further reading to judge it by. A re-judge that fails is logged; the
+// reconcile takes the series from there, and the edge stands.
+func (p *PG) rejudgePortRules(ctx context.Context, d *ComponentDependency) {
+	if d == nil || d.Kind != DependencyPath || d.Port == "" {
+		return
+	}
+	rows, err := p.pool.Query(ctx, `select id::text, name from event_rule where enabled and sample_key = $1`, PortLinkKey)
+	if err != nil {
+		slog.Warn("a port's rules could not be read to judge again", "facility", "rules", "port", d.Port, "error", err.Error())
+		return
+	}
+	cands, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ruleCandidate, error) {
+		c := ruleCandidate{component: d.UpstreamID, instance: d.Port}
+		return c, r.Scan(&c.rule.ID, &c.rule.Name)
+	})
+	if err != nil {
+		slog.Warn("a port's rules could not be read to judge again", "facility", "rules", "port", d.Port, "error", err.Error())
+		return
+	}
+	for _, c := range cands {
+		if err := p.rejudgeSeries(ctx, c, false); err != nil {
+			slog.Warn("a port's rule could not be judged again after its edge changed; the event rule reconcile takes it from here",
+				"facility", "rules", "rule", c.rule.Name, "port", d.Port, "error", err.Error())
+		}
+	}
 }
 
 // insertDependency writes the edge from dep to up, both already resolved in
@@ -435,5 +468,6 @@ func (p *PG) DeleteComponentDependency(ctx context.Context, actorID, component, 
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete component dependency: %w", err)
 	}
+	p.rejudgePortRules(ctx, before)
 	return nil
 }

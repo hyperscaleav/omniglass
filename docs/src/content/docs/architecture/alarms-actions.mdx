@@ -734,8 +734,11 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   a port a path dependency names reads `down` for 15 s, raising one `average` alarm on the switch
   about that port (the switch reads degraded, not out). Its criteria read
   the component's `dependent_ports` (the switch's ports a declared dependency names), so a port nothing is
-  plugged into raises nothing. A port declared after it went dark is judged on the switch's next
-  link reading.
+  plugged into raises nothing. The rule is judged again for the port when an edge naming it is
+  written or removed, since a port whose link holds sends no further reading: a dependent declared on
+  a port already dark raises the alarm after the sustain, and removing the last one clears it. The
+  match is exact: an edge's port must be spelled as the switch names it (`ge2`, its `ifName`), the
+  spelling a discovery proposal carries.
 - **It is judged when the alarm opens, and when an outage opens above it.** The rule is "an outage on
   the parent when the child's alarm opens, or opened while it is open", with no time window: when an
   alarm that can explain others opens, every open alarm downstream of its component is judged again.
