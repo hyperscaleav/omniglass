@@ -412,6 +412,10 @@ availability behind it stays bucket-wide, a sibling the caller cannot read still
 because the unique constraint it predicts does
 ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
 
+An endpoint create makes the same split on the component it names, through the same resolver: a
+component the caller cannot read answers the 422 a component that does not exist gets, word for word,
+and one it can read but may not attach an endpoint to is a 403 naming `endpoint:create` (#3022).
+
 ### A reference resolves within a scope
 
 A location, system or component may be addressed by uuid, bare name or dotted address

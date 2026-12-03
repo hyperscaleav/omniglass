@@ -231,7 +231,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Path:          "/endpoints",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an endpoint",
-		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create.",
+		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create.",
 	}, "endpoint", "create"), "secret", "bind"), func(ctx context.Context, in *createEndpointInput) (*endpointOutput, error) {
 		if in.Body.Transport == "" && in.Body.Driver == nil {
 			return nil, huma.Error422UnprocessableEntity("set a transport (a bare probe endpoint) or a driver (an attach)")
@@ -254,6 +254,10 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			SecretRead: use.Read,
 			SecretBind: use.Bind,
 			CanAdmin:   use.CanAdmin,
+			// component:read picks the refusal for a component outside the
+			// create scope: one the caller cannot read answers as a missing one
+			// does (#3022).
+			ComponentRead: a.scopeFor(ctx, "component", "read"),
 		}, a.scopeFor(ctx, "endpoint", "create"))
 		if err != nil {
 			return nil, a.mapEndpointWriteErr(ctx, gw, err)
@@ -351,6 +355,13 @@ func simAddressTakenDetail(address, holder string) string {
 	return "simulated address " + address + " is already taken by component " + holder
 }
 
+// ErrEndpointComponentOutOfScope is the endpoint create's 403 for a component
+// the caller may read but not attach an endpoint to (#3022). It is only ever
+// returned once the component resolved inside the caller's own component:read:
+// one the caller cannot read gets the 422 a component that does not exist gets,
+// word for word (ADR-1964).
+const ErrEndpointComponentOutOfScope = "you can read this component, but it is outside the scope your grants let you attach an endpoint to (endpoint:create). Name a component inside that scope, or ask for a grant covering this one."
+
 // mapEndpointWriteErr is mapEndpointErr for a create or an edit, which can
 // be refused for a held simulated address. It names the holder only when the
 // caller's component read scope reaches it (a scoped read through the Storage
@@ -382,6 +393,9 @@ func mapEndpointErr(err error) error {
 		return huma.Error422UnprocessableEntity("driver not found")
 	case errors.Is(err, storage.ErrEndpointNotFound):
 		return huma.Error404NotFound("endpoint not found")
+	// Wraps ErrEndpointForbidden, so it is matched first (#3022).
+	case errors.Is(err, storage.ErrEndpointComponentOutOfScope):
+		return huma.Error403Forbidden(ErrEndpointComponentOutOfScope)
 	case errors.Is(err, storage.ErrEndpointForbidden):
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrSecretForbidden):

@@ -36,7 +36,14 @@ var (
 	// A refusal is a *SimAddressTakenError wrapping it.
 	ErrSimAddressTaken           = errors.New("storage: simulated address already taken")
 	ErrEndpointComponentNotFound = errors.New("storage: endpoint component not found")
-	ErrEndpointOutpostNotFound   = errors.New("storage: endpoint outpost not found")
+	// ErrEndpointComponentOutOfScope refuses a create naming a component the
+	// caller may read but not attach an endpoint to (outside endpoint:create).
+	// It is only ever returned once the component resolved inside the caller's
+	// own component:read; one outside it is ErrEndpointComponentNotFound, the
+	// answer a component that does not exist gets (#3022, ADR-1964). It wraps
+	// ErrEndpointForbidden, so a check for the generic refusal still holds.
+	ErrEndpointComponentOutOfScope = fmt.Errorf("%w: the component is outside the endpoint:create scope", ErrEndpointForbidden)
+	ErrEndpointOutpostNotFound     = errors.New("storage: endpoint outpost not found")
 	// ErrEndpointPatchInvalid refuses an edit naming the field: a value the
 	// driver's declared inputs refuse, an undeclared input, a transport the
 	// driver does not speak, or a raw target on a driver-attached endpoint.
@@ -280,6 +287,11 @@ type EndpointSpec struct {
 	// them from secret:read and secret:bind (#2047).
 	SecretRead, SecretBind scope.Set
 	CanAdmin               bool
+	// ComponentRead is the caller's component:read. It grants nothing: it only
+	// picks the refusal for a Component outside the create scope, a named 403
+	// when the caller may read it and the not-found a missing one gets when it
+	// may not (#3022). The zero value reads nothing, so it discloses nothing.
+	ComponentRead scope.Set
 }
 
 // EndpointPatch is the update input: nil fields unchanged. Type and component
@@ -363,26 +375,25 @@ func componentInScope(ctx context.Context, q querier, componentID *string, set s
 	return inScopeTree(ctx, q, componentTable, *componentID, set)
 }
 
-// endpointComponentID resolves an optional component reference (a name or a
-// uuid) to the component id the arc stores, within the caller's create scope
-// (resolveScopedRef, ruling 2, #627: ambiguity is judged inside create, not
-// fleet-wide, so its one caller no longer needs a separate inScopeTree check
-// afterward, and never learns an out-of-scope component's uuid from a
-// collision). A nil reference stays nil (a server-hosted endpoint owns no
-// component); an absent one is the 422 not-found sentinel, one that exists
-// only outside create scope is the 403 forbidden sentinel (preserved from the
-// pre-#627 two-step resolve, not collapsed into not-found: the caller supplied
-// this reference itself in the same request).
-func endpointComponentID(ctx context.Context, q querier, ref *string, create scope.Set) (*string, error) {
+// endpointComponentID resolves an endpoint create's component reference
+// (uuid-or-name, ADR-0062) through resolveCreateParentRef, the three-way split
+// every parent a write names takes (ADR-1964), applied to the component the
+// endpoint hangs off (#3022): under the create scope first, with ambiguity
+// judged there (ruling 2, #627), and only on refusal under the caller's
+// component:read to pick the refusal. A component that does not exist and one
+// outside read are the one ErrEndpointComponentNotFound; one the caller may
+// read but not attach to is ErrEndpointComponentOutOfScope. A nil reference
+// stays nil (a server-hosted endpoint owns no component).
+func endpointComponentID(ctx context.Context, q querier, ref *string, read, create scope.Set) (*string, error) {
 	if ref == nil {
 		return nil, nil
 	}
-	c, err := resolveScopedRef(ctx, q, componentConfig, *ref, "endpoint", create)
+	c, err := resolveCreateParentRef(ctx, q, componentConfig, *ref, "endpoint", read, create)
 	switch {
 	case errors.Is(err, ErrComponentNotFound):
 		return nil, ErrEndpointComponentNotFound
 	case errors.Is(err, ErrComponentForbidden):
-		return nil, ErrEndpointForbidden
+		return nil, ErrEndpointComponentOutOfScope
 	case err != nil:
 		return nil, err
 	}
@@ -494,8 +505,10 @@ func (p *PG) GetEndpoint(ctx context.Context, ref string, read scope.Set) (*Endp
 // an optional outpost, writing the audit row in the same transaction. The create
 // scope is checked against the owning component (the cascade): a component-less
 // endpoint requires an all create scope; a component-bound one requires that
-// component in the create scope. A missing component is a 422, an out-of-scope
-// one a 403, mirroring the component tier's parent-placement split.
+// component in the create scope. A component that is missing or outside
+// spec.ComponentRead is ErrEndpointComponentNotFound (one 422 for both), and a
+// readable one outside create is ErrEndpointComponentOutOfScope (a 403), the
+// three-way split of endpointComponentID (#3022, ADR-1964).
 func (p *PG) CreateEndpoint(ctx context.Context, actorID string, spec EndpointSpec, create scope.Set) (*Endpoint, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -526,7 +539,7 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 	// (as the component's own not-found sentinel, never surfacing an
 	// out-of-scope uuid), so a resolved non-nil componentID is always
 	// in-scope by construction.
-	componentID, err := endpointComponentID(ctx, tx, spec.Component, create)
+	componentID, err := endpointComponentID(ctx, tx, spec.Component, spec.ComponentRead, create)
 	if err != nil {
 		return nil, err
 	}

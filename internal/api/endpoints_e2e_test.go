@@ -80,12 +80,13 @@ func TestEndpointAPI(t *testing.T) {
 
 	// SCOPE GATE: an operator scoped to component B holds endpoint:create/update
 	// but its scope cascades only through B. A's endpoint is a non-disclosing 404
-	// on read AND on update; a create under A is a 403 (out of the create scope);
+	// on read AND on update; a create under A is the 422 a missing component
+	// gets, since the operator cannot read A either (#3022);
 	// its own B endpoint is fully reachable (a different transport, so no collision).
 	opBTok := setupScopedViewer(t, ctx, dsn, "op-b", "operator", "component", compB.ID)
 	c.do(opBTok, http.MethodGet, "/endpoints/"+ifA.ID, nil, http.StatusNotFound)
 	c.do(opBTok, http.MethodPatch, "/endpoints/"+ifA.ID, map[string]any{"params": map[string]any{"target": "9.9.9.9"}}, http.StatusNotFound)
-	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a", "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusForbidden)
+	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a", "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusUnprocessableEntity)
 	c.do(opBTok, http.MethodGet, "/endpoints/"+ifB.ID, nil, http.StatusOK)
 	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "comp-b", "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated)
 	// The scoped operator's list shows only B's endpoints (if-b, if-b2), never A's.
