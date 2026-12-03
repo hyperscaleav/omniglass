@@ -408,7 +408,7 @@ func TestIngestFootprint(t *testing.T) {
 
 // BenchmarkIngestFootprint is the timed half (#1272): the wall-clock cost of one
 // outpost tick through the real handler, one batch of a group per task (#1582),
-// at a small fleet and the whole dev fleet, about a factor of ten apart
+// at a small fleet and the whole corporate world at 20 systems, about a factor of ten apart
 // (ADR-0094: two sizes, so a constant reads apart from a linear cost).
 // Diagnostic only: run with make bench before and after a change that claims
 // an effect, compare with benchstat, never assert.
