@@ -543,7 +543,7 @@ property the contract resolved to a value: model, serial, firmware, the RMA fact
 **systems it serves**, each with the slot it fills there and the primary marked when there
 is more than one. **Vitals** lists the effective metrics that carry a value, a dot marking
 the component speaking rather than a contract default standing in. Each value carries its
-metric's unit (an uptime reads `306 s`, a poll duration `0.15 ms`); a decimal is rounded for reading,
+metric's unit (an uptime reads `306 s`, a poll duration `0.15 ms`, a ratio as a percent: `4%`); a decimal is rounded for reading,
 and hovering it shows the exact value. A metric collected through more
 than one endpoint (a connect time both the http and the tcp endpoint measure) shows the newest
 sample and says so, **latest of 2 endpoints (tcp)**: click it for each endpoint's latest value and
