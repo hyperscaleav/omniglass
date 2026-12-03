@@ -736,11 +736,15 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   declared and accepted; nothing is inferred from alarm timing.
 - **It stays its own row.** A consequential alarm keeps its timeline, its acknowledgement and its
   health effect; nothing is lost. What changes is who is told: its notifications are written
-  `suppressed` with the root named as the reason ("a consequence of switch-1's outage ..."), the
+  `suppressed` as a consequence of an upstream outage, the
   primitive snooze built ([ADR-1318](/architecture/decisions/#adr-1318-a-snooze-is-a-fact-about-an-alarms-condition-its-notifications-are-written-suppressed-and-its-end-tells-people-again)).
   Its raise is suppressed always; its clear only when its raise was, so an alarm already announced
   before its parent went down always has its clear told. The delivery tick judges a queued raise again
   before sending, so a child raised in the same instant as its root is not paged.
+- **The root is named at read time, never stored on the row.** A notification row is read under its
+  own alarm's component scope, so its reason is neutral ("a consequence of an upstream outage") and
+  its `root_alarm` is resolved through the alarm when it is read, named only to a reader who may open
+  the root's component.
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
   CLI) carries `consequential` and `root_alarm` (its id, component, message and times). A reader who
   cannot open the root's component sees `consequential` and no root, never the component that caused it.

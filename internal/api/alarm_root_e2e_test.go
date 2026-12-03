@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +60,65 @@ func TestAConsequentialAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 	for _, a := range fleet.Alarms {
 		if a.RootAlarm != nil {
 			t.Errorf("the scoped fleet queue names a root %+v outside the reader's read", a.RootAlarm)
+		}
+	}
+}
+
+// A consequence's suppressed notification never carries its root's name or
+// message on the row (#3100): a reader who can open the child but not the
+// root reads it as a consequence of an upstream outage, and a reader of
+// both reads the root named, resolved at read time.
+func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
+		[]grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
+	f.c.do(f.owner, http.MethodPost, "/notification-targets", map[string]any{"name": "ops-chat", "kind": "webhook", "url": "https://hooks.example.com/ops"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/action-rules", map[string]any{"name": "page-ops", "on": []string{"raised", "cleared"},
+		"when": "severity_rank >= 40", "targets": []string{"ops-chat"}}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "path", ""), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/components/pdu-1/alarms", map[string]any{"severity": "high", "message": "secret pdu message"}, http.StatusCreated)
+	var child struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components/codec-1/alarms",
+		map[string]any{"severity": "high", "message": "codec unreachable"}, http.StatusCreated), &child); err != nil {
+		t.Fatal(err)
+	}
+	type wire struct {
+		Notifications []struct {
+			Status    string `json:"status"`
+			LastError string `json:"last_error"`
+			RootAlarm *struct {
+				Component, Message string
+			} `json:"root_alarm"`
+		} `json:"notifications"`
+	}
+	read := func(tok string) wire {
+		t.Helper()
+		var w wire
+		raw := f.c.do(tok, http.MethodGet, "/notifications?alarm="+child.ID, nil, http.StatusOK)
+		if strings.Contains(string(raw), "pdu-1") || strings.Contains(string(raw), "secret pdu message") {
+			if tok == codecOnly {
+				t.Errorf("a reader outside pdu-1 read its name or message on the child's notification: %s", raw)
+			}
+		}
+		if err := json.Unmarshal(raw, &w); err != nil {
+			t.Fatal(err)
+		}
+		if len(w.Notifications) == 0 {
+			t.Fatalf("no notification on the child: %s", raw)
+		}
+		return w
+	}
+	for _, n := range read(codecOnly).Notifications {
+		if n.Status != "suppressed" || n.RootAlarm != nil {
+			t.Errorf("scoped reader's row = %+v, want suppressed with no root", n)
+		}
+	}
+	for _, n := range read(f.owner).Notifications {
+		if n.RootAlarm == nil || n.RootAlarm.Component != "pdu-1" || n.RootAlarm.Message != "secret pdu message" {
+			t.Errorf("owner's row = %+v, want the root named pdu-1", n)
 		}
 	}
 }

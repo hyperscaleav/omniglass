@@ -19,27 +19,28 @@ import (
 // alarm:acknowledge, its action scope resolved on the component tier.
 
 type notificationBody struct {
-	ID            string     `json:"id" doc:"The notification's uuid, the Idempotency-Key its receiver sees"`
-	Alarm         string     `json:"alarm" doc:"The alarm it is about, by uuid"`
-	Component     string     `json:"component" doc:"The alarm's component, by name"`
-	ComponentID   string     `json:"component_id" doc:"The component's uuid"`
-	Transition    string     `json:"transition" enum:"raised,cleared" doc:"The alarm edge it is about"`
-	ActionRule    string     `json:"action_rule" doc:"The action rule that queued it, by name (kept after the rule is deleted)"`
-	Type          string     `json:"notification_type" doc:"The notification type that rendered it, by name"`
-	Target        string     `json:"target" doc:"The target it goes to, by name: a webhook, or the group or person target it reached its recipient through"`
-	Channel       string     `json:"channel" enum:"webhook,inbox,email" doc:"How it travels: a webhook post, a person's console inbox (delivered by its own commit), or email"`
-	Recipient     string     `json:"recipient,omitempty" doc:"The person it is addressed to, by username: shown to that person and to holders of user:read:admin, withheld from everyone else (see recipient_withheld)"`
-	Withheld      bool       `json:"recipient_withheld,omitempty" doc:"True when the row is addressed to a person whose name the caller may not see"`
-	ReadAt        *time.Time `json:"read_at,omitempty" doc:"When its recipient read it, for an inbox entry"`
-	Subject       string     `json:"subject" doc:"The rendered subject"`
-	Text          string     `json:"text" doc:"The rendered text"`
-	Status        string     `json:"status" enum:"queued,sent,failed,suppressed" doc:"queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed (the reason in last_error)"`
-	Attempts      int        `json:"attempts" doc:"Attempts made; the 8th failure is final"`
-	NextAttemptAt *time.Time `json:"next_attempt_at,omitempty" doc:"When the tick next tries it, while queued"`
-	LastStatus    *int       `json:"last_status,omitempty" doc:"The receiver's HTTP status on the last attempt"`
-	LastError     string     `json:"last_error,omitempty" doc:"Why the last attempt failed, or why a suppressed one was held back; never the URL or a credential"`
-	SentAt        *time.Time `json:"sent_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at" doc:"When it was queued: the transition's own moment"`
+	ID            string         `json:"id" doc:"The notification's uuid, the Idempotency-Key its receiver sees"`
+	Alarm         string         `json:"alarm" doc:"The alarm it is about, by uuid"`
+	Component     string         `json:"component" doc:"The alarm's component, by name"`
+	ComponentID   string         `json:"component_id" doc:"The component's uuid"`
+	Transition    string         `json:"transition" enum:"raised,cleared" doc:"The alarm edge it is about"`
+	ActionRule    string         `json:"action_rule" doc:"The action rule that queued it, by name (kept after the rule is deleted)"`
+	Type          string         `json:"notification_type" doc:"The notification type that rendered it, by name"`
+	Target        string         `json:"target" doc:"The target it goes to, by name: a webhook, or the group or person target it reached its recipient through"`
+	Channel       string         `json:"channel" enum:"webhook,inbox,email" doc:"How it travels: a webhook post, a person's console inbox (delivered by its own commit), or email"`
+	Recipient     string         `json:"recipient,omitempty" doc:"The person it is addressed to, by username: shown to that person and to holders of user:read:admin, withheld from everyone else (see recipient_withheld)"`
+	Withheld      bool           `json:"recipient_withheld,omitempty" doc:"True when the row is addressed to a person whose name the caller may not see"`
+	ReadAt        *time.Time     `json:"read_at,omitempty" doc:"When its recipient read it, for an inbox entry"`
+	Subject       string         `json:"subject" doc:"The rendered subject"`
+	Text          string         `json:"text" doc:"The rendered text"`
+	Status        string         `json:"status" enum:"queued,sent,failed,suppressed" doc:"queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm)"`
+	Attempts      int            `json:"attempts" doc:"Attempts made; the 8th failure is final"`
+	NextAttemptAt *time.Time     `json:"next_attempt_at,omitempty" doc:"When the tick next tries it, while queued"`
+	LastStatus    *int           `json:"last_status,omitempty" doc:"The receiver's HTTP status on the last attempt"`
+	LastError     string         `json:"last_error,omitempty" doc:"Why the last attempt failed, or why a suppressed one was held back; never the URL or a credential"`
+	SentAt        *time.Time     `json:"sent_at,omitempty"`
+	CreatedAt     time.Time      `json:"created_at" doc:"When it was queued: the transition's own moment"`
+	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"On a row suppressed because its alarm is a consequence of an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a consequence)"`
 }
 
 func toNotificationBody(n *storage.Notification) notificationBody {
@@ -47,7 +48,32 @@ func toNotificationBody(n *storage.Notification) notificationBody {
 		Transition: n.Transition, ActionRule: n.Rule, Type: n.Type, Target: n.Target, Channel: n.Channel,
 		Recipient: n.Recipient, Withheld: n.Personal && n.Recipient == "", ReadAt: n.ReadAt, Subject: n.Subject, Text: n.Text,
 		Status: n.Status, Attempts: n.Attempts, NextAttemptAt: n.NextAttemptAt, LastStatus: n.LastStatus,
-		LastError: n.LastError, SentAt: n.SentAt, CreatedAt: n.CreatedAt}
+		LastError: n.LastError, SentAt: n.SentAt, CreatedAt: n.CreatedAt, RootAlarm: notificationRootOf(n)}
+}
+
+func notificationRootOf(n *storage.Notification) *alarmRootBody {
+	if n.RootAlarmID == "" || n.RootComponentID == "" {
+		return nil
+	}
+	return &alarmRootBody{ID: n.RootAlarmID, Component: n.RootComponentName, ComponentID: n.RootComponentID, Message: n.RootMessage}
+}
+
+// notificationOut is one notification's body, its root scrubbed.
+func (a *authenticator) notificationOut(ctx context.Context, gw storage.Gateway, n *storage.Notification) (*notificationOutput, error) {
+	b := toNotificationBody(n)
+	if err := a.scrubRootRefs(ctx, gw, []**alarmRootBody{&b.RootAlarm}); err != nil {
+		return nil, err
+	}
+	return &notificationOutput{Body: b}, nil
+}
+
+// scrubNotificationRoots scrubs a list's roots in one batched check.
+func (a *authenticator) scrubNotificationRoots(ctx context.Context, gw storage.Gateway, bodies []notificationBody) error {
+	roots := make([]**alarmRootBody, len(bodies))
+	for i := range bodies {
+		roots[i] = &bodies[i].RootAlarm
+	}
+	return a.scrubRootRefs(ctx, gw, roots)
 }
 
 type listNotificationsInput struct {
@@ -88,6 +114,9 @@ func registerNotificationRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		for i := range ns {
 			out.Body.Notifications = append(out.Body.Notifications, toNotificationBody(&ns[i]))
 		}
+		if err := a.scrubNotificationRoots(ctx, gw, out.Body.Notifications); err != nil {
+			return nil, err
+		}
 		return out, nil
 	})
 
@@ -102,7 +131,7 @@ func registerNotificationRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		if err != nil {
 			return nil, mapNotificationErr(err)
 		}
-		return &notificationOutput{Body: toNotificationBody(n)}, nil
+		return a.notificationOut(ctx, gw, n)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -116,7 +145,7 @@ func registerNotificationRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		if err != nil {
 			return nil, mapNotificationErr(err)
 		}
-		return &notificationOutput{Body: toNotificationBody(n)}, nil
+		return a.notificationOut(ctx, gw, n)
 	})
 }
 
@@ -171,6 +200,9 @@ func registerInboxRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		for i := range inbox.Notifications {
 			out.Body.Notifications = append(out.Body.Notifications, toNotificationBody(&inbox.Notifications[i]))
 		}
+		if err := a.scrubNotificationRoots(ctx, gw, out.Body.Notifications); err != nil {
+			return nil, err
+		}
 		return out, nil
 	})
 
@@ -185,7 +217,7 @@ func registerInboxRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapNotificationErr(err)
 		}
-		return &notificationOutput{Body: toNotificationBody(n)}, nil
+		return a.notificationOut(ctx, gw, n)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

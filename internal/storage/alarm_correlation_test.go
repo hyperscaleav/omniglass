@@ -2,7 +2,6 @@ package storage_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -134,8 +133,8 @@ func TestASwitchOutageRootsItsDependentsAlarmsAndPagesOnce(t *testing.T) {
 			t.Errorf("%s's raise wrote no row; a suppressed row stays on the alarm's history", k.ComponentName)
 		}
 		for _, n := range ns {
-			if n.Status != storage.NotificationSuppressed || !strings.Contains(n.LastError, "switch-1") {
-				t.Errorf("%s's %s row = %s %q, want suppressed naming switch-1", k.ComponentName, n.Transition, n.Status, n.LastError)
+			if n.Status != storage.NotificationSuppressed || n.LastError != storage.ConsequenceSuppressed || n.RootComponentName != "switch-1" {
+				t.Errorf("%s's %s row = %s %q root %q, want suppressed as a consequence, its root read as switch-1", k.ComponentName, n.Transition, n.Status, n.LastError, n.RootComponentName)
 			}
 		}
 	}
@@ -197,8 +196,8 @@ func TestAQueuedRaiseIsSuppressedOnceItsUpstreamsOutageOpens(t *testing.T) {
 		t.Error("the display's raise was sent after the switch's outage explained it")
 	}
 	for _, n := range f.rows(t, child.ID) {
-		if n.Status != storage.NotificationSuppressed || !strings.Contains(n.LastError, "switch-1") {
-			t.Errorf("the display's %s row = %s %q, want suppressed naming switch-1", n.Transition, n.Status, n.LastError)
+		if n.Status != storage.NotificationSuppressed || n.LastError != storage.ConsequenceSuppressed || n.RootComponentName != "switch-1" {
+			t.Errorf("the display's %s row = %s %q root %q, want suppressed as a consequence of switch-1", n.Transition, n.Status, n.LastError, n.RootComponentName)
 		}
 	}
 	if err := f.gw.ClearAlarm(f.ctx, "", "display-1", child.ID); err != nil {

@@ -8,8 +8,8 @@ refs: [3100, 2895, 1318]
 nearest upstream in outage over every kind of dependency edge, the earliest at one distance, a chain
 flattened to one root, cycles finite. A raise is judged when it opens, and an alarm that can explain
 others judges every open alarm downstream of its component again, so a child already open when its
-parent fails becomes its consequence. A consequential alarm's raise is written `suppressed` naming the
-root, on every channel, through ADR-1318's seam; its clear is suppressed only when its raise was. The
+parent fails becomes its consequence. A consequential alarm's raise is written `suppressed` with a neutral
+reason (the root resolved at read time, within the reader's scope), on every channel, through ADR-1318's seam; its clear is suppressed only when its raise was. The
 delivery tick judges a queued raise again before it sends, so two raises racing do not page twice.
 Alarm reads carry `consequential` and `root_alarm`, the root named only within the reader's
 component read. A down switch with three displays behind it now writes one live notification.

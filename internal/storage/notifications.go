@@ -85,6 +85,10 @@ type Notification struct {
 	SentAt        *time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	// The root of a row suppressed as a consequence (#3100): read through
+	// the alarm at read time, never stored on the row, so a reader's scope
+	// decides whether it is named (the API scrubs it). Empty otherwise.
+	RootAlarmID, RootComponentID, RootComponentName, RootMessage string
 }
 
 // Notification sentinels.
@@ -99,7 +103,13 @@ var (
 const notificationCols = `n.id::text, n.alarm_id::text, n.component_id::text, coalesce((select c.name from component c where c.id = n.component_id), ''),
 	n.transition, n.rule_name, n.type_name, n.target_name, n.channel, n.recipient_name is not null, coalesce(n.recipient_name, ''),
 	coalesce(n.recipient_user_id::text, ''), n.read_at, n.subject, n.text, n.status, n.attempts,
-	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at`
+	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at,
+	coalesce(nr.id::text, ''), coalesce(nr.component_id::text, ''), coalesce((select c.name from component c where c.id = nr.component_id), ''), coalesce(nr.message, '')`
+
+// notificationRootJoin joins a row suppressed as a consequence to its alarm's
+// root (#3100), aliased nr; every read of notificationCols carries it.
+const notificationRootJoin = ` left join lateral (select r.id, r.component_id, r.message from alarm na join alarm r on r.id = na.root_alarm_id
+		where na.id = n.alarm_id and n.status = 'suppressed' and n.last_error = '` + ConsequenceSuppressed + `') nr on true`
 
 // RecipientView is who may see a person-addressed row's recipient (#1341,
 // decision 5): the recipient themselves (Self, their user uuid) and a
@@ -132,7 +142,8 @@ func scanNotification(row pgx.Row) (*Notification, error) {
 	var n Notification
 	if err := row.Scan(&n.ID, &n.AlarmID, &n.ComponentID, &n.ComponentName, &n.Transition, &n.Rule, &n.Type, &n.Target,
 		&n.Channel, &n.Personal, &n.Recipient, &n.RecipientID, &n.ReadAt,
-		&n.Subject, &n.Text, &n.Status, &n.Attempts, &n.NextAttemptAt, &n.LastStatus, &n.LastError, &n.SentAt, &n.CreatedAt, &n.UpdatedAt); err != nil {
+		&n.Subject, &n.Text, &n.Status, &n.Attempts, &n.NextAttemptAt, &n.LastStatus, &n.LastError, &n.SentAt, &n.CreatedAt, &n.UpdatedAt,
+		&n.RootAlarmID, &n.RootComponentID, &n.RootComponentName, &n.RootMessage); err != nil {
 		return nil, err
 	}
 	return &n, nil
@@ -728,7 +739,7 @@ func (p *PG) ListNotifications(ctx context.Context, f NotificationFilter, read s
 	args := append(rf.Args, nullIfEmpty(f.AlarmID), nullIfEmpty(f.Target), nullIfEmpty(f.Status), limit)
 	n := len(rf.Args)
 	ph := func(i int) string { return "$" + strconv.Itoa(n+i) }
-	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n
+	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
 		where `+rf.Pred("n.component_id")+`
 		  and (`+ph(1)+`::uuid is null or n.alarm_id = `+ph(1)+`::uuid)
 		  and (`+ph(2)+`::text is null or n.target_name = `+ph(2)+`)
@@ -771,7 +782,7 @@ func getNotification(ctx context.Context, q querier, id string, read scope.Set, 
 		lock = " for update of n"
 	}
 	args := append([]any{id}, rf.Args...)
-	x, err := scanNotification(q.QueryRow(ctx, rf.With+`select `+notificationCols+` from notification n
+	x, err := scanNotification(q.QueryRow(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
 		where n.id = $1::uuid and `+rf.Pred("n.component_id")+lock, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotificationNotFound
@@ -869,7 +880,7 @@ func (p *PG) ListInbox(ctx context.Context, userID string, f InboxFilter, read s
 	rf := newReadFilter(componentTable, read, 2)
 	args := append([]any{userID}, rf.Args...)
 	n := len(args)
-	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n
+	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
 		where `+inboxPred(rf)+` and (not $`+strconv.Itoa(n+1)+`::boolean or n.read_at is null)
 		order by n.created_at desc, n.id desc limit $`+strconv.Itoa(n+2), append(args, f.Unread, limit)...)
 	if err != nil {

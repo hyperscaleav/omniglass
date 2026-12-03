@@ -125,10 +125,20 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 // component (#3100, the rule of #3040): a reader learns that an alarm is a
 // consequence, never which component outside their read caused it.
 func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
-	refs := make([]relatedRef, 0, len(bodies))
+	roots := make([]**alarmRootBody, len(bodies))
 	for i := range bodies {
-		if r := bodies[i].RootAlarm; r != nil {
-			refs = append(refs, relatedRef{"component", &r.ComponentID})
+		roots[i] = &bodies[i].RootAlarm
+	}
+	return a.scrubRootRefs(ctx, gw, roots)
+}
+
+// scrubRootRefs clears each named root whose component the caller's
+// component:read does not admit, in one batched scope check.
+func (a *authenticator) scrubRootRefs(ctx context.Context, gw storage.Gateway, roots []**alarmRootBody) error {
+	refs := make([]relatedRef, 0, len(roots))
+	for _, r := range roots {
+		if *r != nil {
+			refs = append(refs, relatedRef{"component", &(*r).ComponentID})
 		}
 	}
 	if len(refs) == 0 {
@@ -138,9 +148,9 @@ func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodi
 	if err != nil {
 		return err
 	}
-	for i := range bodies {
-		if r := bodies[i].RootAlarm; r != nil && !rel.admits("component", &r.ComponentID) {
-			bodies[i].RootAlarm = nil
+	for _, r := range roots {
+		if *r != nil && !rel.admits("component", &(*r).ComponentID) {
+			*r = nil
 		}
 	}
 	return nil

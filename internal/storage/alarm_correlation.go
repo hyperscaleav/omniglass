@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/jackc/pgx/v5"
@@ -184,12 +183,12 @@ func explainsOthers(ctx context.Context, q querier, alarmID string) (bool, error
 	return ok, nil
 }
 
-// ConsequenceReason is the suppressed notification's reason for an alarm
-// explained by root: the root's component and message, and since when.
-func ConsequenceReason(rootComponent, rootMessage string, since time.Time) string {
-	return fmt.Sprintf("a consequence of %s's outage (%q, open since %s): the root alarm notifies for it",
-		rootComponent, rootMessage, since.UTC().Format("2006-01-02 15:04 UTC"))
-}
+// ConsequenceSuppressed is the reason a consequence's notification is
+// written suppressed with (#3100). It is neutral on purpose: a notification
+// row is read under its own alarm's component scope, and the root may be on
+// a component its reader cannot open, so the root is never denormalized into
+// it. A read names the root through the alarm, under the reader's scope.
+const ConsequenceSuppressed = "a consequence of an upstream outage: its root alarm notifies for it"
 
 // consequenceSuppression is the reason a transition of alarmID is written
 // suppressed because the alarm is a consequence (#3100), "" when it is not:
@@ -197,24 +196,17 @@ func ConsequenceReason(rootComponent, rootMessage string, since time.Time) strin
 // raise that was never announced (one suppressed, or none written). An alarm
 // whose raise did reach people always has its clear told.
 func consequenceSuppression(ctx context.Context, q querier, alarmID, transition string) (string, error) {
-	var comp, msg *string
-	var since *time.Time
 	var announced bool
-	err := q.QueryRow(ctx, `select (select c.name from component c where c.id = r.component_id), r.message, r.raised_at,
-			exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised' and n.status <> 'suppressed')
-		from alarm a left join alarm r on r.id = a.root_alarm_id
-		where a.id = $1::uuid and a.root_alarm_id is not null`, alarmID).Scan(&comp, &msg, &since, &announced)
+	err := q.QueryRow(ctx, `select exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised' and n.status <> 'suppressed')
+		from alarm a where a.id = $1::uuid and a.root_alarm_id is not null`, alarmID).Scan(&announced)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("storage: consequence of alarm %s: %w", alarmID, err)
 	}
-	if comp == nil || msg == nil || since == nil {
-		return "", nil
-	}
 	if transition != TransitionRaised && announced {
 		return "", nil
 	}
-	return ConsequenceReason(*comp, *msg, *since), nil
+	return ConsequenceSuppressed, nil
 }

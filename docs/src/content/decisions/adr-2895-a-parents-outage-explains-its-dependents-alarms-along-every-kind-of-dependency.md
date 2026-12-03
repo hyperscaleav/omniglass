@@ -35,10 +35,13 @@ refs: [2895, 3099, 3100, 1648, 1652, 2875, 1318, 2927]
   4. **Suppression through the snooze primitive.** A consequential alarm's notifications are written
      `suppressed` at the queue seam
      ([ADR-1318](/architecture/decisions/#adr-1318-a-snooze-is-a-fact-about-an-alarms-condition-its-notifications-are-written-suppressed-and-its-end-tells-people-again)),
-     the reason naming the root's component, message and start. Its raise always; its clear only when
+     with a neutral reason ("a consequence of an upstream outage"); the root is resolved through the
+     alarm at read time and named only within the reader's scope, never denormalized onto the row,
+     which its reader reads under the child's scope. Its raise always; its clear only when
      its raise was suppressed, so an alarm announced before its parent went down always has its
      clear told (architect, 2026-12-03).
-  5. **Reads and scope.** Alarm reads carry `consequential` and `root_alarm`; the root is named only
+  5. **Reads and scope.** Alarm and notification reads carry `root_alarm` (alarms also
+     `consequential`); the root is named only
      when the reader's `component:read` admits its component, the rule of #3040.
   6. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
      while its hold stands
