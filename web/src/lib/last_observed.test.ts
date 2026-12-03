@@ -25,6 +25,11 @@ describe("lastObserved", () => {
     expect(lastObserved({ kind: "metric", metric: metric() })).toEqual({ at: "2026-12-03T10:05:00Z", exact: true });
   });
 
+  it("falls back to the series' newest point when the read lists no instance of it", () => {
+    expect(lastObserved({ kind: "metric", metric: metric({ instances: [] }), seriesNewest: "2026-12-03T10:07:00Z" })).toEqual({ at: "2026-12-03T10:07:00Z", exact: true });
+    expect(lastObserved({ kind: "metric", metric: metric({ instances: [] }) })).toEqual({ exact: false });
+  });
+
   it("has no observation for a metric the contract's default stands in for", () => {
     expect(lastObserved({ kind: "metric", metric: metric({ is_sampled: false, instances: [] }) })).toEqual({ exact: false });
   });

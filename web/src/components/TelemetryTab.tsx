@@ -18,6 +18,7 @@ import { componentInstances, componentInstancesKey, missingWords } from "../lib/
 import { instanceName, type ProbeRow } from "../lib/component_leaf";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
 import { rel } from "../lib/format";
+import { createSeriesNewest } from "../lib/last_observed";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
 import { calcRuleHref } from "../lib/calc_rules";
@@ -107,8 +108,9 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id) }));
   const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
   const intervals = createMemo(() => driverIntervals(driversQ.data ?? [], props.drivers));
+  const seriesNewest = createSeriesNewest({ kind: () => "components", owner: () => props.id, metrics: () => metricsQ.data ?? [], readAt: () => metricsQ.dataUpdatedAt });
   const items = createMemo(() =>
-    telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
+    telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals(), seriesNewest: seriesNewest() }),
   );
   const shown = createMemo(() => filterItems(items(), state.kind(), state.text()));
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());

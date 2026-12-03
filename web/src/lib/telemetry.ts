@@ -48,6 +48,9 @@ export type TelemetryReads = {
   instances: ComponentKeyInstances[];
   probes: ProbeRow[];
   intervals: ReadonlyMap<string, number>;
+  // The newest sample of each single-series metric the metrics read lists
+  // no instance of (lib/last_observed's createSeriesNewest).
+  seriesNewest?: ReadonlyMap<string, string>;
 };
 
 const present = (v: unknown) => v !== null && v !== undefined;
@@ -88,7 +91,7 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
     }
     out.push({
       id: `${key}@`, key, label, lane: "metric", instance: "", value: m.value, unit: m.unit, presence: "live",
-      observed: lastObserved({ kind: "metric", metric: m }), intervalMs: r.intervals.get(key), isDefault: !m.is_sampled, origin: m.value_origin,
+      observed: lastObserved({ kind: "metric", metric: m, seriesNewest: r.seriesNewest?.get(key) }), intervalMs: r.intervals.get(key), isDefault: !m.is_sampled, origin: m.value_origin,
     });
   }
   for (const p of r.probes) {

@@ -14,6 +14,7 @@ import type { DetailHost } from "../lib/tabstate";
 import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { axeViolations } from "../test-axe";
 import { uuidFor } from "../lib/testids";
+import { api } from "../api/client";
 
 // The Telemetry tab (#3093): every value of a component in one list,
 // grouped by key, instance, kind or not at all, its ⋯ menu offering only
@@ -195,6 +196,26 @@ describe("TelemetryTab", () => {
     expect(within(screen.getByTestId("key-row-firmware")).queryByTestId("default-tag")).toBeNull();
     // The properties read carries no time yet: no age, never a stale mark.
     expect(within(screen.getByTestId("key-row-firmware")).getByTestId("observed-none")).toBeInTheDocument();
+  });
+
+  // A single-series metric's read lists no instance, so no sample time: its
+  // Last observed is the series' newest point (#3093, until #3091).
+  it("reads a single-series metric's Last observed from its series' newest point", async () => {
+    const get = vi.spyOn(api, "GET").mockImplementation(async (path: string) =>
+      (path.includes("/samples") ? { data: { samples: [{ ts: iso(20), value: 1, provenance: "observed" }] }, error: undefined } : { data: undefined, error: { status: 404 } }) as never,
+    );
+    try {
+      const r = mount();
+      r.qc.setQueryData([...effectiveMetricsKey(CID)], [
+        { metric_type_name: "due-polls", label: "Due Polls", data_type: "float", value: 4, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m3", source: "snmp", instances: [] },
+      ]);
+      const row = await screen.findByTestId("key-row-due-polls");
+      await waitFor(() => expect(within(row).queryByTestId("observed-none")).toBeNull());
+      expect(row.textContent).toContain("20s ago");
+      expect(get).toHaveBeenCalledWith("/components/{name}/metrics/{metric}/samples", { params: { path: { name: CID, metric: "due-polls" }, query: { hours: 24, limit: 1 } } });
+    } finally {
+      get.mockRestore();
+    }
   });
 
   it("offers Source, History and Alarm on this to a viewer who may create rules", async () => {
