@@ -171,7 +171,7 @@ func (c *collector) runPoll(ctx context.Context, task collection.TaskSpec) error
 		slog.Info("payload time ahead of arrival, landed at arrival", "facility", "collection", "task", task.ID, "count", n, "window", driver.ClampWindow.String())
 	}
 	if landed := c.sched.changed(task.ID, dps); len(landed) > 0 {
-		if err := publishRun(c.out, task.ID, landed, faults); err != nil {
+		if err := publishBatch(c.out, c.outpost, task.ID, landed); err != nil {
 			return err
 		}
 	}
@@ -228,7 +228,7 @@ func (c *collector) runProbe(ctx context.Context, task collection.TaskSpec) erro
 	dps = appendVerdict(dps, task.ID, c.verdicts)
 	c.memMu.Unlock()
 	dps = append(dps, pings...)
-	return publishRun(c.out, task.ID, dps, nil)
+	return publishBatch(c.out, c.outpost, task.ID, dps)
 }
 
 // bookPollRun books a poll's next run from what its run landed. A run that
@@ -316,17 +316,6 @@ func clampedCount(dps []collection.Sample) int {
 // outpost's id, so the outpost argument is the call sites' and goes unused.
 func publishBatch(out *telemetrySpool, _, taskID string, dps []collection.Sample) error {
 	return out.add(groupFor(taskID, dps))
-}
-
-// publishRun adds a poll's or the reachability probe's run to the spool, its
-// group marked a complete read when the run met no fault (#3091): the server
-// stamps the task's last complete read from it, so a property the poll emits
-// reads as observed then, unchanged or not. A run that faulted lands what it
-// did read unmarked, and its stamp stays where the last whole run left it.
-func publishRun(out *telemetrySpool, taskID string, dps []collection.Sample, faults []error) error {
-	g := groupFor(taskID, dps)
-	g.ReadComplete = len(faults) == 0
-	return out.add(g)
 }
 
 // publishPushed adds a session's pushed samples to the spool and flushes it

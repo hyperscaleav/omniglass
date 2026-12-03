@@ -235,14 +235,6 @@ message TaskGroup {
   // the task reads no table, or its read failed or was capped, which says
   // nothing of which rows exist; present and empty for an empty table.
   TableRead table_read = 7;
-
-  // read_complete marks the group as a poll's (or the reachability probe's)
-  // whole run that met no fault (#3091): the server stamps the task's last
-  // complete read from it, which a property the poll emits reads as when it
-  // was last observed. False on a run that faulted or delivered part of what
-  // it reads, on a listener's or session's samples, and from an outpost that
-  // predates the field, so none of those advances the stamp.
-  bool read_complete = 8;
 }
 
 // TableRead names the rows one complete read of a table saw, each by the

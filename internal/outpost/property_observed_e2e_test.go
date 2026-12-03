@@ -25,12 +25,13 @@ import (
 )
 
 // #3091 end to end: a property a poll reads says when it was last observed,
-// the poll's last complete read, over the real wire (Postgres, the bus and
-// its consumer, a real outpost, an http device). The value is stored only
-// when it changes, so a second run reading the same value writes no row, yet
-// observed_at advances; a run the device fails leaves it where it was. A
-// metric's observed_at is its newest sample's time.
-func TestAPropertySaysWhenItsPollLastReadIt(t *testing.T) {
+// the last batch that delivered it (its series' stamp), over the real wire
+// (Postgres, the bus and its consumer, a real outpost, an http device). The
+// value is stored only when it changes, so a second run reading the same
+// value writes no row, yet observed_at advances; a run the device fails
+// delivers nothing and leaves it where it was. A metric's observed_at is its
+// newest sample's time.
+func TestAPropertySaysWhenItWasLastObserved(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server")
@@ -147,11 +148,12 @@ func TestAPropertySaysWhenItsPollLastReadIt(t *testing.T) {
 		}
 		return n
 	}
-	// age moves every stamp a minute back, past the stamp's coalescing
-	// window, as a poll's next run would find it.
+	// age moves every stamp and row a minute back, past the stamp's
+	// coalescing window, as a poll's next run would find them.
 	age := func() {
 		t.Helper()
-		if _, err := conn.Exec(ctx, `update poll_read set read_at = read_at - interval '1 minute'`); err != nil {
+		if _, err := conn.Exec(ctx, `update property_observed set observed_at = observed_at - interval '1 minute';
+			update property set ts = ts - interval '1 minute'`); err != nil {
 			t.Fatal(err)
 		}
 	}

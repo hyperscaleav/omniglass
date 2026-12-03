@@ -27,6 +27,10 @@ type CurrentValue struct {
 	Provenance string
 	Instance   string
 	Source     string
+	// ObservedAt is when the value's series last observed it (#3091),
+	// changed or not; nil on a read that does not carry it, and on a series
+	// no batch has stamped.
+	ObservedAt *time.Time
 }
 
 // PropertyReconciliation is one property's want/told/is pivot for an owner, the
@@ -46,7 +50,11 @@ type PropertyReconciliation struct {
 	Is         json.RawMessage
 	IsInstance string
 	IsSource   string
-	Drift      bool
+	// IsObservedAt is when is was last observed (#3091): its series' stamp,
+	// which advances on every batch that delivers the value while the value
+	// stands still. Nil when nothing has stamped the series.
+	IsObservedAt *time.Time
+	Drift        bool
 	// Observers lists every live observer's latest of every live instance,
 	// newest first, only when some instance has more than one (ADR-2877): Is
 	// is their worst case, and the list is what each one saw.
@@ -124,7 +132,7 @@ func (p *PG) reconcileKey(ctx context.Context, q querier, ownerKind, col, arc, k
 	rec := &PropertyReconciliation{Want: want}
 	is, drift := worstCaseValue(want, observed)
 	if is != nil {
-		rec.Is, rec.IsInstance, rec.IsSource = is.Value, is.Instance, is.Source
+		rec.Is, rec.IsInstance, rec.IsSource, rec.IsObservedAt = is.Value, is.Instance, is.Source, is.ObservedAt
 	}
 	if len(intended) > 0 {
 		rec.Told = intended[0].Value

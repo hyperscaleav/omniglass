@@ -64,10 +64,10 @@ var Subsystems = []Cluster{
 		// deleted_endpoint_instance keeps the instances a deleted endpoint
 		// read until retention drops their series (#2903).
 		"table_read", "table_instance", "deleted_endpoint_instance",
-		// poll_read is when each task last completed a read (#3091), what a
-		// property's observed_at reads, since its own row says only when it
-		// last changed.
-		"poll_read",
+		// property_observed is when each property series last observed its
+		// value (#3091), what a property's observed_at reads, since the
+		// series' own row says only when the value last changed.
+		"property_observed",
 	}},
 	{Name: "config", Tables: []string{
 		"setting_binding", "variable",

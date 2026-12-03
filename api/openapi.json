@@ -6206,7 +6206,7 @@
             "type": "string"
           },
           "observed_at": {
-            "description": "When the observed value (reconciliation.is) was last observed: the last complete read of the poll that emits it, or of its endpoint's reachability probe for a probe's value. A property is stored only when it changes, so this advances on every complete read while the value stands still, and a poll that faults or reads only part of what it reads leaves it where it was. Absent when nothing observes the property, when its observer is a listener or a push, for a value a calc rule writes (no evaluation time is stored), and until the emitting poll completes a read",
+            "description": "When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a conduit stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value",
             "format": "date-time",
             "type": "string"
           },
@@ -14646,7 +14646,7 @@
             "type": "string"
           },
           "observed_at": {
-            "description": "When the signal was last observed: the endpoint's reachability probe's last complete run, which advances while the signal stands still (ts is when it last changed). Absent until the probe completes a run",
+            "description": "When the signal was last observed: the last probe run that delivered it, which advances while the signal stands still (ts is when it last changed). Absent until a probe run delivers it",
             "format": "date-time",
             "type": "string"
           },
@@ -14672,7 +14672,7 @@
         "additionalProperties": false,
         "properties": {
           "observed_at": {
-            "description": "When the reading was last observed: the endpoint's reachability probe's last complete run, which advances while the reading stands still (ts is when it last changed). Absent until the probe completes a run, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs",
+            "description": "When the reading was last observed: the last probe run that delivered it, which advances while the reading stands still (ts is when it last changed). Absent until a probe run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs",
             "format": "date-time",
             "type": "string"
           },

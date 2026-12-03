@@ -16,12 +16,10 @@ import (
 )
 
 // #3091 over HTTP: each value read says when its value was last observed.
-// A probe's readings on the reachability read take the endpoint's
-// reachability probe's last complete run, not the time the reading last
-// changed (a driver poll's read on the same endpoint times none of them); a
-// metric takes its newest sample's time, and an unsampled one carries none.
-// A polled property's is proven end to end in internal/outpost
-// (TestAPropertySaysWhenItsPollLastReadIt).
+// A probe's readings on the reachability read take their own series' observed
+// stamp, not the time the reading last changed; a metric takes its newest
+// sample's time, and an unsampled one carries none. A polled property's is
+// proven end to end in internal/outpost (TestAPropertySaysWhenItWasLastObserved).
 func TestValueReadsSayWhenLastObserved(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -50,10 +48,8 @@ func TestValueReadsSayWhenLastObserved(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	var ep string
-	if err := conn.QueryRow(ctx, `insert into endpoint (name, transport, component, params)
-		values ('disp-1-tcp', 'tcp', (select id from component where name = 'disp-1'), '{"target":"10.20.4.11","port":5000}'::jsonb)
-		returning id`).Scan(&ep); err != nil {
+	if _, err := conn.Exec(ctx, `insert into endpoint (name, transport, component, params)
+		values ('disp-1-tcp', 'tcp', (select id from component where name = 'disp-1'), '{"target":"10.20.4.11","port":5000}'::jsonb)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -71,18 +67,13 @@ func TestValueReadsSayWhenLastObserved(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The probe's last complete run, and a driver poll's on the same endpoint,
-	// which no probe reading takes.
+	// The probe's last run that delivered each reading, unchanged since it
+	// last changed (the ingest's stamp, written here as it would land).
 	probed := time.Now().UTC().Add(-20 * time.Second).Truncate(time.Microsecond)
-	for _, sql := range []string{
-		`insert into task (id, mode, endpoint_id, spec) values ('probe-1', 'poll', '` + ep + `'::uuid, '{}'::jsonb)`,
-		`insert into task (id, mode, endpoint_id, spec) values ('poll-1', 'poll', '` + ep + `'::uuid, '{"function":"status"}'::jsonb)`,
-	} {
-		if _, err := conn.Exec(ctx, sql); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := conn.Exec(ctx, `insert into poll_read (task_id, read_at) values ('probe-1', $1), ('poll-1', $2)`, probed, probed.Add(10*time.Second)); err != nil {
+	if _, err := conn.Exec(ctx, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
+		select c.id, pt.id, 'disp-1-tcp', 'observed', 'disp-1-tcp', $1
+		from component c, property_type pt
+		where c.name = 'disp-1' and pt.name in ('endpoint-reachable', 'tcp-open', 'endpoint-responsive')`, probed); err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,13 +106,13 @@ func TestValueReadsSayWhenLastObserved(t *testing.T) {
 	}
 	e := reach.Endpoints[0]
 	if got := e.Reachability.ObservedAt; got == nil || !got.Equal(probed) {
-		t.Errorf("verdict observed_at = %v, want the probe's last run %v (it last changed %v)", got, probed, e.Reachability.TS)
+		t.Errorf("verdict observed_at = %v, want its last delivery %v (it last changed %v)", got, probed, e.Reachability.TS)
 	}
 	if got := e.Layers[0].ObservedAt; got == nil || !got.Equal(probed) {
-		t.Errorf("%s layer observed_at = %v, want the probe's last run %v", e.Layers[0].Check, got, probed)
+		t.Errorf("%s layer observed_at = %v, want its last delivery %v", e.Layers[0].Check, got, probed)
 	}
 	if e.Responsive == nil || e.Responsive.ObservedAt == nil || !e.Responsive.ObservedAt.Equal(probed) {
-		t.Errorf("responsive = %+v, want observed at the probe's last run %v", e.Responsive, probed)
+		t.Errorf("responsive = %+v, want observed at its last delivery %v", e.Responsive, probed)
 	}
 
 	// A refusal gating the responsive rung stops the probe climbing it, so its

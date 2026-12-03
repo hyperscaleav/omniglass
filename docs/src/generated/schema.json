@@ -1226,20 +1226,78 @@
      }
     ]
    },
-   "poll_read": {
+   "property_observed": {
     "columns": [
      {
-      "name": "task_id",
-      "type": "text",
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "location_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "location.id"
+     },
+     {
+      "name": "outpost_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "outpost.user_id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
       "nullable": false,
       "pk": true,
       "fk": true,
-      "fk_target": "task.id"
+      "fk_target": "property_type.id"
      },
      {
-      "name": "read_at",
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "provenance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "observer",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "observed_at",
       "type": "timestamp with time zone",
       "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "property_observed_owner_arc_check",
+      "expr": "CHECK ((num_nonnulls(component_id, system_id, location_id, outpost_id) = 1))"
      }
     ]
    },

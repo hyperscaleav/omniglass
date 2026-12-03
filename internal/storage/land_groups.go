@@ -39,11 +39,6 @@ type IngestGroup struct {
 	// collection-failed is a read that did not complete, which marks the
 	// task's table stale and changes none of its rows.
 	TableRead *TableReadWrite
-	// ReadComplete marks the group as its task's whole run, met with no
-	// fault (#3091): the batch stamps the task's last complete read
-	// (poll_read) unless it refuses the group. False on a faulted run's
-	// group, which stamps nothing.
-	ReadComplete bool
 }
 
 // TableReadWrite is one complete table read: the instance of every row it

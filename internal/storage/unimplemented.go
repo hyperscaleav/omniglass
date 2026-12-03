@@ -317,9 +317,6 @@ func (UnimplementedGateway) ListComponents(context.Context, scope.Set) ([]Compon
 func (UnimplementedGateway) GetComponent(context.Context, string, scope.Set) (*Component, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) PollReads(context.Context, string) ([]PollRead, error) {
-	return nil, nil
-}
 func (UnimplementedGateway) ListComponentEndpoints(context.Context, string) ([]ComponentEndpoint, error) {
 	return nil, nil
 }

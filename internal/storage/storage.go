@@ -350,11 +350,6 @@ type Gateway interface {
 	// panel's rows). Not scope-injected: the caller gates on the component being
 	// in read scope first, then reads its interfaces by the verified name.
 	ListComponentEndpoints(ctx context.Context, componentName string) ([]ComponentEndpoint, error)
-	// PollReads returns when each poll of each of a component's endpoints
-	// last completed a read (#3091), the reachability probe's under the empty
-	// poll name, with no scope check: the caller resolves the component (by
-	// its uuid) in its read scope first.
-	PollReads(ctx context.Context, componentID string) ([]PollRead, error)
 	// ComponentEndpointNames is a component's endpoint names, sorted, by the
 	// component's id: one indexed read, for the push route's check that an
 	// observation's instance names an endpoint on its owner (ADR-0456). Not

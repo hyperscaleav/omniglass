@@ -363,13 +363,6 @@
       "no_label": "no operator surface of its own: the server is shown through its platform component, which carries the label"
     },
     {
-      "table": "poll_read",
-      "shape": "human identifier, not a name",
-      "reason": "when a task last completed a read (#3091), keyed by the task's id, a content hash as task's is; nothing addresses it by name",
-      "labelled": false,
-      "no_label": "no operator surface of its own: a value read serves its time as observed_at, and nothing renders a poll_read row for a label to appear on"
-    },
-    {
       "table": "product",
       "shape": "key-bearing",
       "labelled": true
@@ -387,6 +380,12 @@
     {
       "table": "property",
       "shape": "id only",
+      "labelled": false
+    },
+    {
+      "table": "property_observed",
+      "shape": "id only",
+      "reason": "when a property series last observed its value (#3091), keyed by owner, type, instance, provenance and observer as the transition guard's series is; nothing addresses it by name",
       "labelled": false
     },
     {

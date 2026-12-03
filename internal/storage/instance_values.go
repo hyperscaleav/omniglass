@@ -46,10 +46,19 @@ import (
 // sample must not become current by being written last. The declared and intended lanes'
 // order is insertion instead (seriesOrderSQL).
 // lane is property or metric; value is the column expression read as value.
+// A property read adds a sixth column, when its series last observed its value
+// (#3091, property_observed), NULL with no stamp.
 func latestObservedPerInstanceSQL(lane, value, col string) string {
 	walk, newest := observedPerspectivesSQL(lane, value, col)
+	stamp := ""
+	if lane == "property" {
+		stamp = `, (select o.observed_at from property_observed o
+			where o.owner_id = $2::uuid and o.property_type_id = (select k.id from property_type_in_effect() k where k.name = $3)
+			  and o.instance = x.instance and o.provenance = x.provenance
+			  and o.observer = ` + observerStampSQL("x.source", "x.source_conduit_id") + `)`
+	}
 	return walk + `
-		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + ` from ` + newest + ` x
+		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + stamp + ` from ` + newest + ` x
 		where ` + liveInstanceSQL("x.instance", "x.source", "x.source_conduit_id", "$1", "$2", "$4", "$3", "$5") + `
 		order by x.ts desc, x.id desc`
 }
@@ -296,7 +305,8 @@ func (p *PG) latestObservedValues(ctx context.Context, q querier, ownerKind, own
 }
 
 // readPropertyValues runs a per-instance property read whose rows are
-// (value, ts, provenance, instance, source), newest first.
+// (value, ts, provenance, instance, source), newest first, and on an observed
+// read a sixth column, the series' observed stamp (latestObservedPerInstanceSQL).
 func readPropertyValues(ctx context.Context, q querier, ownerID, key, sql string, args ...any) ([]CurrentValue, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
@@ -309,9 +319,14 @@ func readPropertyValues(ctx context.Context, q querier, ownerID, key, sql string
 			cv    CurrentValue
 			value []byte
 		)
-		if err := rows.Scan(&value, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source); err != nil {
+		dest := []any{&value, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source}
+		if len(rows.FieldDescriptions()) > len(dest) {
+			dest = append(dest, &cv.ObservedAt)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, fmt.Errorf("storage: latest values %s/%s: %w", ownerID, key, err)
 		}
+		cv.ObservedAt = observedSince(cv.ObservedAt, cv.TS)
 		cv.Value = copyRaw(value)
 		out = append(out, cv)
 	}

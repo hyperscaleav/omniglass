@@ -656,14 +656,7 @@ type TaskGroup struct {
 	// (#2886, ADR-2877 point 3): the instance of every row it saw. Absent when
 	// the task reads no table, or its read failed or was capped, which says
 	// nothing of which rows exist; present and empty for an empty table.
-	TableRead *TableRead `protobuf:"bytes,7,opt,name=table_read,json=tableRead,proto3" json:"table_read,omitempty"`
-	// read_complete marks the group as a poll's (or the reachability probe's)
-	// whole run that met no fault (#3091): the server stamps the task's last
-	// complete read from it, which a property the poll emits reads as when it
-	// was last observed. False on a run that faulted or delivered part of what
-	// it reads, on a listener's or session's samples, and from an outpost that
-	// predates the field, so none of those advances the stamp.
-	ReadComplete  bool `protobuf:"varint,8,opt,name=read_complete,json=readComplete,proto3" json:"read_complete,omitempty"`
+	TableRead     *TableRead `protobuf:"bytes,7,opt,name=table_read,json=tableRead,proto3" json:"table_read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -745,13 +738,6 @@ func (x *TaskGroup) GetTableRead() *TableRead {
 		return x.TableRead
 	}
 	return nil
-}
-
-func (x *TaskGroup) GetReadComplete() bool {
-	if x != nil {
-		return x.ReadComplete
-	}
-	return false
 }
 
 // TableRead names the rows one complete read of a table saw, each by the
@@ -1376,7 +1362,7 @@ const file_proto_og_v1_telemetry_proto_rawDesc = "" +
 	"\x05count\x18\x02 \x01(\x04R\x05count\x12\x16\n" +
 	"\x06before\x18\x03 \x01(\x04R\x06before\"<\n" +
 	"\vOutpostSelf\x12-\n" +
-	"\ametrics\x18\x01 \x03(\v2\x13.og.v1.MetricSampleR\ametrics\"\xe5\x02\n" +
+	"\ametrics\x18\x01 \x03(\v2\x13.og.v1.MetricSampleR\ametrics\"\xc0\x02\n" +
 	"\tTaskGroup\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12*\n" +
 	"\x02ts\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02ts\x12-\n" +
@@ -1387,8 +1373,7 @@ const file_proto_og_v1_telemetry_proto_rawDesc = "" +
 	"\x06events\x18\x05 \x03(\v2\x12.og.v1.EventSampleR\x06events\x12+\n" +
 	"\ttask_logs\x18\x06 \x03(\v2\x0e.og.v1.LogLineR\btaskLogs\x12/\n" +
 	"\n" +
-	"table_read\x18\a \x01(\v2\x10.og.v1.TableReadR\ttableRead\x12#\n" +
-	"\rread_complete\x18\b \x01(\bR\freadComplete\")\n" +
+	"table_read\x18\a \x01(\v2\x10.og.v1.TableReadR\ttableRead\")\n" +
 	"\tTableRead\x12\x1c\n" +
 	"\tinstances\x18\x01 \x03(\tR\tinstances\"-\n" +
 	"\x05Owner\x12\x12\n" +

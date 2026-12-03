@@ -41,6 +41,11 @@ type PropertySample struct {
 	Value      string
 	Provenance string
 	Source     string
+	// ObservedAt is when the row's series last observed its value (#3091),
+	// changed or not; nil when no batch has stamped it (a declared, intended
+	// or calculated row, or one written before the stamp began). The latest
+	// property read fills it; a series read leaves it nil.
+	ObservedAt *time.Time
 }
 
 // InsertPropertySamples writes observed property rows in one transaction, for
@@ -324,6 +329,16 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		}
 		landedRows(ctx, tail.Row{Lane: tail.LaneProperty, OwnerKind: ev.OwnerKind, OwnerID: arcs[i], Key: ev.Key, Instance: ev.Instance, TS: stamps[i], Text: ev.Value})
 	}
+	// Every series the batch observed, its value changed or not, is stamped
+	// observed (#3091), under the locks the guard took above: the guard keeps
+	// an unchanged value out of the series, so the stamp is what says it was
+	// seen. A calc rule's write is no observation and lands every row.
+	if transitionOnly {
+		conduit, _ := w.sourceConduit().(string)
+		if err := stampObserved(ctx, tx, observedSeriesOf(evs, arcs, stamps, conduit), provenance); err != nil {
+			return 0, err
+		}
+	}
 	return coalesced, eval.stampJudged(ctx, tx)
 }
 
@@ -417,18 +432,20 @@ func (p *PG) LatestProperty(ctx context.Context, componentRef, key, instance str
 	var dp PropertySample
 	err = p.pool.QueryRow(ctx, `
 		select ts, owner_kind,
-			(select p.name from property_type p where p.id = property.property_type_id), instance, value #>> '{}', provenance, `+sourceRendered("property")+`
+			(select p.name from property_type p where p.id = property.property_type_id), instance, value #>> '{}', provenance, `+sourceRendered("property")+`,
+			`+observedStampSQL("property", "$1::uuid")+`
 		from property
 		where component_id = $1::uuid
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = $3
 		  and provenance = 'observed' and `+liveObserverOfSQL("property", "$1::uuid", "$2", "$4", "$5")+`
 		order by ts desc, id desc
-		limit 1`, c.ID, key, instance, transportNames(), nativeKeys()).Scan(&dp.TS, &dp.OwnerKind, &dp.Key, &dp.Instance, &dp.Value, &dp.Provenance, &dp.Source)
+		limit 1`, c.ID, key, instance, transportNames(), nativeKeys()).Scan(&dp.TS, &dp.OwnerKind, &dp.Key, &dp.Instance, &dp.Value, &dp.Provenance, &dp.Source, &dp.ObservedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
 		return nil, fmt.Errorf("storage: latest property %s/%s[%s]: %w", componentRef, key, instance, err)
 	}
+	dp.ObservedAt = observedSince(dp.ObservedAt, dp.TS)
 	return &dp, nil
 }
 
