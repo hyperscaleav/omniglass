@@ -377,3 +377,8 @@ export function calcStarters(ownerKind: OwnerKind): CalcStarter[] {
 export function hiddenWords(n: number, what: string): string {
   return n === 1 ? `1 ${what} you cannot read` : `${n} ${what}s you cannot read`;
 }
+
+// calcOwnerHref is where a rule's owner opens from its State row: a
+// component on its Telemetry tab, where the value the rule wrote is listed
+// (#3093); a system on its page.
+export const calcOwnerHref = (kind: string, id: string): string => (kind === "system" ? `/systems/${id}` : `/components/${id}?tab=telemetry`);

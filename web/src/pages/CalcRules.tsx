@@ -57,6 +57,7 @@ import {
   updateCalcRule,
   validateCalcDraft,
   withInputKey,
+  calcOwnerHref,
 } from "../lib/calc_rules";
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
@@ -331,7 +332,7 @@ function stateValue(v: unknown): string {
 // nothing (missing inputs, no members, an error), the members it skipped (named
 // when readable, counted when not), and whether it is pending.
 function StateRow(p: { o: CalcOwnerState }): JSX.Element {
-  const href = () => `/${p.o.owner_kind === "system" ? "systems" : "components"}/${p.o.owner_id}`;
+  const href = () => calcOwnerHref(p.o.owner_kind, p.o.owner_id);
   return (
     <li class="flex flex-col gap-1 px-3 py-2 text-sm" data-owner={p.o.owner}>
       <span class="flex items-baseline gap-2">

@@ -36,13 +36,9 @@ steps:
     poster: true
   - click: { role: button, name: Create rule }
     caption: Save it. The rule computes again whenever an input changes.
-  - wait: { selector: 'section[aria-label="State"] li span.font-data', timeout: 20000 }
-    caption: Its blade shows the value it last computed on each component.
   - click: 'section[aria-label="State"] li a >> nth=0'
-    caption: Open one of those components.
-  - click: { role: tab, name: Telemetry }
-    caption: Its Telemetry tab lists every value it holds.
+    caption: Its blade lists the value it last computed on each component. Open one.
   - click: '[data-testid="key-row-tcp-worst"] [data-testid=row-menu]'
-    caption: Among them is the derived value. Its menu says where it came from.
+    caption: It opens on Telemetry, every value the component holds. The derived one's menu says where it came from.
   - wait: { selector: '[data-testid=menu-rule]', timeout: 15000 }
-    caption: The calc rule that wrote it, one choice away.
+    caption: And leads to the calc rule that wrote it.
