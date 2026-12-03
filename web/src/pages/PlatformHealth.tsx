@@ -432,7 +432,7 @@ function KeyTip(props: { k: PlatformPanelKey; server: PlatformServer }) {
       <InfoTip
         text={props.k.description!}
         label={props.k.label}
-        href={`/components/${props.server.component}`}
+        href={`/components/${props.server.component}?tab=telemetry`}
         hrefText={`Open its series on ${props.server.name}`}
         sameTab
         class="cursor-help underline decoration-base-content/30 decoration-dotted underline-offset-4 focus-visible:outline-none focus-visible:text-primary"
