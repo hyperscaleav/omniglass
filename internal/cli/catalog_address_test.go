@@ -47,3 +47,38 @@ func TestACatalogPositionalTakesNamespaceKeyOrABareName(t *testing.T) {
 		t.Error("og/.. was accepted; a dot segment addresses no resource")
 	}
 }
+
+// A collection with no GET item route (component, system and location types)
+// reads a bare name along the search path through its list instead: a GET on
+// the item answers 405, which says nothing about which namespace holds the
+// key, so it is never read as local (#1434).
+func TestABareNameOnACollectionWithNoItemReadFollowsTheSearchPath(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/component-types":
+			_, _ = w.Write([]byte(`{"component_types":[{"namespace":"og","name":"display"},{"namespace":"local","name":"kiosk"}]}`))
+		case r.Method == http.MethodGet:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		name, want string
+	}{
+		{"display", "POST /api/v1/component-types/og/display:restoreDefaults"},
+		{"kiosk", "POST /api/v1/component-types/local/kiosk:restoreDefaults"},
+	} {
+		seen = nil
+		out, err := runCLI(t, "component-type", "restoreDefaults", tc.name, "--server", srv.URL)
+		if err != nil {
+			t.Fatalf("%s: %v (%s)", tc.name, err, out)
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != tc.want {
+			t.Errorf("restoreDefaults %s sent %v, want it to end %q", tc.name, seen, tc.want)
+		}
+	}
+}

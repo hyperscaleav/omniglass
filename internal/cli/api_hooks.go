@@ -249,12 +249,46 @@ func catalogAddress(cmd *cobra.Command, collection, arg string) (string, string,
 		return pathSegment(ns), pathSegment(key), nil
 	}
 	key := pathSegment(arg)
-	res, err := clientFromCmd(cmd).Do(cmd.Context(), http.MethodGet, "/api/v1/"+collection+"/local/"+key, nil)
+	client := clientFromCmd(cmd)
+	res, err := client.Do(cmd.Context(), http.MethodGet, "/api/v1/"+collection+"/local/"+key, nil)
 	if err != nil {
 		return "", "", err
 	}
-	if res.Status == http.StatusNotFound {
+	switch {
+	case res.OK():
+		return "local", key, nil
+	case res.Status == http.StatusNotFound:
 		return "og", key, nil
+	case res.Status != http.StatusMethodNotAllowed:
+		return "", "", fmt.Errorf("resolve %s %q: the server answered %d", collection, arg, res.Status)
 	}
-	return "local", key, nil
+	// No item read on this collection (component, system and location
+	// types): its list says whether local holds the key.
+	res, err = client.Do(cmd.Context(), http.MethodGet, "/api/v1/"+collection, nil)
+	if err != nil {
+		return "", "", err
+	}
+	if !res.OK() {
+		return "", "", fmt.Errorf("resolve %s %q: the server answered %d", collection, arg, res.Status)
+	}
+	var list map[string]json.RawMessage
+	if err := json.Unmarshal(res.Body, &list); err != nil {
+		return "", "", fmt.Errorf("resolve %s %q: %w", collection, arg, err)
+	}
+	for _, raw := range list {
+		var rows []struct {
+			ID        string `json:"id"`
+			Namespace string `json:"namespace"`
+			Name      string `json:"name"`
+		}
+		if json.Unmarshal(raw, &rows) != nil {
+			continue
+		}
+		for _, r := range rows {
+			if r.Namespace == "local" && (r.Name == arg || r.ID == arg) {
+				return "local", key, nil
+			}
+		}
+	}
+	return "og", key, nil
 }
