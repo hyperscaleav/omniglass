@@ -1,4 +1,4 @@
-## drill-down-scoped-by-its-owners-tier (live; fixed for location health #2487, system health #3021, the slot, member and membership reads #3032; found building #2487)
+## drill-down-scoped-by-its-owners-tier (live; fixed for location health #2487, system health #3021, the slot, member and membership reads #3032, a system's member alarms #3040; found building #2487)
 
 - **Cue:** a read resolved on one tier's scope (a location's health, a system's report, a system's
   slots or members, a component's memberships) that names rows of another tier beside it (the
@@ -10,5 +10,5 @@
 - **Fix:** pass the named tier's own read scope into the gateway method and inject it into the
   query with that tier's read filter (`newReadFilter`, internal/storage/scopetree.go), as
   `subtreeSystemHealth` (#2487), `systemMembersOf` (#458), `EffectiveSlots` and `membersWhere`
-  (#3032) do. A fold or count over every row (the owner's own verdict, a slot's assigned count) may
+  (#3032) and `ListSystemAlarms` (#3040) do. A fold or count over every row (the owner's own verdict, a slot's assigned count) may
   stay unscoped when it selects the folded value alone, never an id or a name.

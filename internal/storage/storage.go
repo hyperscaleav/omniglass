@@ -750,7 +750,7 @@ type Gateway interface {
 	// ListSystemAlarms is the members' alarms in one read (#940): active ones
 	// whatever their age and those cleared inside the window, or those raised
 	// during an explicit range (#2425), newest first, capped.
-	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int) ([]Alarm, error)
+	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error)
 	// ListFleetAlarms is the active alarms across every component in read, the
 	// Gateway injecting the scope (#2025): worst severity first, then newest,
 	// capped at limit. Unacknowledged narrows it to the queue nobody has worked;

@@ -283,12 +283,20 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list components")
 		}
+		rows := make([]*storage.Component, len(comps))
+		for i := range comps {
+			rows[i] = &comps[i]
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, componentRelated(rows...))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list components")
+		}
 		out := &listComponentsOutput{}
 		out.Body.Total = total
 		out.Body.NextPageToken = nextToken
 		out.Body.Components = make([]componentBody, 0, len(comps))
 		for i := range comps {
-			b := toComponentBody(&comps[i])
+			b := rel.componentBody(&comps[i])
 			b.Actions = acts[comps[i].ID]
 			b.EffectiveTags = effTags[comps[i].ID]
 			out.Body.Components = append(out.Body.Components, b)
@@ -308,7 +316,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
@@ -342,7 +350,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -363,7 +371,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -391,7 +399,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			}
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -406,7 +414,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -421,7 +429,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

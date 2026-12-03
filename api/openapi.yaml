@@ -540,7 +540,7 @@ components:
           format: date-time
           type: string
         location:
-          description: The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced, and on every read but the fleet queue
+          description: The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue
           type: string
         location_id:
           description: That location's uuid, the stable form of location; only on the fleet queue
@@ -5653,7 +5653,7 @@ components:
         name:
           type: string
         parent:
-          description: The uuid of this location's parent; absent on a root. The tree is flat here and assembled by the client
+          description: The uuid of this location's parent; absent on a root, and where the caller may not read the parent, so the client roots its tree at the locations it may read. The tree is flat here and assembled by the client
           type: string
       required:
         - id
@@ -5682,7 +5682,7 @@ components:
         label:
           type: string
         location:
-          description: The uuid of the location this system is placed at; absent when it is placed nowhere
+          description: The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read
           type: string
         name:
           type: string
@@ -11354,11 +11354,12 @@ components:
         name:
           type: string
         owner_id:
-          description: The owning entity's id, the canonical handle; absent for a platform owner
+          description: "The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades"
           type: string
         owner_kind:
           type: string
         owner_name:
+          description: The owning entity's name; absent where owner_id is
           type: string
         secret_type:
           description: The secret_type name
@@ -11394,11 +11395,12 @@ components:
         key:
           type: string
         owner_id:
-          description: The owning entity's id, the canonical handle; absent for a global owner
+          description: "The owning entity's id, the canonical handle; absent for a global owner, and for an owner the caller may not read (its tier's read scope): the value still cascades"
           type: string
         owner_kind:
           type: string
         owner_name:
+          description: The owning entity's name; absent where owner_id is
           type: string
         value:
           type: string
@@ -11432,11 +11434,12 @@ components:
         name:
           type: string
         owner_id:
-          description: The owning entity's id, the canonical handle; absent for a platform owner
+          description: "The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades"
           type: string
         owner_kind:
           type: string
         owner_name:
+          description: The owning entity's name; absent where owner_id is
           type: string
         value:
           description: The value, shape given by value_type
@@ -12133,7 +12136,7 @@ components:
           description: The entity's name; many components share one, the location_path tells them apart
           type: string
         system:
-          description: A component's primary system, when it has one
+          description: A component's primary system by name, when it has one the caller may read (system:read)
           type: string
         system_label:
           description: "A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system"
@@ -16747,7 +16750,7 @@ paths:
       x-omniglass-permission: notification:subscribe
   /alarms:
     get:
-      description: "What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to that the caller may read. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named."
+      description: "What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named."
       operationId: list-alarms
       parameters:
         - description: "Which alarms: active (still raised, the default), cleared (a cleared alarm is history, with when it cleared), or all"
@@ -25493,7 +25496,7 @@ paths:
       x-omniglass-permission: system:update
   /systems/{name}/alarms:
     get:
-      description: "Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: list-system-alarms
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)

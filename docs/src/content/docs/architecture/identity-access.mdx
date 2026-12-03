@@ -287,7 +287,19 @@ members and its health name only the components the caller's own `component:read
 component's memberships name only the systems its `system:read` admits; each is filtered in the query,
 so a row outside that scope is never fetched (#3021, #3032). The counts beside the names stay the
 relation's own, over every row: a slot's `assigned` and `understaffed`, and a membership's
-`system_count`, read the same for everyone who may read the parent.
+`system_count`, read the same for everyone who may read the parent. A system's member alarms follow
+the same filter.
+
+Every field that names a row beside the one a read serves holds the same line
+([ADR-3040.2](/architecture/decisions/#adr-30402-a-read-names-a-related-row-only-where-its-reader-can-open-it)):
+a component's primary `system`, its `location` and its `parent`, a system's `location` and `parent`,
+a location's `parent`, a cascade band's owner, an alarm's location and a search hit's system each
+carry the row's name and id only where the caller's read on that row's tier admits it, and are absent
+otherwise. A cascade keeps every value that reaches a component the caller reads; it drops only the
+owner it cannot name. `TestNoReadNamesARowItsReaderCannotOpen` sweeps every GET route with readers
+scoped to one component, one system and one location and fails on a body naming a row they cannot
+open. A row's dotted address and a label generated from its placement still spell the ancestors it
+sits under; whether they should is the open question of #3040.
 
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
 tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component and

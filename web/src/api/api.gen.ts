@@ -509,7 +509,7 @@ export type AlarmBody = {
   instance?: string;
   /** Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm */
   instance_missing_since?: string;
-  /** The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced, and on every read but the fleet queue */
+  /** The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue */
   location?: string;
   /** That location's uuid, the stable form of location; only on the fleet queue */
   location_id?: string;
@@ -3776,9 +3776,10 @@ export type ResolvedSecretBody = {
   /** The friendly string an operator reads; absent when unset */
   label?: string;
   name: string;
-  /** The owning entity's id, the canonical handle; absent for a platform owner */
+  /** The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades */
   owner_id?: string;
   owner_kind: string;
+  /** The owning entity's name; absent where owner_id is */
   owner_name?: string;
   /** The secret_type name */
   secret_type: string;
@@ -3844,9 +3845,10 @@ export type ResolvedTagBody = {
   /** Distance up the tier's tree from the component (0 nearest) */
   depth: number;
   key: string;
-  /** The owning entity's id, the canonical handle; absent for a global owner */
+  /** The owning entity's id, the canonical handle; absent for a global owner, and for an owner the caller may not read (its tier's read scope): the value still cascades */
   owner_id?: string;
   owner_kind: string;
+  /** The owning entity's name; absent where owner_id is */
   owner_name?: string;
   value: string;
   /** True for the resolved value; false for a shadowed candidate */
@@ -3869,9 +3871,10 @@ export type ResolvedVariableBody = {
   /** The friendly string an operator reads; absent when unset */
   label?: string;
   name: string;
-  /** The owning entity's id, the canonical handle; absent for a platform owner */
+  /** The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades */
   owner_id?: string;
   owner_kind: string;
+  /** The owning entity's name; absent where owner_id is */
   owner_name?: string;
   /** The value, shape given by value_type */
   value: unknown;
@@ -4621,7 +4624,7 @@ export type FleetLocationBody = {
   /** The type's uuid, the stable handle beside its renameable name */
   location_type_id: string;
   name: string;
-  /** The uuid of this location's parent; absent on a root. The tree is flat here and assembled by the client */
+  /** The uuid of this location's parent; absent on a root, and where the caller may not read the parent, so the client roots its tree at the locations it may read. The tree is flat here and assembled by the client */
   parent?: string;
 };
 
@@ -4636,7 +4639,7 @@ export type FleetSystemBody = {
   /** The system's uuid, the address a renderer navigates by */
   id: string;
   label: string;
-  /** The uuid of the location this system is placed at; absent when it is placed nowhere */
+  /** The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read */
   location?: string;
   name: string;
 };
@@ -8803,7 +8806,7 @@ export type SearchEntityBody = {
   location_path?: string;
   /** The entity's name; many components share one, the location_path tells them apart */
   name: string;
-  /** A component's primary system, when it has one */
+  /** A component's primary system by name, when it has one the caller may read (system:read) */
   system?: string;
   /** A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system */
   system_label?: string;
@@ -11121,7 +11124,7 @@ export const getListAlarmsUrl = (params?: ListAlarmsParams,) => {
 }
 
 /**
- * What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to that the caller may read. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
+ * What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
  * @summary List the fleet's alarms
  */
 export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listAlarmsResponse> => {
@@ -24215,7 +24218,7 @@ export const getListSystemAlarmsUrl = (name: string,
 }
 
 /**
- * Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' alarms
  */
 export const listSystemAlarms = async (name: string,

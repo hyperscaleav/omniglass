@@ -266,10 +266,18 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list locations")
 		}
+		rows := make([]*storage.Location, len(locs))
+		for i := range locs {
+			rows[i] = &locs[i]
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, locationRelated(rows...))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list locations")
+		}
 		out := &listLocationsOutput{}
 		out.Body.Locations = make([]locationBody, 0, len(locs))
 		for i := range locs {
-			b := toLocationBody(&locs[i])
+			b := rel.locationBody(&locs[i])
 			b.Actions = acts[locs[i].ID]
 			b.EffectiveTags = effTags[locs[i].ID]
 			out.Body.Locations = append(out.Body.Locations, b)
@@ -397,7 +405,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -419,7 +427,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -437,7 +445,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -462,7 +470,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			}
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -477,7 +485,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -492,7 +500,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
