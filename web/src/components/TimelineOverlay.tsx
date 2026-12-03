@@ -1,9 +1,11 @@
-import { For, Show, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import Popover from "./ui/Popover";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
-import Eyebrow from "./Eyebrow";
+import InfoTip from "./InfoTip";
+import CommandItem from "./CommandItem";
+import IssueCommand, { NoReach, createCommandReach, type CommandTarget } from "./IssueCommand";
 import AlarmTimeline from "./AlarmTimeline";
 import { ChevronDown, ChevronRight, Sliders } from "./icons";
 import { useCursor } from "../lib/cursor";
@@ -11,7 +13,7 @@ import { createClock } from "../lib/clock";
 import { fmtClock, fmtDay, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
 import { nearestByTime } from "../lib/chart";
-import { rangeLabel, rangeStepSeconds, resolveRange, type TimeRange } from "../lib/time_range";
+import { rangeStepSeconds, resolveRange, type TimeRange } from "../lib/time_range";
 import { useSeverity } from "../lib/severity";
 import { can, useMe } from "../lib/auth";
 import { EVENT_RULES_KEY, listEventRules } from "../lib/event_rules";
@@ -21,7 +23,10 @@ import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
 import { systemMembers, systemMembersKey } from "../lib/members";
 import { metricBucketsBetween, metricBucketsBetweenKey } from "../lib/series";
 import { LOG_SEVERITIES, type LogSeverity } from "../lib/logs";
-import type { Command } from "../lib/commands";
+import { commandsPollMs, type Command } from "../lib/commands";
+import { entityLabel } from "../lib/entities";
+import { COMPONENTS_KEY, listComponents } from "../lib/components";
+import { displayUnit, valueWords } from "../lib/value_format";
 import {
   alarmsOver,
   alarmsOverKey,
@@ -112,11 +117,22 @@ type Selected =
   | { kind: "alarm"; span: AlarmSpan }
   | { kind: "events"; rows: TimelineEvent[] }
   | { kind: "logs"; rows: TimelineLog[] }
-  | { kind: "commands"; rows: Command[] };
+  // Commands are held by id and read live, so an item in flight keeps moving.
+  | { kind: "commands"; ids: number[]; open?: number };
 
-type Group = "health" | "alarms" | "properties" | "metrics" | "events" | "logs" | "commands";
+type Group = "health" | "members" | "alarms" | "properties" | "metrics" | "events" | "logs" | "commands";
 
-export default function TimelineOverlay(props: { kind: TimelineKind; id: string; range: TimeRange }): JSX.Element {
+export default function TimelineOverlay(props: {
+  kind: TimelineKind;
+  id: string;
+  range: TimeRange;
+  // A component's commands lane offers Issue a command, and, where nothing can
+  // reach it, says why (#1155, #2466).
+  commands?: CommandTarget;
+  // A command asked for by address (an issue's toast): its mark's detail opens
+  // on it.
+  openCommand?: number;
+}): JSX.Element {
   // A minute's tick slides a preset, and every lane's key moves with it, so
   // each lane re-reads once a minute without a poll of its own; an absolute
   // range holds still and is read once. A preset ends at the next whole
@@ -135,6 +151,8 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
   // read, which needs view:read; without it those lanes say so instead.
   const me = useMe();
   const views = () => can(me.data, "view", "read");
+  // The commands lane reads only for a caller who may read commands.
+  const cmdRead = () => can(me.data, "command", "read");
 
   // The plot's width, measured, so a drawer and a page draw at 1:1.
   const [width, setWidth] = createSignal(FRAME.width);
@@ -166,6 +184,13 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
     enabled: !isComponent(),
   }));
   const members = () => (isComponent() ? [] : (membersQ.data ?? []));
+  // A member reads by its label where it has one (the catalog's word, as the
+  // Components list reads it), its name where it has none.
+  const componentsQ = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, staleTime: 60_000, enabled: !isComponent() }));
+  const memberLabel = (id: string, name: string) => {
+    const c = (componentsQ.data ?? []).find((x) => x.id === id);
+    return c ? entityLabel(c) : name;
+  };
   const memberHealthQ = useQueries(() => ({
     queries: members().map((m) => ({
       queryKey: healthOverKey("components", m.component_id, win().from, win().to),
@@ -180,8 +205,10 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
     queries: commandOwners().map((c) => ({
       queryKey: commandsOverKey(c, win().from, win().to),
       queryFn: () => commandsOver(c, win().from, win().to),
+      enabled: cmdRead(),
       placeholderData: keepPreviousData,
-      refetchInterval: tail(),
+      // A command in flight is read at its own pace, so its item moves with it.
+      refetchInterval: (q: { state: { data?: { commands: Command[] } } }) => (q.state.data?.commands.some((x) => x.status === "issued") ? commandsPollMs(q.state.data.commands) : tail()),
       })),
   }));
   const eventsQ = useQuery(() => ({
@@ -216,7 +243,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
   const memberRows = createMemo(() =>
     members().map((m, i) => {
       const d = memberHealthQ[i]?.data;
-      return { name: m.component, id: m.component_id, spans: healthSpans(d?.transitions ?? [], win(), { carriedIn: d?.carriedIn, current: d?.health ?? m.component_health, now: now() }) };
+      return { name: m.component, label: memberLabel(m.component_id, m.component), id: m.component_id, spans: healthSpans(d?.transitions ?? [], win(), { carriedIn: d?.carriedIn, current: d?.health ?? m.component_health, now: now() }) };
     }),
   );
   const alarms = createMemo(() => alarmSpans(alarmsQ.data?.alarms ?? [], win(), now()));
@@ -243,6 +270,15 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
     enabled: views() && propertyKeys().length > 0,
   }));
 
+  // Rows read by the catalog's label, as the Telemetry list names them; the
+  // raw key is the row's tooltip.
+  const labelOf = (key: string): string => {
+    const p = (propsListQ.data ?? []).find((x) => x.property_type_name === key);
+    if (p) return entityLabel({ name: key, label: p.label });
+    const m = (metricsListQ.data ?? []).find((x) => x.metric_type_name === key);
+    return entityLabel({ name: key, label: m?.label });
+  };
+
   const propertySeries = createMemo(() => propsQ.data ?? []);
   const [pickedProps, setPickedProps] = createSignal<string[] | undefined>(undefined);
   const shownProps = createMemo(() => {
@@ -257,6 +293,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
         .map((s) => ({
           key,
           label: s.instance ? `${key} [${s.instance}]` : key,
+          instance: s.instance,
           bands: propertyBands(s.points ?? [], s.carried_in, win(), now()),
         })),
     ),
@@ -290,6 +327,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
 
   const commands = createMemo(() => commandsQ.flatMap((q) => q.data?.commands ?? []));
   const commandsMore = () => commandsQ.some((q) => q.data?.more);
+  const reach = createCommandReach(() => (isComponent() ? props.commands : undefined));
   const eventClusters = createMemo(() => clusterMarkers(markersInRange(eventsQ.data?.events ?? [], (e) => e.ts, win()), win(), frame(), CLUSTER_GAP_PX));
   // A log line sits at the time it carried; one whose device clock puts it
   // outside the range (the range reads by arrival) sits at its arrival.
@@ -305,14 +343,45 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
   const cursor = useCursor();
   const [hovered, setHovered] = createSignal<string | undefined>(undefined);
   const [selected, setSelected] = createSignal<Selected | undefined>(undefined);
-  const [collapsed, setCollapsed] = createSignal<Set<Group>>(new Set());
-  const isOpen = (g: Group) => !collapsed().has(g);
-  const toggle = (g: Group) => {
-    const next = new Set(collapsed());
-    if (next.has(g)) next.delete(g);
-    else next.add(g);
-    setCollapsed(next);
-  };
+  // A group opens by default only when it has something in range (a system's
+  // members stay folded, a count on the header); its chevron overrides that
+  // either way.
+  const [override, setOverride] = createSignal<Partial<Record<Group, boolean>>>({});
+  const hasContent = (g: Group): boolean =>
+    ({
+      health: true,
+      members: false,
+      alarms: alarms().length > 0,
+      properties: propertyRows().length > 0,
+      metrics: metricLines().length > 0,
+      events: (!!me.data && !views()) || count(eventClusters()) > 0,
+      logs: (!!me.data && !views()) || count(logClusters()) > 0,
+      commands: (!!me.data && !cmdRead()) || count(commandClusters()) > 0 || reach.unreachable(),
+    })[g];
+  // The commands whose detail is open, held by id so a poll does not close one.
+  const [opened, setOpened] = createSignal<ReadonlySet<number>>(new Set());
+  const toggleOpen = (id: number) =>
+    setOpened((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const isOpen = (g: Group) => override()[g] ?? hasContent(g);
+  const toggle = (g: Group) => setOverride({ ...override(), [g]: !isOpen(g) });
+  // A command asked for by address opens its detail once it has been read, and
+  // its lane with it.
+  // It opens once per address: a later read (a poll moving the clusters) must
+  // not reopen a detail the operator closed.
+  let asked: number | undefined;
+  createEffect(() => {
+    const id = props.openCommand;
+    if (!id || asked === id) return;
+    const c = commandClusters().find((k) => k.items.some((x) => x.id === id));
+    if (!c) return;
+    asked = id;
+    setSelected((cur) => (cur?.kind === "commands" && cur.open === id ? cur : { kind: "commands", ids: c.items.map((x) => x.id), open: id }));
+    setOpened((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  });
   const cursorX = () => {
     const t = cursor.at();
     return t === undefined || t < win().from || t > win().to ? undefined : x(t);
@@ -356,11 +425,11 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
     if (up.length > 3) parts.push(`${up.length - 3} more alarms raised`);
     for (const r of propertyRows()) {
       const b = spanAt(r.bands, t);
-      if (b) parts.push(`${r.label} ${b.value}`);
+      if (b) parts.push(`${labelOf(r.key)}${r.instance ? ` [${r.instance}]` : ""} ${b.value}`);
     }
     for (const m of metricLines()) {
       const p = nearestByTime(m.layout.points, t, stepS() * 1000);
-      if (p) parts.push(`${m.name} ${fmtV(p.value)}${m.unit ? ` ${m.unit}` : ""}`);
+      if (p) parts.push(`${labelOf(m.name)} ${valueWords(p.value, m.unit)}`);
     }
     return parts.join(" · ");
   });
@@ -383,11 +452,12 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
     </div>
   );
 
-  const Header = (p: { group: Group; label: string; count?: number; right?: JSX.Element; hint: string }) => (
-    <div class="mt-2 flex items-center gap-1 border-b border-base-300 pb-0.5">
+  const Header = (p: { group: Group; label: string; count?: number; right?: JSX.Element; hint: string; lead?: JSX.Element }) => (
+    <div class="mt-1 flex min-h-7 items-center gap-1.5 bg-base-200/50 px-1 py-0.5">
+      {p.lead}
       <Tooltip
         type="button"
-        class="flex cursor-pointer items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-muted hover:text-base-content"
+        class="flex cursor-pointer items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-base-content/80 hover:text-base-content"
         aria-expanded={isOpen(p.group)}
         data-testid={`timeline-lane-${p.group}`}
         content={p.hint}
@@ -496,14 +566,6 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
 
   return (
     <section data-testid="timeline-overlay" class="@container flex flex-col gap-1">
-      <Eyebrow
-        label="Timeline"
-        hint="Everything this recorded over the page's time range on one axis: health, each alarm from raise to clear, the properties and metrics you pick, events, log lines and commands. Hover a lane, or focus the lanes and use the arrow keys, to read every lane at one instant; click a mark to open it."
-        right={<span class="hidden text-xs text-faint @lg:inline">{rangeLabel(props.range)}</span>}
-      />
-      <Tooltip as="p" data-testid="timeline-readout" data-at={cursorX() === undefined ? undefined : "cursor"} class="min-h-[1.25rem] truncate text-[11.5px] tabular-nums text-base-content/75" aria-live="polite" content={hovered() ?? readout()}>
-        {hovered() ?? readout() ?? <span class="text-faint">Hover the lanes to read them at one instant.</span>}
-      </Tooltip>
       <Show when={failed()}>
         <div role="alert" class="alert alert-warning alert-soft py-1 text-xs">
           <span>Some lanes could not be read.</span>
@@ -530,20 +592,36 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
           <div class="min-w-0 flex-1" ref={measure} />
         </div>
 
-        <Header group="health" label="Health" hint="The health in force over the range, from the recorded edges: one change, one boundary." />
+        <Header
+          group="health"
+          label="Health"
+          hint="The health in force over the range, from the recorded edges: one change, one boundary."
+          lead={<InfoTip label="About the timeline" text="Everything this recorded over the page's time range on one axis: health, each alarm from raise to clear, the properties and metrics you pick, events, log lines and commands. Hover the lanes, or focus them and use the arrow keys, to read every lane at one instant (the reading shows on this line); click a mark to open it. A group with nothing in range stays folded; open it by its chevron." />}
+          right={
+            <Tooltip as="span" data-testid="timeline-readout" data-at={cursorX() === undefined ? undefined : "cursor"} class="max-w-[60ch] truncate text-[11px] font-normal normal-case tabular-nums text-base-content/75" aria-live="polite" content={hovered() ?? readout()}>
+              {hovered() ?? readout() ?? ""}
+            </Tooltip>
+          }
+        />
         <Show when={isOpen("health")}>
           <Row label={<span class="font-medium text-base-content/80">{isComponent() ? "This component" : "This system"}</span>} height={16} testid="timeline-health-row">
             <Spans spans={health()} height={16} fill={healthFill} labels />
           </Row>
-          <For each={memberRows()}>
-            {(m) => (
-              <Row label={<A href={`/components/${m.id}`} class="link-hover truncate">{m.name}</A>} height={11} title={m.name} testid="timeline-member-row">
-                <Spans spans={m.spans} height={11} fill={healthFill} />
-              </Row>
-            )}
-          </For>
           <Show when={!loading() && health().length === 0}>
             <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No health recorded in this range.</p>
+          </Show>
+        </Show>
+
+        <Show when={!isComponent()}>
+          <Header group="members" label="Members" count={memberRows().length} hint="Each member's health over the range, by the label its catalog gives it. Folded by default; open it to compare them." />
+          <Show when={isOpen("members")}>
+            <For each={memberRows()}>
+              {(m) => (
+                <Row label={<A href={`/components/${m.id}`} class="link-hover truncate">{m.label}</A>} height={11} title={m.name} testid="timeline-member-row">
+                  <Spans spans={m.spans} height={11} fill={healthFill} />
+                </Row>
+              )}
+            </For>
           </Show>
         </Show>
 
@@ -620,7 +698,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
         <Show when={isOpen("properties")}>
           <For each={propertyRows()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No property changed in this range; pick one to show it.</p>}>
             {(r) => (
-              <Row label={<span class="truncate font-data">{r.label}</span>} title={r.label} height={16} testid="timeline-property-row">
+              <Row label={<span class="truncate">{labelOf(r.key)}{r.instance ? ` [${r.instance}]` : ""}</span>} title={r.label} height={16} testid="timeline-property-row">
                 <Spans
                   spans={r.bands}
                   height={16}
@@ -642,7 +720,7 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
         <Show when={isOpen("metrics")}>
           <For each={metricLines()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No metric picked; pick one to lay it on the timeline.</p>}>
             {(m) => (
-              <Row label={<span class="truncate font-data">{m.name}{m.unit ? ` (${m.unit})` : ""}</span>} title={m.name} height={METRIC_H} testid="timeline-metric-row">
+              <Row label={<span class="truncate">{labelOf(m.name)}{displayUnit(m.unit) ? ` (${displayUnit(m.unit)})` : ""}</span>} title={m.name} height={METRIC_H} testid="timeline-metric-row">
                 <path d={m.layout.bandPath} class="fill-primary/20" />
                 <path d={m.layout.linePath} class="stroke-primary" stroke-width="1.5" fill="none" stroke-linejoin="round" />
                 <Show when={m.layout.linePath === ""}>
@@ -655,6 +733,9 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
 
         <Header group="events" label="Events" count={count(eventClusters())} hint="Each event recorded in range; a crowd of them is one marker with its count." />
         <Show when={isOpen("events")}>
+          <Show when={count(eventClusters()) === 0 && views() && !eventsQ.isLoading}>
+            <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No event recorded in this range.</p>
+          </Show>
           <Row label={<span class="text-faint">{!views() ? "needs view:read" : eventsQ.isLoading ? "Reading…" : eventsQ.data?.more ? "newest 3000" : ""}</span>} height={20} testid="timeline-events-row">
             <Markers
               clusters={eventClusters()}
@@ -684,6 +765,9 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
           }
         />
         <Show when={isOpen("logs")}>
+          <Show when={count(logClusters()) === 0 && views() && !logsQ.isLoading}>
+            <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No log line in this range.</p>
+          </Show>
           <Row label={<span class="text-faint">{!views() ? "needs view:read" : logsQ.isLoading ? "Reading…" : logsQ.data?.more ? "newest 3000" : ""}</span>} height={20} testid="timeline-logs-row">
             <Markers
               clusters={logClusters()}
@@ -696,16 +780,34 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
           </Row>
         </Show>
 
-        <Header group="commands" label="Commands" count={count(commandClusters())} hint="Each command issued in range; open one to follow its arc from issue to settle." />
+        <Header
+          group="commands"
+          label="Commands"
+          count={count(commandClusters())}
+          hint="Each command issued in range; open one to follow its arc from issue to settle."
+          right={
+            <Show when={isComponent() && props.commands}>
+              {(t) => <IssueCommand target={t()} reach={reach} />}
+            </Show>
+          }
+        />
         <Show when={isOpen("commands")}>
-          <Row label={<span class="text-faint">{commandsMore() ? "newest 500 each" : ""}</span>} height={20} testid="timeline-commands-row">
+          <Show when={reach.unreachable() && count(commandClusters()) === 0}>
+            <div class="pl-24 @lg:pl-36 text-[11px] text-muted">
+              <NoReach gap={reach.gap()} onAdd={props.commands?.onAddEndpoint} />
+            </div>
+          </Show>
+          <Show when={cmdRead() && count(commandClusters()) === 0 && !reach.unreachable() && !commandsQ.some((q) => q.isLoading)}>
+            <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No command issued in this range.</p>
+          </Show>
+          <Row label={<span class="text-faint">{!cmdRead() ? "needs command:read" : commandsMore() ? "newest 500 each" : ""}</span>} height={20} testid="timeline-commands-row">
             <Markers
               clusters={commandClusters()}
               height={20}
               shape="triangle"
               fill={(c) => (c.items.some((x) => x.status === "failed" || x.status === "timed-out") ? "var(--color-error)" : "var(--color-primary)")}
               tip={(c) => clusterTip(c, "commands", commandTip)}
-              onPick={(c) => setSelected({ kind: "commands", rows: c.items })}
+              onPick={(c) => setSelected({ kind: "commands", ids: c.items.map((x) => x.id) })}
             />
           </Row>
         </Show>
@@ -726,13 +828,22 @@ export default function TimelineOverlay(props: { kind: TimelineKind; id: string;
       </div>
 
       <Show when={selected()}>
-        {(sel) => <Detail sel={sel()} onClose={() => setSelected(undefined)} fmt={fmt} />}
+        {(sel) => (
+          <Detail
+            sel={sel()}
+            onClose={() => setSelected(undefined)}
+            fmt={fmt}
+            now={now()}
+            command={(id) => commands().find((c) => c.id === id)}
+            opened={opened()}
+            toggleOpen={toggleOpen}
+          />
+        )}
       </Show>
     </section>
   );
 }
 
-const fmtV = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1));
 
 // KeyPicker chooses which properties or metrics a lane shows.
 function KeyPicker(props: { label: string; all: string[]; shown: string[]; onChange: (keys: string[]) => void }): JSX.Element {
@@ -772,7 +883,15 @@ function KeyPicker(props: { label: string; all: string[]; shown: string[]; onCha
 
 // Detail is what a click opens under the lanes: an alarm's own history, or the
 // rows a marker stands for.
-function Detail(props: { sel: Selected; onClose: () => void; fmt: (iso: string) => string }): JSX.Element {
+function Detail(props: {
+  sel: Selected;
+  onClose: () => void;
+  fmt: (iso: string) => string;
+  now: number;
+  command: (id: number) => Command | undefined;
+  opened: ReadonlySet<number>;
+  toggleOpen: (id: number) => void;
+}): JSX.Element {
   const s = () => props.sel;
   return (
     <div data-testid="timeline-detail" class="mt-2 flex flex-col gap-1.5 rounded-box border border-base-300 bg-base-100 p-2.5">
@@ -822,22 +941,26 @@ function Detail(props: { sel: Selected; onClose: () => void; fmt: (iso: string) 
           </ul>
         )}
       </Show>
-      <Show when={s().kind === "commands" && (s() as { rows: Command[] }).rows}>
-        {(rows) => (
-          <ul class="flex max-h-64 flex-col gap-0.5 overflow-auto text-[11.5px]">
-            <For each={rows()}>
-              {(c) => (
-                <li class="flex items-baseline gap-2">
-                  <span class="shrink-0 tabular-nums text-faint">{props.fmt(c.issued_at)}</span>
-                  <span class="shrink-0 font-data">{c.command_type}</span>
-                  <span class="text-muted">{c.status}</span>
-                  <A class="link link-primary ml-auto shrink-0" href={`/components/${c.component_id}?tab=activity&command=${c.id}`}>
-                    Open its arc
-                  </A>
-                </li>
+      <Show when={s().kind === "commands" && (s() as { ids: number[]; open?: number })}>
+        {(sel) => (
+          <ol class="flex max-h-96 flex-col divide-y divide-base-300 overflow-auto rounded-box border border-base-300" aria-label="Commands">
+            <For each={sel().ids}>
+              {(id) => (
+                <Show when={props.command(id)}>
+                  {(c) => (
+                    <CommandItem
+                      c={c()}
+                      now={props.now}
+                      open={props.opened.has(id)}
+                      onToggle={() => props.toggleOpen(id)}
+                      id={`timeline-command-${id}`}
+                      href={`/components/${c().component_id}?tab=timeline&command=${id}`}
+                    />
+                  )}
+                </Show>
               )}
             </For>
-          </ul>
+          </ol>
         )}
       </Show>
     </div>

@@ -278,8 +278,15 @@ describe("OccurrenceList filters", () => {
 });
 
 describe("no page-specific occurrence markup remains", () => {
+  // A component's events and logs are lanes on the Timeline overlay (#3096).
+  it("components/ComponentDetail.tsx lists neither, the overlay carries them", () => {
+    const src = readFileSync(join(process.cwd(), "src", "components/ComponentDetail.tsx"), "utf8");
+    expect(src).not.toContain("OccurrenceList");
+    expect(src).not.toContain("CommandsPanel");
+  });
+
   const read = (f: string) => readFileSync(join(process.cwd(), "src", f), "utf8");
-  it.each(["components/SystemDetail.tsx", "components/ComponentDetail.tsx", "pages/Outposts.tsx"])("%s lists events and logs only through OccurrenceList", (f) => {
+  it.each(["components/SystemDetail.tsx", "pages/Outposts.tsx"])("%s lists events and logs only through OccurrenceList", (f) => {
     const src = read(f);
     expect(src).toContain("OccurrenceList");
     for (const banned of ["EventRow", "LogRow", "EventsPanel", "LogsPanel", "LogFilters", "systemEvents(", "systemLogs(", "getLogs(", "getEvents("]) {

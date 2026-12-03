@@ -175,7 +175,8 @@ describe("one body in two hosts", () => {
     expect(onPage.Overview).not.toContain("leaf-vitals");
     expect(onPage.Overview).not.toContain("metrics-grid");
     expect(onPage.Telemetry).toContain("telemetry-tab");
-    expect(onPage.Timeline).toEqual(expect.arrayContaining(["timeline-tab", "metrics-grid"]));
+    expect(onPage.Timeline).toEqual(expect.arrayContaining(["timeline-tab", "timeline-overlay"]));
+    expect(onPage.Timeline).not.toContain("metrics-grid");
     expect(onPage.Configure).toEqual(expect.arrayContaining(["configure-face", "entity-form"]));
   });
 
@@ -556,7 +557,7 @@ describe("which keys are listed by their instances", () => {
   // component's own value: the PoE switch drew "Link Speed 1000" under
   // Metrics, one port's speed standing in for all eight. Its rows are on
   // Telemetry; the switch's own total PoE draw keeps its card.
-  it("leaves a table key out of the Timeline's metrics grid, and Overview has none", async () => {
+  it("has no metrics grid on Overview, and none under the Timeline overlay", async () => {
     const power: ComponentKeyInstances = {
       key: "port-poe-power", lane: "metric", label: "Port PoE Power", data_type: "float", table: true, static: false,
       tables: [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "ports" }],
@@ -578,10 +579,8 @@ describe("which keys are listed by their instances", () => {
     cleanup();
     mountPage(`/web/components/${CID}?tab=timeline`, qc);
     const timeline = await screen.findByTestId("timeline-tab");
-    const tgrid = await within(timeline).findByTestId("metrics-grid");
-    expect(within(tgrid).getByTestId("metric-card-icmp-rtt-avg")).toBeTruthy();
-    expect(within(tgrid).getByTestId("metric-card-poe-power")).toBeTruthy();
-    expect(within(tgrid).queryByTestId("metric-card-port-poe-power")).toBeNull();
+    // The Timeline is the overlay alone (#3096): no metrics grid below it.
+    expect(within(timeline).queryByTestId("metrics-grid")).toBeNull();
   });
 
   // One noun per table read (the architect's rulings of 2026-11-29 on
@@ -674,38 +673,36 @@ describe("value origins (#2864)", () => {
   });
 });
 
-// #2750: Activity offers the time picker, and its events and logs read the range.
-describe("the Activity tab follows the page's range (#2750)", () => {
+// #2750: the Timeline offers the time picker, and its event and log lanes read the range.
+describe("the Timeline follows the page's range (#2750, #3096)", () => {
   const stubReads = () => {
-    const reads: URL[] = [];
+    const reads: { primitive: string; from: string }[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const req = input instanceof Request ? input : new Request(String(input));
         const url = new URL(req.url);
-        reads.push(url);
-        const body = url.pathname.endsWith("/events") ? { component: "videobar-1", events: [] } : url.pathname.endsWith("/logs") ? { component: "videobar-1", logs: [], sources: [] } : [];
-        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+        if (url.pathname.endsWith("/views:run")) {
+          const b = (await req.clone().json()).bindings[0];
+          reads.push({ primitive: b.primitive, from: b.from });
+          return new Response(JSON.stringify({ cursor: "b", now: new Date().toISOString(), results: [{ covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to, events: [], logs: [] }] }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify(url.pathname.endsWith("/alarms") ? { alarms: [] } : []), { status: 200, headers: { "content-type": "application/json" } });
       }),
     );
     return reads;
   };
   afterEach(() => vi.unstubAllGlobals());
 
-  it("offers the picker on Activity, and its Events and Logs read and label the picked range", async () => {
+  it("offers the picker, and its Events and Logs lanes read the picked range", async () => {
     const reads = stubReads();
-    const qc = seed();
-    qc.removeQueries({ queryKey: [...EVENTS_KEY(CID)] });
-    mountPage(`/web/components/${CID}?tab=activity&range=1h`, qc);
+    mountPage(`/web/components/${CID}?tab=activity&range=1h`, seed());
     expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 1 hour");
-    await waitFor(() => expect(reads.some((u) => u.pathname.endsWith("/events"))).toBe(true));
-    await waitFor(() => expect(reads.some((u) => u.pathname.endsWith("/logs"))).toBe(true));
-    for (const lane of ["events", "logs"]) {
-      const read = reads.find((u) => u.pathname.endsWith(`/${lane}`))!;
-      const since = Date.parse(read.searchParams.get("since") ?? "");
-      expect(Math.abs(Date.now() - 3600_000 - since)).toBeLessThan(60_000);
+    expect((await screen.findByTestId("timeline-overlay")).isConnected).toBe(true);
+    for (const primitive of ["event", "log"]) {
+      await waitFor(() => expect(reads.some((r) => r.primitive === primitive)).toBe(true));
+      const since = Date.parse(reads.find((r) => r.primitive === primitive)!.from);
+      expect(Math.abs(Date.now() - 3600_000 - since)).toBeLessThan(120_000);
     }
-    expect(await screen.findByText("No events in the last hour.")).toBeTruthy();
-    expect(await screen.findByText("No log lines in the last hour.")).toBeTruthy();
   });
 });

@@ -1,7 +1,6 @@
 [
   "components/AddComponentFlow.tsx",
   "components/AlarmTimeline.tsx",
-  "components/CommandsPanel.tsx",
   "components/ComponentDetail.tsx",
   "components/DependenciesPanel.tsx",
   "components/EndpointDetail.tsx",

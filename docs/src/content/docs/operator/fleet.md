@@ -474,7 +474,7 @@ own events and its members', newest first, each row labeled by the owner that ra
 and the **logs** are the members' raw lines merged, each naming the component that wrote
 it. Both cover the page's time range, capped at the newest 200, and each says which range it read ("4
 in the last hour"); both scope to what you can read. A component's Timeline carries its own events
-and logs the same way, under the same picker.
+and logs as lanes, under the same picker.
 
 ## Timeline: what happened, in order
 
@@ -484,8 +484,8 @@ alarm, health degrades, someone sends a command, the alarm clears. Lanes stack t
 collapsible:
 
 - **Health**: the health in force across the range, one span per recorded change, so a range in
-  which nothing changed is one span of the health that held. A system adds one row per member
-  component.
+  which nothing changed is one span of the health that held. A system adds a **Members** group, folded
+  by default, with one row per member component by its label.
 - **Alarms**: every alarm raised during the range on its own row, from raise to clear (or to now
   while still raised), in its severity's color, the bar labeled with how long it was raised. An
   alarm raised before the range and still open in it starts at the range's left edge but keeps its
@@ -495,13 +495,12 @@ collapsible:
   you pick, the timeline shows what the alarming rules watch and every property that changed in
   range, so the signal that crossed the threshold sits right above the span it raised.
 - **Events**, **Logs** and **Commands**: a marker each at its time. Markers too close to tell
-  apart become one counted marker; click any marker to list its rows, and a command's row opens its
-  arc in the component's command list. Logs show lines at the severity you choose and worse.
+  apart become one counted marker; click any marker to list its rows, and a command's row opens in place to its arc, with a link to it.
+  A lane with nothing in range folds to its header and a count; its chevron opens it. Logs show lines at the severity you choose and worse.
 
 Hover anywhere on the lanes (or focus them and use the arrow keys) and the cursor crosses every
-lane; the line above the lanes reads them at that instant (the health, how many alarms were
-raised, each property's value and each metric's reading), and the metrics grid under the timeline
-draws its crosshair at the same instant. The time range on the tab rail governs every lane, and
+lane; the line on the Health header reads them at that instant (the health, how many alarms were
+raised, each property's value and each metric's reading). The time range on the tab rail governs every lane, and
 changing it reads them all again. A read that stops at its cap says so on its lane rather than
 dropping rows silently.
 
@@ -544,7 +543,7 @@ property the contract resolved to a value: model, serial, firmware, the RMA fact
 **systems it serves**, each with the slot it fills there and the primary marked when there
 is more than one, and how it is collected (below). Each section's explainer is on its label's
 tooltip. Overview shows no value twice: every value the component holds is on Telemetry, and
-its charts are on the Timeline.
+its charts are metric lines on the Timeline.
 
 ::screenshot{#fleet-component}
 

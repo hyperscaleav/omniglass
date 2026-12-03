@@ -11,7 +11,6 @@ import { REACHABILITY_KEY, type Reachability } from "../lib/reachability";
 import { componentAlarmsReadKey } from "../lib/alarms";
 import { effectivePropertiesKey } from "../lib/component_properties";
 import { effectiveMetricsKey } from "../lib/component_metrics";
-import { metricBucketsKey } from "../lib/series";
 import { outpostKey, type Outpost } from "../lib/outposts";
 import { PRODUCTS_KEY } from "../lib/products";
 import { LOCATIONS_KEY } from "../lib/locations";
@@ -24,7 +23,6 @@ import { EVENTS_KEY } from "../lib/events";
 import { ENDPOINTS_KEY } from "../lib/endpoints";
 import { DRIVERS_KEY } from "../lib/drivers";
 import { uuidFor } from "../lib/testids";
-import { LOGS_KEY } from "../lib/logs";
 import { seedSeverityLevels } from "../lib/testseverity";
 import { tipOf } from "../test-tip";
 import { pageHeader } from "../lib/handover";
@@ -129,10 +127,12 @@ function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, memberships?: un
 
 afterEach(cleanup);
 
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+
 describe("the component leaf", () => {
-  // The Timeline view (#2425): the overlay and the metrics grid on one cursor,
-  // under the page's one time range.
-  it("offers a Timeline view with the time range, the overlay and the metrics on it", () => {
+  // The Timeline view (#2425, #3096): the overlay alone, under the page's one
+  // time range.
+  it("offers a Timeline view with the time range and the overlay", () => {
     mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline`);
     expect(screen.getByRole("tab", { name: "Timeline" })).toBeTruthy();
     expect(screen.getByTestId("timeline-overlay")).toBeTruthy();
@@ -390,30 +390,17 @@ describe("the leaf's dispatch facts (#786)", () => {
     expect(screen.queryByTestId("leaf-vitals")).toBeNull();
   });
 
-  // #2424, moved by #3093: the Timeline charts the metrics over the page's
-  // range (the address's ?range), one card per effective metric; Overview
-  // charts nothing.
-  it("charts every effective metric in the Timeline's metrics grid over the page's range", async () => {
+  // #2424, moved by #3093, folded into the overlay by #3096: the Timeline lays
+  // the metrics on its own axis over the page's range (the address's ?range),
+  // with no grid of cards below it; Overview charts nothing.
+  it("draws no metrics grid under the Timeline overlay, and the picker moves the page's range", async () => {
     mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline&range=1h`);
-    const t = new Date(Date.now() - 10 * 60_000).toISOString();
-    leafClient!.setQueryData([...metricBucketsKey("components", uuidFor("cf-c-bar"), "icmp-rtt-avg", 1, 60)], {
-      coveredFrom: null,
-      buckets: [{ ts: t, count: 2, min: 5.9, max: 6.3, avg: 6.1, last: 6.1 }],
-    });
-    const grid = await screen.findByTestId("metrics-grid");
-    expect(within(grid).getByText("Last 1 hour")).toBeTruthy();
-    const card = within(grid).getByTestId("metric-card-icmp-rtt-avg");
-    expect(await within(card).findByTestId("timeseries-chart")).toBeTruthy();
-  });
-
-  it("the range picker on the tab rail re-reads the Timeline's metrics grid over the picked range", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline`);
-    expect(await screen.findByTestId("metrics-grid")).toBeTruthy();
+    expect(await screen.findByTestId("timeline-overlay")).toBeTruthy();
+    expect(screen.queryByTestId("metrics-grid")).toBeNull();
     fireEvent.click(screen.getByTestId("time-range-trigger"));
     fireEvent.click(await screen.findByTestId("time-range-preset-7d"));
     await waitFor(() => expect(window.location.search).toContain("range=7d"));
-    await waitFor(() => expect(within(screen.getByTestId("metrics-grid")).getByText("Last 7 days")).toBeTruthy());
-    await waitFor(() => expect(leafClient!.getQueryCache().find({ queryKey: [...metricBucketsKey("components", uuidFor("cf-c-bar"), "icmp-rtt-avg", 168, 3600)] })).toBeTruthy());
+    expect(screen.queryByTestId("metrics-grid")).toBeNull();
   });
 
   it("charts nothing on Overview", async () => {
@@ -637,25 +624,36 @@ describe("endpoints live on the leaf configure (#800)", () => {
 });
 
 describe("the miss face (#800)", () => {
-  // What it was told (#1155): the Timeline carries the commands above the
-  // events (Activity's until #3093), for a caller who may read them, and
-  // opens the one an issue's toast asks for, whose link still says activity.
-  it("carries its commands on the Timeline, opening the one an Activity address asks for", async () => {
-    const cmd = {
+  // What it was told (#1155): the Timeline's commands lane carries them, for
+  // a caller who may read them, and opens the one an issue's toast asks for,
+  // whose link still says activity (it lands on the Timeline).
+  const settled = () =>
+    ({
       id: 12, component: "videobar-1", component_id: uuidFor("cf-c-bar"), command_type: "set-volume", intended: 42,
       target_kind: "metric", target: "volume", status: "settled", phase: "settled", settle_mode: "reply", settled_by: "reply",
       reason: "the reply carried 42, the intended value", reply: '{"type":"result","value":42}', settle_window_seconds: 15,
       deadline: iso(0), issued_at: iso(15), settled_at: iso(14), issuer: "root", issuer_id: "u-root",
-    } as unknown as Command;
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity&command=12`, undefined, bar, me, undefined, { commands: [cmd] });
-    const panel = await screen.findByTestId("commands-panel");
-    await waitFor(() => expect(within(panel).getByTestId("command-reply").textContent).toBe('{"type":"result","value":42}'));
-    expect(within(screen.getByTestId("timeline-tab")).getByTestId("events-tab")).toBeTruthy();
+    }) as unknown as Command;
+  const stubCommands = (cmds: Command[]) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL((input instanceof Request ? input : new Request(String(input))).url);
+      return json(url.pathname.endsWith("/commands") ? { commands: cmds } : url.pathname.endsWith("/health") ? { health: "healthy", transitions: [] } : {});
+    });
+
+  it("carries its commands on the Timeline, opening the one an Activity address asks for", async () => {
+    stubCommands([settled()]);
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity&command=12`, undefined, bar, me);
+    const item = await screen.findByTestId("command-12");
+    await waitFor(() => expect(within(item).getByTestId("command-reply").textContent).toBe('{"type":"result","value":42}'));
+    expect(within(screen.getByTestId("timeline-tab")).getByTestId("timeline-overlay")).toBeTruthy();
   });
 
-  it("carries no commands for a caller who may not read them", () => {
+  it("reads no commands for a caller who may not read them, and the lane says why", async () => {
+    const spy = stubCommands([settled()]);
     mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity`, undefined, bar, { ...me, permissions: ["component:read", "event:read", "location:read", "system:read", "product:read"] });
-    expect(screen.queryByTestId("commands-panel")).toBeNull();
+    expect((await screen.findByTestId("timeline-commands-row")).textContent).toContain("needs command:read");
+    expect(spy.mock.calls.some((c) => new URL((c[0] as Request).url).pathname.endsWith("/commands"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Issue a command" })).toBeNull();
   });
 
   it("an address matching no component renders the explicit miss, not a silent fallback", async () => {
@@ -749,7 +747,6 @@ describe("the component leaf refreshes (#934)", () => {
     vi.restoreAllMocks();
   });
 
-  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 
   it("polls its reachability, properties, vitals, alarms and health, one request per read", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
@@ -867,20 +864,30 @@ describe("the component leaf refreshes (#934)", () => {
 });
 
 // The Timeline carries the component's own words beside its occurrences
-// (#1145; Activity's until #3093): its events, then its log lines, with the
-// log filters.
+// (#1145; Activity's until #3093): its events and its log lines are lanes on
+// the overlay, each mark opening the rows it stands for (#3096).
 describe("the leaf's activity", () => {
-  it("shows the component's events and its log lines, filterable", async () => {
+  it("lays the component's events and its log lines on the Timeline, a mark opening each", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      const url = new URL(req.url);
+      if (url.pathname.endsWith("/views:run")) {
+        const b = (await req.clone().json()).bindings[0];
+        const result: Record<string, unknown> = { covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to };
+        if (b.primitive === "event") result.events = [{ ts: iso(30), key: "call-started", message: "Call started", provenance: "observed", origin: "caught", entity: "videobar-1" }];
+        if (b.primitive === "log") result.logs = [{ ts: iso(20), source: "https", severity: "warning", message: "uplink degraded", instance: "https", entity: "videobar-1" }];
+        return json({ cursor: "b", now: new Date().toISOString(), results: [result] });
+      }
+      return json(url.pathname.endsWith("/health") ? { health: "healthy", transitions: [] } : {});
+    });
     mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity`);
-    leafClient!.setQueryData([...EVENTS_KEY(uuidFor("cf-c-bar"))], { component: "videobar-1", events: [
-      { ts: iso(30), key: "call-started", message: "Call started", provenance: "observed", origin: "caught", attributes: { call_id: "c9001" } },
-    ] });
-    leafClient!.setQueryData([...LOGS_KEY(uuidFor("cf-c-bar"))], { component: "videobar-1", sources: ["https"], logs: [
-      { ts: iso(20), source: "https", severity: "warning", message: "uplink degraded", instance: "https" },
-    ] });
-    const tab = await screen.findByTestId("timeline-tab");
-    expect(await within(tab).findByText("Call started")).toBeTruthy();
-    expect(await within(tab).findByText("uplink degraded")).toBeTruthy();
-    expect(within(tab).getByLabelText("Severity at least")).toBeTruthy();
+    const events = await screen.findByTestId("timeline-events-row");
+    await waitFor(() => expect(events.querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(events.querySelector("[role=button]")!);
+    expect(await within(await screen.findByTestId("timeline-detail")).findByText("Call started")).toBeTruthy();
+    const logs = screen.getByTestId("timeline-logs-row");
+    await waitFor(() => expect(logs.querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(logs.querySelector("[role=button]")!);
+    expect(await within(screen.getByTestId("timeline-detail")).findByText("uplink degraded")).toBeTruthy();
   });
 });

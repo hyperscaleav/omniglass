@@ -54,7 +54,6 @@ the average line; spark mode is 160 by 36 with no chrome. It is imported by exac
 | V01 | `TimeseriesChart spark` in the server panel `Row` (`pages/PlatformHealth.tsx`) | `/platform` | metric | `metricBuckets("components", server, key, 1 h, 60 s)` via `panelSeriesRequest` (`lib/platformhealth.ts`, `lib/series.ts`) | poll 30 s, only while the server's disclosure is open and the key is reported | sparkline row |
 | V02 | `TimeseriesChart` full, the expanded panel row (`pages/PlatformHealth.tsx`) | `/platform` | metric | the same series query as V01 | poll 30 s, shares V01's query | metric chart |
 | V03 | `MetricsGrid` card per metric, a fluid `TimeseriesChart` on the shared cursor (`components/MetricsGrid.tsx`, `lib/cursor.tsx`), on the system view | `/systems/<id>`, its blade | metric | `metricBuckets("systems", id, metric, hours, step, instance)` per effective metric over the page range (`lib/metrics_grid.ts`, `lib/time_range.ts`) | poll 30 s; the metric list polls 5 s | metric chart |
-| V04 | the same `MetricsGrid` on the component view's Timeline (`components/ComponentDetail.tsx`) | `/components/<id>?tab=timeline`, its blade | metric | `metricBuckets("components", ...)` per effective metric, as V03 | poll 30 s; the metric list polls 5 s | metric chart |
 
 ## Metric cards and figures
 
@@ -109,7 +108,7 @@ value on at a quieter step, a steady value grey.
 | V31 | `HealthHistory compact` with `alarm-marker-*` triangles and the expandable `stretch-list` (`components/HealthHistory.tsx`, in `components/SystemDetail.tsx`) | `/systems/<id>`, its blade (Activity tab) | event (recorded health edges) | `systemHealth` transitions over the page range, opened at its start with `carried_in` | live: refetches on the `system:<id>` topic (ADR-2731); the clock ticks every 5 s | timeline |
 | V32 | `AvailabilityStrip`, up / down segments with an uptime figure (`components/ReachabilityPanel.tsx`) | `/components/<id>` (Configure tab), blades on the four fleet routes | event (reachability edges) | `getReachability` history | mount+focus | timeline |
 | V33 | `AlarmTimeline`, one alarm's lifecycle with kind chips and `NotificationStatusPill` (`components/AlarmTimeline.tsx`) | `/systems/<id>`, `/components/<id>`, `/event-rules`, blades and the Alarms panel on the four fleet routes | event | `alarmTimeline` (`lib/alarms.ts`) | poll 5 s, focus refetch off, only while expanded | timeline |
-| V33a | `TimelineOverlay`: health spans (a row per member on a system), one span per alarm with its duration, picked property bands and metric lines, clustered event, log and command markers, on the shared cursor (`components/TimelineOverlay.tsx`, `lib/timeline_lanes.ts`, `lib/timeline_reads.ts`) | `/systems/<id>` and `/components/<id>`, their blades (Timeline tab) | event, property, metric | health `since`/`until` with `carried_in`, alarm lists `since`/`until`, `/views:run` events, logs and properties with `from`/`to`, commands `since`/`until`, `metricBucketsBetween` | a preset re-reads every 60 s; an absolute range reads once | timeline |
+| V33a | `TimelineOverlay`: health spans (a folded Members group on a system, a labelled row per member), one span per alarm with its duration, picked property bands and metric lines, clustered event, log and command markers whose click opens the rows they stand for (a command as a `CommandItem`), on the shared cursor (`components/TimelineOverlay.tsx`, `lib/timeline_lanes.ts`, `lib/timeline_reads.ts`) | `/systems/<id>` and `/components/<id>`, their blades (Timeline tab) | event, property, metric | health `since`/`until` with `carried_in`, alarm lists `since`/`until`, `/views:run` events, logs and properties with `from`/`to`, commands `since`/`until`, `metricBucketsBetween` | a preset re-reads every 60 s; an absolute range reads once | timeline |
 
 ## Alarm, event and log lists
 
@@ -120,14 +119,11 @@ value on at a quieter step, a steady value grey.
 | V36 | `leaf-alarms` "Why": `SeverityBadge`, `SnoozedBadge`, the `AlarmActions` group (acknowledge, snooze, troubleshoot, timeline), `AlarmTimeline` (`components/ComponentDetail.tsx`) | `/components/<id>`, its blade | event | `componentAlarmsRead` (`lib/alarms.ts`) | poll 5 s | new: alarm list |
 | V37 | `AlarmsPanel`: grouped by severity, unacknowledged badge, `AlarmTimeline` (`components/AlarmsPanel.tsx`) | `/components/<id>` (Configure tab), component blades | event | `componentAlarms` | mount+focus (focus refetch off) | new: alarm list |
 | V38 | Rule detail "Open alarms" and "Firing" lists with `SeverityBadge` and `AlarmTimeline` (`pages/Rules.tsx`) | `/event-rules` (blade) | event | `getRuleState` | poll 5 s | new: alarm list |
-| V40 | `OccurrenceList` events: one `OccurrenceRow` grid line per event (time, key badge, message), filter bar (`components/OccurrenceList.tsx`, `components/OccurrenceRow.tsx`) | `/components/<id>` (Activity tab) | event | `getEvents` | mount+focus | event list |
 | V41 | `OccurrenceList` logs and events on a system, each row's source column naming the member that wrote it (`components/SystemDetail.tsx`) | `/systems/<id>`, its blade (Activity tab) | log, event | `systemLogs`, `systemEvents` | poll 5 s, only while the tab is open | log list, event list |
-| V42 | `OccurrenceList` logs, a grid of time, severity (info muted), facility and message (`components/OccurrenceList.tsx`) | `/components/<id>` (Activity tab) | log | `getLogs` | mount+focus | log list |
 | V43 | `OccurrenceList` "Self-logs", unfiltered (`pages/Outposts.tsx`) | `/outposts` (outpost blade) | log | `getOutpostLogs` | mount+focus | log list |
 | V44 | Inbox list with the raised / cleared transition pill (`pages/Inbox.tsx`) | `/inbox` | event | `listInbox` (`lib/inbox.ts`) | mount+focus; the top-bar count (V11) polls 30 s | event list |
 | V45 | `RecentNotifications` with `NotificationStatusPill` (`components/RecentNotifications.tsx`) | `/action-rules`, `/notification-targets` (blades) | event | `listRecentNotifications` | poll 10 s | event list |
 | V46 | Audit log table with the verb badge and a before / after diff drawer (`pages/Audit.tsx`) | `/audit` | event | `listAuditLog` (`lib/audit.ts`), paged by cursor | mount+focus; loads older pages on demand | new: audit list |
-| V47 | `CommandsPanel`: phase badge per command, detail, in-flight count (`components/CommandsPanel.tsx`) | `/components/<id>` (Activity tab) | event | `componentCommands` (`lib/commands.ts`) | poll 1 s while a command is in flight, else 5 s | new: command list |
 
 ## Other
 
@@ -154,7 +150,7 @@ what each page draws itself.
 | `CalcRules.tsx` | `/calc-rules` | V13 |
 | `CatalogOverview.tsx` | `/catalog` | V09 |
 | `CommandTypes.tsx` | `/command-types` | none checked: config chips only |
-| `ComponentLeaf.tsx` (the body is `components/ComponentDetail.tsx`, also the component blade) | `/components/<id>` (via `Components.tsx`) | V08, V15, V24, V26, V27, V32, V33, V36, V37, V40, V42, V47, V51 |
+| `ComponentLeaf.tsx` (the body is `components/ComponentDetail.tsx`, also the component blade) | `/components/<id>` (via `Components.tsx`) | V08, V15, V24, V26, V27, V32, V33, V36, V37, V51 |
 | `ComponentTypes.tsx` | `/component-types` | none checked: config chips only |
 | `Components.tsx` | `/components/<id>` | wrapper: mounts `ComponentLeaf`, the add-a-component flow for `components/add`, or the create form for the create route (`components/create`, no leading slash) |
 | `Drivers.tsx` | `/drivers` | none checked: config chips only |
@@ -191,7 +187,7 @@ what each page draws itself.
 | `Standards.tsx` | `/standards` | none checked: config chips only |
 | `Subscriptions.tsx` | `/profile/subscriptions` | none checked: `SeverityBadge` on the preview of what a draft subscription would match, and the active / paused flag, are config |
 | `SystemTypes.tsx` | `/system-types` | none checked: config chips only |
-| `SystemZoom.tsx` (the body is `components/SystemDetail.tsx`, also the system blade) | `/systems/<id>` (via `Systems.tsx`) | V03, V04, V07, V10, V14, V19, V20, V29, V30, V31, V33, V34, V35, V39, V41, V49 |
+| `SystemZoom.tsx` (the body is `components/SystemDetail.tsx`, also the system blade) | `/systems/<id>` (via `Systems.tsx`) | V03, V07, V10, V14, V19, V20, V29, V30, V31, V33, V34, V35, V39, V41, V49 |
 | `Systems.tsx` | `/systems/<id>` | wrapper: mounts `SystemZoom` |
 | `Tags.tsx` | `/tags` | none checked: config chips only |
 | `Templates.tsx` | `/templates` | none checked: config chips only |
@@ -212,7 +208,7 @@ what each page draws itself.
   charts a component's metrics on `/platform`).
 - **Liveness is uneven.** Entries on `/platform` poll every 5 s and their series every 30 s; on
   `/systems/<id>` the health, slots, members and alarms follow the tab's live stream (ADR-2731) while
-  its series still poll every 30 s and its events and logs every 5 s. The component's events and logs (V40, V42), the Home tiles (V06), the outline counts
+  its series still poll every 30 s and its events and logs every 5 s. The Home tiles (V06), the outline counts
   (V10, V19) and the Inbox list (V44) read on mount and on focus only, so they go stale on a wall
   display. A widget library that owns its refresh cadence closes this gap.
 - **Health surfaces are the long tail.** Fourteen entries are a health, severity or liveness pill in
@@ -227,11 +223,11 @@ epic's vocabulary does not yet name; the count says how much of the console it w
 | Widget | Call sites | Entries |
 |---|---|---|
 | metric card | 9 | V05, V06, V07, V08, V09, V10, V11, V12, V13 |
-| event list | 4 | V40, V41, V44, V45 |
-| log list | 3 | V41, V42, V43 |
+| event list | 3 | V41, V44, V45 |
+| log list | 2 | V41, V43 |
 | timeline | 4 | V31, V32, V33, V33a |
 | sparkline row | 1 | V01 |
-| metric chart | 3 | V02, V03, V04 |
+| metric chart | 2 | V02, V03 |
 | property distribution | 0 | none (`propertyBuckets` exists and is unused) |
 | property timeline | 0 | none (`propertySeries` exists and is unused) |
 | new: health badge | 5 | V14, V15, V16, V17, V20 |
@@ -245,7 +241,6 @@ epic's vocabulary does not yet name; the count says how much of the console it w
 | new: slot staffing badges | 1 | V29 |
 | new: drift badge | 1 | V30 |
 | new: audit list | 1 | V46 |
-| new: command list | 1 | V47 |
 | new: pipeline flow | 1 | V48 |
 | new: floor map | 1 | V49 |
 | new: alarm queue | 1 | V50 |

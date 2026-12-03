@@ -1,0 +1,238 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { Router, Route } from "@solidjs/router";
+import TimelineOverlay from "./TimelineOverlay";
+import { CursorProvider, createCursor } from "../lib/cursor";
+import type { TimeRange } from "../lib/time_range";
+import { uuidFor } from "../lib/testids";
+
+// The Timeline as the one time-ordered home (#3096, #2929): the overlay is all
+// of it. Lanes read the catalog's labels, a lane group with nothing in range
+// folds to its header and count, the teaching line is an InfoTip, a command's
+// mark opens its quiet row, and a system's member health folds into a group.
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const MIN = 60_000;
+const now = Date.now();
+const ago = (m: number) => new Date(now - m * MIN).toISOString();
+const hour: TimeRange = { kind: "preset", preset: "1h" };
+const ruleMetric = uuidFor("lane-rule-m");
+
+type Opts = { permissions?: string[]; commands?: unknown[]; events?: unknown[]; members?: boolean };
+
+function stub(o: Opts = {}) {
+  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+  const health = { owner: "x", owner_kind: "component", health: "healthy", carried_in: "healthy", slots: [], systems: [], transitions: [] };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      const u = new URL(req.url);
+      const path = u.pathname.replace(/^\/api\/v1/, "");
+      const body = req.method === "POST" ? await req.clone().json() : undefined;
+      if (path.endsWith("/health")) return json(health);
+      if (path === "/components/disp/alarms")
+        return json({
+          component: "disp",
+          health: "healthy",
+          alarms: [{ id: "a2", component: "disp", component_id: "disp", severity: "high", message: "Loss high", raised_by_rule: "loss-high", raised_by_rule_id: ruleMetric, raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k" }],
+        });
+      if (path.endsWith("/alarms")) return json({ alarms: [] });
+      if (path.endsWith("/commands")) return json({ commands: o.commands ?? [] });
+      if (path === "/auth/me") return json({ username: "dev", permissions: o.permissions ?? ["*:*"] });
+      if (path === "/event-rules") return json({ event_rules: [{ id: ruleMetric, name: "loss-high", sample_lane: "metric", sample_key: "packet-loss" }] });
+      if (path === "/components/disp/properties")
+        return json({ properties: [{ property_type_name: "signal-state", label: "Signal State", property_type_id: "p", data_type: "string", from_contract: true, is_set: false, required: false }] });
+      if (path === "/components/disp/metrics")
+        return json({ metrics: [{ metric_type_name: "packet-loss", label: "Packet Loss", unit: "ratio", from_contract: true, is_sampled: true }] });
+      if (path.endsWith("/properties") || path.endsWith("/metrics")) return json({ properties: [], metrics: [] });
+      if (path === "/systems/sys/members")
+        return json({
+          members: [
+            { component: "rack-a.sw-01", component_id: uuidFor("lane-sw"), component_health: "healthy", primary: true, system: "sys", system_count: 1, system_id: "sys" },
+            { component: "rack-a.sw-02", component_id: uuidFor("lane-sw2"), component_health: "outage", primary: true, system: "sys", system_count: 1, system_id: "sys" },
+          ],
+        });
+      if (path === "/components") return json({ components: [{ id: uuidFor("lane-sw"), name: "rack-a.sw-01", label: "Core Switch" }, { id: uuidFor("lane-sw2"), name: "rack-a.sw-02" }] });
+      if (path === "/endpoints") return json({ endpoints: [{ id: uuidFor("lane-e1"), name: "ctl", transport: "wss", component_id: "disp", driver: "kestrel" }] });
+      if (path === "/drivers") return json({ drivers: [{ id: uuidFor("lane-d1"), name: "kestrel", label: "Kestrel", official: true, spec: { version: 1, transport: "wss", commands: [{ command_type: "power", request: {} }] } }] });
+      if (path === "/severity-levels") return json({ severity_levels: [{ name: "high", label: "High", color: "red", rank: 4, outage: true }] });
+      if (path === "/views:run") {
+        const b = body!.bindings[0];
+        const result = { covered_from: ago(10000), cursor: "b.1", entities: [], from: b.from, to: b.to } as Record<string, unknown>;
+        if (b.primitive === "event") result.events = o.events ?? [];
+        if (b.primitive === "log") result.logs = [];
+        if (b.primitive === "property") result.property = [{ entity: "disp", key: "signal-state", instance: "", carried_in: "locked", points: [{ ts: ago(30), value: "lost" }] }];
+        if (b.primitive === "metric")
+          result.metric = [{ entity: "disp", key: "packet-loss", instance: "", buckets: [{ ts: ago(30), count: 3, min: 0.02, max: 0.06, avg: 0.04, last: 0.04 }] }];
+        return json({ cursor: "b.1", now: new Date(now).toISOString(), results: [result] });
+      }
+      return json({});
+    }),
+  );
+}
+
+function mount(o: { kind?: "components" | "systems"; id?: string; open?: number; commands?: boolean } = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const cursor = createCursor();
+  render(() => (
+    <Router
+      root={() => (
+        <QueryClientProvider client={qc}>
+          <CursorProvider cursor={cursor}>
+            <TimelineOverlay
+              kind={o.kind ?? "components"}
+              id={o.id ?? "disp"}
+              range={hour}
+              openCommand={o.open}
+              commands={o.commands === false ? undefined : { component: "disp", name: "disp", componentId: "disp" }}
+            />
+          </CursorProvider>
+        </QueryClientProvider>
+      )}
+    >
+      <Route path="*" component={() => null} />
+    </Router>
+  ));
+  return cursor;
+}
+
+const issued = (over: Record<string, unknown> = {}) => ({
+  id: 7, command_type: "power", component: "disp", component_id: "disp", status: "settled", phase: "settled", settle_mode: "reply", settle_window_seconds: 15,
+  issued_at: ago(30), deadline: ago(29), delivery_count: 1, reason: "the reply carried on, the intended value", intended: "on", issuer: "dev", ...over,
+});
+
+describe("TimelineOverlay as the one home", () => {
+  it("reads lane rows by the catalog's label, the raw key on the tooltip", async () => {
+    stub();
+    mount();
+    const prop = await screen.findByTestId("timeline-property-row");
+    expect(prop.textContent).toContain("Signal State");
+    expect(prop.textContent).not.toContain("signal-state");
+    const metric = await screen.findByTestId("timeline-metric-row");
+    expect(metric.textContent).toContain("Packet Loss");
+    expect(metric.textContent).toContain("%");
+    expect(metric.textContent).not.toContain("ratio");
+  });
+
+  it("reads a metric's value at the cursor as a percent, not a raw ratio", async () => {
+    stub();
+    const cursor = mount();
+    await screen.findByTestId("timeline-metric-row");
+    await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(1));
+    cursor.set(now - 30 * MIN);
+    await waitFor(() => expect(screen.getByTestId("timeline-readout").textContent).toContain("Packet Loss 4%"));
+    expect(screen.getByTestId("timeline-readout").textContent).not.toContain("0.04");
+  });
+
+  it("keeps the teaching line in an InfoTip, not on the page, and draws no second heading", async () => {
+    stub();
+    mount();
+    await screen.findByTestId("timeline-property-row");
+    expect(screen.queryByText(/Hover the lanes to read them at one instant/)).toBeNull();
+    expect(screen.getByRole("button", { name: /About the timeline/ })).toBeTruthy();
+    expect(screen.queryByText("Timeline", { selector: ".eyebrow, .eyebrow *" })).toBeNull();
+  });
+
+  it("folds a lane group with nothing in range to its header and count, and the chevron opens it", async () => {
+    stub();
+    mount();
+    await screen.findByTestId("timeline-property-row");
+    const events = screen.getByTestId("timeline-lane-events");
+    expect(events.getAttribute("aria-expanded")).toBe("false");
+    expect(events.textContent).toContain("0");
+    expect(screen.queryByTestId("timeline-events-row")).toBeNull();
+    // A group with something in range is open.
+    expect(screen.getByTestId("timeline-lane-properties").getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(events);
+    expect(screen.getByTestId("timeline-lane-events").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("No event recorded in this range.")).toBeTruthy();
+  });
+
+  it("opens a command's mark onto its quiet row, which opens to the grouped detail", async () => {
+    stub({ commands: [issued()] });
+    mount();
+    const row = await screen.findByTestId("timeline-commands-row");
+    await waitFor(() => expect(row.querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(row.querySelector("[role=button]")!);
+    const detail = screen.getByTestId("timeline-detail");
+    const item = within(detail).getByTestId("command-7");
+    expect(item.textContent).toContain("the reply carried on, the intended value");
+    expect(within(item).queryByTestId("command-detail")).toBeNull();
+    fireEvent.click(within(item).getByRole("button", { name: "Details of power command 7" }));
+    expect(within(item).getByRole("group", { name: "How it settled" })).toBeTruthy();
+    // Its permalink is the Timeline's, never the retired Activity tab.
+    const link = within(item).getByRole("link", { name: "Link to this command" });
+    expect(link.getAttribute("href")).toBe("/components/disp?tab=timeline&command=7");
+  });
+
+  it("opens the command it is asked for", async () => {
+    stub({ commands: [issued(), issued({ id: 8, issued_at: ago(10) })] });
+    mount({ open: 7 });
+    const item = await screen.findByTestId("command-7");
+    expect(within(item).getByTestId("command-detail")).toBeTruthy();
+    expect(screen.getByTestId("timeline-lane-commands").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("does not reopen the asked-for command's detail once the operator closed it, whatever the next read brings", async () => {
+    stub({ commands: [issued(), issued({ id: 8, issued_at: ago(10) })] });
+    mount({ open: 7 });
+    await screen.findByTestId("command-7");
+    fireEvent.click(within(screen.getByTestId("timeline-detail")).getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("timeline-detail")).toBeNull();
+    // The cluster memo recomputes when the range's window slides on a read.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId("timeline-detail")).toBeNull();
+  });
+
+  it("offers Issue a command in the commands lane to a caller who may issue, on a component a driver can reach", async () => {
+    stub({ commands: [issued()] });
+    mount();
+    expect(await screen.findByRole("button", { name: "Issue a command" })).toBeTruthy();
+    cleanup();
+    stub({ commands: [issued()], permissions: ["*:read"] });
+    mount();
+    await screen.findByTestId("timeline-commands-row");
+    expect(screen.queryByRole("button", { name: "Issue a command" })).toBeNull();
+  });
+
+  it("says, in an empty commands lane, why nothing can reach a component no driver binds a command for", async () => {
+    stub();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      const path = new URL(req.url).pathname.replace(/^\/api\/v1/, "");
+      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/endpoints") return json({ endpoints: [] });
+      if (path === "/drivers") return json({ drivers: [] });
+      if (path === "/auth/me") return json({ username: "dev", permissions: ["*:*"] });
+      if (path.endsWith("/health")) return json({ health: "healthy", transitions: [] });
+      if (path.endsWith("/commands")) return json({ commands: [] });
+      if (path === "/views:run") return json({ cursor: "b", now: new Date(now).toISOString(), results: [{ events: [], logs: [], property: [], metric: [], entities: [] }] });
+      return json({ alarms: [], properties: [], metrics: [], event_rules: [], severity_levels: [] });
+    }));
+    mount();
+    fireEvent.click(await screen.findByTestId("timeline-lane-commands"));
+    const none = await screen.findByTestId("commands-no-reach");
+    expect(none.textContent).toMatch(/none can reach it: no driver is attached to its endpoints/);
+  });
+
+  it("folds a system's member health into a labelled group", async () => {
+    stub();
+    mount({ kind: "systems", id: "sys", commands: false });
+    const group = await screen.findByTestId("timeline-lane-members");
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => expect(screen.getByTestId("timeline-lane-members").textContent).toContain("2"));
+    expect(screen.queryAllByTestId("timeline-member-row")).toHaveLength(0);
+    fireEvent.click(group);
+    await waitFor(() => expect(screen.getAllByTestId("timeline-member-row")).toHaveLength(2));
+    const rows = screen.getAllByTestId("timeline-member-row");
+    // The label where there is one, the name where there is not.
+    expect(rows[0].textContent).toContain("Core Switch");
+    expect(rows[0].textContent).not.toContain("rack-a.sw-01");
+    expect(rows[1].textContent).toContain("rack-a.sw-02");
+  });
+});
