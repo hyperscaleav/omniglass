@@ -18,6 +18,8 @@ import {
   idProblem,
   parseWalkthrough,
   runSetup,
+  setupBudget,
+  probeTimeout,
   setupCollisions,
   stepFailure,
   stillName,
@@ -561,6 +563,34 @@ describe("setup collisions", () => {
       .sort()
       .map((f) => ({ id: f.slice(0, -".yaml".length), ...parseWalkthrough(readFileSync(join(dir, f), "utf8"), f) }));
     expect(setupCollisions(all)).toEqual([]);
+  });
+});
+
+// The probe's runner kills a test at its timeout, and a walkthrough's setup runs
+// inside that test (#3077): the timeline's setup pauses four minutes with a
+// display unplugged, so a timeout counted from the steps alone ended the test
+// mid-setup, recorded nothing, and left the setup running into the walkthroughs
+// after it. The timeout is built from the setup too.
+describe("probe timeout", () => {
+  const look = { wait: { text: "x" }, caption: "c" };
+  it("counts each pause in full, each wait up to its timeout, and a request budget per write", () => {
+    const w = ok([look], {
+      setup: [{ put: "/a", body: {} }, { pause: 20 }, { until: { get: "/b", contains: "x", timeout: 30000 } }],
+    });
+    expect(setupBudget(w.setup)).toBe(10_000 + 20_000 + 30_000);
+    expect(setupBudget([])).toBe(0);
+  });
+  it("covers the setup before the ready wait and the steps", () => {
+    const w = ok([look, look], { setup: [{ pause: 240 }], ready: { goto: "/x", wait: { text: "y", timeout: 5000 } } });
+    expect(probeTimeout(w, 10_000)).toBe(30_000 + 240_000 + 5_000 + 20_000);
+  });
+  it("holds the shipped timeline walkthrough past its four-minute pause, its ready wait and its longest step wait", () => {
+    // The script that was killed mid-setup (#3077): pauses 240 s, waits up to
+    // 120 s to be ready, and one step waits up to 60 s. Without the setup term
+    // the timeout is about 260 s and this fails.
+    const f = "read-what-happened-on-the-timeline.yaml";
+    const w = parseWalkthrough(readFileSync(join(__dirname, "../e2e/walkthroughs", f), "utf8"), f);
+    expect(probeTimeout(w, 10_000)).toBeGreaterThanOrEqual(240_000 + 120_000 + 60_000);
   });
 });
 

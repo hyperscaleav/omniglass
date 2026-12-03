@@ -486,6 +486,35 @@ export async function runSetup(setup, { base, token, fetch, sleep = (ms) => new 
   }
 }
 
+// The longest runSetup can take, in ms: each pause in full, each wait for a
+// state up to its timeout, and a request budget for each write. An upper bound,
+// not a forecast: a run that finds its state early spends less. The probe's
+// test timeout is built on it (probeTimeout), since a setup that pauses for
+// minutes (the timeline's display is unplugged for four) is time the test
+// spends before its first step.
+/**
+ * @param {SetupItem[]} setup
+ * @returns {number}
+ */
+export function setupBudget(setup) {
+  const REQUEST_MS = 10_000;
+  return setup.reduce((total, item) => total + (item.method === 'PAUSE' ? item.seconds * 1000 : item.method === 'UNTIL' ? item.timeout : REQUEST_MS), 0);
+}
+
+// How long the probe lets one walkthrough run before the runner kills it (#3077):
+// its setup in full, its ready wait, every step's own wait (stepMs where a step
+// names none), and a margin. A test killed mid-setup records nothing, and its
+// setup keeps running after it, so the next walkthrough starts on a stack still
+// being changed. The margin is for the page loads and the settle after each step.
+/**
+ * @param {{ setup: SetupItem[], ready: Ready | null, steps: { timeout?: number }[] }} w
+ * @param {number} stepMs
+ * @returns {number}
+ */
+export function probeTimeout(w, stepMs) {
+  return 30_000 + setupBudget(w.setup) + (w.ready?.timeout ?? 0) + w.steps.reduce((t, s) => t + (s.timeout ?? stepMs), 0);
+}
+
 // What a setup item claims (#1404): a component it creates, or an alarm it
 // raises on one (the component and the dedup key). Any other create claims
 // nothing the lint can name.
