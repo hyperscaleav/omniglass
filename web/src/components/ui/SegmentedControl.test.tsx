@@ -45,4 +45,20 @@ describe("SegmentedControl keyboard contract", () => {
     await waitFor(() => expect(radio("From a template").checked).toBe(true));
     expect(radio("From a template").closest(".tab")!.classList.contains("tab-active")).toBe(true);
   });
+
+  // The theme's base ramp is three near-blacks, so a base-100 chip on a base-200
+  // track read as nothing (#3088): the chosen segment mixes the ink into its
+  // fill and rings, the track is bordered, the rest are muted and brighten.
+  it("draws the chosen segment as a raised chip and the others muted", () => {
+    render(() => <Harness />);
+    const chosen = radio("From scratch").closest(".tab")!;
+    const other = radio("From a template").closest(".tab")!;
+    expect(chosen.className).toContain("color-base-content");
+    expect(chosen.className).toContain("ring-1");
+    expect(chosen.className).toContain("!text-base-content");
+    expect(other.className).toContain("text-muted");
+    expect(other.className).toContain("hover:!text-base-content");
+    expect(other.className).not.toContain("color-base-content)_16%");
+    expect(chosen.parentElement!.className).toContain("border");
+  });
 });
