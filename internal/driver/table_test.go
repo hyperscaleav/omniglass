@@ -217,18 +217,60 @@ func TestATableSpecValidates(t *testing.T) {
 	}
 }
 
-// ADR-2877 point 11: identity and instance on one poll are refused, the
-// refusal naming both.
-func TestIdentityAndInstanceOnOnePollAreRefused(t *testing.T) {
+// ADR-2877 point 11, as amended by ADR-2865: one poll may carry an identity and
+// an instance, each record fanned out to the owner its identity names as a row
+// of that owner's table, so a row noun is admitted on it.
+func TestIdentityAndInstanceOnOnePollAreAccepted(t *testing.T) {
 	s := tableHTTPSpec()
 	p := &s.Polls[len(s.Polls)-1]
 	p.Identity = &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "room"}}
-	err := s.Validate(identityCatalog())
-	if err == nil || !strings.Contains(err.Error(), "identity") || !strings.Contains(err.Error(), "instance") || !strings.Contains(err.Error(), `"ports"`) {
-		t.Fatalf("a poll declaring identity and instance = %v, want a refusal naming both", err)
+	p.Row = "port"
+	if err := s.Validate(identityCatalog()); err != nil {
+		t.Fatalf("a poll declaring identity and instance = %v, want it accepted", err)
 	}
-	if err := s.Validate(nil); err == nil {
-		t.Fatal("refused only with a catalog; the shape alone decides it")
+	// An expiry still needs a table on the poll's own component.
+	p.Expiry = "48h"
+	if err := s.Validate(identityCatalog()); err == nil || !strings.Contains(err.Error(), "expiry") {
+		t.Fatalf("an expiry on an identified table = %v, want refused naming expiry", err)
+	}
+}
+
+// An identified table read (ADR-2865) lands each record at its row's instance on
+// the owner its identity names: a room with two cameras holds two instances, a
+// second room's row of the same name is its own; a name shared within one owner
+// lands suffixed with a fault; and no table lane is emitted, since a complete
+// read's account of rows is the poll's own component's.
+func TestAnIdentifiedTableLandsEachRowOnItsOwner(t *testing.T) {
+	fn := &driver.BakedFunction{
+		Driver: "ucc", Function: "peripherals", Request: &driver.Request{Path: "/p"},
+		Records: "peripherals", Identity: &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "room_id"}},
+		Instance: &driver.Extract{JSONPath: "id"},
+		Emits:    []driver.BakedEmit{{Name: "video-input", Lane: driver.LaneProperty, Extract: driver.Extract{JSONPath: "name"}}},
+	}
+	body := `{"peripherals":[{"room_id":"r1","id":"cam-a","name":"A"},{"room_id":"r1","id":"cam-b","name":"B"},` +
+		`{"room_id":"r2","id":"cam-a","name":"C"},{"room_id":"r2","id":"mic","name":"D"},{"room_id":"r2","id":"mic","name":"E"}]}`
+	got, faults := fn.Interpret(jsonPayload(body), time.Now())
+	at := map[string]string{}
+	for _, e := range got {
+		if e.Lane == driver.LaneTable {
+			t.Fatalf("an identified table emitted a table lane: %+v", e)
+		}
+		if e.Identity == nil {
+			t.Fatalf("a row with no identity: %+v", e)
+		}
+		at[e.Identity.Value+"/"+e.Instance] = e.Text
+	}
+	want := map[string]string{"r1/cam-a": "A", "r1/cam-b": "B", "r2/cam-a": "C", "r2/mic#3": "D", "r2/mic#4": "E"}
+	if len(at) != len(want) {
+		t.Fatalf("rows = %v, want %v", at, want)
+	}
+	for k, v := range want {
+		if at[k] != v {
+			t.Errorf("%s = %q, want %q (all %v)", k, at[k], v, at)
+		}
+	}
+	if len(faults) != 1 || !strings.Contains(faults[0].Error(), `"mic"`) {
+		t.Errorf("faults = %v, want one naming the shared mic", faults)
 	}
 }
 

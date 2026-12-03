@@ -131,9 +131,9 @@ func TestASuffixedEmitCarriesItsInstance(t *testing.T) {
 
 // A function with an identity fans each record out to the owner its
 // identity's binding names, at that owner's own value (ADR-1282), so an
-// instance suffix on its emits would be dropped on the way; it is refused
-// instead, as ADR-2877 point 11 refuses identity and instance together on a
-// records poll.
+// instance suffix on its emits is refused: an identified poll names its rows
+// by its instance key (ADR-2877 point 11 as amended by ADR-2865), never by a
+// static suffix.
 func TestAnIdentifiedFunctionRefusesAnInstanceSuffix(t *testing.T) {
 	s := identifiedHTTPSpec()
 	s.Polls[len(s.Polls)-1].Emits[0].Name = "call-state[line-1]"

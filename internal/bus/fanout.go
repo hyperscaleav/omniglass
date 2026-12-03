@@ -126,9 +126,10 @@ type fanPlan struct {
 
 // planFanOut derives the fanned rows (pure). Each sample whose identity is
 // bound lands on its owner's arc through the lane's own derivation, with the
-// fan-out writer (collected keys only), at the empty instance (the
-// conduit's endpoint is no endpoint of the owner, ADR-1282 point 6) and
-// naming its observer in source as <conduit>/<endpoint>. Each unbound
+// fan-out writer (collected keys only), at the instance the sample names (an
+// identified table's row, ADR-2865, else empty: the conduit's endpoint is no
+// endpoint of the owner, ADR-1282 point 6) and naming its observer in source
+// as <conduit>/<endpoint>. Each unbound
 // identity is aggregated for the inbox: how many samples named it, first
 // and last, and the keys they carried. now dates a sample that carries no
 // time. t counts each sample that lands no row under its outcome (#1641):
@@ -194,25 +195,25 @@ func planFanOut(fanned *ogv1.TelemetryBatch, conduitID, conduitName, endpoint st
 		_, known := reg.Metric(m.GetName())
 		if o, ok := route(delivery.Metric, m.GetIdentity(), m.GetName(), known); ok {
 			b := sub(o)
-			b.Metrics = append(b.Metrics, &ogv1.MetricSample{Name: m.GetName(), Value: m.GetValue(), Ts: m.GetTs()})
+			b.Metrics = append(b.Metrics, &ogv1.MetricSample{Name: m.GetName(), Instance: m.GetInstance(), Value: m.GetValue(), Ts: m.GetTs()})
 		}
 	}
 	for _, s := range fanned.GetProperties() {
 		_, known := reg.Property(s.GetName())
 		if o, ok := route(delivery.Property, s.GetIdentity(), s.GetName(), known); ok {
 			b := sub(o)
-			b.Properties = append(b.Properties, &ogv1.PropertySample{Name: s.GetName(), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
+			b.Properties = append(b.Properties, &ogv1.PropertySample{Name: s.GetName(), Instance: s.GetInstance(), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
 		}
 	}
 	for _, e := range fanned.GetEvents() {
 		_, known := reg.Event(e.GetName())
 		if o, ok := route(delivery.Event, e.GetIdentity(), e.GetName(), known); ok {
 			b := sub(o)
-			b.Events = append(b.Events, &ogv1.EventSample{Name: e.GetName(), Message: e.GetMessage(), Payload: e.GetPayload(), Ts: e.GetTs()})
+			b.Events = append(b.Events, &ogv1.EventSample{Name: e.GetName(), Instance: e.GetInstance(), Message: e.GetMessage(), Payload: e.GetPayload(), Ts: e.GetTs()})
 		}
 	}
-	// The empty instance: a sub-batch's samples carry none, and the owner
-	// passed to the lanes names no endpoint, so the lane stamps none.
+	// The owner passed to the lanes names no endpoint, so a lane stamps no
+	// endpoint as an instance: a sample's own (an identified row) stands.
 	none := storage.TaskOwner{}
 	for _, o := range owned {
 		b, arc := byOwner[o], sampleArc{Kind: o.Kind, ID: o.ID}

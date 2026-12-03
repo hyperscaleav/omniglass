@@ -631,3 +631,31 @@ func TestARenamedConduitIsStillOneObserver(t *testing.T) {
 	}
 	t.Fatal("call-state is not among room-a's properties")
 }
+
+// TestAnIdentifiedRowLandsAtItsInstance (ADR-2865): a sample an identified table
+// read names a row of lands on the owner its identity binds, at that row's
+// instance, beside the owner's own value of the key; two rows of one room are
+// two instances.
+func TestAnIdentifiedRowLandsAtItsInstance(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	ev := &ogv1.TelemetryBatch{Properties: []*ogv1.PropertySample{
+		{Name: "call-state", ValueJson: `"active"`, Identity: room("zr-a")},
+		{Name: "call-state", ValueJson: `"idle"`, Instance: "line-1", Identity: room("zr-a")},
+		{Name: "call-state", ValueJson: `"active"`, Instance: "line-2", Identity: room("zr-a")},
+	}}
+	subject, tick := f.outpostLane(ev)
+	f.deliver(t, subject, tick, "")
+	rows := strings.Join(f.landed(t), "\n")
+	for _, want := range []string{
+		"room-a call-state active [] meetings-cloud/http observed",
+		"room-a call-state idle [line-1] meetings-cloud/http observed",
+		"room-a call-state active [line-2] meetings-cloud/http observed",
+	} {
+		if !strings.Contains(rows, want) {
+			t.Errorf("landed rows lack %q:\n%s", want, rows)
+		}
+	}
+}
