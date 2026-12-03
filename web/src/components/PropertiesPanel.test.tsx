@@ -14,9 +14,11 @@ import { ME_KEY, type Me } from "../lib/auth";
 // where a test drives a Save.
 const seed: EffectiveProperty[] = [
   // On contract, not overridden: the contract default is what applies.
-  { property_type_name: "display.diagonal_in", property_type_id: "display.diagonal_in-id", label: "Diagonal inches", data_type: "int", required: false, is_set: false, from_contract: true, default_value: 55, value: 55 },
+  { property_type_name: "display.diagonal_in", property_type_id: "display.diagonal_in-id", label: "Diagonal inches", data_type: "int", required: false, is_set: false, from_contract: true, default_value: 55, value: 55,
+    value_origin: { kind: "default", label: "contract default", summary: "The contract default: nothing has reported this value yet." } },
   // On contract, overridden: the component's value wins over the default.
-  { property_type_name: "display.resolution", property_type_id: "display.resolution-id", label: "Resolution", data_type: "string", required: false, is_set: true, from_contract: true, default_value: "1920x1080", set_value: "3840x2160", value: "3840x2160", value_id: "v-res" },
+  { property_type_name: "display.resolution", property_type_id: "display.resolution-id", label: "Resolution", data_type: "string", required: false, is_set: true, from_contract: true, default_value: "1920x1080", set_value: "3840x2160", value: "3840x2160", value_id: "v-res",
+    value_origin: { kind: "declared", label: "declared", summary: "Declared by an operator, not observed." } },
   // On contract and required: always overridden, and it must carry a value.
   { property_type_name: "net.hostname", property_type_id: "net.hostname-id", label: "Hostname", data_type: "string", required: true, is_set: true, from_contract: true, set_value: "disp-1.hq", value: "disp-1.hq", value_id: "v-host" },
   // Off contract: set directly on this component, declared by no product.
@@ -97,8 +99,10 @@ describe("PropertiesPanel", () => {
     const ruleID = "11111111-1111-7111-8111-111111111111";
     const rows: EffectiveProperty[] = [
       ...seed,
-      { property_type_name: "busy-flag", property_type_id: "busy-flag-id", label: "Busy", data_type: "bool", required: false, is_set: false, from_contract: false, value: true, source_rule: "busy", source_rule_id: ruleID },
-      { property_type_name: "room.state", property_type_id: "room.state-id", label: "Room state", data_type: "string", required: false, is_set: false, from_contract: true, value: "in-use", source_rule: "room-state", source_rule_id: ruleID },
+      { property_type_name: "busy-flag", property_type_id: "busy-flag-id", label: "Busy", data_type: "bool", required: false, is_set: false, from_contract: false, value: true, source_rule: "busy", source_rule_id: ruleID,
+        value_origin: { kind: "calculated", label: "calc rule busy", summary: "Calculated by calc rule busy.", rule: "busy", rule_id: ruleID } },
+      { property_type_name: "room.state", property_type_id: "room.state-id", label: "Room state", data_type: "string", required: false, is_set: false, from_contract: true, value: "in-use", source_rule: "room-state", source_rule_id: ruleID,
+        value_origin: { kind: "calculated", label: "calc rule room-state", summary: "Calculated by calc rule room-state.", rule: "room-state", rule_id: ruleID } },
     ];
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData([...effectivePropertiesKey("disp-1")], rows);
@@ -267,5 +271,22 @@ describe("PropertiesPanel empty line", () => {
   it("shows when the owner has no rows at all", () => {
     const { getByText } = mount([]);
     expect(getByText(/Nothing resolves for this component yet/)).toBeTruthy();
+  });
+});
+
+describe("PropertiesPanel origins (#2864)", () => {
+  const rowOf = (c: HTMLElement, name: string) => c.querySelector(`[data-property="${name}"]`) as HTMLElement;
+
+  it("says on each property row whether its value is declared or the contract default", () => {
+    const { container } = mount();
+    const declared = within(rowOf(container, "display.resolution")).getByTestId("value-origin");
+    expect(declared.textContent).toBe("declared");
+    expect(declared.getAttribute("aria-label")).toBe("Declared by an operator, not observed.");
+    expect(within(rowOf(container, "display.diagonal_in")).getByTestId("value-origin").textContent).toBe("contract default");
+  });
+
+  it("states the origin as a line in the property's detail blade", () => {
+    const { getByTestId } = withCache(() => <Body id={propertyBladeId("disp-1", "display.resolution")} />);
+    expect(getByTestId("value-origin-line").textContent).toContain("Declared by an operator, not observed.");
   });
 });

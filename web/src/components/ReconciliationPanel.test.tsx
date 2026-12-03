@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { render } from "@solidjs/testing-library";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ReconciliationPanel from "./ReconciliationPanel";
+import type { ValueOriginBody } from "../api/api.gen";
 import { ownerPropertiesKey, type EffectiveProperty, type PropertyOwnerKind } from "../lib/owner_properties";
 
 // The panel reads the owner's properties read (#1297), the same cache entry the
@@ -20,7 +21,8 @@ const seed: EffectiveProperty[] = [
   // Declared, and a live endpoint disagrees: drift, naming the instance.
   row({
     property_type_name: "firmware-version", label: "Firmware version", is_set: true, set_value: "1.0.0", value: "1.0.0",
-    reconciliation: { want: "1.0.0", told: null, is: "2.0.0", is_instance: "", is_source: "panel-ip", drift: true },
+    reconciliation: { want: "1.0.0", told: null, is: "2.0.0", is_instance: "", is_source: "panel-ip", drift: true,
+      is_origin: { kind: "collected", label: "panel-ip", summary: "Collected by panel-ip.", endpoint: "panel-ip" } },
   }),
   // Observed only: nothing declares it, so there is no want and no drift.
   row({
@@ -92,5 +94,22 @@ describe("ReconciliationPanel", () => {
   it("shows the empty state when nothing is declared, observed or told", () => {
     const { getByText } = mount([], "component", "c2");
     expect(getByText(/nothing declared, observed or told/i)).toBeTruthy();
+  });
+});
+
+const polledOrigin: ValueOriginBody = { kind: "polled", label: "ucc-rooms, poll rooms, via Meeting Platform", summary: "Read by ucc-rooms' rooms poll, via Meeting Platform, which fans each record out to the owner bound to it.", driver: "ucc-rooms", polls: ["rooms"], endpoint: "https", conduit: "Meeting Platform" };
+
+describe("ReconciliationPanel origins (#2864)", () => {
+  it("says where the observed value came from, as the server worked it out", () => {
+    const rows = [
+      row({
+        property_type_name: "call-state", label: "Call state",
+        reconciliation: { want: null, told: null, is: "active", is_instance: "", is_source: "Meeting Platform/https", drift: false, is_origin: polledOrigin },
+      }),
+    ];
+    const { getByTestId } = mount(rows, "system", "boardroom");
+    const o = getByTestId("value-origin");
+    expect(o.textContent).toBe(polledOrigin.label);
+    expect(o.getAttribute("aria-label")).toBe(polledOrigin.summary);
   });
 });

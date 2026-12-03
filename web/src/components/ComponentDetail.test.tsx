@@ -601,3 +601,29 @@ describe("the identity card's Driver row", () => {
     expect(row.textContent).toContain("suggested");
   });
 });
+
+describe("Vitals origins (#2864)", () => {
+  it("says on each vital where its value came from, and on each endpoint's reading in the spread", async () => {
+    const qc = seed();
+    const poll = (ep: string) => ({ kind: "collected", label: ep, summary: `Collected by ${ep}.`, endpoint: ep });
+    qc.setQueryData([...effectiveMetricsKey(CID)], [
+      { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false,
+        instance: "", instance_count: 2, value_origin: { kind: "polled", label: "ping-driver, poll rtt", summary: "Read by ping-driver's rtt poll over http.", driver: "ping-driver", polls: ["rtt"], endpoint: "http" },
+        instances: [
+          { instance: "http", source: "http", value: 6.1, ts: iso(20), endpoint: true, presence: "live", value_origin: poll("http") },
+          { instance: "snmp", source: "snmp", value: 5.9, ts: iso(25), endpoint: true, presence: "live", value_origin: poll("snmp") },
+        ] },
+      { metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 120, is_sampled: true, from_contract: false, required: false, instance: "",
+        value_origin: { kind: "calculated", label: "calc rule up", summary: "Calculated by calc rule up.", rule: "up", rule_id: "r-up" } },
+    ]);
+    mountPage(`/web/components/${CID}`, qc);
+    const rtt = await screen.findByTestId("vital-icmp-rtt-avg");
+    const o = within(rtt).getByTestId("value-origin");
+    expect(o.textContent).toBe("ping-driver, poll rtt");
+    expect(o.getAttribute("aria-label")).toBe("Read by ping-driver's rtt poll over http.");
+    expect(within(screen.getByTestId("vital-uptime")).getByRole("link", { name: "up" })).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId("vital-spread-icmp-rtt-avg")).getAllByRole("button")[0]);
+    const spread = screen.getByTestId("vital-instances-icmp-rtt-avg");
+    expect(within(spread).getAllByTestId("value-origin").map((e) => e.textContent)).toEqual(["http", "snmp"]);
+  });
+});

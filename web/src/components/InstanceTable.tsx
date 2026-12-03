@@ -5,6 +5,7 @@ import KeyedFor from "./KeyedFor";
 import Time from "./Time";
 import TimeseriesChart from "./TimeseriesChart";
 import AlarmOnThis from "./AlarmOnThis";
+import ValueOrigin from "./ValueOrigin";
 import { ChevronRight } from "./icons";
 import { confirmAction } from "../lib/confirm";
 import { entityLabel } from "../lib/entities";
@@ -51,7 +52,7 @@ export default function InstanceTable(props: {
   const live = () => rows().filter((r) => r.presence === "live").length;
   const missing = () => rows().length - live();
   const isMissing = (r: InstanceRow) => r.presence === "missing";
-  const columns = () => (single() ? 5 : keys().length + 3);
+  const columns = () => (single() ? 6 : keys().length + 4);
   const windowWords = (lane: string) => (props.seriesHours(lane) === 1 ? "Last hour" : `Last ${props.seriesHours(lane)} hours`);
   const opened = createToggles("instance-history");
   // Each of the group's tables once (its keys share them), and those whose
@@ -68,6 +69,9 @@ export default function InstanceTable(props: {
     await confirmAction({ title: w.title, body: w.body, confirmLabel: w.confirm, tone: "danger", run: () => props.onRemove(r.instance) });
   }
 
+  // A row's origin is its first value's: the cells of one row are read by one
+  // poll of one table, so they share it.
+  const rowOrigin = (r: InstanceRow) => keys().map((k) => r.cells.get(k.key)?.value_origin).find(Boolean);
   const dim = (r: InstanceRow) => ({ "text-faint": isMissing(r) });
 
   function valueCell(r: InstanceRow, k: ComponentKeyInstances): JSX.Element {
@@ -150,6 +154,7 @@ export default function InstanceTable(props: {
                 <th class="w-28">Value</th>
               </Show>
               <th class="w-36">Last observed</th>
+              <th class="w-44">Read by</th>
               <Show when={single()}>
                 <th class="w-44">{windowWords(keys()[0].lane)}</th>
               </Show>
@@ -180,6 +185,7 @@ export default function InstanceTable(props: {
                       {(k) => <td data-testid={`cell-${k.key}`} class="font-data text-xs" classList={dim(r())}>{valueCell(r(), k)}</td>}
                     </For>
                     <td class="text-xs" classList={{ "text-faint": isMissing(r()), "text-base-content/70": !isMissing(r()) }}>{observedCell(r())}</td>
+                    <td class="max-w-44 text-xs" classList={dim(r())}><ValueOrigin origin={rowOrigin(r())} class="max-w-44" /></td>
                     <Show when={single()}>
                       <td classList={{ "opacity-45": isMissing(r()) }}>{spark(keys()[0], r().instance)}</td>
                     </Show>

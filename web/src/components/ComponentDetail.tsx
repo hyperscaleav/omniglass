@@ -26,6 +26,7 @@ import PollTest from "./PollTest";
 import InfoTip from "./InfoTip";
 import { ChevronRight } from "./icons";
 import { CalcRuleLink } from "./RuleLink";
+import ValueOrigin from "./ValueOrigin";
 import AlarmOnThis from "./AlarmOnThis";
 import InstanceTable from "./InstanceTable";
 import { instanceGroups } from "../lib/instance_groups";
@@ -560,14 +561,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                   <span data-testid="vital-unit" class="text-faint">{row().unit}</span>
                                 </Show>
                               </Tooltip>
-                              <Show when={row().sampled} fallback={<span class="text-[10px] text-faint">contract default</span>}>
+                              <Show when={row().sampled} fallback={<Show when={!row().origin}><span class="text-[10px] text-faint">contract default</span></Show>}>
                                 {/* Centered on the value's digits, not on its line box,
                                     which rests the dot on the baseline (#1379). */}
                                 <Tooltip as="span" tabIndex={0} class="h-1.5 w-1.5 flex-none -translate-y-px self-center rounded-full bg-success" content="live series" />
                               </Show>
-                              <Show when={row().sourceRuleId}>
-                                <CalcRuleLink name={row().sourceRule!} id={row().sourceRuleId!} />
-                              </Show>
+                              <ValueOrigin origin={row().origin} />
                               <AlarmOnThis reads={key} componentId={component()?.id ?? id()} label={row().label} />
                             </dd>
                             {/* Several endpoints collect it (#1020): the row
@@ -609,6 +608,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                             <Show when={row().unit}>{" "}<span class="text-faint">{row().unit}</span></Show>
                                           </Tooltip>
                                           <span class="text-[11px] text-faint">{ageWords(it.ts, pageNow())}</span>
+                                          <ValueOrigin origin={it.origin} />
                                         </li>
                                       )}
                                     </For>

@@ -1,4 +1,4 @@
-import { CalcRuleLink } from "./RuleLink";
+import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, on, onCleanup, type JSX } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
@@ -256,10 +256,8 @@ export default function PropertiesPanel(
         onDrillIn={props.onOpen ? () => props.onOpen?.(p.property_type_name) : undefined}
         first={first()}
       />
-      <Show when={p.source_rule_id && !p.is_set}>
-        <div class="px-3 pb-2 text-[11px] text-faint">
-          calculated <CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} />
-        </div>
+      <Show when={p.value_origin}>
+        <div class="px-3 pb-2"><ValueOrigin origin={p.value_origin} /></div>
       </Show>
       <Show when={errs[p.property_type_name]}>
         <div class="px-3 pb-2 text-[11px] text-error">{errs[p.property_type_name]}</div>
@@ -301,7 +299,7 @@ export default function PropertiesPanel(
                 <div data-property={p.property_type_name} class="flex items-baseline gap-2 px-3 py-2 text-sm" classList={{ "border-t border-base-300": i() > 0 }}>
                   <span class="text-base-content/70">{entityLabel({ name: p.property_type_name, label: p.label })}</span>
                   <span class="font-data text-[12px]">{resolvedStr(p)}</span>
-                  <span class="ml-auto"><CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} /></span>
+                  <span class="ml-auto"><ValueOrigin origin={p.value_origin} /></span>
                 </div>
               )}
             </For>
@@ -402,6 +400,7 @@ function PropertyResolutionDetail(props: { kind: PropertyOwnerKind; property: Ef
   const hasDefault = () => p().default_value !== null && p().default_value !== undefined;
   return (
     <div class="flex flex-col gap-5">
+      <ValueOriginLine origin={p().value_origin} />
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint">
         <span>key <span class="font-data text-base-content/70">{p().property_type_name}</span></span>
         <span>type <span class="font-data text-base-content/70">{p().data_type}</span></span>

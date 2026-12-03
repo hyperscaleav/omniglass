@@ -26,7 +26,8 @@ const outlets: ComponentKeyInstances = {
   static: false,
   tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 7 * 86400, read_at: at(-1) }], polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
   instances: [
-    { instance: "1", value: "on", ts: at(-60), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", table_endpoint: "snmp", table_poll: "outlets", last_observed_at: at(-1) },
+    { instance: "1", value: "on", ts: at(-60), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", table_endpoint: "snmp", table_poll: "outlets", last_observed_at: at(-1),
+      value_origin: { kind: "polled", label: "ferrite-pdu-snmp, poll outlets", summary: "Read by ferrite-pdu-snmp's outlets poll over snmp.", driver: "ferrite-pdu-snmp", polls: ["outlets"], endpoint: "snmp" } },
     { instance: "2", value: "off", ts: at(-60), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", table_endpoint: "snmp", table_poll: "outlets", last_observed_at: at(-1) },
     { instance: "4", value: "on", ts: at(-90), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", table_endpoint: "snmp", table_poll: "outlets",
       last_observed_at: at(-58), missing_since: at(-58), expiry_seconds: 7 * 86400, ends_at: new Date(Date.parse(at(-58)) + 7 * 86400_000).toISOString() },
@@ -193,7 +194,7 @@ describe("InstanceTable", () => {
     ]);
     const q = mount({ entries: [state, speed], seriesByKey });
     expect(q.getAllByRole("table").length).toBe(1);
-    expect(q.getAllByRole("columnheader").map((h) => h.textContent?.replace(/Alarm on this/, "").trim())).toEqual(["Port", "Link State", "Link Speed", "Last observed", "Actions"]);
+    expect(q.getAllByRole("columnheader").map((h) => h.textContent?.replace(/Alarm on this/, "").trim())).toEqual(["Port", "Link State", "Link Speed", "Last observed", "Read by", "Actions"]);
     expect(q.getByTestId("alarm-on-link-state")).toBeTruthy();
     expect(q.getByTestId("alarm-on-link-speed")).toBeTruthy();
     expect(q.getByTestId("instances-count").textContent).toBe("2 ports live, 1 missing");
@@ -213,8 +214,18 @@ describe("InstanceTable", () => {
     expect(detail.textContent).toContain("Last 24 hours");
     // A missing row is dimmed, its sentence spanning the row, its remove its own.
     expect(q.getByTestId("instance-row-ge3").dataset.presence).toBe("missing");
-    expect(q.getByTestId("instance-missing-ge3").querySelector("td")?.getAttribute("colspan")).toBe("5");
+    expect(q.getByTestId("instance-missing-ge3").querySelector("td")?.getAttribute("colspan")).toBe("6");
     expect(q.getByRole("button", { name: "Remove port ge3" })).toBeTruthy();
     expect(q.queryByRole("button", { name: "Remove port ge2" })).toBeNull();
+  });
+});
+
+describe("InstanceTable origins (#2864)", () => {
+  it("names on each row the driver and poll that read it, and nothing on a row the server gave none", () => {
+    const q = mount();
+    const o = within(q.getByTestId("instance-row-1")).getByTestId("value-origin");
+    expect(o.textContent).toBe("ferrite-pdu-snmp, poll outlets");
+    expect(o.getAttribute("aria-label")).toBe("Read by ferrite-pdu-snmp's outlets poll over snmp.");
+    expect(within(q.getByTestId("instance-row-2")).queryByTestId("value-origin")).toBeNull();
   });
 });
