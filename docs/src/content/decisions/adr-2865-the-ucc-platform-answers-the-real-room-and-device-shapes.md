@@ -20,8 +20,9 @@ refs: [2865, 2790, 1282, 2877, 3063]
      an identified table, each record fanned out to the owner its identity's binding names and landed
      there at the row its instance names, rows named within their owner. No complete read is
      accounted for it (that account, and the missing and ended states it drives, stays a table on the
-     poll's own component), so its rows take no expiry and a row a read stops listing keeps its last
-     value until stale; an emit's static `name[instance]` suffix on an identified poll stays refused.
+     poll's own component), so its rows take no expiry: a row a read stops listing holds its last
+     value, live to the owner's reads, until the poll stops emitting the key or the binding goes;
+     an emit's static `name[instance]` suffix on an identified poll stays refused.
      A room's peripherals are read so: `peripheral-name`, `peripheral-kind` and
      `peripheral-connection`, one instance per camera, microphone and speaker, so a room with two
      cameras holds two instances. The fan-out now carries a sample's instance to its owner.

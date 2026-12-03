@@ -134,9 +134,10 @@ A poll declaring both an `identity` and an `instance` reads an **identified tabl
 amending ADR-2877 point 11): each record is fanned out to the owner its identity's binding names, and
 lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
 instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
-a name shared within one owner lands as `<name>#<index>` with a fault. No complete read is accounted
-for an identified table, so its rows are not tracked missing or ended and it takes no `expiry`; a row a
-read stops listing keeps its last value until it goes stale. The shipped `ucc-rooms` driver reads each
+a name shared within one owner lands as `<name>#<index>`, the index its place among that owner's rows,
+with a fault. No complete read is accounted for an identified table, so its rows are not tracked
+missing or ended and it takes no `expiry`: a row a read stops listing holds its last value, live to the
+owner's reads, until the poll stops emitting the key or the identity's binding goes. The shipped `ucc-rooms` driver reads each
 room's peripherals this way (`records: peripherals`, `identity` the room, `instance: { jsonpath: id }`).
 
 A row instance is **live** while the latest complete read of its table saw it: a read that no longer

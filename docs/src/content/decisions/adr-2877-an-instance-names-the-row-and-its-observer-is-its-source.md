@@ -270,8 +270,9 @@ the Consequences' instance read and console instance table (#2889).
       component. A poll carrying both is refused in this epic.
       **Amended (#2865):** a poll carrying both is accepted, as an identified table: each record
       fans out to its owner and lands at its row's instance there, rows named within their owner,
-      no complete read accounted (so its rows are not tracked missing or ended, and it takes no
-      expiry); an emit's static `name[instance]` suffix on an identified poll stays refused. See
+      no complete read accounted (so its rows are not tracked missing or ended and take no expiry:
+      a row a read stops listing holds its last value while the poll emits the key and the binding
+      stands); an emit's static `name[instance]` suffix on an identified poll stays refused. See
       [ADR-2865](#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes).
 - **Context:** ADR-0456 gave `instance` one meaning but stamped an observed value with its observer,
   because nothing yet named a row and the endpoint was the only discriminator in play. So on the node

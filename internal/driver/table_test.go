@@ -238,7 +238,7 @@ func TestIdentityAndInstanceOnOnePollAreAccepted(t *testing.T) {
 // An identified table read (ADR-2865) lands each record at its row's instance on
 // the owner its identity names: a room with two cameras holds two instances, a
 // second room's row of the same name is its own; a name shared within one owner
-// lands suffixed with a fault; and no table lane is emitted, since a complete
+// lands suffixed by its place among that owner's rows, with a fault; and no table lane is emitted, since a complete
 // read's account of rows is the poll's own component's.
 func TestAnIdentifiedTableLandsEachRowOnItsOwner(t *testing.T) {
 	fn := &driver.BakedFunction{
@@ -260,7 +260,7 @@ func TestAnIdentifiedTableLandsEachRowOnItsOwner(t *testing.T) {
 		}
 		at[e.Identity.Value+"/"+e.Instance] = e.Text
 	}
-	want := map[string]string{"r1/cam-a": "A", "r1/cam-b": "B", "r2/cam-a": "C", "r2/mic#3": "D", "r2/mic#4": "E"}
+	want := map[string]string{"r1/cam-a": "A", "r1/cam-b": "B", "r2/cam-a": "C", "r2/mic#1": "D", "r2/mic#2": "E"}
 	if len(at) != len(want) {
 		t.Fatalf("rows = %v, want %v", at, want)
 	}

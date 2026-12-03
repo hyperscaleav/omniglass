@@ -1556,6 +1556,10 @@ drivers:
               cursor_from: next_page_token
               cursor_param: next_page_token
               max_pages: 400
+              # A page of ten rooms holds about three peripherals a room
+              # (a built-in camera, microphone and speaker, more with
+              # dedicated ones): sized past the 4,000 rooms the pages hold.
+              max_records: 50000
           records: peripherals
           identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
           instance: { jsonpath: id }

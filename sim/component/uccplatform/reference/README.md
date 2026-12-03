@@ -122,11 +122,11 @@ Two kinds of data the reference returns are recorded here and deliberately not c
   concept of their own (many booking sources), so the simulator answers these fields for shape
   and no driver reads them.
 - **Participants.** A meeting's participant list (`dashboard-meeting-participants.json`,
-  `past-meeting-participants.json`) and the participant joined and left webhook bodies
-  (`webhook-participant-joined.json`, `webhook-participant-left.json`) are recorded for #3063,
-  which makes meetings and participants first-class records. Until then the platform keeps its
-  participant count on a room's live meeting and its own `room.participant.joined` and
-  `room.participant.left` posts, unchanged.
+  `past-meeting-participants.json`) is recorded for #3063, which makes meetings and participants
+  first-class records. Until then the platform posts a participant's join and leave in the
+  reference's envelope (`webhook-participant-joined.json`, `webhook-participant-left.json`), which
+  name the participant and not the headcount; `ucc-webhook` lands each as an event on the room, and
+  the headcount comes from the dashboard's live meeting.
 
 ## Refreshing them
 

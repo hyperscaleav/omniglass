@@ -321,7 +321,7 @@ func (fn *BakedFunction) IsIdentifiedTable() bool {
 // samples with its row's instance. Rows are named within their owner (two
 // rooms may each hold a camera of one name), a name shared within one owner
 // landing as `<name>#<index>` with a fault, a name the record lacks at its
-// index with a fault. No table lane is emitted: the complete read's account
+// index with a fault, the index the row's place among its owner's rows. No table lane is emitted: the complete read's account
 // of rows is kept for a table on the poll's own component, and an identified
 // table's rows are not tracked missing or ended.
 func (fn *BakedFunction) identifiedRows(prefix string, out []Emitted, payloads []Payload) ([]Emitted, []error) {
@@ -344,7 +344,9 @@ func (fn *BakedFunction) identifiedRows(prefix string, out []Emitted, payloads [
 		idx := owners[owner]
 		labels := make([]rowLabel, len(idx))
 		for j, i := range idx {
-			labels[j].index = strconv.Itoa(i)
+			// Indexed within the owner, so a row's fallback name holds
+			// while another owner's rows come and go.
+			labels[j].index = strconv.Itoa(j)
 			labels[j].name, labels[j].err = rowName(*fn.Instance, payloads[i])
 			labels[j].declared = true
 		}
