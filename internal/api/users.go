@@ -808,8 +808,11 @@ func mapUserErr(err error) error {
 // all-scope grants must cover the role's capabilities, so no one promotes anyone
 // (including itself) to a tier above its own, e.g. admin granting owner. Only the
 // caller's all-scope grants count, mirroring the impersonation guard. Shared by
-// the direct-grant and group-grant handlers. A non-nil error is already an HTTP
-// error.
+// the direct-grant and group-grant handlers. The role is measured as the exact
+// row the grant's write stores (grantedPerms), so a role named by its uuid is
+// held to the cover exactly as by its name. A role that names no row is an
+// unknown role (422), never measured as a role that confers nothing. A non-nil
+// error is already an HTTP error.
 func (a *authenticator) grantCoverOK(ctx context.Context, role string) (bool, error) {
 	actor, ok := userFrom(ctx)
 	if !ok {
@@ -819,7 +822,54 @@ func (a *authenticator) grantCoverOK(ctx context.Context, role string) (bool, er
 	if err != nil {
 		return false, huma.Error500InternalServerError("grant failed")
 	}
-	return allScopePerms(ctx, idx, actor).Covers(idx.Flatten([]string{role})), nil
+	roles, err := a.gw.ListRoles(ctx)
+	if err != nil {
+		return false, huma.Error500InternalServerError("grant failed")
+	}
+	granted, found := grantedPerms(idx, roles, role)
+	if !found {
+		return false, mapUserErr(storage.ErrUnknownRole)
+	}
+	return allScopePerms(ctx, idx, actor).Covers(granted), nil
+}
+
+// grantedPerms is what a grant naming ref confers, measured on the exact row
+// the grant's write stores: by uuid that row, whatever its namespace or
+// whether another row shares its name; by name the one row the name reaches
+// (storage.RolesInEffect, as the write's role_in_effect()). The row's own
+// permissions and the roles it inherits are flattened, inheritance resolving
+// by name through idx as it does for a held grant. found is false when ref
+// names no role.
+func grantedPerms(idx rbac.RoleIndex, roles []storage.Role, ref string) (perms rbac.Set, found bool) {
+	var row *storage.Role
+	if storage.IsUUID(ref) {
+		for i := range roles {
+			if roles[i].ID == ref {
+				row = &roles[i]
+				break
+			}
+		}
+	} else {
+		inEffect := storage.RolesInEffect(roles)
+		for i := range inEffect {
+			if inEffect[i].Name == ref {
+				row = &inEffect[i]
+				break
+			}
+		}
+	}
+	if row == nil {
+		return rbac.Set{}, false
+	}
+	// The row is measured under its uuid, not its name, so its own permissions
+	// are never swapped for those of whichever row its name reaches (or for
+	// nothing, where the name reaches no row).
+	exact := make(rbac.RoleIndex, len(idx)+1)
+	for k, v := range idx {
+		exact[k] = v
+	}
+	exact[row.ID] = rbac.Role{ID: row.ID, Permissions: row.Permissions, Inherits: row.Inherits}
+	return exact.Flatten([]string{row.ID}), true
 }
 
 // allScopePerms flattens the caller's ALL-SCOPE grants into the permission set

@@ -346,7 +346,9 @@ A grant is refused (403) unless the granter's own **all-scope** permissions cove
 (`rbac.Set.Covers`, pattern subsumption)
 ([ADR-0013](/architecture/decisions/#adr-0013-a-grant-cannot-confer-capabilities-the-granter-lacks)).
 No partial wildcard covers `>`, so an admin cannot grant owner, and a capability held only through a
-narrower grant cannot be conferred fleet-wide. Users, roles and grants are governed only by all-scope
+narrower grant cannot be conferred fleet-wide. The role measured is the exact row the grant stores,
+however the grant names it (by name, or by uuid), with what that row inherits; a role that names no
+row is refused (422) before anything is measured. Users, roles and grants are governed only by all-scope
 grants: a scoped admin gets no IAM.
 
 ## Enforcement: where each check lives
