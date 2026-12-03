@@ -33,7 +33,7 @@ func TestBacklogTrendRisingAtEveryReadIsGrowing(t *testing.T) {
 }
 
 // The healthy soak after #1935 held 0 to 8 in flight and once 174: a backlog
-// that rises and falls, or rises by less than one batch an outpost, is in
+// that rises and falls, or rises by less than its slack, is in
 // flight, not growing.
 func TestBacklogTrendInFlightIsNotGrowing(t *testing.T) {
 	t0 := time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC)
@@ -90,5 +90,31 @@ func TestScaleReportReadsTheIngestBacklog(t *testing.T) {
 	unread := SummarizeScale(ScaleRun{Backlog: BacklogTrendOf(nil, t0, t0.Add(5*time.Minute), 30)}).Table()
 	if !strings.Contains(unread, "ingest backlog not measured: the server gauged the stream in 0 reports") {
 		t.Errorf("an unmeasured backlog does not say why:\n%s", unread)
+	}
+}
+
+// A backlog in flight is what arrives while a lane holds one batch: the 3,000
+// lab's 36 batches a second read up to 71 in flight with every lane keeping
+// up. The slack is ten seconds of the fleet's batches, and never under one
+// batch an outpost, so a small lab's wobble is not read as growth.
+func TestBacklogSlackIsTenSecondsOfBatches(t *testing.T) {
+	for _, tc := range []struct {
+		outposts int
+		rate     float64
+		want     float64
+	}{
+		{30, 36.2, 362},
+		{1, 0.4, 4},
+		{18, 0, 18},
+		{3, 1.25, 13},
+	} {
+		if got := BacklogSlack(tc.outposts, tc.rate); got != tc.want {
+			t.Errorf("BacklogSlack(%d, %v) = %v, want %v", tc.outposts, tc.rate, got, tc.want)
+		}
+	}
+	// The 3,000 lab's widest in-flight swing reads in flight at that slack.
+	t0 := time.Date(2026, 12, 3, 0, 32, 0, 0, time.UTC)
+	if got := BacklogTrendOf(gauges(t0, 2, 9, 30, 71), t0, t0.Add(5*time.Minute), BacklogSlack(30, 36.2)); got.Growth != 0 {
+		t.Errorf("a 2 to 71 swing at 36 batches a second read growing: %+v", got)
 	}
 }

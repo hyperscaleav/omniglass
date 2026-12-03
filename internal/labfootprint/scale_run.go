@@ -496,7 +496,6 @@ func (h *harness) measureWindow(ctx context.Context, cfg ScaleConfig, s scaleSes
 	if run.Lane, err = h.consumerLane(ctx, l.server, db0.At, db1.At); err != nil {
 		return time.Time{}, err
 	}
-	run.Backlog = h.ingestBacklog(ctx, db0.At, db1.At, run.Sites)
 	if endpointErr == nil {
 		run.Endpoints, endpointErr = h.endpointBrackets(ctx, l, start, stop)
 	}
@@ -510,6 +509,9 @@ func (h *harness) measureWindow(ctx context.Context, cfg ScaleConfig, s scaleSes
 		h.say("%s", run.LagNote)
 	}
 	run.Delivery = h.readDelivery(ctx, delivery.Window{From: db0.At, To: db1.At}, cfg.SettleTimeout)
+	// Read after the delivery settle, so a short window still holds the
+	// reports the settle waited through.
+	run.Backlog = h.ingestBacklog(ctx, db0.At, time.Now(), BacklogSlack(run.Sites, run.Measured.BatchesPerSecond))
 	if run.Delivery.Read {
 		h.say("delivery: %d receipts read", len(run.Delivery.Receipts))
 	}
@@ -979,15 +981,16 @@ func (h *harness) redeliveries(ctx context.Context, server string, since time.Ti
 }
 
 // ingestBacklog reads the telemetry stream's backlog at each report the
-// server gauged it in across the window (#1896), with one batch an outpost
-// as the slack a backlog in flight may rise by. A read that fails leaves the
+// server gauged it in from the window's start through the delivery settle
+// that follows it (#1896), with slack the most a backlog in flight may rise
+// by (BacklogSlack). A read that fails leaves the
 // trend not measured, with why; the run's other figures still print.
-func (h *harness) ingestBacklog(ctx context.Context, from, to time.Time, outposts int) BacklogTrend {
+func (h *harness) ingestBacklog(ctx context.Context, from, to time.Time, slack float64) BacklogTrend {
 	out, err := h.psql(ctx, BacklogQuery(from))
 	if err != nil {
 		return BacklogTrend{Reason: "the stream's backlog did not read: " + err.Error()}
 	}
-	return BacklogTrendOf(ParseBacklog(out), from, to, float64(outposts))
+	return BacklogTrendOf(ParseBacklog(out), from, to, slack)
 }
 
 // consumerLane reads the lane tallies the server logged since the window

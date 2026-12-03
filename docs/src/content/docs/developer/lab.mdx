@@ -722,17 +722,20 @@ How to read each row:
   (the server restarted inside the window). Together with the lag this answers whether more lanes
   would help: a lag at the spool wait with the busiest lane mostly idle means the lanes are not the
   bottleneck.
-- **ingest backlog**: the telemetry stream's backlog across the window, read from the gauges the
-  server publishes on its own platform component every report window: at each report, the stream's
+- **ingest backlog**: the telemetry stream's backlog from the window's start through the delivery
+  read's settle after it, read from the gauges the server publishes on its own platform component
+  every report window: at each report, the stream's
   last sequence less its ack floor, the batches published and not yet landed. The row gives the
   first and last reading, how many reports it read and the largest, then `in flight` or `growing`.
-  A lane that keeps up holds the backlog to what is in flight, rising and falling around a batch an
-  outpost. It reads `growing` when it rose at every report in the window and ended more than one batch
-  an outpost above where it began: the lanes land fewer batches than arrive, or one batch is held
+  A lane that keeps up holds the backlog to what is in flight, rising and falling: the reading counts
+  every batch published since the oldest unlanded one, so a lane holding a batch for a few seconds
+  reads all that arrived meanwhile. It reads `growing` when it rose at every report and ended more than
+  ten seconds of the fleet's batches (and at least one batch an outpost) above where it began: the lanes land fewer batches than arrive, or one batch is held
   unlanded (the reading is the stream's last sequence less the sequence below its oldest unlanded
   batch), so every lag and alarm behind it falls further behind for as long as it runs (#1896). This is the reading that moves
   first: a saturated lane's lag reads only the samples that landed, which skipped the queue. It needs
-  three reports in the window; fewer reads `not measured` with the reason under the table.
+  three reports; the settle waits through at least two after the window, so even a one-minute window
+  holds them, and fewer reads `not measured` with the reason under the table.
 - **fleet view p50, p95**: the time of `GET /api/v1/views/fleet`, the whole-fleet view the console
   opens on, read through the API with a token the harness mints, spread evenly over the window so it
   is read while the lab collects, not while it idles. The reads are sequential, so these are one

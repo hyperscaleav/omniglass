@@ -2,6 +2,7 @@ package labfootprint
 
 import (
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -26,8 +27,7 @@ type BacklogTrend struct {
 	// report and ended more than Slack above where it began. 0 otherwise.
 	Growth float64 `json:"growth"`
 	// Slack is the most a backlog may rise across the window and still be in
-	// flight: one batch an outpost, since each outpost publishes a batch a
-	// tick and a lane holds one at a time.
+	// flight (BacklogSlack).
 	Slack float64 `json:"slack"`
 }
 
@@ -47,7 +47,7 @@ func BacklogTrendOf(b Backlog, from, to time.Time, slack float64) BacklogTrend {
 	}
 	t.Reads = len(held)
 	if t.Reads < minBacklogReads {
-		t.Reason = fmt.Sprintf("the server gauged the stream in %d reports in the window, %d are needed to read a trend", t.Reads, minBacklogReads)
+		t.Reason = fmt.Sprintf("the server gauged the stream in %d reports from the window's start, %d are needed to read a trend", t.Reads, minBacklogReads)
 		return t
 	}
 	t.Measured = true
@@ -75,4 +75,18 @@ func (t BacklogTrend) describe() string {
 		state = "growing"
 	}
 	return fmt.Sprintf("%s to %s batches over %d reports, at most %s (%s)", count(t.First), count(t.Last), t.Reads, count(t.Max), state)
+}
+
+// backlogSlackSeconds is how many seconds of the fleet's batches a backlog in
+// flight may hold: the reading counts every batch published since the oldest
+// unlanded one, so a lane holding one batch for a few seconds reads all that
+// arrived meanwhile. The 3,000 lab read up to 71 at 36 batches a second with
+// every lane keeping up.
+const backlogSlackSeconds = 10
+
+// BacklogSlack is the most a backlog in flight may rise across a window:
+// backlogSlackSeconds of the fleet's batches, rounded up, and never under one
+// batch an outpost. Pure.
+func BacklogSlack(outposts int, batchesPerSecond float64) float64 {
+	return max(float64(outposts), math.Ceil(math.Round(batchesPerSecond*backlogSlackSeconds*1e6)/1e6))
 }

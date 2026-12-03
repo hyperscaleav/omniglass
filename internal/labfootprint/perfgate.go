@@ -378,7 +378,7 @@ func exactFamilies() []exactFamily {
 				slices.SortFunc(out, func(a, b exactReading) int { return strings.Compare(a.Name, b.Name) })
 				return out
 			}},
-		{Family: "ingest_backlog_growth", About: "the telemetry stream's backlog growth in batches when it rose at every report across the window by more than one batch an outpost (#1896): ingest behind its arrivals",
+		{Family: "ingest_backlog_growth", About: "the telemetry stream's backlog growth in batches when it rose at every report from the window's start by more than ten seconds of the fleet's batches (#1896): ingest behind its arrivals",
 			Read: func(r ScaleReport) []exactReading {
 				t := r.IngestBacklog
 				if !t.Measured {
