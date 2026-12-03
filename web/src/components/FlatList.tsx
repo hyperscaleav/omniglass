@@ -3,7 +3,8 @@ import ListShell from "./ListShell";
 import Drawer from "./Drawer";
 import BladeStack from "./BladeStack";
 import { type BladeController, type BladeDef, BladesContext, createBladeController } from "../lib/blades";
-import { ChevronDown, ChevronRight, Plus } from "./icons";
+import { ChevronRight, Plus } from "./icons";
+import FlatTable, { type FlatColumn, type SortState } from "./FlatTable";
 import Button from "./Button";
 import { useDrawerAddress } from "../lib/drawer_address";
 import { resolveFilterKeys, type Chip, type FilterKeys } from "../lib/predicate";
@@ -14,15 +15,8 @@ import { resolveFilterKeys, type Chip, type FilterKeys } from "../lib/predicate"
 // older). It is the flat sibling of TreeList; both wear ListShell's chrome, and
 // each owns only its own detail idiom (a single drawer here, a blade stack there).
 
-export type FlatColumn<T> = {
-  key: string;
-  label: string;
-  cell: (r: T) => JSX.Element;
-  // When present the column header sorts; absent means the column is not sortable.
-  sortVal?: (r: T) => string | number;
-  width?: string; // a CSS width for the colgroup, e.g. "180px"
-  headClass?: string;
-};
+// The column shape is FlatTable's: the table this list draws (#3093).
+export type { FlatColumn };
 
 // wide asks for the Drawer's wide panel, for a body that reads more than a
 // form (the audit trail's before/after change, #1088).
@@ -103,8 +97,6 @@ export type FlatConfig<T> = {
   // first page outgrows its skeleton). Off, the list grows with content.
   fill?: boolean;
 };
-
-type SortState = { key: string; dir: 1 | -1 } | null;
 
 export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   const cfg = props.config;
@@ -199,29 +191,6 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
     </>
   );
 
-  const ariaSort = (key: string) => (sort()?.key !== key ? "none" : sort()!.dir === 1 ? "ascending" : "descending");
-  const Th = (p: { col: FlatColumn<T> }) => {
-    const label = (
-      <span class="inline-flex items-center gap-1">
-        {p.col.label}
-        <Show when={sort()?.key === p.col.key}>
-          <span class="inline-flex text-primary" style={{ transform: sort()!.dir === -1 ? "rotate(180deg)" : undefined }}>
-            <ChevronDown size={13} />
-          </span>
-        </Show>
-      </span>
-    );
-    return (
-      <th class={p.col.headClass ?? ""} aria-sort={p.col.sortVal ? ariaSort(p.col.key) : undefined}>
-        <Show when={p.col.sortVal} fallback={label}>
-          <button type="button" class="cursor-pointer select-none [font:inherit] [letter-spacing:inherit] [text-transform:inherit]" onClick={() => toggleSort(p.col.key)}>
-            {label}
-          </button>
-        </Show>
-      </th>
-    );
-  };
-
   return (
     <BladesContext.Provider value={blades}>
       <ListShell
@@ -254,76 +223,60 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                   "min-h-0 flex-1 overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-base-200": cfg.fill,
                 }}
               >
-                <table class={cfg.fixedLayout ? "table table-sm table-fixed w-full" : "table table-sm"}>
-                  <Show when={cfg.columns.some((c) => c.width)}>
-                    <colgroup>
-                      <For each={cfg.columns}>{(c) => <col style={c.width ? { width: c.width } : undefined} />}</For>
-                      <Show when={openable}><col style={{ width: "40px" }} /></Show>
-                    </colgroup>
-                  </Show>
-                  {/* A list with nothing in it has no columns to head: the empty state
-                      stands alone (#2431). Loading keeps the head (the rows land
-                      under it), and a filter that matches nothing keeps it too. */}
-                  <Show when={cfg.loading?.() || cfg.rows().length > 0}>
-                  <thead>
-                    <tr>
-                      <For each={cfg.columns}>{(c) => <Th col={c} />}</For>
-                      <Show when={openable}><th /></Show>
-                    </tr>
-                  </thead>
-                  </Show>
-                  <tbody>
-                    <For
-                      each={shown()}
+                <FlatTable
+                  columns={cfg.columns}
+                  rows={shown()}
+                  fixedLayout={cfg.fixedLayout}
+                  sort={sort()}
+                  onSort={toggleSort}
+                  // A list with nothing in it has no columns to head: the empty state
+                  // stands alone (#2431). Loading keeps the head (the rows land
+                  // under it), and a filter that matches nothing keeps it too.
+                  showHead={!!cfg.loading?.() || cfg.rows().length > 0}
+                  rowClass={(r) => `${cfg.rowClass?.(r) ?? ""} ${openable ? "cursor-pointer hover:bg-base-100" : ""}`}
+                  onRowClick={openable ? openRow : undefined}
+                  trailingClass="text-faint"
+                  trailingHeadClass=""
+                  trailing={
+                    openable
+                      ? (r) => (
+                          // The keyboard stop for the row: Enter/Space clicks it and the click bubbles to the row's onClick, so no second handler.
+                          <button type="button" class="inline-flex cursor-pointer" aria-label={`Open ${openName(r)}`}>
+                            <ChevronRight size={15} />
+                          </button>
+                        )
+                      : undefined
+                  }
+                  fallback={
+                    <Show
+                      when={cfg.loading?.() && cfg.loadingRows}
                       fallback={
-                        <Show
-                          when={cfg.loading?.() && cfg.loadingRows}
-                          fallback={
-                            <tr>
-                              <Show
-                                when={!cfg.loading?.() && !filtering() && typeof cfg.empty === "function"}
-                                fallback={
-                                  <td colspan={span()} class="py-8 text-center text-faint">
-                                    {cfg.loading?.() ? "Loading…" : filtering() ? `No ${cfg.entity.plural.toLowerCase()} match the filter.` : ((cfg.empty as string | undefined) ?? `No ${cfg.entity.plural.toLowerCase()} yet.`)}
-                                  </td>
-                                }
-                              >
-                                <td colspan={span()} class="p-0" data-testid="list-empty">
-                                  {(cfg.empty as (ctx: { create?: () => void }) => JSX.Element)({ create: cfg.create?.can() ? () => setCreateOpen(true) : undefined })}
-                                </td>
-                              </Show>
-                            </tr>
-                          }
-                        >
-                          <For each={Array.from({ length: cfg.loadingRows! })}>
-                            {() => (
-                              <tr data-testid="list-loading-row" aria-hidden="true">
-                                <td colspan={span()}><div class="skeleton h-5 w-full" /></td>
-                              </tr>
-                            )}
-                          </For>
-                        </Show>
-                      }
-                    >
-                      {(r) => (
-                        <tr
-                          class={`border-base-200 ${cfg.rowClass?.(r) ?? ""} ${openable ? "cursor-pointer hover:bg-base-100" : ""}`}
-                          onClick={openable ? () => openRow(r) : undefined}
-                        >
-                          <For each={cfg.columns}>{(c) => <td>{c.cell(r)}</td>}</For>
-                          <Show when={openable}>
-                            <td class="text-faint">
-                              {/* The keyboard stop for the row: Enter/Space clicks it and the click bubbles to the row's onClick, so no second handler. */}
-                              <button type="button" class="inline-flex cursor-pointer" aria-label={`Open ${openName(r)}`}>
-                                <ChevronRight size={15} />
-                              </button>
+                        <tr>
+                          <Show
+                            when={!cfg.loading?.() && !filtering() && typeof cfg.empty === "function"}
+                            fallback={
+                              <td colspan={span()} class="py-8 text-center text-faint">
+                                {cfg.loading?.() ? "Loading…" : filtering() ? `No ${cfg.entity.plural.toLowerCase()} match the filter.` : ((cfg.empty as string | undefined) ?? `No ${cfg.entity.plural.toLowerCase()} yet.`)}
+                              </td>
+                            }
+                          >
+                            <td colspan={span()} class="p-0" data-testid="list-empty">
+                              {(cfg.empty as (ctx: { create?: () => void }) => JSX.Element)({ create: cfg.create?.can() ? () => setCreateOpen(true) : undefined })}
                             </td>
                           </Show>
                         </tr>
-                      )}
-                    </For>
-                  </tbody>
-                </table>
+                      }
+                    >
+                      <For each={Array.from({ length: cfg.loadingRows! })}>
+                        {() => (
+                          <tr data-testid="list-loading-row" aria-hidden="true">
+                            <td colspan={span()}><div class="skeleton h-5 w-full" /></td>
+                          </tr>
+                        )}
+                      </For>
+                    </Show>
+                  }
+                />
               </div>
               <Show when={cfg.footer}>
                 <div class="flex items-center justify-between border-t border-base-300 px-3 py-2.5 text-xs text-faint">
