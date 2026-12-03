@@ -238,7 +238,7 @@ func TestIdentityAndInstanceOnOnePollAreAccepted(t *testing.T) {
 // An identified table read (ADR-2865) lands each record at its row's instance on
 // the owner its identity names: a room with two cameras holds two instances, a
 // second room's row of the same name is its own; a name shared within one owner
-// lands suffixed by its place among that owner's rows, with a fault; and no table lane is emitted, since a complete
+// lands suffixed by its position among that owner's rows, with a fault; and no table lane is emitted, since a complete
 // read's account of rows is the poll's own component's.
 func TestAnIdentifiedTableLandsEachRowOnItsOwner(t *testing.T) {
 	fn := &driver.BakedFunction{
