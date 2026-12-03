@@ -451,7 +451,7 @@ describe("the tapes in the tree", () => {
   // exempt: it prints a tool error to stdout. The tapes' replacement idiom,
   // `2>&1 >/dev/null | sed '/^error:/,$d' | jq`, is pinned in Go by internal/cli
   // TestTheErrorSummaryCutLeavesOnlyTheBodyOnAnAmbiguousName (body first, then the
-  // summary) and TestExecutePrintsTheErrorSummaryWithTheErrorPrefix (root.go prints it).
+  // summary) and TestTheErrorSummaryStartsWithErrorAfterAnyBody (reportError, the line Execute prints).
   it.each(tapes)("%s never discards a refused call's stderr into jq (#3026)", (f) => {
     const lines = readFileSync(join(dir, f), "utf8").split("\n");
     const blank = lines.filter((l) => /^Type `/.test(l) && /omniglass (?!mcp )[^|]*2>\/dev\/null\s*\|\s*jq/.test(l) && !/__complete/.test(l));

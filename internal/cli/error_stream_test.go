@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -136,17 +135,38 @@ func TestTheErrorSummaryCutLeavesOnlyTheBodyOnAnAmbiguousName(t *testing.T) {
 	}
 }
 
-// The test above writes the "error:" line itself, because Execute prints it and
-// then exits. This pins the other half of the contract the demo tapes' `sed
-// '/^error:/,$d'` relies on (#3026): that Execute's summary line begins with
-// the literal `error:` on both of its exit paths, so the cut cannot drift from
-// the binary unseen.
-func TestExecutePrintsTheErrorSummaryWithTheErrorPrefix(t *testing.T) {
-	src, err := os.ReadFile("root.go")
-	if err != nil {
-		t.Fatal(err)
+// The test above writes the "error:" line itself; this runs the function Execute
+// prints it with, for both kinds of failure (an HTTP error whose body already
+// went to stderr, and a usage error that printed nothing), and pins the contract
+// the demo tapes' `sed '/^error:/,$d'` relies on (#3026): the summary starts with
+// the literal `error:`, so cutting there leaves exactly the body, or nothing.
+func TestTheErrorSummaryStartsWithErrorAfterAnyBody(t *testing.T) {
+	const problem = `{"title":"Not Found","status":404,"detail":"system not found"}`
+	_, stderr, err := runOneCommand(t, http.StatusNotFound, problem)
+	var all bytes.Buffer
+	all.WriteString(stderr)
+	reportError(&all, err)
+	lines := strings.Split(strings.TrimRight(all.String(), "\n"), "\n")
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "error: ") {
+		t.Errorf("HTTP failure: last stderr line %q does not start with \"error: \"", last)
 	}
-	if n := strings.Count(string(src), `fmt.Fprintln(os.Stderr, "error:", err)`); n != 2 {
-		t.Errorf("Execute prints its summary with the error: prefix %d times, want 2 (the .env load and the command); the tapes' sed cut depends on it", n)
+	cut := all.String()[:strings.Index(all.String(), "\nerror:")+1]
+	var shown struct{ Detail string }
+	if jerr := json.Unmarshal([]byte(cut), &shown); jerr != nil || shown.Detail != "system not found" {
+		t.Errorf("cutting at the first error: line leaves %q, want exactly the body (%v)", cut, jerr)
+	}
+
+	root := newRoot("test", "")
+	root.SetArgs([]string{"--no-such-flag"})
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	uerr := root.Execute()
+	if uerr == nil {
+		t.Fatal("an unknown flag returned no error")
+	}
+	var usage bytes.Buffer
+	reportError(&usage, uerr)
+	if !strings.HasPrefix(usage.String(), "error: ") {
+		t.Errorf("usage failure: summary %q does not start with \"error: \"", usage.String())
 	}
 }
