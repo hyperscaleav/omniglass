@@ -520,10 +520,17 @@ func (w *watch) ends(t *testing.T, what string, within time.Duration) {
 func TestViewsWatchEndsAtItsLifetime(t *testing.T) {
 	t.Parallel()
 	f := newViewsFixture(t, api.WithViewWatchLimits(0, time.Second, 0))
-	w := f.openWatch(t, f.ownerTok, []map[string]any{metricBinding(nil)}, "")
+	// The server's lifetime timer starts after it accepts the request, so the
+	// earliest it can fire is one lifetime after this instant. Taking the
+	// baseline once the headers are back instead lets a stalled client
+	// goroutine start its clock late and read the server's on-time end as early.
 	start := time.Now()
+	w := f.openWatch(t, f.ownerTok, []map[string]any{metricBinding(nil)}, "")
+	// A loaded runner can hold this goroutine for most of the lifetime after
+	// the headers arrive; the stall is forced here.
+	time.Sleep(800 * time.Millisecond)
 	w.ends(t, "it ran its lifetime", 10*time.Second)
-	if took := time.Since(start); took < 900*time.Millisecond {
+	if took := time.Since(start); took < time.Second {
 		t.Fatalf("the stream ended after %s, before its lifetime", took)
 	}
 }
