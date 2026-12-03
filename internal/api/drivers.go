@@ -43,7 +43,7 @@ type driverPathInput struct {
 type createDriverInput struct {
 	Body struct {
 		CatalogCreateNamespace
-		Name    string          `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The globally unique name; renameable"`
+		Name    string          `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The name, unique within its namespace; renameable"`
 		Label   string          `json:"label" minLength:"1" doc:"What an operator reads in pickers and lists"`
 		Version string          `json:"version,omitempty" doc:"A free-form version string, e.g. 1.0.0"`
 		Spec    json.RawMessage `json:"spec,omitempty" doc:"The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422)"`

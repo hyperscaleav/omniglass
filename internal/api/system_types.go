@@ -72,7 +72,7 @@ type systemTypePathInput struct {
 type createSystemTypeInput struct {
 	Body struct {
 		CatalogCreateNamespace
-		Name  string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The globally unique name"`
+		Name  string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The name, unique within its namespace"`
 		Label string `json:"label" minLength:"1" doc:"What an operator reads in pickers and lists"`
 		// A stem is a name prefix (#657's name rule mints it straight into a
 		// generated system name), so it follows the same rule a name does.

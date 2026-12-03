@@ -890,7 +890,7 @@ Creates a custom (non-official) driver. Gated by driver:create.
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `label` | string | yes | What an operator reads in pickers and lists |
-| `name` | string | yes | The globally unique name; renameable |
+| `name` | string | yes | The name, unique within its namespace; renameable |
 | `namespace` | string | no | The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows |
 | `spec` | any | no | The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422) |
 | `version` | string | no | A free-form version string, e.g. 1.0.0 |

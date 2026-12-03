@@ -89,7 +89,7 @@ type componentTypePathInput struct {
 type createComponentTypeInput struct {
 	Body struct {
 		CatalogCreateNamespace
-		Name  string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The globally unique name"`
+		Name  string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The name, unique within its namespace"`
 		Label string `json:"label" minLength:"1" doc:"What an operator reads in pickers and lists"`
 		// A stem is a name prefix (#627 Task 14 mints it straight into
 		// "<stem>-<n>" component names), so it follows the same rule a name

@@ -3596,7 +3596,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A label rule, written in Go text/template, rendering the label of every instance of this type, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the parent's, then the global component rule. A rule that does not parse is refused here, 422.")
-				cmd.Flags().StringVar(&fName, "name", "", "The globally unique name")
+				cmd.Flags().StringVar(&fName, "name", "", "The name, unique within its namespace")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fParentId, "parent-id", "", "The parent component_type, by name or uuid; omit for a root type")
@@ -3780,7 +3780,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
-				cmd.Flags().StringVar(&fName, "name", "", "The globally unique name; renameable")
+				cmd.Flags().StringVar(&fName, "name", "", "The name, unique within its namespace; renameable")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fSpec, "spec", "", "The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422)")
@@ -5624,7 +5624,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "The label rule locations of this type get, a Go text/template over the location data map; omit to fall back to the global rule. Refused (422) if it does not compile")
-				cmd.Flags().StringVar(&fName, "name", "", "The globally unique name (e.g. wing); \"root\" is reserved")
+				cmd.Flags().StringVar(&fName, "name", "", "The name, unique within its namespace (e.g. wing); \"root\" is reserved")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNameRule, "name-rule", "", "How the platform NAMES locations of this type; omit to have an operator name every one of them. Refused (422) if it cannot mint a legal name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows")
@@ -7081,7 +7081,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A label rule, written in Go text/template, rendering the label of every component of this product, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the component_type chain's rule, then the global component rule. A rule that does not parse is refused here, 422.")
-				cmd.Flags().StringVar(&fName, "name", "", "The globally unique name; renameable")
+				cmd.Flags().StringVar(&fName, "name", "", "The name, unique within its namespace; renameable")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fParentProductId, "parent-product-id", "", "The parent product, by handle or uuid")
@@ -10031,7 +10031,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "The label rule systems of this type get, a Go text/template over the system data map; omit to inherit the nearest ancestor's. Refused (422) if it does not compile")
-				cmd.Flags().StringVar(&fName, "name", "", "The globally unique name")
+				cmd.Flags().StringVar(&fName, "name", "", "The name, unique within its namespace")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fParentId, "parent-id", "", "The parent system_type, by name or uuid; omit for a root type")
@@ -10675,7 +10675,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <id>",
 						Short:   "Grant a role to a user",
-						Long:    "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, an unknown role or bad scope 422.",
+						Long:    "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and og hold (the refusal names both rows); an unknown role or bad scope is 422.",
 						Example: "  omniglass user grant create <id> --role role --scope-kind scope_kind",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10696,7 +10696,7 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fRole, "role", "", "A role id (viewer, operator, admin, owner, or a custom role)")
+					cmd.Flags().StringVar(&fRole, "role", "", "The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid")
 					_ = cmd.MarkFlagRequired("role")
 					cmd.Flags().StringVar(&fScopeId, "scope-id", "", "The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope")
 					cmd.Flags().StringVar(&fScopeKind, "scope-kind", "", "The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered)")
@@ -11153,7 +11153,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <group>",
 						Short:   "Grant a role to a group",
-						Long:    "Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner).",
+						Long:    "Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and og hold (the refusal names both rows).",
 						Example: "  omniglass user-group grant create night-shift --role role --scope-kind scope_kind",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11174,7 +11174,7 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fRole, "role", "", "A role id (viewer, operator, admin, owner, or a custom role)")
+					cmd.Flags().StringVar(&fRole, "role", "", "The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid")
 					_ = cmd.MarkFlagRequired("role")
 					cmd.Flags().StringVar(&fScopeId, "scope-id", "", "The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope")
 					cmd.Flags().StringVar(&fScopeKind, "scope-kind", "", "The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered)")
@@ -11603,7 +11603,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fKind, "kind", "", "The role the organization plays")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
-				cmd.Flags().StringVar(&fName, "name", "", "The globally unique name; renameable")
+				cmd.Flags().StringVar(&fName, "name", "", "The name, unique within its namespace; renameable")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fSupportPhone, "support-phone", "", "The vendor's support line")

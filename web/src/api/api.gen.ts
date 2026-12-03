@@ -2635,7 +2635,7 @@ export type CreateComponentTypeInputBody = {
   /** A label rule, written in Go text/template, rendering the label of every instance of this type, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the parent's, then the global component rule. A rule that does not parse is refused here, 422. */
   label_rule?: string;
   /**
-     * The globally unique name
+     * The name, unique within its namespace
      * @minLength 1
      * @maxLength 100
      * @pattern ^[a-z0-9][a-z0-9-]*$
@@ -2666,7 +2666,7 @@ export type CreateDriverInputBody = {
      */
   label: string;
   /**
-     * The globally unique name; renameable
+     * The name, unique within its namespace; renameable
      * @minLength 1
      * @maxLength 100
      * @pattern ^[a-z0-9][a-z0-9-]*$
@@ -2867,7 +2867,7 @@ export type CreateGrantInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * A role id (viewer, operator, admin, owner, or a custom role)
+     * The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid
      * @minLength 1
      */
   role: string;
@@ -2908,7 +2908,7 @@ export type CreateGroupGrantInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * A role id (viewer, operator, admin, owner, or a custom role)
+     * The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid
      * @minLength 1
      */
   role: string;
@@ -2998,7 +2998,7 @@ export type CreateLocationTypeInputBody = {
   /** The label rule locations of this type get, a Go text/template over the location data map; omit to fall back to the global rule. Refused (422) if it does not compile */
   label_rule?: string;
   /**
-     * The globally unique name (e.g. wing); "root" is reserved
+     * The name, unique within its namespace (e.g. wing); "root" is reserved
      * @minLength 1
      * @maxLength 100
      * @pattern ^[a-z0-9][a-z0-9-]*$
@@ -3345,7 +3345,7 @@ export type CreateProductInputBody = {
   /** A label rule, written in Go text/template, rendering the label of every component of this product, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the component_type chain's rule, then the global component rule. A rule that does not parse is refused here, 422. */
   label_rule?: string;
   /**
-     * The globally unique name; renameable
+     * The name, unique within its namespace; renameable
      * @minLength 1
      * @maxLength 100
      * @pattern ^[a-z0-9][a-z0-9-]*$
@@ -3604,7 +3604,7 @@ export type CreateSystemTypeInputBody = {
   /** The label rule systems of this type get, a Go text/template over the system data map; omit to inherit the nearest ancestor's. Refused (422) if it does not compile */
   label_rule?: string;
   /**
-     * The globally unique name
+     * The name, unique within its namespace
      * @minLength 1
      * @maxLength 100
      * @pattern ^[a-z0-9][a-z0-9-]*$
@@ -3760,7 +3760,7 @@ export type CreateVendorInputBody = {
      */
   label: string;
   /**
-     * The globally unique name; renameable
+     * The name, unique within its namespace; renameable
      * @minLength 1
      * @maxLength 100
      * @pattern ^[a-z0-9][a-z0-9-]*$
@@ -27037,7 +27037,7 @@ export const getCreateGroupGrantUrl = (group: string,) => {
 }
 
 /**
- * Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner).
+ * Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and og hold (the refusal names both rows).
  * @summary Grant a role to a group
  */
 export const createGroupGrant = async (group: string,
@@ -27715,7 +27715,7 @@ export const getCreateGrantUrl = (id: string,) => {
 }
 
 /**
- * Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, an unknown role or bad scope 422.
+ * Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and og hold (the refusal names both rows); an unknown role or bad scope is 422.
  * @summary Grant a role to a user
  */
 export const createGrant = async (id: string,

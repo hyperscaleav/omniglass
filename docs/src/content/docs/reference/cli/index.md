@@ -2483,7 +2483,7 @@ Creates a custom (non-official) component_type, optionally under a parent. Gated
 | `--icon` | string | (none) | A glyph key; omit to inherit the parent's |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | A label rule, written in Go text/template, rendering the label of every instance of this type, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the parent's, then the global component rule. A rule that does not parse is refused here, 422. |
-| `--name` | string | (none) | The globally unique name |
+| `--name` | string | (none) | The name, unique within its namespace |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows |
 | `--parent-id` | string | (none) | The parent component_type, by name or uuid; omit for a root type |
 | `--stem` | string | (none) | The auto-generated component name's prefix; omit to inherit the parent's. Lowercase letters, digits, and hyphens. |
@@ -2600,7 +2600,7 @@ Creates a custom (non-official) driver. Gated by driver:create.
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--label` | string | (none) | What an operator reads in pickers and lists |
-| `--name` | string | (none) | The globally unique name; renameable |
+| `--name` | string | (none) | The name, unique within its namespace; renameable |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows |
 | `--spec` | string | (none) | The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422) |
 | `--version` | string | (none) | A free-form version string, e.g. 1.0.0 |
@@ -4046,7 +4046,7 @@ Creates a custom (non-official) location_type, optionally with the label_rule lo
 | `--icon` | string | (none) | A glyph key; the console falls back to map-pin when empty |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | The label rule locations of this type get, a Go text/template over the location data map; omit to fall back to the global rule. Refused (422) if it does not compile |
-| `--name` | string | (none) | The globally unique name (e.g. wing); "root" is reserved |
+| `--name` | string | (none) | The name, unique within its namespace (e.g. wing); "root" is reserved |
 | `--name-rule` | string | (none) | How the platform NAMES locations of this type; omit to have an operator name every one of them. Refused (422) if it cannot mint a legal name |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows |
 
@@ -5186,7 +5186,7 @@ Creates a custom (non-official) product, classified under a component_type. kind
 | `--kind` | string | (none) | What class of thing the product is. vm is retired (folded into app); required, no default, so every product states its class explicitly. |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | A label rule, written in Go text/template, rendering the label of every component of this product, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the component_type chain's rule, then the global component rule. A rule that does not parse is refused here, 422. |
-| `--name` | string | (none) | The globally unique name; renameable |
+| `--name` | string | (none) | The name, unique within its namespace; renameable |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows |
 | `--parent-product-id` | string | (none) | The parent product, by handle or uuid |
 | `--vendor-id` | string | (none) | The vendor, by handle or uuid |
@@ -7384,7 +7384,7 @@ Creates a custom (non-official) system_type, optionally under a parent and optio
 | `--icon` | string | (none) | A glyph key; omit to inherit the parent's |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | The label rule systems of this type get, a Go text/template over the system data map; omit to inherit the nearest ancestor's. Refused (422) if it does not compile |
-| `--name` | string | (none) | The globally unique name |
+| `--name` | string | (none) | The name, unique within its namespace |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows |
 | `--parent-id` | string | (none) | The parent system_type, by name or uuid; omit for a root type |
 | `--stem` | string | (none) | The prefix a generated system name is built from; omit to inherit the parent's. Lowercase letters, digits, and hyphens. Required for a root type, which has no ancestor to inherit one from. |
@@ -7886,11 +7886,11 @@ Grant a role to a user
 omniglass user grant create <id> [flags]
 ```
 
-Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, an unknown role or bad scope 422.
+Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and og hold (the refusal names both rows); an unknown role or bad scope is 422.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--role` | string | (none) | A role id (viewer, operator, admin, owner, or a custom role) |
+| `--role` | string | (none) | The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid |
 | `--scope-id` | string | (none) | The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope |
 | `--scope-kind` | string | (none) | The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered) |
 | `--scope-op` | string | (none) | How the scope root matches the tree: subtree (root + descendants, the default), subtree_excl_root (descendants only for update/delete, root kept for read/create), or self (the root row only). Moot for the all scope. |
@@ -8267,11 +8267,11 @@ Grant a role to a group
 omniglass user-group grant create <group> [flags]
 ```
 
-Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner).
+Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and og hold (the refusal names both rows).
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--role` | string | (none) | A role id (viewer, operator, admin, owner, or a custom role) |
+| `--role` | string | (none) | The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid |
 | `--scope-id` | string | (none) | The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope |
 | `--scope-kind` | string | (none) | The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered) |
 | `--scope-op` | string | (none) | How the scope root matches the tree; moot for the all scope |
@@ -8592,7 +8592,7 @@ Creates a custom (non-official) vendor. Gated by vendor:create.
 | `--icon` | string | (none) | A glyph key, e.g. boreal-logo |
 | `--kind` | string | (none) | The role the organization plays |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
-| `--name` | string | (none) | The globally unique name; renameable |
+| `--name` | string | (none) | The name, unique within its namespace; renameable |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows |
 | `--support-phone` | string | (none) | The vendor's support line |
 | `--website` | string | (none) | The vendor's website (http or https) |

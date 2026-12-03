@@ -3869,7 +3869,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The globally unique name",
+            "description": "The name, unique within its namespace",
             "maxLength": 100,
             "minLength": 1,
             "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3916,7 +3916,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The globally unique name; renameable",
+            "description": "The name, unique within its namespace; renameable",
             "maxLength": 100,
             "minLength": 1,
             "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -4177,7 +4177,7 @@
             "type": "string"
           },
           "role": {
-            "description": "A role id (viewer, operator, admin, owner, or a custom role)",
+            "description": "The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid",
             "minLength": 1,
             "type": "string"
           },
@@ -4224,7 +4224,7 @@
             "type": "string"
           },
           "role": {
-            "description": "A role id (viewer, operator, admin, owner, or a custom role)",
+            "description": "The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid",
             "minLength": 1,
             "type": "string"
           },
@@ -4427,7 +4427,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The globally unique name (e.g. wing); \"root\" is reserved",
+            "description": "The name, unique within its namespace (e.g. wing); \"root\" is reserved",
             "maxLength": 100,
             "minLength": 1,
             "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5020,7 +5020,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The globally unique name; renameable",
+            "description": "The name, unique within its namespace; renameable",
             "maxLength": 100,
             "minLength": 1,
             "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5500,7 +5500,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The globally unique name",
+            "description": "The name, unique within its namespace",
             "maxLength": 100,
             "minLength": 1,
             "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -5718,7 +5718,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The globally unique name; renameable",
+            "description": "The name, unique within its namespace; renameable",
             "maxLength": 100,
             "minLength": 1,
             "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -39813,7 +39813,7 @@
         "x-omniglass-permission": "user_group:read:admin"
       },
       "post": {
-        "description": "Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner).",
+        "description": "Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and og hold (the refusal names both rows).",
         "operationId": "create-group-grant",
         "parameters": [
           {
@@ -40525,7 +40525,7 @@
     },
     "/users/{id}/grants": {
       "post": {
-        "description": "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, an unknown role or bad scope 422.",
+        "description": "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and og hold (the refusal names both rows); an unknown role or bad scope is 422.",
         "operationId": "create-grant",
         "parameters": [
           {
