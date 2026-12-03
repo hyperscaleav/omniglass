@@ -36,7 +36,7 @@ type effectivePropertyBody struct {
 	ValueID          string              `json:"value_id,omitempty" doc:"The stored value's id when set; omitted when the property is unset"`
 	SourceRule       string              `json:"source_rule,omitempty" required:"false" doc:"The calc rule whose calculated sample is the value, by the name it was written under; absent when the value is a declared one or a default"`
 	SourceRuleID     string              `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
-	ValueOrigin      *valueOriginBody    `json:"value_origin,omitempty" required:"false" doc:"Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, the contract default, or, on a property only observed, the driver, poll or listener and conduit that read it; absent when nothing gives the property a value"`
+	ValueOrigin      *valueOriginBody    `json:"value_origin,omitempty" required:"false" doc:"Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here"`
 	Reconciliation   *reconciliationBody `json:"reconciliation,omitempty" required:"false" doc:"Where the property stands: what was declared (want), what a command told the owner (told) and what is observed (is), with drift computed on read. Absent on a property only a calc rule writes, since a calculated value is not what anyone asked for"`
 }
 

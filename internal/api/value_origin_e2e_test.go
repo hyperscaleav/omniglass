@@ -210,7 +210,7 @@ func TestFannedValueNamesTheConduit(t *testing.T) {
 		t.Errorf("label %q", m.Label)
 	}
 	p := r.props(t, r.owner, "/systems/boardroom/properties")["call-state"]
-	if p.Origin == nil || p.Origin.Conduit != "meetings-cloud" || p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.Conduit != "meetings-cloud" || p.Reconciliation.IsOrigin.Polls[0] != "rooms" {
+	if p.Origin != nil || p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.Conduit != "meetings-cloud" || p.Reconciliation.IsOrigin.Polls[0] != "rooms" {
 		t.Fatalf("fanned property origin = %+v / %+v", p.Origin, p.Reconciliation)
 	}
 }

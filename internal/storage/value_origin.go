@@ -197,8 +197,11 @@ func (p *PG) fillMetricOrigins(ctx context.Context, ownerKind, arc string, ms []
 }
 
 // fillPropertyOrigins stamps each effective property with where its standing
-// value came from, and its reconciliation's observed value (and each of that
-// value's observers) with where it was observed.
+// value came from (declared, calculated or the contract default), and its
+// reconciliation's observed value (and each of that value's observers) with
+// where it was observed. A property with no standing value carries no origin of
+// its own: an observed value's origin sits on the reconciliation, where the
+// value is (#2864).
 func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es []EffectiveProperty) error {
 	var sources []string
 	for _, e := range es {
@@ -231,8 +234,6 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 			e.ValueOrigin = valueorigin.Calculated(e.SourceRule, e.SourceRuleID)
 		case len(e.DefaultValue) > 0 && string(e.DefaultValue) != "null":
 			e.ValueOrigin = valueorigin.Default()
-		case e.Reconciliation != nil && e.Reconciliation.Is != nil:
-			e.ValueOrigin = e.Reconciliation.IsOrigin
 		}
 	}
 	return nil
