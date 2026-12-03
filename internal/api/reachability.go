@@ -73,7 +73,7 @@ type reachReadingBody struct {
 	TS    time.Time `json:"ts" doc:"When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"`
 	// Reason is set on the responsive reading of a udp or snmp endpoint.
 	Reason     string     `json:"reason,omitempty" doc:"Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason"`
-	ObservedAt *time.Time `json:"observed_at,omitempty" required:"false" doc:"When the reading was last observed: the endpoint's reachability probe's last complete run, which advances while the reading stands still (ts is when it last changed). Absent until the probe completes a run"`
+	ObservedAt *time.Time `json:"observed_at,omitempty" required:"false" doc:"When the reading was last observed: the endpoint's reachability probe's last complete run, which advances while the reading stands still (ts is when it last changed). Absent until the probe completes a run, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs"`
 }
 
 type reachLayerBody struct {
@@ -359,6 +359,12 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 	// Retry key on the gate. The reason is read only while a gate holds, so
 	// a lifted gate's last one is never served beside nothing.
 	if row.Rejection != nil {
+		// The refusal holds the responsive rung and every rung above it
+		// (ADR-0158), so the probe no longer climbs to it: its last reading
+		// freezes, and a probe run times nothing about it (#3091).
+		if row.Responsive != nil && row.Rejection.Rung == "responsive" {
+			row.Responsive.ObservedAt = nil
+		}
 		row.Rejection.TS = gate.TS
 		why, err := gw.LatestProperty(ctx, comp, rejectionReasonKey, it.Name)
 		if err != nil {

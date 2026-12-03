@@ -61,6 +61,7 @@ func TestValueReadsSayWhenLastObserved(t *testing.T) {
 	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{
 		{OwnerKind: "component", OwnerID: "disp-1", Key: "endpoint-reachable", Instance: "disp-1-tcp", Value: "up", Source: "disp-1-tcp", TS: changed},
 		{OwnerKind: "component", OwnerID: "disp-1", Key: "tcp-open", Instance: "disp-1-tcp", Value: "open", Source: "disp-1-tcp", TS: changed},
+		{OwnerKind: "component", OwnerID: "disp-1", Key: "endpoint-responsive", Instance: "disp-1-tcp", Value: "up", Source: "disp-1-tcp", TS: changed},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -89,12 +90,15 @@ func TestValueReadsSayWhenLastObserved(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	var reach struct {
+	type reachBody struct {
 		Endpoints []struct {
 			Reachability *struct {
 				TS         time.Time  `json:"ts"`
 				ObservedAt *time.Time `json:"observed_at"`
 			} `json:"reachability"`
+			Responsive *struct {
+				ObservedAt *time.Time `json:"observed_at"`
+			} `json:"responsive"`
 			Layers []struct {
 				Check      string     `json:"check"`
 				TS         time.Time  `json:"ts"`
@@ -102,6 +106,7 @@ func TestValueReadsSayWhenLastObserved(t *testing.T) {
 			} `json:"layers"`
 		} `json:"endpoints"`
 	}
+	var reach reachBody
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/components/disp-1/reachability", nil, http.StatusOK), &reach); err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +119,29 @@ func TestValueReadsSayWhenLastObserved(t *testing.T) {
 	}
 	if got := e.Layers[0].ObservedAt; got == nil || !got.Equal(probed) {
 		t.Errorf("%s layer observed_at = %v, want the probe's last run %v", e.Layers[0].Check, got, probed)
+	}
+	if e.Responsive == nil || e.Responsive.ObservedAt == nil || !e.Responsive.ObservedAt.Equal(probed) {
+		t.Errorf("responsive = %+v, want observed at the probe's last run %v", e.Responsive, probed)
+	}
+
+	// A refusal gating the responsive rung stops the probe climbing it, so its
+	// last reading freezes: it keeps its value and loses observed_at, while the
+	// rung below, still probed every run, keeps it.
+	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{
+		{OwnerKind: "component", OwnerID: "disp-1", Key: "endpoint-rejection", Instance: "disp-1-tcp", Value: "responsive protocol 9f86d081", Source: "disp-1-tcp", TS: changed.Add(time.Minute)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var gated reachBody
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/components/disp-1/reachability", nil, http.StatusOK), &gated); err != nil {
+		t.Fatal(err)
+	}
+	g := gated.Endpoints[0]
+	if g.Responsive == nil || g.Responsive.ObservedAt != nil {
+		t.Errorf("gated responsive = %+v, want its reading with no observed_at", g.Responsive)
+	}
+	if len(g.Layers) == 0 || g.Layers[0].ObservedAt == nil {
+		t.Errorf("gated layers = %+v, want the port layer still observed", g.Layers)
 	}
 
 	var metrics struct {

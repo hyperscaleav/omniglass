@@ -14672,7 +14672,7 @@
         "additionalProperties": false,
         "properties": {
           "observed_at": {
-            "description": "When the reading was last observed: the endpoint's reachability probe's last complete run, which advances while the reading stands still (ts is when it last changed). Absent until the probe completes a run",
+            "description": "When the reading was last observed: the endpoint's reachability probe's last complete run, which advances while the reading stands still (ts is when it last changed). Absent until the probe completes a run, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs",
             "format": "date-time",
             "type": "string"
           },
