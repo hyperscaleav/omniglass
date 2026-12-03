@@ -469,3 +469,38 @@ func TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce(t *testing.T) {
 		t.Fatalf("after declaring the camera on ge2, open = %s, want its ge2 proposal gone and ge9 kept", got)
 	}
 }
+
+// An accept and a create of the same edge, racing, never deadlock: one
+// records the edge and the other is told it exists (or the proposal is
+// already decided), never a database deadlock.
+func TestARacingAcceptAndCreateOfOneEdgeNeverDeadlock(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	for i := range 15 {
+		r.neighbors(t, map[string]string{"2": "cam-r"})
+		r.discover(t)
+		open := r.proposals(t, storage.ProposalOpen, all)
+		if len(open) != 1 {
+			t.Fatalf("round %d: open = %s", i, proposed(open))
+		}
+		errs := make(chan error, 2)
+		go func() {
+			_, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all)
+			errs <- err
+		}()
+		go func() {
+			_, err := r.gw.CreateComponentDependency(ctx, r.actor, "cam-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge2"}, all, all)
+			errs <- err
+		}()
+		for range 2 {
+			if err := <-errs; err != nil && !errors.Is(err, storage.ErrDependencyExists) && !errors.Is(err, storage.ErrProposalNotFound) && !errors.Is(err, storage.ErrProposalDecided) {
+				t.Fatalf("round %d: %v", i, err)
+			}
+		}
+		if err := r.gw.DeleteComponentDependency(ctx, r.actor, "cam-r", "path", "sw-r", all, all); err != nil {
+			t.Fatalf("round %d: reset: %v", i, err)
+		}
+	}
+}

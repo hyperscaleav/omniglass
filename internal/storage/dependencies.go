@@ -199,6 +199,13 @@ func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID strin
 	if depID == upID {
 		return nil, fmt.Errorf("%w: a component does not depend on itself", ErrDependencyInvalid)
 	}
+	// The proposal source's lock first, as an accept (decideProposal) and a
+	// discovery pass take it: a create then withdraws a proposal an accept
+	// may hold, and without one order the two deadlock. It also keeps a pass
+	// from proposing an edge a create is declaring.
+	if err := lockAdvisory(ctx, tx, "dependency_proposal:"+SourceSwitchTables); err != nil {
+		return nil, err
+	}
 	if err := lockAdvisory(ctx, tx, "component_dependency:"+spec.Kind); err != nil {
 		return nil, err
 	}
