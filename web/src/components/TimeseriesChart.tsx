@@ -32,26 +32,32 @@ export default function TimeseriesChart(props: {
   windowMs: number;
   unit?: string;
   spark?: boolean;
+  // `sync` (#3094): a fluid spark in a list of trends on one shared cursor
+  // (the Telemetry list). It spans its cell edge to edge in a 16px row, so
+  // one instant sits at one x in every row, and draws a dot where the cursor
+  // crosses its line; the row around it sets the cursor and draws the
+  // hairline, so it carries no pointer handling of its own.
+  sync?: boolean;
   // `fluid` draws at the width it is given instead of scaling a 640-wide
   // frame (#2424): in a narrow card a scaled frame shrinks its text below
   // reading size, so a fluid chart measures itself and lays out at 1:1.
   fluid?: boolean;
 }) {
   const [measured, setMeasured] = createSignal<number | undefined>(undefined);
-  const W = () => (props.spark ? 160 : (props.fluid && measured()) || 640);
+  const W = () => (props.spark && !props.sync ? 160 : (props.fluid && measured()) || (props.spark ? 160 : 640));
   const observe = (el: SVGSVGElement) => {
     if (!props.fluid || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(([e]) => setMeasured(Math.round(e.contentRect.width) || undefined));
     ro.observe(el);
     onCleanup(() => ro.disconnect());
   };
-  const H = () => (props.spark ? 36 : 170);
+  const H = () => (props.sync ? 16 : props.spark ? 36 : 170);
   const frame = createMemo(() => ({
     width: W(),
     height: H(),
-    padLeft: props.spark ? 3 : 44,
-    padRight: props.spark ? 6 : 16,
-    padY: props.spark ? 5 : 20,
+    padLeft: props.sync ? 0 : props.spark ? 3 : 44,
+    padRight: props.sync ? 0 : props.spark ? 6 : 16,
+    padY: props.sync ? 2 : props.spark ? 5 : 20,
     now: props.now,
     windowMs: props.windowMs,
   }));
@@ -80,7 +86,7 @@ export default function TimeseriesChart(props: {
   const cursor = useCursor();
   const hover = createMemo(() => {
     const t = cursor.at();
-    if (t === undefined || props.spark) return null;
+    if (t === undefined || (props.spark && !props.sync)) return null;
     const reach = props.buckets ? (props.resolutionMs ?? 3600_000) : Infinity;
     return { x: xAtTime(t, frame()), point: nearestByTime(layout().points, t, reach) };
   });
@@ -130,7 +136,7 @@ export default function TimeseriesChart(props: {
         data-testid={props.spark ? "sparkline" : "timeseries-chart"}
         viewBox={`0 0 ${W()} ${H()}`}
         ref={observe}
-        class={props.spark ? "h-9 w-40" : `w-full ${props.fluid ? "" : "max-w-3xl "}rounded-field focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}
+        class={props.sync ? "block h-4 w-full" : props.spark ? "h-9 w-40" : `w-full ${props.fluid ? "" : "max-w-3xl "}rounded-field focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}
         role="img"
         aria-label={hover()?.point ? `The series over the window, newest at the right. At the cursor: ${tip(hover()!.point!)}` : "The series over the window, newest at the right"}
         tabindex={props.spark ? undefined : 0}
@@ -176,7 +182,7 @@ export default function TimeseriesChart(props: {
             )}
           </For>
         </Show>
-        <Show when={layout().bandPath}>
+        <Show when={layout().bandPath && !props.sync}>
           <path data-testid="chart-band" d={layout().bandPath} class="fill-primary/25" />
         </Show>
         <Show when={layout().areaPath}>
@@ -192,7 +198,10 @@ export default function TimeseriesChart(props: {
             )}
           </For>
         </Show>
-        <Show when={hover()}>
+        <Show when={props.sync && hover()?.point}>
+          {(p) => <circle data-testid="spark-cursor-dot" cx={p().x} cy={p().y} r="2.5" class="fill-primary stroke-base-100" stroke-width="1" pointer-events="none" />}
+        </Show>
+        <Show when={!props.spark && hover()}>
           {(h) => (
             <g data-testid="chart-crosshair">
               <line data-testid="cursor-line" x1={h().x} x2={h().x} y1="12" y2={H() - 20} class="stroke-base-content/35" stroke-width="1" stroke-dasharray="3 2" />
