@@ -399,6 +399,8 @@ named, the 403 says what is wrong and what to do next rather than a bare `forbid
   inside that scope, or ask for a grant covering it. A location's keeps the bare `forbidden`.
 - **A root no grant admits.** A component or system created with no parent needs an all-scoped
   create grant, or a location inside a location-scoped one; the refusal says so and names no row.
+  Its `:renderLabel` draft admits exactly the same roots, and refuses one no grant admits with the
+  same 403.
 
 ### A reference resolves within a scope
 

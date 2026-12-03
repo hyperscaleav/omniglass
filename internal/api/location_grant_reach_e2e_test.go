@@ -323,3 +323,48 @@ func TestALocationCreateParentOutsideReadIsNotDisclosed(t *testing.T) {
 		"name": "closet", "location_type": "room", "parent": "annex",
 	}, http.StatusCreated)
 }
+
+// TestALocationGrantDraftsTheRootsItsCreateServes is #3006: the component and
+// system :renderLabel drafts admit exactly the roots their creates admit, so a
+// create form previews the one root create #1498 gave a location-scoped
+// technician and refuses, with the create's own words, every root the create
+// refuses. Each body is drafted first and then created by the same caller, so
+// the draft never answers about a bucket the create has already written into.
+func TestALocationGrantDraftsTheRootsItsCreateServes(t *testing.T) {
+	t.Parallel()
+	f := newLocationGrantFixture(t)
+
+	cases := []struct {
+		name, tok, tier string
+		body            map[string]any
+		served          bool
+	}{
+		{"a root system inside the grant", f.techEast, "systems", map[string]any{"name": "lab-av", "location": "annex"}, true},
+		{"a root component inside the grant", f.techEast, "components", map[string]any{"name": "lab-display", "product": "generic-device", "location": "annex"}, true},
+		{"a root system at the grant's own location", f.techEast, "systems", map[string]any{"name": "east-av", "location": "east"}, true},
+		{"a root system placed nowhere", f.techEast, "systems", map[string]any{"name": "loose-av"}, false},
+		{"a root component placed nowhere", f.techEast, "components", map[string]any{"name": "loose-display", "product": "generic-device"}, false},
+		{"a root system at an unreadable location", f.techEast, "systems", map[string]any{"name": "far-av", "location": "west"}, false},
+		{"a root component at an unreadable location", f.techEast, "components", map[string]any{"name": "far-display", "product": "generic-device", "location": "west"}, false},
+		{"a root system at a readable location outside the grant", f.floored, "systems", map[string]any{"name": "far-av", "location": "west"}, false},
+		{"a root component at a readable location outside the grant", f.floored, "components", map[string]any{"name": "far-display", "product": "generic-device", "location": "west"}, false},
+	}
+	for _, tc := range cases {
+		draftStatus, draftBody := f.c.send(tc.tok, http.MethodPost, "/"+tc.tier+":renderLabel", tc.body)
+		createStatus, createBody := f.c.send(tc.tok, http.MethodPost, "/"+tc.tier, tc.body)
+		if tc.served {
+			if draftStatus != http.StatusOK || createStatus != http.StatusCreated {
+				t.Errorf("%s: draft = %d %s, create = %d %s, want the draft served (200) beside the create (201)",
+					tc.name, draftStatus, draftBody, createStatus, createBody)
+			}
+			continue
+		}
+		if createStatus < 400 {
+			t.Fatalf("%s: create = %d, want a refusal: the case no longer tests a refused root", tc.name, createStatus)
+		}
+		if draftStatus != createStatus || problemDetail(t, draftBody) != problemDetail(t, createBody) {
+			t.Errorf("%s: the draft and the create refuse differently:\ndraft:  %d %s\ncreate: %d %s",
+				tc.name, draftStatus, draftBody, createStatus, createBody)
+		}
+	}
+}

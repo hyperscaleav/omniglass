@@ -709,7 +709,7 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	var parentID *string
 	if spec.ParentName == nil {
 		// A root is placed by its location alone (see createComponentTx).
-		if !create.All && (spec.LocationName == nil || len(create.LocationIDs) == 0) {
+		if !rootPlaceable(create, spec.LocationName != nil) {
 			return nil, ErrSystemRootForbidden
 		}
 	} else {
