@@ -7921,7 +7921,7 @@ export type ReachGateReasonBody = {
   kind: string;
   /** When the reason began: for disrupted, the command's delivery; for unreachable, the first of the down readings that closed the gate; for upstream, when the upstream's gate closed this endpoint's */
   since: string;
-  /** What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe */
+  /** What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read), or one since deleted, leaves it empty: the reason still says the endpoint is held upstream */
   source: string;
 };
 
@@ -10198,7 +10198,7 @@ export type ListAlarmsParams = {
    * @nullable
    */
   severity?: string[] | null;
-  /** Only alarms whose component sits in this location or any location below it, by name */
+  /** Only alarms whose component sits in this location or any location below it, by name; a location the caller may not read (location:read) matches nothing, as one that does not exist does */
   location?: string;
   /** true keeps the acknowledged alarms, false the unacknowledged ones; absent keeps both */
   acknowledged?: ListAlarmsAcknowledged;

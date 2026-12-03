@@ -299,7 +299,9 @@ otherwise. A cascade keeps every value that reaches a component the caller reads
 owner it cannot name. `TestNoReadNamesARowItsReaderCannotOpen` sweeps every GET route with readers
 scoped to one component, one system and one location and fails on a body naming a row they cannot
 open. A row's dotted address and a label generated from its placement still spell the ancestors it
-sits under; whether they should is the open question of #3040.
+sits under; whether they should is the open question of #3040. A filter that names a row resolves it
+within read too: `GET /alarms?location=` naming a location the caller cannot read narrows to nothing, as
+a location that does not exist does.
 
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
 tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component and

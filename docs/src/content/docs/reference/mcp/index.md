@@ -151,7 +151,7 @@ What is wrong now across every component the caller may read, in one read: by de
 |---|---|---|---|
 | `acknowledged` | string | no | true keeps the acknowledged alarms, false the unacknowledged ones; absent keeps both |
 | `limit` | integer | no | At most this many, the worst first; 0 or absent means 200 |
-| `location` | string | no | Only alarms whose component sits in this location or any location below it, by name |
+| `location` | string | no | Only alarms whose component sits in this location or any location below it, by name; a location the caller may not read (location:read) matches nothing, as one that does not exist does |
 | `page_token` | string | no | The next_page_token of the previous page: resumes the same worst-first order after it, however many alarms there are |
 | `severity` | array | no | Only alarms at these severity levels, by name (see /severity-levels); repeat the parameter for several |
 | `since` | string | no | Only the alarms still raised at or after this RFC 3339 time: active, or cleared at or after it |

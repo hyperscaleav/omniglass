@@ -215,7 +215,7 @@ type listFleetAlarmsInput struct {
 	Unacknowledged bool      `query:"unacknowledged" doc:"Only the alarms nobody has looked at: the queue an operator, or an agent, works"`
 	Limit          int       `query:"limit" minimum:"0" maximum:"1000" doc:"At most this many, the worst first; 0 or absent means 200"`
 	Severity       []string  `query:"severity,explode" doc:"Only alarms at these severity levels, by name (see /severity-levels); repeat the parameter for several"`
-	Location       string    `query:"location" doc:"Only alarms whose component sits in this location or any location below it, by name"`
+	Location       string    `query:"location" doc:"Only alarms whose component sits in this location or any location below it, by name; a location the caller may not read (location:read) matches nothing, as one that does not exist does"`
 	Acknowledged   string    `query:"acknowledged" enum:"true,false" doc:"true keeps the acknowledged alarms, false the unacknowledged ones; absent keeps both"`
 	Snoozed        string    `query:"snoozed" enum:"true,false" doc:"true keeps the snoozed alarms, false the ones not snoozed; absent keeps both"`
 	PageToken      string    `query:"page_token" doc:"The next_page_token of the previous page: resumes the same worst-first order after it, however many alarms there are"`
@@ -256,7 +256,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		}
 		alarms, next, err := gw.ListFleetAlarms(ctx, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"), storage.AlarmFilter{
 			State: in.State, Since: in.Since, Until: in.Until,
-			Unacknowledged: in.Unacknowledged, Severities: in.Severity, Location: in.Location,
+			Unacknowledged: in.Unacknowledged, Severities: in.Severity, Location: in.Location, LocationRead: a.scopeFor(ctx, "location", "read"),
 			Acknowledged: optBool(in.Acknowledged), Snoozed: optBool(in.Snoozed), PageToken: in.PageToken,
 		}, min(limit, fleetAlarmMax))
 		if errors.Is(err, storage.ErrPageToken) {

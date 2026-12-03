@@ -134,9 +134,14 @@ type AlarmFilter struct {
 	// after the page that returned it.
 	// State picks the fleet list's set: the active alarms (the default), the
 	// cleared ones, or all of them (#2426).
-	State        string
-	Severities   []string
-	Location     string
+	State      string
+	Severities []string
+	Location   string
+	// LocationRead is the caller's location:read set, required with Location:
+	// the name resolves only among the locations it admits (#3040), so naming
+	// one the caller cannot read matches nothing, as a missing name does,
+	// rather than telling it which readable components sit beneath it.
+	LocationRead scope.Set
 	Acknowledged *bool
 	Snoozed      *bool
 	PageToken    string
@@ -649,10 +654,19 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 		where = append(where, "a.severity = any("+bind(filter.Severities)+"::text[])")
 	}
 	if filter.Location != "" {
+		if err := checkScopeWiring(filter.LocationRead, "location"); err != nil {
+			return nil, "", err
+		}
+		lf := newNamedReadFilter(locationTable, filter.LocationRead, len(args)+1, "vis_loc")
+		args = append(args, lf.Args...)
+		if lf.cte != "" {
+			ctes += ", " + lf.cte
+		}
 		// The components under the named location: its plane roots, then their
-		// descendants (a nested component sits where its plane root sits).
+		// descendants (a nested component sits where its plane root sits). The
+		// name resolves among the locations the caller may read (#3040).
 		ctes += `, loc_t as (
-				select id from location where name = ` + bind(filter.Location) + `
+				select id from location where name = ` + bind(filter.Location) + ` and ` + lf.Pred("id") + `
 				union all select l.id from location l join loc_t on l.parent_id = loc_t.id
 			), comp_t as (
 				select id from component where parent_id is null and location_id in (select id from loc_t)
