@@ -13,6 +13,7 @@
 # the page: it turns to Overview and waits for the first samples to land
 # there, which takes the outpost's next 2s check-in (the lab's cadence,
 # internal/lab), when it pulls the new tasks, and the next probe and poll.
+# Its display answers on 127.60.9.9, an address no other walkthrough types (#3054).
 # Recorded on the 2s check-in, it runs 48 to 51s.
 title: Set up monitoring on a component
 description: Attach the SNMP driver and add a reachability probe to a component, both collected by an edge outpost, and watch reachability and samples arrive.
