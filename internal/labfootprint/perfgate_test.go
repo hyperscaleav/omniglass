@@ -597,9 +597,9 @@ func TestComparePerfLaneBusyGatesAgainstItsCeiling(t *testing.T) {
 		status PerfStatus
 		note   string
 	}{
-		{"under the ceiling", func(r *ScaleReport) { r.ConsumerLane.BusyFraction = 0.3 }, PerfPass, ""},
+		{"under the ceiling", func(r *ScaleReport) { r.ConsumerLane.BusyFraction = 0.41 }, PerfPass, ""},
 		{"at the ceiling", func(r *ScaleReport) { r.ConsumerLane.BusyFraction = ConsumerLaneBusyCeiling }, PerfPass, ""},
-		{"past the ceiling", func(r *ScaleReport) { r.ConsumerLane.BusyFraction = 0.62 }, PerfFail, "lane 2"},
+		{"past the ceiling", func(r *ScaleReport) { r.ConsumerLane.BusyFraction = 0.85 }, PerfFail, "lane 2"},
 		{"not measured", func(r *ScaleReport) {
 			r.ConsumerLane = Lane{Reason: "the server logged 1 lane tallies in the window"}
 		}, PerfFail, "not measured: the server logged 1 lane tallies"},
@@ -643,6 +643,8 @@ func TestComparePerfGrowingBacklogFails(t *testing.T) {
 		{"not measured", func(r *ScaleReport) {
 			r.IngestBacklog = BacklogTrend{Reason: "the server gauged the stream in 2 reports in the window"}
 		}, "not measured: the server gauged the stream in 2 reports"},
+		{"a report from before the figure", func(r *ScaleReport) { r.IngestBacklog = BacklogTrend{} },
+			"a build before #1896 recorded none"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

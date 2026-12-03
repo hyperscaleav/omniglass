@@ -52,10 +52,10 @@
     {
       "family": "consumer_lane_busy",
       "class": "ceiling",
-      "tolerance": 0.5,
+      "tolerance": 0.7,
       "two_sided": false,
       "unit": "share",
-      "about": "the busiest ingest lane's share of the window spent landing batches (#1896); past the ceiling a lane has less than twice the throughput its arrivals need"
+      "about": "the busiest ingest lane's share of the window spent landing batches (#1896); past the ceiling a lane lands less than 1.4 times what arrives"
     },
     {
       "family": "metric_rows_per_minute_per_system",

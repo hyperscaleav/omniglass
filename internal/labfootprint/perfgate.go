@@ -34,12 +34,13 @@ import (
 // reviewed code change, never an edit to a baseline file.
 
 // ConsumerLaneBusyCeiling is the highest share of a window the busiest ingest
-// lane may spend landing batches (#1896). A lane past it has less than twice
-// the throughput its arrivals need, so a batch that grows costlier by less
-// than the fleet grows in a day can saturate it, as the 3,000 soak's single
-// lane did from 85 %. The partitioned lanes hold the 3,000 soak's busiest at
-// about a third.
-const ConsumerLaneBusyCeiling = 0.5
+// lane may spend landing batches (#1896). Under it a lane lands at least 1.4
+// times what arrives; the 3,000 soak's single lane ran at 85 % and saturated
+// when a batch grew about 18 % costlier. Measured on 2026-12-03: the 1,000
+// rung's busiest lane read 0.41 on the gate's host class, and the 3,000 lab's
+// read 0.27 to 0.54 in 5-minute windows (the 7-day soak's at most 0.52), so the
+// ceiling sits clear of a healthy run's window-to-window spread.
+const ConsumerLaneBusyCeiling = 0.7
 
 // PerfClass is how a figure gates.
 type PerfClass string
@@ -381,11 +382,13 @@ func exactFamilies() []exactFamily {
 			Read: func(r ScaleReport) []exactReading {
 				t := r.IngestBacklog
 				if !t.Measured {
-					return []exactReading{{Name: "ingest_backlog_growth", Missing: true, Note: "not measured: " + cmpOr(t.Reason, "the stream's backlog was not read")}}
+					// A report from a build before the figure carries no
+					// reading and no reason.
+					return []exactReading{{Name: "ingest_backlog_growth", Missing: true, Note: "not measured: " + cmpOr(t.Reason, "the run carries no backlog reading (a build before #1896 recorded none): measure it again")}}
 				}
 				x := exactReading{Name: "ingest_backlog_growth", Value: t.Growth}
 				if t.Growth > 0 {
-					x.Note = fmt.Sprintf("the stream's backlog rose at each of %d reports, from %s to %s batches: ingest is behind its arrivals", t.Reads, count(t.First), count(t.Last))
+					x.Note = fmt.Sprintf("the stream's backlog rose at each of %d reports, from %s to %s batches: a lane is behind its arrivals, or one batch is held unlanded (see redeliveries)", t.Reads, count(t.First), count(t.Last))
 				}
 				return []exactReading{x}
 			}},
@@ -412,7 +415,7 @@ type ceilingFamily struct {
 func ceilingFamilies() []ceilingFamily {
 	return []ceilingFamily{
 		{Family: "consumer_lane_busy", Ceiling: ConsumerLaneBusyCeiling, Unit: "share",
-			About: "the busiest ingest lane's share of the window spent landing batches (#1896); past the ceiling a lane has less than twice the throughput its arrivals need",
+			About: "the busiest ingest lane's share of the window spent landing batches (#1896); past the ceiling a lane lands less than 1.4 times what arrives",
 			Read: func(r ScaleReport) (float64, string, bool) {
 				l := r.ConsumerLane
 				if !l.Measured {

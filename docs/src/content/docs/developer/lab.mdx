@@ -728,8 +728,9 @@ How to read each row:
   first and last reading, how many reports it read and the largest, then `in flight` or `growing`.
   A lane that keeps up holds the backlog to what is in flight, rising and falling around a batch an
   outpost. It reads `growing` when it rose at every report in the window and ended more than one batch
-  an outpost above where it began: the lanes land fewer batches than arrive, so every lag and alarm
-  behind them falls further behind for as long as it runs (#1896). This is the reading that moves
+  an outpost above where it began: the lanes land fewer batches than arrive, or one batch is held
+  unlanded (the reading is the stream's last sequence less the sequence below its oldest unlanded
+  batch), so every lag and alarm behind it falls further behind for as long as it runs (#1896). This is the reading that moves
   first: a saturated lane's lag reads only the samples that landed, which skipped the queue. It needs
   three reports in the window; fewer reads `not measured` with the reason under the table.
 - **fleet view p50, p95**: the time of `GET /api/v1/views/fleet`, the whole-fleet view the console
@@ -1085,10 +1086,12 @@ a lab already running keeps the clock it started with.
 Each figure is in one of four classes. **Exact** figures must be 0 whatever the baseline holds: a lost
 request, a redelivery, a dropped sample, a lost telemetry item or a stream backlog that grows across
 the window is a bug, not a cost. **Ceiling** figures must stay at or under a stated ceiling on every
-run, on any host and whatever the baseline holds: the busiest ingest lane may spend at most half the
-window landing batches, so ingest keeps at least twice the throughput its arrivals need, and a batch
-that grows costlier as the day's partition fills cannot tip it into saturation the way it tipped the
-3,000 soak's one lane from 85 % busy (#1896). A run whose lane was not measured fails it too. **Host-independent** figures are counts
+run, on any host and whatever the baseline holds: the busiest ingest lane may spend at most 70 % of
+the window landing batches, so it lands at least 1.4 times what arrives, and a batch that grows
+costlier cannot tip it into saturation unseen the way it tipped the 3,000 soak's one lane from 85 %
+busy (#1896). The 1,000 rung's busiest lane reads about 0.41 on the gate's host class, and a 3,000
+lab's 0.27 to 0.54 window to window, so the ceiling sits clear of that spread. A run whose lane was
+not measured fails it too. **Host-independent** figures are counts
 (rows, bytes, samples), which gate on any host. **Host-dependent** figures are times and container
 usage, which gate only on the host the baseline was generated on:
 

@@ -7,7 +7,7 @@ refs: [1896]
 The 3,000 soak's ingest lane ran at 85 % busy and saturated when a batch grew about 18 % costlier,
 and nothing in the perf gate would have said so before it shipped: the gate compared costs with a
 baseline but held no headroom. `lab perf check` now fails a run whose busiest ingest lane spends more
-than half its window landing batches (`consumer_lane_busy`, a new ceiling class, on any host), and a
+than 70 % of its window landing batches (`consumer_lane_busy`, a new ceiling class, on any host), and a
 run whose telemetry stream backlog rose at every report across the window by more than one batch an
 outpost (`ingest_backlog_growth`, exact). `lab measure` prints the backlog as its own row
 (`ingest backlog`, `ingest_backlog` in the JSON). ADR-1896.2. Tests: `TestBacklogTrend*`,
