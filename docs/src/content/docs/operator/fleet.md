@@ -565,10 +565,10 @@ nothing. A value collection has not seen for three of its poll's intervals (the 
 driver declares; ten minutes where none is known) shows its age in the warning colour with a
 clock after it, and pointing at it says how long and how often its poll runs. A value the
 component never reported, where its contract's **default** stands in, carries a muted default tag.
-Where a read says only when a value was stored, not when it was last observed (a property is
-stored when it changes, so a firmware unchanged for days was not last seen days ago), the age is
-muted, says so on hover and never reads stale; where a read carries no time at all, the column
-shows a dash.
+Last observed is when collection last delivered the value, not when it last changed: a property
+is stored only when it changes, so a firmware unchanged for days still reads as seen seconds ago
+while its poll keeps reading it, and a probe's result as of its last run. A value nothing observes
+(one a calc rule writes, a default standing in) shows a dash.
 
 **Group by** sets how the list is laid out, and it is part of the address (`?group=`), as are the
 **kind** filter (all, properties or metrics: `?kind=`) and the text filter (`?q=`), so a link

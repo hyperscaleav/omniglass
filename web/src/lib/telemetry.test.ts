@@ -25,7 +25,7 @@ const prop = (name: string, value: unknown, extra: Partial<EffectiveProperty> = 
   ({ data_type: "string", from_contract: true, is_set: false, property_type_id: name, property_type_name: name, required: false, value, ...extra }) as EffectiveProperty;
 const metric = (name: string, value: unknown, extra: Partial<EffectiveMetric> = {}): EffectiveMetric => ({
   data_type: "float", from_contract: true, instance: "snmp", instance_count: 1, is_sampled: true, metric_type_id: name, metric_type_name: name,
-  missing_count: 0, required: false, source: "snmp", value, instances: [{ instance: "snmp", ts: T, value, source: "snmp", endpoint: true, presence: "live" }], ...extra,
+  missing_count: 0, required: false, source: "snmp", value, observed_at: T, instances: [{ instance: "snmp", ts: T, value, source: "snmp", endpoint: true, presence: "live" }], ...extra,
 });
 const cell = (instance: string, value: unknown, extra: Partial<ComponentInstance> = {}): ComponentInstance => ({
   instance, value, ts: T, source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: T, ...extra,
@@ -84,7 +84,7 @@ describe("telemetryItems", () => {
   it("carries each value's kind, unit, presence, interval and observation", () => {
     const by = new Map(fleet().map((x) => [x.id, x]));
     const cpu = by.get("cpu-utilization@")!;
-    expect(cpu).toMatchObject({ lane: "metric", unit: "ratio", intervalMs: 30_000, observed: { at: T, exact: true } });
+    expect(cpu).toMatchObject({ lane: "metric", unit: "ratio", intervalMs: 30_000, observed: { at: T } });
     expect(by.get("link-state@ge10")!.presence).toBe("missing");
     expect(by.get("link-speed@ge1")!).toMatchObject({ lane: "metric", unit: "Mbps", instance: "ge1" });
     expect(by.get("probe:snmp:icmp-reachable")!).toMatchObject({ lane: "property", probe: true, value: "answers", endpoint: "snmp" });
@@ -151,21 +151,20 @@ describe("staleness", () => {
   const item = (extra: Partial<TelemetryItem>): TelemetryItem => ({ ...fleet().find((x) => x.id === "cpu-utilization@")!, ...extra });
 
   it("is stale once an exact observation is older than three poll intervals", () => {
-    expect(staleness(item({ observed: { at: new Date(NOW - 89_000).toISOString(), exact: true } }), NOW)).toBeUndefined();
-    const s = staleness(item({ observed: { at: new Date(NOW - 120_000).toISOString(), exact: true } }), NOW);
+    expect(staleness(item({ observed: { at: new Date(NOW - 89_000).toISOString() } }), NOW)).toBeUndefined();
+    const s = staleness(item({ observed: { at: new Date(NOW - 120_000).toISOString() } }), NOW);
     expect(s?.why).toBe("Not observed for 2 min; its poll runs every 30 s");
   });
 
   it("falls back to ten minutes when the interval is unknown", () => {
-    expect(staleness(item({ intervalMs: undefined, observed: { at: new Date(NOW - 9 * 60_000).toISOString(), exact: true } }), NOW)).toBeUndefined();
-    expect(staleness(item({ intervalMs: undefined, observed: { at: new Date(NOW - 11 * 60_000).toISOString(), exact: true } }), NOW)?.why).toBe("Not observed for 11 min; its poll interval is unknown");
+    expect(staleness(item({ intervalMs: undefined, observed: { at: new Date(NOW - 9 * 60_000).toISOString() } }), NOW)).toBeUndefined();
+    expect(staleness(item({ intervalMs: undefined, observed: { at: new Date(NOW - 11 * 60_000).toISOString() } }), NOW)?.why).toBe("Not observed for 11 min; its poll interval is unknown");
   });
 
-  it("never marks a stored time, a missing instance or an unobserved value stale", () => {
+  it("never marks a missing instance or an unobserved value stale", () => {
     const old = new Date(NOW - 3_600_000).toISOString();
-    expect(staleness(item({ observed: { at: old, exact: false } }), NOW)).toBeUndefined();
-    expect(staleness(item({ presence: "missing", observed: { at: old, exact: true } }), NOW)).toBeUndefined();
-    expect(staleness(item({ observed: { exact: false } }), NOW)).toBeUndefined();
+    expect(staleness(item({ presence: "missing", observed: { at: old } }), NOW)).toBeUndefined();
+    expect(staleness(item({ observed: {} }), NOW)).toBeUndefined();
   });
 });
 

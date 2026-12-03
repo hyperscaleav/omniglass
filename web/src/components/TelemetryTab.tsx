@@ -25,7 +25,6 @@ import { componentInstances, componentInstancesKey, missingWords } from "../lib/
 import { instanceName, type ProbeRow } from "../lib/component_leaf";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
 import { rel } from "../lib/format";
-import { createSeriesNewest } from "../lib/last_observed";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
 import { calcRuleHref } from "../lib/calc_rules";
@@ -39,7 +38,6 @@ import {
   listEntries,
   parseGroup,
   parseKind,
-  spanWords,
   staleness,
   telemetryItems,
   type GroupBy,
@@ -122,9 +120,8 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id) }));
   const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
   const intervals = createMemo(() => driverIntervals(driversQ.data ?? [], props.drivers));
-  const seriesNewest = createSeriesNewest({ kind: () => "components", owner: () => props.id, metrics: () => metricsQ.data ?? [], readAt: () => metricsQ.dataUpdatedAt });
   const items = createMemo(() =>
-    telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals(), seriesNewest: seriesNewest() }),
+    telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
   );
   const shown = createMemo(() => filterItems(items(), state.kind(), state.text()));
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());
@@ -486,15 +483,7 @@ export function Observed(p: { item?: TelemetryItem; now: number }): JSX.Element 
         <span class="inline-flex items-center gap-1.5">
           <Show
             when={st()}
-            fallback={
-              <Show when={p.item!.observed.exact} fallback={
-                <Tooltip as="span" tabIndex={0} data-testid="observed-inexact" class="text-faint" content={`Last changed ${spanWords(p.now - Date.parse(at()))} ago; this read does not say when it was last observed.`}>
-                  {rel(at(), p.now)}
-                </Tooltip>
-              }>
-                <Time iso={at()} now={p.now} />
-              </Show>
-            }
+            fallback={<Time iso={at()} now={p.now} />}
           >
             {(s) => (
               <Tooltip as="span" tabIndex={0} data-testid="stale-marker" class="inline-flex items-center gap-1 text-warning" aria-label={`${rel(at(), p.now)}, stale. ${s().why}`} content={s().why}>

@@ -53,7 +53,7 @@ describe("foldTrends", () => {
 });
 
 describe("row trends", () => {
-  const base = { label: "", presence: "live" as const, observed: { exact: true }, isDefault: false };
+  const base = { label: "", presence: "live" as const, observed: {}, isDefault: false };
   const port = { id: "p", noun: "port", keys: [], rows: [], reads: [] };
   const speed = (i: string) => ({ ...base, id: `link-speed@${i}`, key: "link-speed", lane: "metric" as const, instance: i, unit: "Mbps", value: 1, group: port });
   const state = (i: string) => ({ ...base, id: `link-state@${i}`, key: "link-state", lane: "property" as const, instance: i, value: "up", group: port });

@@ -507,14 +507,14 @@ describe("which keys are listed by their instances", () => {
 
   // #1729: since #1595 a probe's up/down is a property the metric lane never
   // carries; Telemetry lists it beside the timings it explains.
-  it("lists each probe's up or down state on Telemetry, its time muted as a stored one", async () => {
+  it("lists each probe's up or down state on Telemetry, observed at its last probe run (#3091)", async () => {
     const qc = seed();
     qc.setQueryData([...REACHABILITY_KEY(CID)], {
       component: "videobar-1",
       endpoints: [{
         endpoint: "https", transport: "https", outpost: "edge-1", last_seen: iso(4), reachability: { value: "up", ts: iso(4) },
         layers: [
-          { layer: "ping", check: "icmp-reachable", value: "down", ts: iso(95) },
+          { layer: "ping", check: "icmp-reachable", value: "down", ts: iso(95), observed_at: iso(5) },
           { layer: "port", check: "tcp-open", value: "open", ts: iso(7), detail: "0.4 ms" },
         ],
         history: [],
@@ -529,7 +529,9 @@ describe("which keys are listed by their instances", () => {
     const icmp = await screen.findByTestId("key-row-probe:https:icmp-reachable");
     expect(icmp.textContent).toContain("Ping Answers");
     expect(within(icmp).getByTestId("value").textContent).toBe("down");
-    expect(within(icmp).getByTestId("observed-inexact").textContent).toBe("2m ago");
+    // The last run that delivered the result, not when it last changed.
+    expect(icmp.textContent).toContain("5s ago");
+    expect(icmp.textContent).not.toContain("2m ago");
     const tcp = screen.getByTestId("key-row-probe:https:tcp-open");
     expect(tcp.textContent).toContain("Port Accepts");
     expect(within(tcp).getByTestId("value").textContent).toBe("open");

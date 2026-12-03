@@ -45,13 +45,13 @@ function seed(me: Me = root) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...effectivePropertiesKey(CID)], [
-    { property_type_name: "firmware", label: "Firmware", value: "2.4.1", is_set: false, from_contract: true, value_origin: { kind: "polled", label: "polled", summary: "Read by the system poll of snmp." } },
+    { property_type_name: "firmware", label: "Firmware", value: "2.4.1", is_set: false, from_contract: true, observed_at: iso(20), value_origin: { kind: "polled", label: "polled", summary: "Read by the system poll of snmp." } },
     { property_type_name: "model-number", label: "Model Number", value: "SW-8", is_set: false, from_contract: true, value_origin: { kind: "default", label: "default", summary: "The contract's default." } },
   ]);
   qc.setQueryData([...effectiveMetricsKey(CID)], [
-    { metric_type_name: "cpu-utilization", label: "CPU Utilization", data_type: "float", unit: "ratio", value: 0.04, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m1", source: "snmp", instances: [{ instance: "snmp", ts: iso(10), value: 0.04, source: "snmp", endpoint: true, presence: "live" }] },
+    { metric_type_name: "cpu-utilization", label: "CPU Utilization", data_type: "float", unit: "ratio", value: 0.04, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m1", source: "snmp", observed_at: iso(10), instances: [{ instance: "snmp", ts: iso(10), value: 0.04, source: "snmp", endpoint: true, presence: "live" }] },
     // Last sampled ten minutes ago on a 30 s poll: stale.
-    { metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 3600, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "snmp", instances: [{ instance: "snmp", ts: iso(600), value: 3600, source: "snmp", endpoint: true, presence: "live" }] },
+    { metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 3600, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "snmp", observed_at: iso(600), instances: [{ instance: "snmp", ts: iso(600), value: 3600, source: "snmp", endpoint: true, presence: "live" }] },
   ]);
   qc.setQueryData([...componentInstancesKey(CID)], [
     tkey("link-state", "Link State", "property", "ports", "port", [cell("ge1", "up"), cell("ge2", "down"), cell("ge3", "up", { presence: "missing", missing_since: iso(120), ends_at: iso(-3600) })]),
@@ -228,25 +228,25 @@ describe("TelemetryTab", () => {
     expect(within(screen.getByTestId("key-row-cpu-utilization")).queryByTestId("stale-marker")).toBeNull();
     expect(within(screen.getByTestId("key-row-model-number")).getByTestId("default-tag").textContent).toBe("default");
     expect(within(screen.getByTestId("key-row-firmware")).queryByTestId("default-tag")).toBeNull();
-    // The properties read carries no time yet: no age, never a stale mark.
-    expect(within(screen.getByTestId("key-row-firmware")).getByTestId("observed-none")).toBeInTheDocument();
+    // A property's observed_at advances while it stands still (#3091); a
+    // contract default stands in for a value nothing observed: no age.
+    expect(screen.getByTestId("key-row-firmware").textContent).toContain("20s ago");
+    expect(within(screen.getByTestId("key-row-model-number")).getByTestId("observed-none")).toBeInTheDocument();
   });
 
-  // A single-series metric's read lists no instance, so no sample time: its
-  // Last observed is the series' newest point (#3093, until #3091).
-  it("reads a single-series metric's Last observed from its series' newest point", async () => {
-    const get = vi.spyOn(api, "GET").mockImplementation(async (path: string) =>
-      (path.includes("/samples") ? { data: { samples: [{ ts: iso(20), value: 1, provenance: "observed" }] }, error: undefined } : { data: undefined, error: { status: 404 } }) as never,
-    );
+  // Every read serves observed_at (#3091): a value whose read carries none
+  // shows a dash, and the list makes no series read to guess one.
+  it("shows a dash for a value whose read carries no observed_at, and reads no series to guess one", async () => {
+    const get = vi.spyOn(api, "GET");
     try {
       const r = mount();
       r.qc.setQueryData([...effectiveMetricsKey(CID)], [
         { metric_type_name: "due-polls", label: "Due Polls", data_type: "float", value: 4, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m3", source: "snmp", instances: [] },
       ]);
       const row = await screen.findByTestId("key-row-due-polls");
-      await waitFor(() => expect(within(row).queryByTestId("observed-none")).toBeNull());
-      expect(row.textContent).toContain("20s ago");
-      expect(get).toHaveBeenCalledWith("/components/{name}/metrics/{metric}/samples", { params: { path: { name: CID, metric: "due-polls" }, query: { hours: 24, limit: 1 } } });
+      expect(within(row).getByTestId("observed-none")).toBeInTheDocument();
+      await new Promise((res) => setTimeout(res, 20));
+      expect(get.mock.calls.some(([path]) => String(path).includes("/samples"))).toBe(false);
     } finally {
       get.mockRestore();
     }

@@ -50,9 +50,6 @@ export type TelemetryReads = {
   instances: ComponentKeyInstances[];
   probes: ProbeRow[];
   intervals: ReadonlyMap<string, number>;
-  // The newest sample of each single-series metric the metrics read lists
-  // no instance of (lib/last_observed's createSeriesNewest).
-  seriesNewest?: ReadonlyMap<string, string>;
 };
 
 const present = (v: unknown) => v !== null && v !== undefined;
@@ -94,7 +91,7 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
     }
     out.push({
       id: `${key}@`, key, label, lane: "metric", instance: "", value: m.value, unit: m.unit, presence: "live",
-      observed: lastObserved({ kind: "metric", metric: m, seriesNewest: r.seriesNewest?.get(key) }), intervalMs: r.intervals.get(key), isDefault: !m.is_sampled, origin: m.value_origin,
+      observed: lastObserved({ kind: "metric", metric: m }), intervalMs: r.intervals.get(key), isDefault: !m.is_sampled, origin: m.value_origin,
     });
   }
   for (const p of r.probes) {
@@ -176,11 +173,10 @@ export function spanWords(ms: number): string {
 export const STALE_FALLBACK_MS = 10 * 60_000;
 
 // staleness: a live value whose real last observation is older than three of
-// its poll intervals (ten minutes when the interval is unknown). A stored
-// time that is no observation never goes stale; a missing instance says
-// missing instead.
+// its poll intervals (ten minutes when the interval is unknown). A missing
+// instance says missing instead.
 export function staleness(it: TelemetryItem, now: number): { age: number; why: string } | undefined {
-  if (!it.observed.exact || !it.observed.at || it.presence !== "live") return undefined;
+  if (!it.observed.at || it.presence !== "live") return undefined;
   const age = now - Date.parse(it.observed.at);
   const limit = it.intervalMs ? 3 * it.intervalMs : STALE_FALLBACK_MS;
   if (!(age > limit)) return undefined;

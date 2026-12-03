@@ -22,7 +22,8 @@ export type ReachState = { value: string; ts: string };
 // A layer's value is the probe's state word (#1592): "up"/"down" for a ping,
 // "open"/"closed" for a port, "up"/"down" for a request answered. The probe
 // result lives in the property lane, stored only when it changes.
-export type ReachLayer = { layer: string; check: string; value: string; detail?: string; ts: string };
+// observed_at (#3091): the last probe run that delivered the reading; ts is when it last changed.
+export type ReachLayer = { layer: string; check: string; value: string; detail?: string; ts: string; observed_at?: string };
 export type ReachHistory = { ts: string; value: string };
 export type ReachEndpoint = {
   // The endpoint's uuid, the address its custom methods take (:retry, #1059).
