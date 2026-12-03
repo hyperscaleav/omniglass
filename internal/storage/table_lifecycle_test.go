@@ -390,6 +390,13 @@ func TestRetentionDropsAnEndedInstancesRowsAndKeepsALiveOnes(t *testing.T) {
 	if rows, series, props := held("f2"); rows != 0 || series != 0 || props != 0 {
 		t.Fatalf("f2 pruned: want its row, series and properties gone, got %d %d %d", rows, series, props)
 	}
+	// Its properties' observed stamps go with them (#3091), f1's stay.
+	stamps := func(in string) int {
+		return r.count(t, `select count(*) from property_observed where component_id = $1::uuid and instance = '`+in+`'`)
+	}
+	if f2, f1 := stamps("f2"), stamps("f1"); f2 != 0 || f1 == 0 {
+		t.Fatalf("observed stamps after the prune: f2 %d, f1 %d; want f2's gone and f1's kept", f2, f1)
+	}
 	if n := r.count(t, `select count(*) from metric_trend tr join metric_series s on s.id = tr.series_id where s.owner_id = $1::uuid`); n != 1 {
 		t.Fatalf("f2's trend hour goes with its series, f1's stays: want 1 left, got %d", n)
 	}
