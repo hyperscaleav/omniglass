@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/jackc/pgx/v5"
@@ -38,13 +40,18 @@ const correlationEdgesSQL = `
 	from component_dependency d join up on d.component_id = up.id`
 
 // correlationAlarmsSQL reads the open alarms of components $1 that may
-// explain others: each with its instance's key, whether its level takes its
+// explain others: each with its rule key when it is a port's link alarm (a
+// rule on link-state, whose instance is the port; any other alarm's instance
+// explains nothing, so a warning on a port's error counter never roots the
+// device plugged into it), whether its level takes its
 // component out, and its own root while that root is still open (a root
 // cleared or gone passes nothing on, so the alarm stands as a root).
 const correlationAlarmsSQL = `
-	select a.id::text, a.component_id::text, a.dedup_key, a.raised_at, l.health_effect = 'outage',
-		coalesce((select r.id::text from alarm r where r.id = a.root_alarm_id and r.cleared_at is null), '')
+	select a.id::text, a.component_id::text,
+		case when er.sample_key = '` + PortLinkKey + `' then a.dedup_key else '' end, a.raised_at, l.health_effect = 'outage',
+		coalesce((select r.id::text from alarm r where r.id = a.root_alarm_id and r.cleared_at is null and a.promoted_at is null), '')
 	from alarm a join severity_level l on l.name = a.severity
+	left join event_rule er on er.id = a.raised_by_rule_id
 	where a.component_id = any($1::uuid[]) and a.cleared_at is null`
 
 // correlationInputs loads what correlate.Root reads for one component: the
@@ -121,25 +128,32 @@ func correlateAlarmTx(ctx context.Context, tx pgx.Tx, alarmID, componentID strin
 }
 
 // adoptDependentsTx judges, once an alarm that can explain others opened on
-// component, every open alarm downstream of it (over every kind, transitively)
+// component (on port alone when it is a port's link alarm, so only what
+// hangs off that port and below is read), every open alarm downstream of it (over every kind, transitively)
 // that names no root yet or names one on a component downstream of it: the
 // new outage may now explain the first, and flatten the second's chain. They
 // are judged nearest first, so a child reads its parent's new root; each
-// component's root is computed once. Row locks are taken in that order.
-func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID string) error {
+// component's root is computed once. A row another transaction holds (an
+// operator clearing it, another outage adopting it) is skipped, never waited
+// on: adoption runs inside an ingest that may hold health locks, and waiting
+// would invert ClearAlarm's row-then-health order. A skipped alarm keeps its
+// root, or none, until it is judged again (the delivery tick judges its
+// queued raise; ADR-2895 point 3).
+func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string) error {
 	rows, err := tx.Query(ctx, `
 		with recursive down(id, depth) as (
 			select $1::uuid, 0
 			union
 			select d.component_id, down.depth + 1 from component_dependency d join down on d.upstream_id = down.id
-			where down.depth < 64
+			where down.depth < 64 and ($2 = '' or down.depth > 0 or d.port = $2)
 		), near as (select id, min(depth) as depth from down where id <> $1::uuid group by id)
 		select a.id::text, a.component_id::text, coalesce(a.root_alarm_id::text, '')
 		from alarm a join near on near.id = a.component_id
-		where a.cleared_at is null
+		where a.cleared_at is null and a.promoted_at is null
 		  and (a.root_alarm_id is null
 		       or exists (select 1 from alarm r join down on down.id = r.component_id where r.id = a.root_alarm_id))
-		order by near.depth, a.id`, componentID)
+		order by near.depth, a.id
+		for no key update of a skip locked`, componentID, port)
 	if err != nil {
 		return fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
 	}
@@ -172,15 +186,24 @@ func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID string) error
 }
 
 // explainsOthers reports whether an alarm can explain alarms downstream of
-// its component: its level takes its component out, or it is about an
-// instance (a switch's port).
-func explainsOthers(ctx context.Context, q querier, alarmID string) (bool, error) {
-	var ok bool
-	if err := q.QueryRow(ctx, `select l.health_effect = 'outage' or (a.dedup_key like 'rule:%' and `+ruleKeyInstanceSQL("a.dedup_key")+` <> '')
-		from alarm a join severity_level l on l.name = a.severity where a.id = $1::uuid`, alarmID).Scan(&ok); err != nil {
-		return false, fmt.Errorf("storage: alarm %s explains others: %w", alarmID, err)
+// its component, and how far: its level takes its component out (port ""),
+// or it is a port's link alarm (a rule on link-state), which explains only
+// what hangs off that port (port named).
+func explainsOthers(ctx context.Context, q querier, alarmID string) (bool, string, error) {
+	var outage, link bool
+	var key string
+	if err := q.QueryRow(ctx, `select l.health_effect = 'outage', coalesce(er.sample_key = '`+PortLinkKey+`', false), a.dedup_key
+		from alarm a join severity_level l on l.name = a.severity left join event_rule er on er.id = a.raised_by_rule_id
+		where a.id = $1::uuid`, alarmID).Scan(&outage, &link, &key); err != nil {
+		return false, "", fmt.Errorf("storage: alarm %s explains others: %w", alarmID, err)
 	}
-	return ok, nil
+	switch {
+	case outage:
+		return true, "", nil
+	case link && ruleKeyInstance(key) != "":
+		return true, ruleKeyInstance(key), nil
+	}
+	return false, "", nil
 }
 
 // ConsequenceSuppressed is the reason a consequence's notification is
@@ -193,12 +216,14 @@ const ConsequenceSuppressed = "a consequence of an upstream outage: its root ala
 // consequenceSuppression is the reason a transition of alarmID is written
 // suppressed because the alarm is a consequence (#3100), "" when it is not:
 // the alarm names a root, and the transition is its raise, or a clear of a
-// raise that was never announced (one suppressed, or none written). An alarm
+// raise that was never announced (none sent or attempted; a raise still
+// queued is not yet, and the delivery tick judges the clear again). An alarm
 // whose raise did reach people always has its clear told.
 func consequenceSuppression(ctx context.Context, q querier, alarmID, transition string) (string, error) {
 	var announced bool
-	err := q.QueryRow(ctx, `select exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised' and n.status <> 'suppressed')
-		from alarm a where a.id = $1::uuid and a.root_alarm_id is not null`, alarmID).Scan(&announced)
+	err := q.QueryRow(ctx, `select exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised'
+			and (n.status = 'sent' or (n.status <> 'suppressed' and n.attempts > 0)))
+		from alarm a where a.id = $1::uuid and a.root_alarm_id is not null and a.promoted_at is null`, alarmID).Scan(&announced)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -209,4 +234,107 @@ func consequenceSuppression(ctx context.Context, q querier, alarmID, transition 
 		return "", nil
 	}
 	return ConsequenceSuppressed, nil
+}
+
+// consequenceRootSQL, over an alarm row in an UPDATE ... RETURNING, is its
+// root while it is a consequence (named, not promoted), ” otherwise: what a
+// clear's audit image names (#3101).
+// ConsequenceCleared and ConsequencePromoted are what a consequence's clear
+// and promotion read as on its timeline (#3101). Neutral, as the suppression
+// reason is: the timeline is read under the alarm's own scope, and the root
+// is named through the alarm read, within the reader's.
+const (
+	ConsequenceCleared  = "cleared as a consequence of an upstream outage, which it closes with"
+	ConsequencePromoted = "its root cleared and it is still failing: now a root of its own, told as raised"
+)
+
+const consequenceRootSQL = `case when promoted_at is null then coalesce(root_alarm_id::text, '') else '' end`
+
+// promoteDue promotes, as of now, every open consequence whose root has
+// cleared and which is still failing once its raising rule's fire sustain
+// has run since that clear (#3101, ADR-2895): still failing is its rule
+// still firing with no clear pending on its series; a hand-raised one, which
+// no rule judges again, is due at the root's clear. Each is promoted in its
+// own transaction (promoteOne). The sweep calls it.
+func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
+	rows, err := p.pool.Query(ctx, `
+		select a.id::text from alarm a
+		join alarm r on r.id = a.root_alarm_id and r.cleared_at is not null
+		left join event_rule er on er.id = a.raised_by_rule_id
+		where a.cleared_at is null and a.promoted_at is null
+		  and r.cleared_at + coalesce(er.fire_sustain, interval '0') <= $1
+		  and not exists (select 1 from event_rule_state s where s.rule_id = a.raised_by_rule_id
+			and s.component_id = a.component_id and s.instance = `+ruleKeyInstanceSQL("a.dedup_key")+` and s.pending = 'clear')
+		order by a.id`, now)
+	if err != nil {
+		return fmt.Errorf("storage: due promotions: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: due promotions: %w", err)
+	}
+	for _, id := range ids {
+		if err := p.promoteOne(ctx, id, now); err != nil {
+			slog.Warn("a consequence whose root cleared was not promoted", "facility", "rules", "alarm", id, "error", err.Error())
+		}
+	}
+	return nil
+}
+
+// promoteOne judges one due consequence again under its series' rule lock and
+// its row lock: still open, unpromoted, its root cleared. If another outage
+// upstream now explains it, it is re-pointed there and stays a consequence;
+// otherwise it is promoted, audited, health recomputed, and announced as
+// raised through the one queue seam, as a snooze's end announces (ADR-1318).
+func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin promote: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var compID, compName, dedup, root string
+	var ruleID *string
+	if err := tx.QueryRow(ctx, `select a.component_id::text, c.name, a.dedup_key, a.raised_by_rule_id::text, a.root_alarm_id::text
+		from alarm a join component c on c.id = a.component_id where a.id = $1::uuid`, alarmID).Scan(&compID, &compName, &dedup, &ruleID, &root); err != nil {
+		return fmt.Errorf("storage: read alarm %s: %w", alarmID, err)
+	}
+	if ruleID != nil {
+		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(*ruleID, compID, ruleKeyInstance(dedup))); err != nil {
+			return err
+		}
+	}
+	var due bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from alarm a join alarm r on r.id = a.root_alarm_id
+		where a.id = $1::uuid and a.cleared_at is null and a.promoted_at is null and r.cleared_at is not null)
+		from (select 1 from alarm where id = $1::uuid for update) l`, alarmID).Scan(&due); err != nil {
+		return fmt.Errorf("storage: recheck alarm %s: %w", alarmID, err)
+	}
+	if !due {
+		return nil
+	}
+	other, err := rootOf(ctx, tx, compID)
+	if err != nil {
+		return err
+	}
+	if other != "" && other != alarmID {
+		if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, alarmID, other); err != nil {
+			return fmt.Errorf("storage: re-root alarm %s: %w", alarmID, err)
+		}
+		return tx.Commit(ctx)
+	}
+	var promoted time.Time
+	if err := tx.QueryRow(ctx, `update alarm set promoted_at = now(), updated_at = now() where id = $1::uuid returning promoted_at`, alarmID).Scan(&promoted); err != nil {
+		return fmt.Errorf("storage: promote alarm %s: %w", alarmID, err)
+	}
+	if err := writeAuditRes(ctx, tx, "", "promote", "alarm", alarmID, map[string]any{"promoted_at": nil, "root_alarm_id": root},
+		map[string]any{"component": compName, "dedup_key": dedup, "promoted_at": promoted, "root_alarm_id": root, "Message": ConsequencePromoted}); err != nil {
+		return err
+	}
+	if err := p.RecomputeHealth(ctx, tx, compID); err != nil {
+		return err
+	}
+	if err := p.queueNotificationsTx(ctx, tx, compID, alarmID, TransitionRaised); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

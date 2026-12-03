@@ -13,3 +13,7 @@
   internal/storage/land_batch.go). Pin it with a test that holds the contended row and
   probes the late lock while the composition waits
   (`TestLandBatchTakesItsRuleRowsBeforeAnyHealthLock`).
+- **Instance (#3100):** an outage raise adopts other components' open alarm rows inside an ingest
+  that may already hold health locks, the reverse of ClearAlarm's row-then-health order. Fixed by
+  taking those rows `FOR NO KEY UPDATE SKIP LOCKED` (`adoptDependentsTx`): a skipped row is judged
+  again later rather than waited on.

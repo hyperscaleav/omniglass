@@ -680,12 +680,14 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   message: string;
+  /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
+  promoted_at?: string;
   raised_at: string;
   /** The event rule that raised the alarm, by name; absent when an operator raised it */
   raised_by_rule?: string;
   /** The raising rule's uuid */
   raised_by_rule_id?: string;
-  /** The root alarm this one is a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
+  /** The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
   root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
@@ -767,7 +769,7 @@ export type AlarmTimelineEntryBody = {
   target?: string;
   /** The alarm edge a notification is about: raised or cleared */
   transition?: string;
-  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, or resume when it returned), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed) */
+  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, resume when it returned, or promote when a consequence whose root cleared was still failing and became a root of its own), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
   what: string;
 };
 
@@ -20899,7 +20901,7 @@ export const getRetryNotificationUrl = (id: string,) => {
 }
 
 /**
- * Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
+ * Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is a consequence of an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
  * @summary Retry a failed notification
  */
 export const retryNotification = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<retryNotificationResponse> => {

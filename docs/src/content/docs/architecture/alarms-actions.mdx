@@ -626,8 +626,9 @@ is, whoever records it. One message per transition per rule per target: no group
 ### Delivery: the `notification` row
 
 A notification is a stateful row with its own delivery state: `queued`, `sent`, `failed`, or
-`suppressed` (written while its alarm was [snoozed](#snooze-silencing-an-alarm-for-a-while), never
-sent). It is written **in the same transaction as the alarm transition**, at the one seam every raise and
+`suppressed` (written while its alarm was [snoozed](#snooze-silencing-an-alarm-for-a-while), or
+because it is a [consequence of an upstream outage](#a-parents-outage-explains-its-dependents-alarms),
+never sent). It is written **in the same transaction as the alarm transition**, at the one seam every raise and
 clear passes, so no transition is lost and none is written twice, and it is rendered then, so a retry
 sends the same bytes and a preview is what a delivery carries.
 
@@ -741,6 +742,15 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   Its raise is suppressed always; its clear only when its raise was, so an alarm already announced
   before its parent went down always has its clear told. The delivery tick judges a queued raise again
   before sending, so a child raised in the same instant as its root is not paged.
+- **The parent first, then whatever is still wrong.** When a root clears, its consequences are judged
+  again by their own rules (#3101). One whose condition cleared with it closes quietly, its timeline
+  saying it closed with the upstream outage that explained it. One still failing once its rule's
+  `fire_sustain` has run since the root's clear (judged on the rule sweep: its rule still firing, no
+  clear pending) is **promoted**: `promoted_at` is stamped, it becomes a root of its own (it notifies,
+  is told as `raised` then through the one queue seam, as a snooze's end is, and may root others), and
+  `root_alarm` keeps the outage that once explained it. A hand-raised consequence, which no rule
+  judges again, is promoted by the first sweep after its root clears. If another upstream is still in
+  outage, the consequence moves under that root instead.
 - **The root is named at read time, never stored on the row.** A notification row is read under its
   own alarm's component scope, so its reason is neutral ("a consequence of an upstream outage") and
   its `root_alarm` is resolved through the alarm when it is read, named only to a reader who may open
@@ -780,6 +790,7 @@ not mutually exclusive.
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
     dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), enforced by the partial unique index while open',
     root_alarm_id: 'The root alarm an upstream\'s outage makes this one a consequence of (ADR-2895); NULL for a root',
+    promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
     component_id: 'The component the alarm is about',

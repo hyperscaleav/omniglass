@@ -3,6 +3,9 @@ package storage_test
 import (
 	"context"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -18,6 +21,7 @@ import (
 
 type corrFixture struct {
 	gw    *storage.PG
+	dsn   string
 	ctx   context.Context
 	all   scope.Set
 	comps map[string]string
@@ -38,7 +42,7 @@ func newCorrFixture(t *testing.T) *corrFixture {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
-	f := &corrFixture{gw: gw, ctx: ctx, all: scope.Set{All: true}, comps: map[string]string{}}
+	f := &corrFixture{gw: gw, dsn: dsn, ctx: ctx, all: scope.Set{All: true}, comps: map[string]string{}}
 	for _, n := range []string{"switch-1", "display-1", "display-2", "decoder-1", "server-1", "amp-1", "speaker-1"} {
 		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, f.all, f.all, f.all, f.all, f.all)
 		if err != nil {
@@ -156,6 +160,18 @@ func TestAnOutageRootsTheOpenAlarmsOfWhatDependsOnIt(t *testing.T) {
 	if a := f.alarm(t, "decoder-1", early.ID); a.Consequential() {
 		t.Fatalf("with nothing upstream down the decoder's alarm = root %q, want a root", a.RootAlarmID)
 	}
+	// Its raise reaches people before the server goes down.
+	for {
+		took, err := f.gw.DeliverNext(f.ctx, func(context.Context, storage.NotificationSend) storage.SendResult {
+			return storage.SendResult{OK: true, Status: 200}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !took {
+			break
+		}
+	}
 	server := f.raise(t, "server-1", "disaster", "down")
 	a := f.alarm(t, "decoder-1", early.ID)
 	if a.RootAlarmID != server.ID || a.RootComponentName != "server-1" {
@@ -234,5 +250,79 @@ func TestAChainOfOutagesNamesOneRoot(t *testing.T) {
 	}
 	if a := f.alarm(t, "display-1", disp.ID); a.RootAlarmID != coreDown.ID {
 		t.Errorf("display root = %q, want the core's %s: a chain names one root", a.RootAlarmID, coreDown.ID)
+	}
+}
+
+// Only an outage or a port's link explains: a warning on a switch port's
+// error counter does not root the camera plugged into that port (#3100).
+func TestOnlyAPortsLinkAlarmRootsWhatIsPluggedIntoIt(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	// A hand-raised alarm keyed like a rule's port alarm is no rule on the
+	// port's link, so it explains nothing.
+	if _, err := f.gw.RaiseAlarm(f.ctx, "", "switch-1", storage.AlarmSpec{Severity: "warning", Message: "ge2 errors", DedupKey: "ge2"}); err != nil {
+		t.Fatal(err)
+	}
+	first := f.raise(t, "speaker-1", "high", "unreachable")
+	if a := f.alarm(t, "speaker-1", first.ID); a.Consequential() {
+		t.Errorf("a warning on switch-1 rooted speaker-1: %+v", a.RootAlarmID)
+	}
+	// A rule on the port's link, a warning (the switch is not out), roots the
+	// speaker on ge2, already open, and nothing on another port.
+	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "port-down", SampleKey: storage.PortLinkKey,
+		Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up")), Severity: "warning"}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	link := func(port string) {
+		t.Helper()
+		if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switch-1",
+			Key: storage.PortLinkKey, Instance: port, Value: "down", TS: time.Now().UTC()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("ge5")
+	if a := f.alarm(t, "speaker-1", first.ID); a.Consequential() {
+		t.Errorf("ge5 going down rooted the speaker on ge2: %+v", a.RootAlarmID)
+	}
+	link("ge2")
+	if a := f.alarm(t, "speaker-1", first.ID); !a.Consequential() || a.RootComponentName != "switch-1" {
+		t.Errorf("ge2 going down left the speaker plugged into it = root %q, want switch-1's port alarm", a.RootAlarmID)
+	}
+}
+
+// An outage's adoption never waits on a dependent's alarm row another
+// transaction holds (an operator clearing it): it skips it, so the raise,
+// which may hold health locks inside an ingest, cannot deadlock against a
+// clear that took the row first (#3100).
+func TestAnOutagesAdoptionSkipsAnAlarmRowItCannotLock(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	child := f.raise(t, "display-1", "high", "unreachable")
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	tx, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	if _, err := tx.Exec(f.ctx, `select 1 from alarm where id = $1 for update`, child.ID); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
+	defer cancel()
+	if _, err := f.gw.RaiseAlarm(ctx, "", "switch-1", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"}); err != nil {
+		t.Fatalf("the switch's raise waited on the held row or failed: %v", err)
+	}
+	if err := tx.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.alarm(t, "display-1", child.ID); a.Consequential() {
+		t.Errorf("the held alarm was rooted through its lock: %+v", a.RootAlarmID)
 	}
 }

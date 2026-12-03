@@ -4604,6 +4604,11 @@
       "nullable": true,
       "fk": true,
       "fk_target": "alarm.id"
+     },
+     {
+      "name": "promoted_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [

@@ -2,8 +2,8 @@
 title: "A parent's outage explains its dependents' alarms, along every kind of dependency"
 date: 2026-12-03
 status: Accepted
-summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential: it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed naming the root, its clear only when its raise was."
-refs: [2895, 3099, 3100, 1648, 1652, 2875, 1318, 2927]
+summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential: it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed naming the root, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies."
+refs: [2895, 3099, 3100, 3101, 1648, 1652, 2875, 1318, 2927]
 ---
 
 - **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)
@@ -43,7 +43,16 @@ refs: [2895, 3099, 3100, 1648, 1652, 2875, 1318, 2927]
   5. **Reads and scope.** Alarm and notification reads carry `root_alarm` (alarms also
      `consequential`); the root is named only
      when the reader's `component:read` admits its component, the rule of #3040.
-  6. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
+  6. **The order of resolution** (#3101). A consequence stays one after its root clears until its
+     own rule judges it again: a clear closes it, its audit naming the root and its notification
+     suppressed when its raise was; still firing once the rule's `fire_sustain` has run, timed from
+     the root's clear, with no clear pending on its series, it is promoted on the rule sweep
+     (`promoted_at`), audited as `promote`, and announced as raised through the queue seam, as a
+     snooze's end is (architect, 2026-12-03). The sweep, not the next sample, so an input that sends
+     no further sample is judged too. A hand-raised one is due at the root's clear. Another open
+     outage upstream re-roots it instead. `root_alarm_id` stays on a promoted alarm as history; it
+     explains others as a root. No time window beyond the rule's own sustain.
+  7. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
      while its hold stands
      ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),
      so it never roots one.

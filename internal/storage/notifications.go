@@ -620,10 +620,14 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	// A raise queued before its upstream's outage committed (two raises
 	// racing, #3100) is judged again here, the alarm marked, and the row
 	// suppressed naming the root rather than sent.
-	if suppressed == "" && ns.Transition == TransitionRaised {
-		if _, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID); err != nil {
-			return true, err
+	if suppressed == "" {
+		if ns.Transition == TransitionRaised {
+			if _, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID); err != nil {
+				return true, err
+			}
 		}
+		// A clear is judged again too: its raise, queued ahead of it when
+		// the clear was written, may have been suppressed since.
 		if suppressed, err = consequenceSuppression(ctx, tx, ns.AlarmID, ns.Transition); err != nil {
 			return true, err
 		}

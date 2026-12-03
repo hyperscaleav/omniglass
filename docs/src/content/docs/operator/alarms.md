@@ -303,6 +303,9 @@ Once, in order, on a real system:
 
 :::design[Target design, tracked in #1344 and #1345]
 An alarm runs a flow: remediate, wait, check again, and escalate only if the fix did not hold (#1344).
-An alarm storm (every component behind one dead switch) rolls up into a few notifications instead of
-one per component (#1345).
+Alarms sharing an owner, a tag or a correlation roll up by location into one dispatch (#1345).
 :::
+
+An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
+switch are its consequences, grouped under it and written suppressed
+([a parent's outage explains its dependents' alarms](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).

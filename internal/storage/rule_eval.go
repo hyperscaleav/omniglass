@@ -1045,7 +1045,9 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 			slog.Warn("event rule sweep could not act on a streak", "facility", "rules", "rule", d.rule.Name, "component", d.component, "error", err.Error())
 		}
 	}
-	return nil
+	// The order of resolution (#3101): consequences whose root cleared and
+	// which are still failing past their sustain become roots.
+	return p.promoteDue(ctx, now)
 }
 
 // dueStreak is a streak the sweep found held past its sustain.
