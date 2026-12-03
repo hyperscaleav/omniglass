@@ -9,28 +9,28 @@
 Type "# A panel of this demo's own to push for"
 Enter
 Wait
-Type `omniglass component create --name ns-demo-panel --product generic-device --location harbor.pavilion-b.suite-b4 | jq -c '{name}'`
+Type `omniglass component create --name ns-demo-panel --product generic-device --location regional-01.regional-01-main | jq -c '{name}'`
 Enter
 Wait
-Type `c='harbor.pavilion-b.suite-b4.$comp.ns-demo-panel'`
-Enter
-Wait
-
-Type "# room-temperature is the platform's (official), so it lives in og"
-Enter
-Wait
-Type `omniglass metric-type get room-temperature | jq -c '{name, official}'`
+Type `c='regional-01.regional-01-main.$comp.ns-demo-panel'`
 Enter
 Wait
 
-Type "# One push, four items: bare, named og, and named in two namespaces that hold no room-temperature"
+Type "# audio-level is the platform's (official), so it lives in og"
 Enter
 Wait
-Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$c\"}" --metrics '[{"name":"room-temperature","value":21},{"namespace":"og","name":"room-temperature","value":22},{"namespace":"local","name":"room-temperature","value":23},{"namespace":"acme","name":"room-temperature","value":24}]' | jq -c '{accepted: .accepted.metrics, rejected}'`
+Type `omniglass metric-type get audio-level | jq -c '{name, official}'`
+Enter
+Wait
+
+Type "# One push, four items: bare, named og, and named in two namespaces that hold no audio-level"
+Enter
+Wait
+Type `omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"$c\"}" --metrics '[{"name":"audio-level","value":-21},{"namespace":"og","name":"audio-level","value":-22},{"namespace":"local","name":"audio-level","value":-23},{"namespace":"acme","name":"audio-level","value":-24}]' | jq -c '{accepted: .accepted.metrics, rejected}'`
 Enter
 Wait
 Hide
-Type `demo_until 30 'omniglass component metric sample list "$c" room-temperature | jq -e "[.samples[]] | length == 2"'`
+Type `demo_until 30 'omniglass component metric sample list "$c" audio-level | jq -e "[.samples[]] | length == 2"'`
 Enter
 Wait@40s
 Type "clear"
@@ -38,9 +38,9 @@ Enter
 Wait
 Show
 
-Type "# Both accepted samples landed on og's room-temperature; local and acme hold none, so nothing fell back"
+Type "# Both accepted samples landed on og's audio-level; local and acme hold none, so nothing fell back"
 Enter
 Wait
-Type `omniglass component metric sample list "$c" room-temperature | jq -c '[.samples[].value] | sort'`
+Type `omniglass component metric sample list "$c" audio-level | jq -c '[.samples[].value] | sort'`
 Enter
 Wait
