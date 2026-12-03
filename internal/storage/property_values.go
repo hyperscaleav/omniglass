@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -61,6 +62,11 @@ type EffectiveProperty struct {
 	// calc rule writes that nothing declares: a calculated value is not what
 	// anyone asked for, so there is nothing to reconcile it against.
 	Reconciliation *PropertyReconciliation
+	// ValueOrigin is where the row's standing value came from (#2864): an
+	// operator's declaration, the calc rule that derived it, the contract
+	// default, or, on a key only observed, the observer's driver poll or
+	// listener and conduit; the zero Origin when nothing gives it a value.
+	ValueOrigin valueorigin.Origin
 }
 
 // Property-value sentinels. Clearing a value the owner never set is the explicit
@@ -485,7 +491,11 @@ func (p *PG) EffectiveProperties(ctx context.Context, ownerKind, ownerID string,
 	if err != nil {
 		return nil, err
 	}
-	return p.reconcileProperties(ctx, p.pool, ownerKind, arc, effs)
+	effs, err = p.reconcileProperties(ctx, p.pool, ownerKind, arc, effs)
+	if err != nil {
+		return nil, err
+	}
+	return effs, p.fillPropertyOrigins(ctx, ownerKind, arc, effs)
 }
 
 // declaredProperties resolves an instance's declared properties: every property

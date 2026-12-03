@@ -1862,6 +1862,60 @@ export const MetricInstanceBodyPresence = {
   ended: 'ended',
 } as const;
 
+/**
+ * How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it) or scheduled
+ */
+export type ValueOriginBodyKind = typeof ValueOriginBodyKind[keyof typeof ValueOriginBodyKind];
+
+
+export const ValueOriginBodyKind = {
+  declared: 'declared',
+  default: 'default',
+  calculated: 'calculated',
+  polled: 'polled',
+  listened: 'listened',
+  collected: 'collected',
+  pushed: 'pushed',
+  probed: 'probed',
+  platform: 'platform',
+  derived: 'derived',
+  commanded: 'commanded',
+  scheduled: 'scheduled',
+} as const;
+
+export type ValueOriginBody = {
+  /** The conduit component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint */
+  conduit?: string;
+  /** The driver of the endpoint that read it, by name */
+  driver?: string;
+  /** The endpoint that observed it: the owner's own, or the conduit's when fanned */
+  endpoint?: string;
+  /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it) or scheduled */
+  kind: ValueOriginBodyKind;
+  /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, via Meeting Platform */
+  label: string;
+  /**
+     * Every listener of that driver that emits the key
+     * @nullable
+     */
+  listeners?: string[] | null;
+  /**
+     * Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
+     * @nullable
+     */
+  polls?: string[] | null;
+  /** True when the value came through a conduit the caller cannot read: the conduit is named and its driver, endpoint and poll are withheld */
+  restricted?: boolean;
+  /** For a calculated value its calc rule, for a derived event its event rule, by the name it was written under */
+  rule?: string;
+  /** That rule's uuid while it exists, the stable form of rule */
+  rule_id?: string;
+  /** For a pushed value, the name the sender gave itself */
+  sender?: string;
+  /** One sentence of what collection did to produce the value, the line the console teaches from */
+  summary: string;
+};
+
 export type MetricInstanceBody = {
   /** True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key */
   endpoint: boolean;
@@ -1879,6 +1933,8 @@ export type MetricInstanceBody = {
   ts: string;
   /** That instance's latest sample */
   value: unknown;
+  /** Where that instance's sample came from (#2864) */
+  value_origin?: ValueOriginBody;
 };
 
 export type ObserverBody = {
@@ -1892,6 +1948,8 @@ export type ObserverBody = {
   ts: string;
   /** That observer's latest reading of the instance */
   value: unknown;
+  /** Where that observer's reading came from (#2864) */
+  value_origin?: ValueOriginBody;
 };
 
 export type EffectiveMetricBody = {
@@ -1939,6 +1997,8 @@ export type EffectiveMetricBody = {
   unit?: string;
   /** The effective value: the latest sample, or the contract default until one arrives */
   value?: unknown;
+  /** Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the conduit it was fanned out through, or the contract default standing in; absent when the metric has no value */
+  value_origin?: ValueOriginBody;
 };
 
 export type ComponentMetricsOutputBody = {
@@ -1956,6 +2016,8 @@ export type ReconciliationBody = {
   is: unknown;
   /** The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null) */
   is_instance: string;
+  /** Where the observed value (is) came from (#2864): the driver, poll or listener and the conduit that read it; absent when is is null */
+  is_origin?: ValueOriginBody;
   /** Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named */
   is_source: string;
   /**
@@ -1998,6 +2060,8 @@ export type EffectivePropertyBody = {
   value?: unknown;
   /** The stored value's id when set; omitted when the property is unset */
   value_id?: string;
+  /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, the contract default, or, on a property only observed, the driver, poll or listener and conduit that read it; absent when nothing gives the property a value */
+  value_origin?: ValueOriginBody;
 };
 
 export type ComponentPropertiesOutputBody = {
@@ -4145,6 +4209,8 @@ export type EventBody = {
   source?: string;
   /** When the occurrence happened */
   ts: string;
+  /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it */
+  value_origin?: ValueOriginBody;
 };
 
 /**
@@ -4902,6 +4968,8 @@ export type KeyInstanceBody = {
   ts: string;
   /** Its latest value: the newest live observer's, or a missing row's last */
   value: unknown;
+  /** Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was */
+  value_origin?: ValueOriginBody;
 };
 
 /**
@@ -9227,6 +9295,8 @@ export type SystemEventBody = {
   source?: string;
   /** When the occurrence happened */
   ts: string;
+  /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it */
+  value_origin?: ValueOriginBody;
 };
 
 export type SystemEventsOutputBody = {

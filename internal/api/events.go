@@ -23,18 +23,19 @@ const (
 )
 
 type eventBody struct {
-	TS              time.Time       `json:"ts" doc:"When the occurrence happened"`
-	Key             string          `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
-	EventTypeID     string          `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
-	Origin          string          `json:"origin" doc:"How the occurrence arrived (caught/caused/derived/scheduled)"`
-	Instance        string          `json:"instance,omitempty" doc:"The series discriminator (e.g. the endpoint), when set"`
-	Message         string          `json:"message" doc:"The occurrence message"`
-	Attributes      json.RawMessage `json:"attributes,omitempty" doc:"Structured attributes, when the occurrence carried a JSON payload"`
-	Provenance      string          `json:"provenance" doc:"The lineage of the occurrence (observed for direct collection)"`
-	Source          string          `json:"source,omitempty" doc:"The transport that produced the occurrence"`
-	DerivedByRule   string          `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
-	DerivedByRuleID string          `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
-	AlarmID         string          `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
+	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
+	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
+	EventTypeID     string           `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
+	Origin          string           `json:"origin" doc:"How the occurrence arrived (caught/caused/derived/scheduled)"`
+	Instance        string           `json:"instance,omitempty" doc:"The series discriminator (e.g. the endpoint), when set"`
+	Message         string           `json:"message" doc:"The occurrence message"`
+	Attributes      json.RawMessage  `json:"attributes,omitempty" doc:"Structured attributes, when the occurrence carried a JSON payload"`
+	Provenance      string           `json:"provenance" doc:"The lineage of the occurrence (observed for direct collection)"`
+	Source          string           `json:"source,omitempty" doc:"The transport that produced the occurrence"`
+	DerivedByRule   string           `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
+	DerivedByRuleID string           `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
+	AlarmID         string           `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
+	ValueOrigin     *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"`
 }
 
 // The event reads take a narrowing (#2437), applied by the read itself so the
@@ -88,6 +89,9 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read events")
 		}
+		if err := a.redactOrigins(ctx, gw, eventOriginPtrs(rows)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
+		}
 		out := &eventsOutput{}
 		out.Body.Component = comp.Name
 		out.Body.Events = make([]eventBody, 0, len(rows))
@@ -102,6 +106,7 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 				Provenance:    e.Provenance,
 				Source:        e.Source,
 				DerivedByRule: e.DerivedByRule, DerivedByRuleID: derefOr(e.DerivedByRuleID), AlarmID: derefOr(e.AlarmID),
+				ValueOrigin: toValueOriginBody(e.ValueOrigin),
 			})
 		}
 		return out, nil
@@ -114,21 +119,22 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 // not flatten an embedded struct, so the embed would serve flattened JSON
 // while the published schema hid the fields, which is drift by construction.
 type systemEventBody struct {
-	TS              time.Time       `json:"ts" doc:"When the occurrence happened"`
-	Key             string          `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
-	EventTypeID     string          `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
-	Origin          string          `json:"origin" doc:"How the occurrence arrived (caught/caused/derived/scheduled)"`
-	Instance        string          `json:"instance,omitempty" doc:"The series discriminator (e.g. the endpoint), when set"`
-	Message         string          `json:"message" doc:"The occurrence message"`
-	Attributes      json.RawMessage `json:"attributes,omitempty" doc:"Structured attributes, when the occurrence carried a JSON payload"`
-	Provenance      string          `json:"provenance" doc:"The lineage of the occurrence (observed for direct collection)"`
-	Source          string          `json:"source,omitempty" doc:"The transport that produced the occurrence"`
-	OwnerKind       string          `json:"owner_kind" doc:"Which arc raised the occurrence: system or component"`
-	Owner           string          `json:"owner" doc:"The owning row's name (the system's, or the member component's)"`
-	OwnerID         string          `json:"owner_id" doc:"The owning row's uuid, the stable form of owner (names repeat across members)"`
-	DerivedByRule   string          `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
-	DerivedByRuleID string          `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
-	AlarmID         string          `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
+	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
+	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
+	EventTypeID     string           `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
+	Origin          string           `json:"origin" doc:"How the occurrence arrived (caught/caused/derived/scheduled)"`
+	Instance        string           `json:"instance,omitempty" doc:"The series discriminator (e.g. the endpoint), when set"`
+	Message         string           `json:"message" doc:"The occurrence message"`
+	Attributes      json.RawMessage  `json:"attributes,omitempty" doc:"Structured attributes, when the occurrence carried a JSON payload"`
+	Provenance      string           `json:"provenance" doc:"The lineage of the occurrence (observed for direct collection)"`
+	Source          string           `json:"source,omitempty" doc:"The transport that produced the occurrence"`
+	OwnerKind       string           `json:"owner_kind" doc:"Which arc raised the occurrence: system or component"`
+	Owner           string           `json:"owner" doc:"The owning row's name (the system's, or the member component's)"`
+	OwnerID         string           `json:"owner_id" doc:"The owning row's uuid, the stable form of owner (names repeat across members)"`
+	DerivedByRule   string           `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
+	DerivedByRuleID string           `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
+	AlarmID         string           `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
+	ValueOrigin     *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"`
 }
 
 type systemEventsOutput struct {
@@ -155,6 +161,9 @@ func registerSystemEventRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read system events")
 		}
+		if err := a.redactOrigins(ctx, gw, eventOriginPtrs(rows)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
+		}
 		out := &systemEventsOutput{}
 		out.Body.System = sys.Name
 		out.Body.Events = make([]systemEventBody, 0, len(rows))
@@ -163,6 +172,7 @@ func registerSystemEventRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 				TS: e.TS, Key: e.Key, EventTypeID: e.EventTypeID, Origin: e.Origin, Instance: e.Instance,
 				Message: e.Message, Attributes: e.Attributes, Provenance: e.Provenance, Source: e.Source,
 				OwnerKind: e.OwnerKind, Owner: e.Owner, OwnerID: e.OwnerID, DerivedByRule: e.DerivedByRule, DerivedByRuleID: derefOr(e.DerivedByRuleID), AlarmID: derefOr(e.AlarmID),
+				ValueOrigin: toValueOriginBody(e.ValueOrigin),
 			})
 		}
 		return out, nil

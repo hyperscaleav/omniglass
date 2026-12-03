@@ -75,6 +75,9 @@ func registerLocationPropertyRoutes(api huma.API, a *authenticator, gw storage.G
 		if err != nil {
 			return nil, mapLocationPropertyErr(err)
 		}
+		if err := a.redactOrigins(ctx, gw, propertyOriginPtrs(eff)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
+		}
 		out := &locationPropertiesOutput{}
 		out.Body.Location = in.Name
 		out.Body.Properties = make([]effectivePropertyBody, 0, len(eff))

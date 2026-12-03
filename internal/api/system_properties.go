@@ -75,6 +75,9 @@ func registerSystemPropertyRoutes(api huma.API, a *authenticator, gw storage.Gat
 		if err != nil {
 			return nil, mapSystemPropertyErr(err)
 		}
+		if err := a.redactOrigins(ctx, gw, propertyOriginPtrs(eff)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
+		}
 		out := &systemPropertiesOutput{}
 		out.Body.System = in.Name
 		out.Body.Properties = make([]effectivePropertyBody, 0, len(eff))

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 )
@@ -50,6 +51,10 @@ type PropertyReconciliation struct {
 	// newest first, only when some instance has more than one (ADR-2877): Is
 	// is their worst case, and the list is what each one saw.
 	Observers []ObserverSample
+	// IsOrigin is where the observed value (is) came from (#2864): the
+	// driver poll or listener and the conduit that read it; the zero Origin
+	// when nothing observes the key.
+	IsOrigin valueorigin.Origin
 }
 
 // reconcileProperties folds the reconciliation into the declared resolution

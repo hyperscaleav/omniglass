@@ -4622,6 +4622,9 @@ components:
           type: string
         value:
           description: "The effective value: the latest sample, or the contract default until one arrives"
+        value_origin:
+          $ref: "#/components/schemas/ValueOriginBody"
+          description: "Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the conduit it was fanned out through, or the contract default standing in; absent when the metric has no value"
       required:
         - metric_type_name
         - metric_type_id
@@ -4676,6 +4679,9 @@ components:
         value_id:
           description: The stored value's id when set; omitted when the property is unset
           type: string
+        value_origin:
+          $ref: "#/components/schemas/ValueOriginBody"
+          description: "Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, the contract default, or, on a property only observed, the driver, poll or listener and conduit that read it; absent when nothing gives the property a value"
       required:
         - property_type_name
         - property_type_id
@@ -5116,6 +5122,9 @@ components:
           description: When the occurrence happened
           format: date-time
           type: string
+        value_origin:
+          $ref: "#/components/schemas/ValueOriginBody"
+          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"
       required:
         - ts
         - key
@@ -6381,6 +6390,9 @@ components:
           type: string
         value:
           description: "Its latest value: the newest live observer's, or a missing row's last"
+        value_origin:
+          $ref: "#/components/schemas/ValueOriginBody"
+          description: "Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was"
       required:
         - instance
         - value
@@ -8325,6 +8337,9 @@ components:
           type: string
         value:
           description: That instance's latest sample
+        value_origin:
+          $ref: "#/components/schemas/ValueOriginBody"
+          description: Where that instance's sample came from (#2864)
       required:
         - instance
         - source
@@ -8877,6 +8892,9 @@ components:
           type: string
         value:
           description: That observer's latest reading of the instance
+        value_origin:
+          $ref: "#/components/schemas/ValueOriginBody"
+          description: Where that observer's reading came from (#2864)
       required:
         - instance
         - source
@@ -11021,6 +11039,9 @@ components:
         is_instance:
           description: "The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null)"
           type: string
+        is_origin:
+          $ref: "#/components/schemas/ValueOriginBody"
+          description: "Where the observed value (is) came from (#2864): the driver, poll or listener and the conduit that read it; absent when is is null"
         is_source:
           description: "Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named"
           type: string
@@ -13782,6 +13803,9 @@ components:
           description: When the occurrence happened
           format: date-time
           type: string
+        value_origin:
+          $ref: "#/components/schemas/ValueOriginBody"
+          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"
       required:
         - ts
         - key
@@ -15947,6 +15971,71 @@ components:
           description: A value the target must be observed passing through since issue before the intended one settles it
       required:
         - intended
+      type: object
+    ValueOriginBody:
+      additionalProperties: false
+      properties:
+        conduit:
+          description: The conduit component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint
+          type: string
+        driver:
+          description: The driver of the endpoint that read it, by name
+          type: string
+        endpoint:
+          description: "The endpoint that observed it: the owner's own, or the conduit's when fanned"
+          type: string
+        kind:
+          description: "How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it) or scheduled"
+          enum:
+            - declared
+            - default
+            - calculated
+            - polled
+            - listened
+            - collected
+            - pushed
+            - probed
+            - platform
+            - derived
+            - commanded
+            - scheduled
+          type: string
+        label:
+          description: "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, via Meeting Platform"
+          type: string
+        listeners:
+          description: Every listener of that driver that emits the key
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        polls:
+          description: Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        restricted:
+          description: "True when the value came through a conduit the caller cannot read: the conduit is named and its driver, endpoint and poll are withheld"
+          type: boolean
+        rule:
+          description: For a calculated value its calc rule, for a derived event its event rule, by the name it was written under
+          type: string
+        rule_id:
+          description: That rule's uuid while it exists, the stable form of rule
+          type: string
+        sender:
+          description: For a pushed value, the name the sender gave itself
+          type: string
+        summary:
+          description: One sentence of what collection did to produce the value, the line the console teaches from
+          type: string
+      required:
+        - kind
+        - label
+        - summary
       type: object
     VariableBody:
       additionalProperties: false
