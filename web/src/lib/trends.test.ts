@@ -18,6 +18,9 @@ describe("metricAt", () => {
     expect(metricAt(series, T0 + 1.5 * MIN, MIN)).toBe(2);
     expect(metricAt(series, T0 + 3 * MIN, MIN)).toBe(4);
   });
+  it("reads the last bucket at the instant it ends, the range's very end", () => {
+    expect(metricAt(series, T0 + 4 * MIN, MIN)).toBe(4);
+  });
   it("reads nothing in an empty bucket or outside the series", () => {
     expect(metricAt(series, T0 + 2.5 * MIN, MIN)).toBeUndefined();
     expect(metricAt(series, T0 + 9 * MIN, MIN)).toBeUndefined();
@@ -61,7 +64,7 @@ describe("stripModel", () => {
     const many: ValueSpan[] = Array.from({ length: 60 }, (_, i) => ({ value: i % 2 ? "on" : "off", from: T0 + i * 10_000, to: T0 + (i + 1) * 10_000 }));
     const m = stripModel(many, w, 96);
     expect(m.busy).toBe(true);
-    expect(m.segments.map((s) => s.value)).toEqual(["busy"]);
+    expect(m.segments.map((s) => [s.value, s.busy])).toEqual([[null, true]]);
     expect(m.segments[0].tip).toBe("59 changes in range");
     expect(stripModel(many, w, 2000).busy).toBe(false);
   });

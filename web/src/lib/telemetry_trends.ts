@@ -10,7 +10,10 @@ import type { ChartBucket } from "./chart";
 import { gridWindow } from "./metrics_grid";
 import { rangeKey, type TimeRange } from "./time_range";
 import { PROPERTY_KEYS_MAX } from "./timeline_reads";
-import { propertyBands, type ValueSpan } from "./timeline_lanes";
+import { propertyBands, spanAt, type ValueSpan } from "./timeline_lanes";
+import type { KeyRow, TelemetryItem } from "./telemetry";
+import { nounWords } from "./instance_groups";
+import { metricAt, readoutMany, readoutOne } from "./trends";
 
 export type TelemetryTrends = {
   from: number;
@@ -76,4 +79,64 @@ export function propertyTrend(t: TelemetryTrends | undefined, key: string, insta
   const exact = t.properties[seriesId(key, instance)];
   if (exact || instance) return exact;
   return Object.entries(t.properties).find(([k]) => k.startsWith(`${key}\u0000`))?.[1];
+}
+
+// trendKeys is what the list's trend read asks for: every metric key and
+// every property key it lists (a probe's result is recorded as a property
+// under its check).
+export function trendKeys(items: readonly TelemetryItem[]): { metrics: string[]; properties: string[] } {
+  const metrics = new Set<string>();
+  const properties = new Set<string>();
+  for (const x of items) (x.lane === "metric" ? metrics : properties).add(x.key);
+  return { metrics: [...metrics].sort(), properties: [...properties].sort() };
+}
+
+// What a row's Trend cell draws.
+export type RowTrend =
+  | { kind: "spark"; buckets: ChartBucket[]; unit?: string }
+  | { kind: "strip"; key: string; spans: ValueSpan[] }
+  | { kind: "envelope"; series: ChartBucket[][]; unit?: string; noun: string; total: number }
+  | { kind: "share"; key: string; histories: ValueSpan[][]; noun: string; total: number };
+
+// A probe's result is recorded per endpoint; the key's own value under its
+// one series.
+const itemSpans = (t: TelemetryTrends | undefined, x: TelemetryItem) =>
+  x.probe ? (propertyTrend(t, x.key, x.endpoint ?? "") ?? propertyTrend(t, x.key, "")) : propertyTrend(t, x.key, x.instance);
+
+// itemTrend is one value's trend: a metric's sparkline, a property's strip;
+// nothing where the range holds none.
+export function itemTrend(t: TelemetryTrends | undefined, x: TelemetryItem): RowTrend | undefined {
+  if (x.lane === "metric") {
+    const b = metricTrend(t, x.key, x.instance);
+    return b && b.some((y) => y.count > 0) ? { kind: "spark", buckets: b, unit: x.unit } : undefined;
+  }
+  const spans = itemSpans(t, x);
+  return spans && spans.length ? { kind: "strip", key: x.key, spans } : undefined;
+}
+
+// keyTrend is a key row's: across every instance where it has them (an
+// envelope, a share over time), else its own value's.
+export function keyTrend(t: TelemetryTrends | undefined, r: KeyRow): RowTrend | undefined {
+  if (!r.instances.length) return r.own ? itemTrend(t, r.own) : undefined;
+  const noun = nounWords(r.group?.noun ?? "").many;
+  if (r.lane === "metric") {
+    const series = r.instances.map((x) => metricTrend(t, x.key, x.instance) ?? []).filter((b) => b.some((y) => y.count > 0));
+    return series.length ? { kind: "envelope", series, unit: r.unit, noun, total: r.instances.length } : undefined;
+  }
+  const histories = r.instances.map((x) => propertyTrend(t, x.key, x.instance) ?? []).filter((h) => h.length > 0);
+  return histories.length ? { kind: "share", key: r.key, histories, noun, total: r.instances.length } : undefined;
+}
+
+// trendReadout is what a row's readout says at the cursor's instant.
+export function trendReadout(tr: RowTrend, at: number, stepMs: number, order?: (key: string) => (v: string) => number): string {
+  switch (tr.kind) {
+    case "spark":
+      return readoutOne(metricAt(tr.buckets, at, stepMs), tr.unit, at);
+    case "strip":
+      return readoutOne(spanAt(tr.spans, at)?.value, undefined, at);
+    case "envelope":
+      return readoutMany({ lane: "metric", values: tr.series.map((b) => metricAt(b, at, stepMs)), unit: tr.unit, total: tr.total, noun: tr.noun }, at);
+    case "share":
+      return readoutMany({ lane: "property", values: tr.histories.map((h) => spanAt(h, at)?.value), total: tr.total, noun: tr.noun, order: order?.(tr.key) }, at);
+  }
 }

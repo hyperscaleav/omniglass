@@ -15,6 +15,10 @@ import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { axeViolations } from "../test-axe";
 import { uuidFor } from "../lib/testids";
 import { api } from "../api/client";
+import { DEFAULT_RANGE } from "../lib/time_range";
+import { PROPERTIES_KEY } from "../lib/properties";
+import { seriesId, telemetryTrendsKey, type TelemetryTrends } from "../lib/telemetry_trends";
+import { STEADY_TONE, stateTone } from "../lib/state_palette";
 
 // The Telemetry tab (#3093): every value of a component in one list,
 // grouped by key, instance, kind or not at all, its ⋯ menu offering only
@@ -26,6 +30,7 @@ import { api } from "../api/client";
 const CID = "c-switch";
 const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
 const root: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
+const noViews: Me = { user: { id: "u-nv", kind: "person" }, person: { username: "nv" }, permissions: ["component:read", "driver:read", "property:read", "rule:create"], fleet_permissions: ["rule:create"], grants: [] };
 const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "viewer" }, permissions: ["component:read", "driver:read"], grants: [] };
 
 const cell = (instance: string, value: unknown, extra: Partial<ComponentInstance> = {}): ComponentInstance => ({
@@ -53,8 +58,36 @@ function seed(me: Me = root) {
     tkey("link-speed", "Link Speed", "metric", "port-stats", "port", [cell("ge1", 1000), cell("ge2", 100)], "Mbps"),
     tkey("outlet-state", "Outlet State", "property", "outlets", "outlet", [cell("1", "on")]),
   ]);
+  // The trends (#3094) over the last 24 hours, five-minute buckets: the
+  // catalog declares link-state's values down then up, so down takes the
+  // first colour wherever it appears.
+  qc.setQueryData([...PROPERTIES_KEY], [{ name: "link-state", data_type: "string", validation: { enum: ["down", "up"] }, official: true }]);
+  qc.setQueryData([...telemetryTrendsKey(CID, ["cpu-utilization", "link-speed", "uptime"], ["firmware", "icmp-reachable", "link-state", "model-number", "outlet-state"], DEFAULT_RANGE)], trends());
   qc.setQueryData([...DRIVERS_KEY], [{ id: uuidFor("tt-driver"), name: "sw-snmp", label: "Switch", official: true, spec: { version: 1, transport: "snmp", polls: [{ name: "system", schedule: { every: "30s" }, request: {}, emits: [{ name: "uptime" }, { name: "cpu-utilization" }] }] } }]);
   return qc;
+}
+
+const TO = Date.now();
+const FROM = TO - 24 * 3600_000;
+const STEP = 300_000;
+const bucket = (i: number, avg: number) => ({ ts: new Date(FROM + i * STEP).toISOString(), count: 1, avg, min: avg, max: avg, last: avg });
+const span = (value: string, from: number, to: number) => ({ value, from: FROM + from * 3600_000, to: FROM + to * 3600_000 });
+function trends(): TelemetryTrends {
+  return {
+    from: FROM, to: TO, stepMs: STEP,
+    metrics: {
+      [seriesId("cpu-utilization", "snmp")]: [bucket(0, 0.02), bucket(100, 0.2), bucket(287, 0.04)],
+      [seriesId("link-speed", "ge1")]: [bucket(0, 1000), bucket(287, 1000)],
+      [seriesId("link-speed", "ge2")]: [bucket(0, 100), bucket(287, 100)],
+    },
+    properties: {
+      [seriesId("firmware", "")]: [span("2.4.1", 0, 24)],
+      [seriesId("link-state", "ge1")]: [span("up", 0, 24)],
+      [seriesId("link-state", "ge2")]: [span("up", 0, 12), span("down", 12, 24)],
+      [seriesId("outlet-state", "1")]: [span("on", 0, 24)],
+      [seriesId("icmp-reachable", "snmp")]: [span("up", 0, 24)],
+    },
+  };
 }
 
 let loc: ReturnType<typeof useLocation>;
@@ -79,6 +112,7 @@ function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i:
                 canRemove={opts.canRemove ?? true}
                 onRemove={(i) => opts.onRemove?.(i) ?? Promise.resolve()}
                 onHistory={() => opts.onHistory?.()}
+                range={DEFAULT_RANGE}
               />
             );
           }}
@@ -252,10 +286,19 @@ describe("TelemetryTab", () => {
     expect(within(menu).getByText("History")).toBeInTheDocument();
   });
 
-  it("offers a probe's result neither a history nor a rule", async () => {
-    mount();
-    const row = await screen.findByTestId("key-row-probe:snmp:icmp-reachable");
-    expect(within(row).queryByTestId("row-menu")).toBeNull();
+  // A probe's result is a property like any other (#3094, a gap #3093's
+  // capture found: the probe row had no menu).
+  it("offers a probe's result its Source, History and Alarm on this", async () => {
+    const onHistory = vi.fn();
+    mount({ onHistory });
+    const menu = await openMenu(await screen.findByTestId("key-row-probe:snmp:icmp-reachable"));
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/\W+$/, ""))).toEqual(["Source", "History", "Alarm on this"]);
+    await choose(menu, /^Source/);
+    expect((await screen.findByTestId("menu-source-detail")).textContent).toBe("Reported by the outpost itself over snmp, not by a driver's function.");
+    cleanup();
+    mount({ onHistory });
+    await choose(await openMenu(await screen.findByTestId("key-row-probe:snmp:icmp-reachable")), /History/);
+    expect(onHistory).toHaveBeenCalled();
   });
 
   it("acts on the instance chosen in the chip popover, and lists every instance there", async () => {
@@ -322,11 +365,83 @@ describe("TelemetryTab", () => {
     render(() => (
       <QueryClientProvider client={qc}>
         <Router base="/web">
-          <Route path="/components/:id" component={() => <TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onHistory={() => {}} />} />
+          <Route path="/components/:id" component={() => <TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onHistory={() => {}} range={DEFAULT_RANGE} />} />
         </Router>
       </QueryClientProvider>
     ));
     expect((await screen.findByTestId("telemetry-empty")).textContent).toContain("Nothing collected yet");
+  });
+
+  it("draws each row's trend: a sparkline, a state strip, an envelope across instances, a share over time", async () => {
+    mount();
+    const kind = async (id: string) => {
+      const row = await screen.findByTestId(id);
+      return within(row).queryByTestId(/^trend-(spark|strip|envelope|share)$/)?.dataset.testid ?? within(row).queryByTestId("trend-none")?.dataset.testid;
+    };
+    expect(await kind("key-row-cpu-utilization")).toBe("trend-spark");
+    expect(await kind("key-row-firmware")).toBe("trend-strip");
+    expect(await kind("key-row-link-speed")).toBe("trend-envelope");
+    expect(await kind("key-row-link-state")).toBe("trend-share");
+    expect(await kind("key-row-probe:snmp:icmp-reachable")).toBe("trend-strip");
+    // Nothing in range, nothing drawn.
+    expect(await kind("key-row-uptime")).toBe("trend-none");
+    // One 16px box each.
+    for (const b of screen.getAllByTestId("trend-box")) expect(b).toHaveClass("h-4");
+  });
+
+  it("draws a steady property quiet grey and a changing one in its values' catalog colours", async () => {
+    mount({ path: "/web/components/c-switch?group=none" });
+    const steady = within(await screen.findByTestId("item-row-firmware")).getByTestId("trend-strip");
+    expect(steady.dataset.steady).toBe("true");
+    expect(steady.querySelector(`.${CSS.escape(STEADY_TONE.split(" ")[0])}`)).not.toBeNull();
+    const ge2 = within(screen.getByTestId("item-row-link-state-ge2")).getByTestId("trend-strip");
+    expect(ge2.dataset.changes).toBe("1");
+    // The catalog declares down first: down is the first colour, up the second.
+    const tones = [...ge2.querySelectorAll(".og-statestrip > div > div > div")].map((d) => d.className);
+    expect(tones).toEqual([stateTone(1), stateTone(0)]);
+  });
+
+  it("shares one cursor: a hairline in every row, the readout only on the focused row, its time in the Trend header", async () => {
+    mount();
+    const cpu = within(await screen.findByTestId("key-row-cpu-utilization")).getByTestId("trend-box");
+    expect(screen.getByTestId("trend-header").textContent).toBe("Trend");
+    expect(screen.queryAllByTestId("trend-hairline")).toHaveLength(0);
+    cpu.focus();
+    fireEvent.keyDown(cpu, { key: "End" });
+    const boxes = screen.getAllByTestId("trend-box");
+    await waitFor(() => expect(screen.getAllByTestId("trend-hairline")).toHaveLength(boxes.length));
+    expect(screen.getByTestId("trend-header-at").textContent).toMatch(/^· \d/);
+    const readout = await screen.findByTestId("trend-readout");
+    expect(readout.textContent).toMatch(/^4% at /);
+    expect(screen.getAllByTestId("trend-readout")).toHaveLength(1);
+    // The Value column stays current.
+    expect(within(screen.getByTestId("key-row-cpu-utilization")).getByTestId("value").textContent).toBe("4%");
+    // The arrows move it back through the range: a hundredth a step.
+    for (let i = 0; i < 50; i++) fireEvent.keyDown(cpu, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByTestId("trend-readout").textContent).toMatch(/^no data at /));
+    fireEvent.keyDown(cpu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryAllByTestId("trend-hairline")).toHaveLength(0));
+    expect(screen.getByTestId("trend-header").textContent).toBe("Trend");
+  });
+
+  it("reads a key across its instances at the cursor", async () => {
+    mount();
+    const box = within(await screen.findByTestId("key-row-link-speed")).getByTestId("trend-box");
+    box.focus();
+    fireEvent.keyDown(box, { key: "End" });
+    expect((await screen.findByTestId("trend-readout")).textContent).toMatch(/^median 550, min 100, max 1000 Mbps across 2 ports at /);
+    fireEvent.keyDown(box, { key: "Escape" });
+    const share = within(screen.getByTestId("key-row-link-state")).getByTestId("trend-box");
+    share.focus();
+    fireEvent.keyDown(share, { key: "End" });
+    await waitFor(() => expect(screen.getByTestId("trend-readout").textContent).toMatch(/^down 1, up 1 of 3 ports at /));
+  });
+
+  it("leaves the Trend column out for a viewer without view:read, whose trends the views read would refuse", async () => {
+    mount({ me: noViews });
+    await screen.findByTestId("key-row-firmware");
+    expect(screen.queryByTestId("trend-header")).toBeNull();
+    expect(screen.queryAllByTestId("trend-box")).toHaveLength(0);
   });
 
   it("is clean under axe, with no nested interactive control", async () => {

@@ -87,7 +87,9 @@ describe("telemetryItems", () => {
     expect(cpu).toMatchObject({ lane: "metric", unit: "ratio", intervalMs: 30_000, observed: { at: T, exact: true } });
     expect(by.get("link-state@ge10")!.presence).toBe("missing");
     expect(by.get("link-speed@ge1")!).toMatchObject({ lane: "metric", unit: "Mbps", instance: "ge1" });
-    expect(by.get("probe:snmp:icmp-reachable")!).toMatchObject({ lane: "property", probe: true, value: "answers" });
+    expect(by.get("probe:snmp:icmp-reachable")!).toMatchObject({ lane: "property", probe: true, value: "answers", endpoint: "snmp" });
+    // The reachability read serves no origin: the probe names its own, the outpost over its endpoint.
+    expect(by.get("probe:snmp:icmp-reachable")!.origin).toMatchObject({ kind: "probed", endpoint: "snmp", summary: expect.stringContaining("outpost itself over snmp") });
   });
 });
 

@@ -21,13 +21,16 @@ const ms = (iso: string) => Date.parse(iso);
 export const atWords = (t: number) => fmtClock(new Date(t).toISOString(), { seconds: true });
 
 // metricAt is one series' value at an instant: the average of the bucket the
-// instant falls in, nothing where that bucket is empty or past the series.
+// instant falls in (the range's very end reads the last bucket, which ends
+// there), nothing where that bucket is empty or past the series.
 export function metricAt(buckets: readonly ChartBucket[], t: number, stepMs: number): number | undefined {
+  let hit: ChartBucket | undefined;
   for (const b of buckets) {
     const s = ms(b.ts);
-    if (t >= s && t < s + stepMs) return b.count > 0 && b.avg !== null ? b.avg : undefined;
+    if ((t >= s && t < s + stepMs) || (t === s + stepMs && !hit)) hit = b;
+    if (t >= s && t < s + stepMs) break;
   }
-  return undefined;
+  return hit && hit.count > 0 && hit.avg !== null ? hit.avg : undefined;
 }
 
 export type EnvelopePoint = { t: number; min: number; med: number; max: number; n: number };
@@ -75,12 +78,10 @@ export function busyLimit(width: number): number {
   return Math.max(12, Math.floor(width / 8));
 }
 
-// A strip segment: a value (null before the first observation, "busy" for
-// the folded band), its share of the range, and its tip.
-export type StripPiece = { value: string | null; weight: number; tip?: string };
+// A strip segment: a value (null before the first observation and for the
+// folded busy band), its share of the range, and its tip.
+export type StripPiece = { value: string | null; weight: number; busy?: true; tip?: string };
 export type StripModel = { segments: StripPiece[]; changes: number; steady: boolean; busy: boolean };
-
-const BUSY = "busy";
 
 // stripModel is a property's state strip: nothing before its first
 // observation, then a segment per stretch of one value. A value held the
@@ -94,7 +95,7 @@ export function stripModel(spans: readonly ValueSpan[], w: Pick<TrendWindow, "fr
   const first = spans[0]?.from ?? w.to;
   if (first > w.from) out.push({ value: null, weight: (first - w.from) / span });
   if (busy) {
-    out.push({ value: BUSY, weight: (spans[spans.length - 1].to - first) / span, tip: `${changes} changes in range` });
+    out.push({ value: null, busy: true, weight: (spans[spans.length - 1].to - first) / span, tip: `${changes} changes in range` });
   } else {
     for (const s of spans) out.push({ value: s.value, weight: (s.to - s.from) / span, tip: `${s.value}, ${atWords(s.from)} to ${atWords(s.to)}` });
   }
