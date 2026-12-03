@@ -28,22 +28,22 @@ const E_NEW = uuidFor("e-new");
 const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 
 const types: ComponentType[] = [
-  { id: uuidFor("ct-device"), name: "device", label: "Device", official: true, forked: false, stem: "device" },
-  { id: uuidFor("ct-display"), name: "display", label: "Display", official: true, forked: false, parent: "device", stem: "display" },
+  { id: uuidFor("ct-device"), name: "device", label: "Device", namespace: "og", official: true, forked: false, stem: "device" },
+  { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "og", official: true, forked: false, parent: "device", stem: "display" },
 ] as ComponentType[];
 const products: Product[] = [
-  { id: uuidFor("p-55"), name: "boreal-edge-55", label: "Boreal Edge 55", kind: "device", component_type: "display", component_type_id: uuidFor("ct-display"), vendor: "boreal", driver: "boreal-edge-snmp", official: true },
-  { id: uuidFor("p-65"), name: "boreal-edge-65", label: "Boreal Edge 65", kind: "device", component_type: "display", component_type_id: uuidFor("ct-display"), vendor: "boreal", driver: "boreal-edge-http", official: true },
+  { id: uuidFor("p-55"), name: "boreal-edge-55", label: "Boreal Edge 55", kind: "device", component_type: "display", component_type_id: uuidFor("ct-display"), vendor: "boreal", driver: "boreal-edge-snmp", namespace: "og", official: true },
+  { id: uuidFor("p-65"), name: "boreal-edge-65", label: "Boreal Edge 65", kind: "device", component_type: "display", component_type_id: uuidFor("ct-display"), vendor: "boreal", driver: "boreal-edge-http", namespace: "og", official: true },
 ];
 const poll = { name: "identity", schedule: { every: "30s" }, request: {}, emits: [] };
 const drivers: Driver[] = [
-  { id: uuidFor("d1"), name: "aa-other", label: "AA Other", official: true, spec: { version: 1, transport: "http", polls: [poll] } },
-  { id: uuidFor("d2"), name: "boreal-edge-http", label: "Boreal Edge HTTP", official: true, spec: { version: 1, transport: "http", polls: [poll] } },
+  { id: uuidFor("d1"), name: "aa-other", label: "AA Other", namespace: "og", official: true, spec: { version: 1, transport: "http", polls: [poll] } },
+  { id: uuidFor("d2"), name: "boreal-edge-http", label: "Boreal Edge HTTP", namespace: "og", official: true, spec: { version: 1, transport: "http", polls: [poll] } },
   {
     id: uuidFor("d3"),
     name: "boreal-edge-snmp",
     label: "Boreal Edge SNMP",
-    official: true,
+    namespace: "og", official: true,
     spec: {
       version: 1,
       transport: "snmp",

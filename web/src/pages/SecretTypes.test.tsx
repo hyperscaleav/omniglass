@@ -20,12 +20,12 @@ const seed: SecretType[] = [
     id: uuidFor("st-snmp-community"),
     name: "snmp-community",
     label: "SNMP Community",
-    official: true,
+    namespace: "og", official: true,
     fields: [
       { name: "community", type: "string", secret: true, origin: "operator" },
     ],
   },
-  { id: uuidFor("st-basic-auth"), name: "basic-auth", label: "Basic Auth", official: true, fields: [] },
+  { id: uuidFor("st-basic-auth"), name: "basic-auth", label: "Basic Auth", namespace: "og", official: true, fields: [] },
 ];
 
 const asides = () => document.querySelectorAll("aside[data-blade]");

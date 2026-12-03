@@ -92,7 +92,7 @@ describe("Drivers create lands on the new row (#471)", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("opens the created driver's blade after a successful create", async () => {
-    const created = { id: uuidFor("drv-custom-x"), name: "custom-x", label: "Custom X", official: false };
+    const created = { id: uuidFor("drv-custom-x"), name: "custom-x", label: "Custom X", namespace: "local", official: false };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
       if (req.method === "POST" && req.url.includes("/drivers")) {

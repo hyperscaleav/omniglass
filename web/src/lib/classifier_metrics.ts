@@ -39,7 +39,9 @@ export type SetClassifierMetric = {
 
 // One cache namespace per classifier kind, so two classifiers that share an id
 // never collide, and separate from the property lane's namespace.
-export const classifierMetricsKey = (kind: ClassifierKind, id: string) => [`${kind}-metrics`, id] as const;
+// The classifier is keyed by its namespace and key (ADR-0318), so a shipped
+// classifier and the operator's of the same name never share an entry.
+export const classifierMetricsKey = (kind: ClassifierKind, ref: CatalogIdRef) => [`${kind}-metrics`, ref.namespace, ref.id] as const;
 
 export async function classifierMetrics(kind: ClassifierKind, parent: CatalogIdRef): Promise<ClassifierMetric[]> {
   const res =

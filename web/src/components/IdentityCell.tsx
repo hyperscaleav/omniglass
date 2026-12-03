@@ -67,8 +67,15 @@ import { entityLabel, hasLabel, labelIsName, type Labelled } from "../lib/entiti
 // The pen has not left this cell, only its badge: hasLabel still reads it
 // to decide whether an identifier goes on the second line, which is the whole
 // reason the three states above are three and not two.
+//
+// A catalog row also carries its namespace (ADR-0318, #1434), and its identifier
+// reads as its address, namespace/name, wherever this cell prints it: a shipped
+// og row and the operator's local row that shadows it share a name, and the
+// namespace is the only thing on the list that tells them apart. An entity with
+// no namespace (a component, a user) reads as before.
 export function IdentityCell(props: { entity: Labelled; weight?: number }) {
   const label = () => entityLabel(props.entity);
+  const namespace = () => (props.entity as { namespace?: string }).namespace;
   const showName = () => hasLabel(props.entity);
   // The label IS the name, so it reads as an identifier and takes the data face.
   const isIdentifier = () => labelIsName(props.entity);
@@ -80,11 +87,19 @@ export function IdentityCell(props: { entity: Labelled; weight?: number }) {
           classList={{ "font-data text-[13px]": isIdentifier() }}
           style={{ "font-weight": props.weight ?? 500 }}
         >
-          {label()}
+          <Show when={isIdentifier() && namespace()} fallback={label()}>
+            <span class="text-faint">{namespace()}/</span>
+            {label()}
+          </Show>
         </span>
       </span>
       <Show when={showName()}>
-        <span class="truncate font-data text-[11px] text-faint">{props.entity.name}</span>
+        <span class="truncate font-data text-[11px] text-faint">
+          <Show when={namespace()}>
+            <span class="opacity-70">{namespace()}/</span>
+          </Show>
+          {props.entity.name}
+        </span>
       </Show>
     </span>
   );

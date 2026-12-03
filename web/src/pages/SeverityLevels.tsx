@@ -47,6 +47,8 @@ import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Severity levels (Catalog > Actions > Severity, #921): the ranked catalog an
 // event rule raises at (#917), beside the rules. Each row is a level's rank, its
@@ -109,7 +111,7 @@ export default function SeverityLevels(): JSX.Element {
   const canCreate = () => canFleet(me.data, "severity_level", "create");
   const blades = createBladeController();
   const [editing, setEditing] = createSignal<string | null>(null);
-  const editRow = () => (levels.data ?? []).find((l) => l.name === editing());
+  const editRow = () => findCatalogRow(levels.data, editing() ?? "");
   const backToBlade = (name: string) => {
     setEditing(null);
     blades.push({ kind: "severity_level", id: name });
@@ -124,14 +126,15 @@ export default function SeverityLevels(): JSX.Element {
           loading: () => levels.isPending,
           error: () => levels.error,
           filterKeys: [
-            { key: "name", type: "string", hint: "substring", get: (l) => `${entityLabel(l)} ${l.name}`, values: () => [] },
+            { key: "name", type: "string", hint: "substring", get: (l) => `${entityLabel(l)} ${catalogAddress(l)}`, values: () => [] },
             { key: "effect", type: "string", hint: "exact", get: (l) => effectOf(l), values: () => [...HEALTH_EFFECTS].reverse() },
             { key: "official", type: "string", hint: "exact", get: (l) => (l.official ? "official" : "custom"), values: () => ["official", "custom"] },
           ],
           filterPlaceholder: "filter severity levels by name…",
           columns,
           empty: "No severity levels.",
-          rowId: (l) => l.name,
+          rowId: (l) => catalogAddress(l),
+          rowFind: findCatalogRow,
           blades: { registry: { severity_level: severityLevelBlade }, rootKind: "severity_level", controller: blades },
           railExtra: () => (
             <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
@@ -157,7 +160,7 @@ export default function SeverityLevels(): JSX.Element {
 
 function useLevelRow(name: string): () => SeverityLevel | undefined {
   const levels = useQuery(() => ({ queryKey: severityLevelsKey, queryFn: listSeverityLevels }));
-  return () => (levels.data ?? []).find((l) => l.name === name);
+  return () => findCatalogRow(levels.data, name);
 }
 
 function SeverityLevelBladeTitle(p: { name: string }): JSX.Element {
@@ -222,7 +225,7 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{l().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={l().namespace} name={l().name} />} />
             <KVStacked label="Origin" value={originBadge(l().official)} />
             <KVStacked
               label="Rank"

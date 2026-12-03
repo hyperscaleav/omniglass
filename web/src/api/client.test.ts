@@ -68,7 +68,7 @@ describe("client requests", () => {
     stub(() => json({}));
     await api.GET("/calc-rules/{namespace}/{name}", { params: { path: { namespace: "local", name: "a b/c" } } });
     expect(seen[0].method).toBe("GET");
-    expect(seen[0].url).toBe(`${location.origin}/api/v1/calc-rules/a%20b%2Fc`);
+    expect(seen[0].url).toBe(`${location.origin}/api/v1/calc-rules/local/a%20b%2Fc`);
   });
 
   it("keeps a custom method's colon after a filled path param", async () => {
@@ -173,8 +173,8 @@ describe("ogFetch", () => {
       return new Response(JSON.stringify({ name: "r" }), { status: 200, headers: { "Content-Type": "application/json" } });
     }));
     setToken("ogp_test");
-    const res = await getCalcRule("r");
-    expect(seen[0].url).toBe(`${location.origin}/api/v1/calc-rules/r`);
+    const res = await getCalcRule("local", "r");
+    expect(seen[0].url).toBe(`${location.origin}/api/v1/calc-rules/local/r`);
     expect(seen[0].headers.get("Authorization")).toBe("Bearer ogp_test");
     expect(res.status).toBe(200);
     expect(res.data).toEqual({ name: "r" });

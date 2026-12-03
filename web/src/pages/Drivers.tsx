@@ -25,6 +25,8 @@ import { createIdentity, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Drivers: the driver catalog (the driver picker on the product form), on the
 // flat FlatList surface. A driver is addressed by its kebab name (ADR-0062:
@@ -58,7 +60,7 @@ export default function Drivers() {
         loading: () => drivers.isPending,
         error: () => drivers.error,
         filterKeys: [
-          { key: "name", type: "string", hint: "substring", get: (d) => `${entityLabel(d)} ${d.name}`, values: () => [] },
+          { key: "name", type: "string", hint: "substring", get: (d) => `${entityLabel(d)} ${catalogAddress(d)}`, values: () => [] },
           { key: "official", type: "string", hint: "exact", get: (d) => (d.official ? "official" : "custom"), values: () => ["official", "custom"] },
         ],
         filterPlaceholder: "filter drivers by name…",
@@ -66,7 +68,8 @@ export default function Drivers() {
         empty: "No drivers yet.",
         // Address a row by its kebab name: globally unique, and what the API
         // and CLI accept (the write paths resolve either form).
-        rowId: (d) => d.name,
+        rowId: (d) => catalogAddress(d),
+        rowFind: findCatalogRow,
         blades: { registry: { driver: driverBlade }, rootKind: "driver" },
         create: can(me.data, "driver", "create")
           ? { label: "New driver", can: () => can(me.data, "driver", "create"), body: (ctx) => <CreateDriverForm onCreated={ctx.select} /> }
@@ -86,7 +89,7 @@ export const driverBlade: BladeDef = {
 
 function useDriverRow(id: string): () => Driver | undefined {
   const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
-  return () => (drivers.data ?? []).find((d) => d.name === id);
+  return () => findCatalogRow(drivers.data, id);
 }
 
 function DriverBladeTitle(p: { id: string }): JSX.Element {
@@ -162,7 +165,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>

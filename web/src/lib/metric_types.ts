@@ -13,6 +13,8 @@ export type MetricDataType = "int" | "float";
 export const METRIC_DATA_TYPES: MetricDataType[] = ["int", "float"];
 
 export type MetricRow = {
+  // The row's uuid, the stable form of name: a contract line binds it.
+  id?: string;
   // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
   namespace: string;
   name: string;

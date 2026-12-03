@@ -181,7 +181,7 @@ describe("CreatePage's From a template", () => {
 
   it("has a Cancel that goes back, and says why the other standards are not offered (#2465)", async () => {
     api({});
-    mount(`/systems/create?under=${west.id}`, admin, [mr55, { id: uuidFor("std-other"), name: "huddle", label: "Huddle", official: false }]);
+    mount(`/systems/create?under=${west.id}`, admin, [mr55, { id: uuidFor("std-other"), name: "huddle", label: "Huddle", namespace: "local", official: false }]);
     await fromTemplate();
     expect(screen.getByTestId("template-scope")).toHaveTextContent(/1 of the 2 standards/);
     expect(screen.getByTestId("template-scope")).toHaveTextContent(/has no system template/i);

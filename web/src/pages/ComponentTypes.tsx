@@ -32,6 +32,8 @@ import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { confirmAction } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Component Types (Catalog > Components: Types): the device-class type
 // catalog (ADR-0085, the component_type catalog's partial reversal of
@@ -71,7 +73,10 @@ function NameCell(p: { row: ComponentType & { depth: number } }): JSX.Element {
     <span class="flex min-w-0 items-center gap-1.5 py-0.5" style={{ "padding-left": `${p.row.depth * 14}px` }}>
       <span class="flex min-w-0 flex-col gap-0.5">
         <span class="truncate" style={{ "font-weight": 500 }}>{p.row.label}</span>
-        <span class="truncate font-data text-[11px] text-faint">{p.row.name}</span>
+        <span class="truncate font-data text-[11px] text-faint">
+          <span class="opacity-70">{p.row.namespace}/</span>
+          {p.row.name}
+        </span>
       </span>
     </span>
   );
@@ -129,13 +134,14 @@ export default function ComponentTypes() {
         loading: () => types.isPending,
         error: () => types.error,
         filterKeys: [
-          { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+          { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
           { key: "official", type: "string", hint: "exact", get: (r) => catalogOrigin(r), values: () => ["shipped", "yours", "overridden"] },
         ],
         filterPlaceholder: "filter component types by name…",
         columns,
         empty: "No component types.",
-        rowId: (r) => r.name,
+        rowId: (r) => catalogAddress(r),
+        rowFind: findCatalogRow,
         blades: { registry: { component_type: componentTypeBlade }, rootKind: "component_type" },
         create: canCreate()
           ? {
@@ -164,7 +170,7 @@ export const componentTypeBlade: BladeDef = {
 
 function useComponentTypeRow(id: string): () => ComponentType | undefined {
   const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
-  return () => (types.data ?? []).find((r) => r.name === id);
+  return () => findCatalogRow(types.data, id);
 }
 
 function ComponentTypeBladeTitle(p: { id: string }): JSX.Element {
@@ -292,6 +298,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={originBadge(r())} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
             <KVStacked

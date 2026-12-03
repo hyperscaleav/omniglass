@@ -36,10 +36,11 @@ export type SystemType = {
 export const SYSTEM_TYPES_KEY = ["system_types"] as const;
 
 function toSystemType(t: {
-  id: string; name: string; label: string; official: boolean;
+  namespace: string; id: string; name: string; label: string; official: boolean;
   parent?: string; parent_id?: string; stem?: string; icon?: string; resolved_icon?: string; abbrev?: string;
 } & InheritedFacts): SystemType {
   return {
+    namespace: t.namespace,
     id: t.id,
     name: t.name,
     label: t.label,

@@ -37,12 +37,12 @@ const products: Product[] = [
 // preview that read the product's own type and stopped would answer nothing
 // where the server's inheriting walk answers "mic".
 const componentTypes: ComponentType[] = [
-  { id: uuidFor("ct-device"), name: "device", label: "Device", official: true, forked: false, stem: "device", default_tags: [] },
-  { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", official: true, forked: false, parent: "device", stem: "mic", default_tags: [] },
-  { id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", official: true, forked: false, parent: "mic", default_tags: [] },
-  { id: uuidFor("ct-generic-device"), name: "generic-device", label: "Generic Device", official: true, forked: false, stem: "device", default_tags: [] },
-  { id: uuidFor("ct-generic-app"), name: "generic-app", label: "Generic App", official: true, forked: false, stem: "app", default_tags: [] },
-  { id: uuidFor("ct-generic-service"), name: "generic-service", label: "Generic Service", official: true, forked: false, stem: "service", default_tags: [] },
+  { id: uuidFor("ct-device"), name: "device", label: "Device", namespace: "og", official: true, forked: false, stem: "device", default_tags: [] },
+  { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", namespace: "og", official: true, forked: false, parent: "device", stem: "mic", default_tags: [] },
+  { id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", namespace: "og", official: true, forked: false, parent: "mic", default_tags: [] },
+  { id: uuidFor("ct-generic-device"), name: "generic-device", label: "Generic Device", namespace: "og", official: true, forked: false, stem: "device", default_tags: [] },
+  { id: uuidFor("ct-generic-app"), name: "generic-app", label: "Generic App", namespace: "og", official: true, forked: false, stem: "app", default_tags: [] },
+  { id: uuidFor("ct-generic-service"), name: "generic-service", label: "Generic Service", namespace: "og", official: true, forked: false, stem: "service", default_tags: [] },
 ];
 
 // One room, so the create form's placement has both a parent candidate and a

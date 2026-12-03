@@ -39,7 +39,9 @@ export type SetClassifierProperty = {
 
 // One cache namespace per classifier kind, so two classifiers that share an id
 // never collide.
-export const classifierPropertiesKey = (kind: ClassifierKind, id: string) => [`${kind}-properties`, id] as const;
+// The classifier is keyed by its namespace and key (ADR-0318), so a shipped
+// classifier and the operator's of the same name never share an entry.
+export const classifierPropertiesKey = (kind: ClassifierKind, ref: CatalogIdRef) => [`${kind}-properties`, ref.namespace, ref.id] as const;
 
 // The authorization resource each classifier's contract writes are gated by,
 // matching the server routes (a location type's contract is part of the

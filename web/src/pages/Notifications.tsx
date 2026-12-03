@@ -25,11 +25,14 @@ import {
 import { COMPONENTS_KEY, listComponents, type Component } from "../lib/components";
 import { useMe, can } from "../lib/auth";
 import { catalogLock } from "../lib/catalog";
+import type { CatalogNameRef } from "../lib/catalog_key";
 import { describeError } from "../lib/format";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Notifications (Catalog > Actions > Notifications, #618): the outbound message
 // catalog, the peer of Commands. A notification type says WHAT a message about
@@ -74,13 +77,14 @@ export default function Notifications(): JSX.Element {
           loading: () => types.isPending,
           error: () => types.error,
           filterKeys: [
-            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
             { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
           ],
           filterPlaceholder: "filter notification types by name, label…",
           columns,
           empty: "No notification types. A notification type is what a message about an alarm says; create one to send something other than the official raised and cleared messages.",
-          rowId: (r) => r.name,
+          rowId: (r) => catalogAddress(r),
+          rowFind: findCatalogRow,
           blades: { registry: { notification_type: notificationTypeBlade }, rootKind: "notification_type" },
           create: canCreate()
             ? { label: "New notification type", can: canCreate, body: (ctx) => <CreateNotificationTypeForm onCreated={ctx.select} /> }
@@ -98,7 +102,7 @@ export const notificationTypeBlade: BladeDef = {
 
 function useNotificationTypeRow(name: string): () => NotificationTypeRow | undefined {
   const types = useQuery(() => ({ queryKey: NOTIFICATION_TYPES_KEY, queryFn: listNotificationTypes }));
-  return () => (types.data ?? []).find((r) => r.name === name);
+  return () => findCatalogRow(types.data, name);
 }
 
 function NotificationTypeBladeTitle(p: { name: string }): JSX.Element {
@@ -177,14 +181,14 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={originBadge(r().official)} />
           </div>
           <BladeField bind="label" value={() => r().label ?? ""} draft={label} onInput={setLabel} />
           <BladeField label="Description" multiline value={() => r().description ?? ""} draft={description} onInput={setDescription} />
           <BladeField label="Subject" info={NOTIFICATION_HINTS.subject} mono value={() => r().subject} draft={subject} onInput={setSubject} />
           <BladeField label="Text" info={NOTIFICATION_HINTS.text} multiline mono rows={6} value={() => r().text} draft={text} onInput={setText} />
-          <PreviewPanel type={r().name} drafts={drafts} />
+          <PreviewPanel type={{ namespace: r().namespace, name: r().name }} drafts={drafts} />
           <NotificationTypeUsedBy name={r().name} />
         </div>
       )}
@@ -204,7 +208,7 @@ export function componentOption(c: Pick<Component, "name" | "label">): string {
 // pick a component (its most recent alarm is the one rendered) and the edge.
 // It is the surface that teaches what a rule sees: the rendered message
 // beside every fact the rules could have read.
-export function PreviewPanel(p: { type: string; drafts: () => { subject?: string; text?: string } }): JSX.Element {
+export function PreviewPanel(p: { type: CatalogNameRef; drafts: () => { subject?: string; text?: string } }): JSX.Element {
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const options = createMemo(() => [...(components.data ?? [])].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b))) as Component[]);
   const [component, setComponent] = createSignal("");

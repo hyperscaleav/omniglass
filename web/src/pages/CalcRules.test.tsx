@@ -86,7 +86,7 @@ function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: Property
   qc.setQueryData([...METRICS_KEY], metrics);
   qc.setQueryData([...COMPONENT_TYPES_KEY], []);
   qc.setQueryData([...COMPONENTS_KEY], []);
-  qc.setQueryData([...SYSTEM_TYPES_KEY], [{ id: uuidFor("st-av"), name: "av", label: "AV", official: true }]);
+  qc.setQueryData([...SYSTEM_TYPES_KEY], [{ id: uuidFor("st-av"), name: "av", label: "AV", namespace: "og", official: true }]);
   qc.setQueryData([...SYSTEMS_KEY], []);
   qc.setQueryData([...ME_KEY], me);
   return render(() => (
@@ -120,7 +120,7 @@ function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total:
         return json({ title: "Unprocessable Entity", status: 422, detail: "validation failed",
           errors: [{ location: "body.name", message: "expected string to match pattern", value: b.name }] }, 422);
       }
-      return json({ official: false, ...(body as object) }, 201);
+      return json({ namespace: "local", official: false, ...(body as object) }, 201);
     }
     if (req.url.endsWith("/calc-rules:preview")) return json(preview);
     if (req.url.includes("/state")) {
@@ -175,7 +175,7 @@ describe("Calc rules page", () => {
     // The rest are a click away: the route is asked for more.
     const more = within(region).getByRole("button", { name: "and 12 more" });
     fireEvent.click(more);
-    await waitFor(() => expect(reqs.some((r) => r.url.includes("/calc-rules/room-mean/state?limit=1000"))).toBe(true));
+    await waitFor(() => expect(reqs.some((r) => r.url.includes("/calc-rules/local/room-mean/state?limit=1000"))).toBe(true));
     await waitFor(() => expect(region.querySelector('li[data-owner="sys-n"]')).toBeTruthy());
   });
 
@@ -360,8 +360,8 @@ describe("Calc rules page", () => {
       inputs: [{ alias: "video", key: "outlet-state", key_id: outlet, lane: "property", instance: "1" }, { alias: "amp", key: "outlet-state", key_id: outlet, lane: "property", instance: "3" }],
       reduce: { expr: `video[0] + "/" + amp[0]` }, output_key: "pair-state",
     };
-    const props: PropertyRow[] = [...properties, { name: "outlet-state", data_type: "string", label: "Outlet State", official: true },
-      { name: "pair-state", data_type: "string", label: "Pair", official: false }];
+    const props: PropertyRow[] = [...properties, { name: "outlet-state", data_type: "string", label: "Outlet State", namespace: "og", official: true },
+      { name: "pair-state", data_type: "string", label: "Pair", namespace: "local", official: false }];
     const reqs = routes();
     mount(admin, [mean, pair], props);
     fireEvent.click(screen.getByText("Pair"));
@@ -392,7 +392,7 @@ describe("Calc rules page", () => {
     const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
     await waitFor(() => expect(submit.disabled).toBe(false));
     fireEvent.click(submit);
-    await waitFor(() => expect(reqs.some((r) => r.url.endsWith("/calc-rules/room-mean:rename"))).toBe(true));
+    await waitFor(() => expect(reqs.some((r) => r.url.endsWith("/calc-rules/local/room-mean:rename"))).toBe(true));
     const writes = reqs.filter((r) => r.method !== "GET" && !r.url.endsWith("/expressions:validate"));
     expect(writes[0]).toMatchObject({ method: "PATCH", body: { label: "Room average" } });
     expect(writes[1]).toMatchObject({ method: "POST", body: { name: "room-avg" } });

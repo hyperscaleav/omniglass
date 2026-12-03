@@ -30,6 +30,8 @@ import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Command Types: the "do" catalog (Catalog > Command Types), the twin of the
 // Properties and Event Types catalogs. A command type names what a component can be
@@ -183,13 +185,14 @@ export default function CommandTypes(): JSX.Element {
           loading: () => commandTypes.isPending,
           error: () => commandTypes.error,
           filterKeys: [
-            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
             { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
           ],
           filterPlaceholder: "filter command types by name, label…",
           columns,
           empty: "No command types.",
-          rowId: (r) => r.name,
+          rowId: (r) => catalogAddress(r),
+          rowFind: findCatalogRow,
           blades: { registry: { command_type: commandTypeBlade }, rootKind: "command_type" },
           create: canCreate()
             ? { label: "New command type", can: canCreate, body: (ctx) => <CreateCommandTypeForm onCreated={ctx.select} /> }
@@ -215,7 +218,7 @@ function CommandTypeBladeTitle(p: { name: string }): JSX.Element {
 
 function useCommandTypeRow(name: string): () => CommandTypeRow | undefined {
   const commandTypes = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
-  return () => (commandTypes.data ?? []).find((r) => r.name === name);
+  return () => findCatalogRow(commandTypes.data, name);
 }
 
 function CommandTypeBladeBody(p: { name: string }): JSX.Element {
@@ -309,7 +312,7 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Target" value={targetCell(r(), true)} />
             <KVStacked label="Settle window" value={<span class="tabular-nums">{r().settle_window_seconds}s</span>} />
             <KVStacked label="Origin" value={originBadge(r().official)} />

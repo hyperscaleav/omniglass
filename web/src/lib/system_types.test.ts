@@ -47,7 +47,7 @@ describe("system_types data layer", () => {
     await updateSystemType({ namespace: "local", id: uuidFor("st-collab") }, { abbrev: "collab2" });
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("PATCH");
-    expect(req.url).toContain(`/api/v1/system-types/${uuidFor("st-collab")}`);
+    expect(req.url).toContain(`/api/v1/system-types/local/${uuidFor("st-collab")}`);
     expect(await req.json()).toEqual({ abbrev: "collab2" });
   });
 });

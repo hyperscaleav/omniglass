@@ -86,7 +86,7 @@ describe("Notifications page", () => {
     fireEvent.change(picker, { target: { value: uuidFor("display-1") } });
     fireEvent.click(within(blade).getByText("Preview", { selector: "button" }));
     await waitFor(() => expect(within(blade).getByText("HIGH display-1")).toBeTruthy());
-    expect(spy).toHaveBeenCalledWith("page-oncall", { component: uuidFor("display-1"), transition: undefined });
+    expect(spy).toHaveBeenCalledWith({ namespace: "local", name: "page-oncall" }, { component: uuidFor("display-1"), transition: undefined });
     expect(within(blade).getByText(".Component")).toBeTruthy();
     expect(within(blade).getByText("empty")).toBeTruthy();
   });
@@ -104,7 +104,7 @@ describe("Notifications page", () => {
     fireEvent.change(within(blade).getByLabelText("Transition"), { target: { value: "cleared" } });
     fireEvent.click(within(blade).getByText("Preview", { selector: "button" }));
     await waitFor(() => expect(spy).toHaveBeenCalled());
-    expect(spy).toHaveBeenCalledWith("page-oncall", { component: uuidFor("display-1"), transition: "cleared", subject: "{{.Transition}}", text: "{{.Message}}" });
+    expect(spy).toHaveBeenCalledWith({ namespace: "local", name: "page-oncall" }, { component: uuidFor("display-1"), transition: "cleared", subject: "{{.Transition}}", text: "{{.Message}}" });
   });
 });
 

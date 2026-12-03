@@ -279,7 +279,7 @@ describe("the data layer", () => {
     await expect(updateEventRule({ namespace: "og", name: "reachability-lost" }, { enabled: false })).rejects.toMatchObject({ detail: "official rules are read-only" });
     const req = spy.mock.calls[0][0] as Request;
     expect(req.method).toBe("PATCH");
-    expect(req.url).toMatch(/\/event-rules\/reachability-lost$/);
+    expect(req.url).toMatch(/\/event-rules\/og\/reachability-lost$/);
     expect(await req.json()).toEqual({ enabled: false });
   });
 });

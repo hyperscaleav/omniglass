@@ -31,6 +31,8 @@ import { createIdentity, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Standards: the catalog of contracts a system is built to ("Meeting room",
 // "Huddle space"), on the flat FlatList surface beside Products. A standard is the
@@ -79,7 +81,7 @@ export default function Standards() {
           loading: () => standards.isPending,
           error: () => standards.error,
           filterKeys: [
-            { key: "name", type: "string", hint: "substring", get: (s) => `${entityLabel(s)} ${s.name}`, values: () => [] },
+            { key: "name", type: "string", hint: "substring", get: (s) => `${entityLabel(s)} ${catalogAddress(s)}`, values: () => [] },
             { key: "parent", type: "string", hint: "exact", get: (s) => s.parent_standard ?? "", values: () => [] },
             { key: "official", type: "string", hint: "exact", get: (s) => (s.official ? "official" : "custom"), values: () => ["official", "custom"] },
           ],
@@ -88,7 +90,8 @@ export default function Standards() {
           empty: "No standards yet.",
           // Address a row by its kebab name: globally unique, and what the API
           // and CLI accept (the write paths resolve either form).
-          rowId: (s) => s.name,
+          rowId: (s) => catalogAddress(s),
+          rowFind: findCatalogRow,
           blades: { registry: { standard: standardBlade }, rootKind: "standard" },
           create: can(me.data, "standard", "create")
             ? { label: "New standard", can: () => can(me.data, "standard", "create"), body: (ctx) => <CreateStandardBody onCreated={ctx.select} close={ctx.close} /> }
@@ -109,7 +112,7 @@ export const standardBlade: BladeDef = {
 
 function useStandardRow(id: string): () => Standard | undefined {
   const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
-  return () => (standards.data ?? []).find((s) => s.name === id);
+  return () => findCatalogRow(standards.data, id);
 }
 
 function StandardBladeTitle(p: { id: string }): JSX.Element {
@@ -182,7 +185,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>

@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
-import type { CatalogIdRef, CatalogNameRef } from "../lib/catalog_key";
+import { findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
@@ -105,6 +105,10 @@ const METRIC_CONTRACT_COPY: Record<ClassifierKind, ContractCopy> = {
 type contractLine = {
   property_type_name?: string;
   metric_type_name?: string;
+  // The catalog row's uuid, so a line reaches the row it binds, in whichever
+  // namespace that row lives, never the row a bare name would read.
+  property_type_id?: string;
+  metric_type_id?: string;
   default_value?: unknown;
   required: boolean;
 };
@@ -120,7 +124,7 @@ type laneConfig = {
   copy: Record<ClassifierKind, ContractCopy>;
   catalogKey: readonly unknown[];
   listCatalog: () => Promise<catalogRow[]>;
-  key: (kind: ClassifierKind, id: string) => readonly unknown[];
+  key: (kind: ClassifierKind, ref: CatalogIdRef) => readonly unknown[];
   list: (kind: ClassifierKind, parent: CatalogIdRef) => Promise<contractLine[]>;
   set: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef, body: SetClassifierProperty) => Promise<unknown>;
   del: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef) => Promise<void>;
@@ -187,7 +191,8 @@ export default function ContractEditor(props: {
   const me = useMe();
   const lane = () => LANES[props.lane ?? "property"];
   const copy = () => lane().copy[props.classifier];
-  const key = () => lane().key(props.classifier, props.id);
+  const parentRef = (): CatalogIdRef => ({ namespace: props.namespace, id: props.id });
+  const key = () => lane().key(props.classifier, parentRef());
   const q = useQuery(() => ({
     queryKey: key(),
     queryFn: () => lane().list(props.classifier, parentRef()),
@@ -196,14 +201,17 @@ export default function ContractEditor(props: {
     refetchOnWindowFocus: false,
   }));
   const catalog = useQuery(() => ({ queryKey: lane().catalogKey, queryFn: () => lane().listCatalog() }));
-  // The classifier and a line's key, each in its namespace (ADR-0318): a line
-  // names its key bare, which the search path reads, the operator's local row
-  // before the platform's og one.
-  const parentRef = (): CatalogIdRef => ({ namespace: props.namespace, id: props.id });
+  // A line's key in its namespace (ADR-0318): a declared line binds a catalog
+  // row by uuid, so it is read as that row (a shipped og row an operator's
+  // local row of the same name shadows stays itself); a line not yet declared
+  // (the picker's choice) is read as its bare name would be, local before og.
   const lineRef = (name: string): CatalogNameRef => {
-    const rows = (catalog.data ?? []) as unknown as { namespace: string; name: string }[];
-    const local = rows.some((r) => r.name === name && r.namespace === "local");
-    return { namespace: local ? "local" : "og", name };
+    const rows = (catalog.data ?? []) as unknown as { id?: string; namespace: string; name: string }[];
+    const line = (q.data ?? []).find((l) => lane().nameOf(l) === name);
+    const id = line?.property_type_id ?? line?.metric_type_id;
+    const bound = id ? rows.find((r) => r.id === id) : undefined;
+    const row = bound ?? findCatalogRow(rows, name);
+    return { namespace: row?.namespace ?? "og", name };
   };
 
   const byName = createMemo(() => new Map((catalog.data ?? []).map((p) => [p.name, p])));

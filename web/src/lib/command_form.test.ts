@@ -7,16 +7,16 @@ import type { Driver } from "./drivers";
 import type { Endpoint } from "./endpoints";
 
 // The command types and the target types as the seed ships them (#2466).
-const setPower: CommandTypeRow = { name: "set-power", settle_window_seconds: 15, target_property_type: "power-state", official: true };
-const setVolume: CommandTypeRow = { name: "set-volume", settle_window_seconds: 15, target_metric_type: "volume", official: true };
-const setMute: CommandTypeRow = { name: "set-mute", settle_window_seconds: 15, target_property_type: "mute", official: true };
-const reboot: CommandTypeRow = { name: "reboot", settle_window_seconds: 0, official: true };
+const setPower: CommandTypeRow = { name: "set-power", settle_window_seconds: 15, target_property_type: "power-state", namespace: "og", official: true };
+const setVolume: CommandTypeRow = { name: "set-volume", settle_window_seconds: 15, target_metric_type: "volume", namespace: "og", official: true };
+const setMute: CommandTypeRow = { name: "set-mute", settle_window_seconds: 15, target_property_type: "mute", namespace: "og", official: true };
+const reboot: CommandTypeRow = { name: "reboot", settle_window_seconds: 0, namespace: "og", official: true };
 const setOutlet: CommandTypeRow = {
   name: "set-outlet",
   settle_window_seconds: 90,
   target_property_type: "outlet-state",
   value_param: "state",
-  official: true,
+  namespace: "og", official: true,
   params_schema: {
     type: "object",
     required: ["outlet", "state"],
@@ -24,11 +24,11 @@ const setOutlet: CommandTypeRow = {
   },
 };
 const props: PropertyRow[] = [
-  { name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, official: true } as PropertyRow,
-  { name: "mute", data_type: "string", validation: { enum: ["true", "false"] }, official: true } as PropertyRow,
-  { name: "free-note", data_type: "string", official: true } as PropertyRow,
+  { name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, namespace: "og", official: true } as PropertyRow,
+  { name: "mute", data_type: "string", validation: { enum: ["true", "false"] }, namespace: "og", official: true } as PropertyRow,
+  { name: "free-note", data_type: "string", namespace: "og", official: true } as PropertyRow,
 ];
-const metrics: MetricRow[] = [{ name: "volume", data_type: "float", unit: "ratio", official: true }];
+const metrics: MetricRow[] = [{ name: "volume", data_type: "float", unit: "ratio", namespace: "og", official: true }];
 const types = { properties: props, metrics };
 
 describe("commandControls", () => {
@@ -53,11 +53,11 @@ describe("commandControls", () => {
 
   it("offers no value control when the type carries its own value (#2891)", () => {
     const setOutlet: CommandTypeRow = {
-      name: "relay-set", settle_window_seconds: 30, target_property_type: "power-state", official: false, value_param: "state",
+      name: "relay-set", settle_window_seconds: 30, target_property_type: "power-state", namespace: "local", official: false, value_param: "state",
       params_schema: { type: "object", required: ["state"], properties: { state: { enum: ["on", "off"] } } },
     };
     expect(commandControls(setOutlet, types).map((c) => c.field)).toEqual(["params.state"]);
-    const fixed: CommandTypeRow = { name: "lamp-off", settle_window_seconds: 30, target_property_type: "power-state", official: false, intended_value: "off" };
+    const fixed: CommandTypeRow = { name: "lamp-off", settle_window_seconds: 30, target_property_type: "power-state", namespace: "local", official: false, intended_value: "off" };
     expect(commandControls(fixed, types)).toEqual([]);
   });
 
@@ -83,7 +83,7 @@ describe("commandControls", () => {
   });
 
   it("falls back to free text only when the target type declares no values", () => {
-    const t: CommandTypeRow = { name: "set-note", settle_window_seconds: 0, target_property_type: "free-note", official: false };
+    const t: CommandTypeRow = { name: "set-note", settle_window_seconds: 0, target_property_type: "free-note", namespace: "local", official: false };
     expect(commandControls(t, types)[0].kind).toBe("text");
   });
 
@@ -134,7 +134,7 @@ describe("readControl", () => {
   });
 
   it("keeps free text's JSON scalar reading for an undeclared property", () => {
-    const [t] = commandControls({ name: "x", settle_window_seconds: 0, target_property_type: "free-note", official: false }, types);
+    const [t] = commandControls({ name: "x", settle_window_seconds: 0, target_property_type: "free-note", namespace: "local", official: false }, types);
     expect(readControl(t, "42")).toEqual({ value: 42 });
     expect(readControl(t, "hello")).toEqual({ value: "hello" });
     expect(readControl(t, "").error).toBeTruthy();
@@ -153,7 +153,7 @@ describe("drafts", () => {
 
 describe("commandGap", () => {
   const drv = (name: string, commands: string[]): Driver =>
-    ({ id: name, name, label: name, official: true, spec: { version: 1, transport: "x", commands: commands.map((c) => ({ command_type: c, request: {} })) } }) as Driver;
+    ({ id: name, name, label: name, namespace: "og", official: true, spec: { version: 1, transport: "x", commands: commands.map((c) => ({ command_type: c, request: {} })) } }) as Driver;
   const ep = (driver: string): Endpoint => ({ component_id: "c-1", driver }) as Endpoint;
   const drivers = [drv("snmp-v2c", []), drv("kestrel-api", ["set-volume", "set-mute"]), drv("lumen-http", ["set-power"])];
 

@@ -34,9 +34,9 @@ const seed: Product[] = [
 // resolved_icon is the server's answer per row (#695), which is what a product
 // with no override of its own now falls back to.
 const componentTypes: ComponentType[] = [
-  { id: uuidFor("ct-display"), name: "display", label: "Display", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", resolved_icon: "monitor", default_tags: [] },
-  { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), resolved_icon: "monitor", default_tags: [] },
-  { id: uuidFor("ct-touch-panel"), name: "touch-panel", label: "Touch Panel", official: true, forked: false, stem: "panel", abbrev: "tp", icon: "touchpad", resolved_icon: "touchpad", default_tags: [] },
+  { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "og", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", resolved_icon: "monitor", default_tags: [] },
+  { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", namespace: "og", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), resolved_icon: "monitor", default_tags: [] },
+  { id: uuidFor("ct-touch-panel"), name: "touch-panel", label: "Touch Panel", namespace: "og", official: true, forked: false, stem: "panel", abbrev: "tp", icon: "touchpad", resolved_icon: "touchpad", default_tags: [] },
 ];
 
 const vendors: Vendor[] = [
@@ -70,10 +70,10 @@ function mount(me: Me = admin, lateCatalogs = false) {
   qc.setQueryData([...DRIVERS_KEY], lateCatalogs ? [] : drivers);
   qc.setQueryData([...PROPERTIES_KEY], propertyCatalog);
   qc.setQueryData([...METRICS_KEY], []);
-  qc.setQueryData([...classifierPropertiesKey("product", "acme-panel")], contract);
-  qc.setQueryData([...classifierPropertiesKey("product", "crestron-tsw-1070")], []);
-  qc.setQueryData([...classifierMetricsKey("product", "acme-panel")], []);
-  qc.setQueryData([...classifierMetricsKey("product", "crestron-tsw-1070")], []);
+  qc.setQueryData([...classifierPropertiesKey("product", { namespace: "local", id: "acme-panel" })], contract);
+  qc.setQueryData([...classifierPropertiesKey("product", { namespace: "og", id: "crestron-tsw-1070" })], []);
+  qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "acme-panel" })], []);
+  qc.setQueryData([...classifierMetricsKey("product", { namespace: "og", id: "crestron-tsw-1070" })], []);
   qc.setQueryData([...ME_KEY], me);
   return Object.assign(
     render(() => (
@@ -360,8 +360,8 @@ describe("Products icon fallback and override (#614)", () => {
     qc.setQueryData([...DRIVERS_KEY], drivers);
       qc.setQueryData([...PROPERTIES_KEY], propertyCatalog);
     qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("product", "acme-panel")], contract);
-    qc.setQueryData([...classifierMetricsKey("product", "acme-panel")], []);
+    qc.setQueryData([...classifierPropertiesKey("product", { namespace: "local", id: "acme-panel" })], contract);
+    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "acme-panel" })], []);
     qc.setQueryData([...ME_KEY], admin);
     render(() => (
       <QueryClientProvider client={qc}>

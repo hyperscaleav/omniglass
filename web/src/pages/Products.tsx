@@ -37,6 +37,8 @@ import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Products: the product catalog (the model a component is an instance of, e.g.
 // "Kestrel VRoom"), on the flat FlatList surface. A product is addressed by
@@ -91,7 +93,7 @@ export default function Products() {
         loading: () => products.isPending,
         error: () => products.error,
         filterKeys: [
-          { key: "name", type: "string", hint: "substring", get: (p) => `${entityLabel(p)} ${p.name}`, values: () => [] },
+          { key: "name", type: "string", hint: "substring", get: (p) => `${entityLabel(p)} ${catalogAddress(p)}`, values: () => [] },
           { key: "kind", type: "string", hint: "exact", get: (p) => p.kind, values: () => PRODUCT_KINDS },
           { key: "vendor", type: "string", hint: "exact", get: (p) => p.vendor ?? "", values: () => [] },
           { key: "official", type: "string", hint: "exact", get: (p) => (p.official ? "official" : "custom"), values: () => ["official", "custom"] },
@@ -101,7 +103,8 @@ export default function Products() {
         empty: "No products yet.",
         // Address a row by its kebab name: globally unique, and what the API
         // and CLI accept (the write paths resolve either form).
-        rowId: (p) => p.name,
+        rowId: (p) => catalogAddress(p),
+        rowFind: findCatalogRow,
         blades: { registry: { product: productBlade }, rootKind: "product" },
         create: can(me.data, "product", "create")
           ? { label: "New product", can: () => can(me.data, "product", "create"), body: (ctx) => <CreateProductForm onCreated={ctx.select} /> }
@@ -121,7 +124,7 @@ export const productBlade: BladeDef = {
 
 function useProductRow(id: string): () => Product | undefined {
   const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-  return () => (products.data ?? []).find((p) => p.name === id);
+  return () => findCatalogRow(products.data, id);
 }
 
 function ProductBladeTitle(p: { id: string }): JSX.Element {
@@ -212,7 +215,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
@@ -412,8 +415,8 @@ function IconOverrideField(p: { componentType: string; value: string; onChange: 
 // for the six lifecycle fields, formatted, which every component of the product
 // inherits unless it overrides the dates.
 function ProductLifecycle(props: { namespace: string; productId: string }): JSX.Element {
-  const propsQ = useQuery(() => ({ queryKey: classifierPropertiesKey("product", props.productId), queryFn: () => classifierProperties("product", { namespace: props.namespace, id: props.productId }) }));
-  const metricsQ = useQuery(() => ({ queryKey: classifierMetricsKey("product", props.productId), queryFn: () => classifierMetrics("product", { namespace: props.namespace, id: props.productId }) }));
+  const propsQ = useQuery(() => ({ queryKey: classifierPropertiesKey("product", { namespace: props.namespace, id: props.productId }), queryFn: () => classifierProperties("product", { namespace: props.namespace, id: props.productId }) }));
+  const metricsQ = useQuery(() => ({ queryKey: classifierMetricsKey("product", { namespace: props.namespace, id: props.productId }), queryFn: () => classifierMetrics("product", { namespace: props.namespace, id: props.productId }) }));
   const rows = createMemo(() => lifecycleRows(propsQ.data ?? [], metricsQ.data ?? []));
   return (
     <Show when={rows().length > 0}>

@@ -31,6 +31,8 @@ import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { confirmAction } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Location types (Catalog > Locations): the location classifier catalog (campus, building, floor, room,
 // and your own) on the FlatList surface. The shipped rows are OFFICIAL and the
@@ -109,13 +111,14 @@ export default function LocationTypes() {
         loading: () => types.isPending,
         error: () => types.error,
         filterKeys: [
-          { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+          { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
           { key: "official", type: "string", hint: "exact", get: (r) => catalogOrigin(r), values: () => ["shipped", "yours", "overridden"] },
         ],
         filterPlaceholder: "filter location types by name…",
         columns,
         empty: "No location types.",
-        rowId: (r) => r.name,
+        rowId: (r) => catalogAddress(r),
+        rowFind: findCatalogRow,
         blades: { registry: { location_type: locationTypeBlade }, rootKind: "location_type" },
         create: canCreate()
           ? { label: "New location type", can: canCreate, body: (ctx) => <CreateLocationTypeForm onCreated={ctx.select} /> }
@@ -137,7 +140,7 @@ export const locationTypeBlade: BladeDef = {
 // from the cached catalog query.
 function useLocationTypeRow(id: string): () => LocationType | undefined {
   const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
-  return () => (types.data ?? []).find((r) => r.name === id);
+  return () => findCatalogRow(types.data, id);
 }
 
 function LocationTypeBladeTitle(p: { id: string }): JSX.Element {
@@ -295,6 +298,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={originBadge(r())} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>

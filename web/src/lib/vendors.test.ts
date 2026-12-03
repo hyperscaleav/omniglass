@@ -70,7 +70,7 @@ describe("vendors data layer", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("PATCH");
-    expect(req.url).toContain("/api/v1/vendors/acme");
+    expect(req.url).toContain("/api/v1/vendors/local/acme");
     const sent = await req.json();
     expect(sent).toMatchObject({ label: "Acme Corp" });
   });
@@ -86,7 +86,7 @@ describe("vendors data layer", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("DELETE");
-    expect(req.url).toContain("/api/v1/vendors/acme");
+    expect(req.url).toContain("/api/v1/vendors/local/acme");
   });
 
   it("throws when delete errors", async () => {

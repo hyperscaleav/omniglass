@@ -1,0 +1,16 @@
+import { type JSX } from "solid-js";
+
+// CatalogKey renders a catalog row's key as its address, namespace/key
+// (ADR-0318, #1434): og for the platform's shipped row, local for the
+// operator's. The namespace is quieter than the key because the key is what an
+// operator scans for, but it is always there, since a shipped row and the
+// operator's row that shadows it share a name and differ only by it. The whole
+// string is one selection, so a copied address is a working CLI argument.
+export default function CatalogKey(p: { namespace: string; name: string; class?: string }): JSX.Element {
+  return (
+    <span class={`font-data ${p.class ?? ""}`} data-catalog-key={`${p.namespace}/${p.name}`}>
+      <span class="text-faint">{p.namespace}/</span>
+      {p.name}
+    </span>
+  );
+}

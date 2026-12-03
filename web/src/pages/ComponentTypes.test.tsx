@@ -23,11 +23,11 @@ import { answerConfirms } from "../lib/confirm.testkit";
 // that climbed the chain in TypeScript would print "mic" and every assertion
 // below would fail. "from-the-server" can only have been served.
 const seed: ComponentType[] = [
-  { id: uuidFor("ct-display"), name: "display", label: "Display", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", default_tags: [] },
-  { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), default_tags: [] },
-  { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", official: true, forked: false, stem: "mic", abbrev: "mic", icon: "mic", default_tags: [] },
+  { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "og", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", default_tags: [] },
+  { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", namespace: "og", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), default_tags: [] },
+  { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", namespace: "og", official: true, forked: false, stem: "mic", abbrev: "mic", icon: "mic", default_tags: [] },
   {
-    id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", official: false, forked: false,
+    id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", namespace: "local", official: false, forked: false,
     parent: "mic", parent_id: uuidFor("ct-mic"), default_tags: [],
     // resolved_icon is what the row SHOWS and inherited_icon is what it would
     // take with its own box cleared: the same string on a row that states no
@@ -41,7 +41,7 @@ const seed: ComponentType[] = [
   // level up and its stem source from TWO: the case a hint reading "its parent"
   // gets wrong, and the case a placeholder taken from resolved_* gets wrong.
   {
-    id: uuidFor("ct-ceiling-array"), name: "ceiling-array", label: "Ceiling Array", official: false, forked: false,
+    id: uuidFor("ct-ceiling-array"), name: "ceiling-array", label: "Ceiling Array", namespace: "local", official: false, forked: false,
     parent: "ceiling-mic", parent_id: uuidFor("ct-ceiling-mic"), stem: "carray", default_tags: [],
     inherited_stem: "from-the-server", inherited_stem_source: "mic",
     inherited_abbrev: "abbrev-from-the-server", inherited_abbrev_source: "ceiling-mic",
@@ -49,7 +49,7 @@ const seed: ComponentType[] = [
   // A shipped row the operator has overridden (#655, ADR-0095): the third
   // origin state, and the only one where what the console shows is not what
   // the release ships.
-  { id: uuidFor("ct-projector"), name: "projector", label: "House Projector", official: true, forked: true, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [] },
+  { id: uuidFor("ct-projector"), name: "projector", label: "House Projector", namespace: "og", official: true, forked: true, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [] },
 ];
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
@@ -231,7 +231,7 @@ describe("ComponentTypes page", () => {
       const req = input as Request;
       if (req.method === "POST" && req.url.endsWith("/component-types")) {
         sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ id: uuidFor("ct-boundary-mic"), name: "boundary-mic", label: "Boundary Microphone", official: false, parent: "mic", parent_id: uuidFor("ct-mic") }), { status: 201, headers: { "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ id: uuidFor("ct-boundary-mic"), name: "boundary-mic", label: "Boundary Microphone", namespace: "local", official: false, parent: "mic", parent_id: uuidFor("ct-mic") }), { status: 201, headers: { "Content-Type": "application/json" } });
       }
       return new Response(JSON.stringify({ component_types: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
     });
@@ -366,7 +366,7 @@ describe("ComponentTypes page", () => {
   it("re-seeds the editor from the restored row rather than holding the discarded fork", async () => {
     const shipped: ComponentType = {
       id: uuidFor("ct-projector"), name: "projector", label: "House Projector",
-      official: true, forked: false, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [],
+      namespace: "og", official: true, forked: false, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [],
     };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;

@@ -187,7 +187,7 @@ describe("Severity levels page", () => {
     fireEvent.click(screen.getByText("Save level").closest("button")!);
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].method).toBe("PATCH");
-    expect(writes[0].url).toMatch(/\/severity-levels\/major$/);
+    expect(writes[0].url).toMatch(/\/severity-levels\/local\/major$/);
     expect(writes[0].body).toEqual({ label: "P2" });
     // Saving lands back on the level's blade.
     await blade();
@@ -247,7 +247,7 @@ describe("Severity levels page", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(ask.mock.calls[0][0]).toMatch(/an alarm or a rule still names it/);
     expect(writes[0].method).toBe("DELETE");
-    expect(writes[0].url).toMatch(/\/severity-levels\/major$/);
+    expect(writes[0].url).toMatch(/\/severity-levels\/local\/major$/);
   });
 
   it("says why the server refused a delete: a level in use stays", async () => {

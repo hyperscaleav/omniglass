@@ -42,7 +42,7 @@ function json(body: unknown, status = 200) {
 
 function mount(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierProperty[]; editing?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...classifierPropertiesKey(kind, "meeting-room")], opts.lines ?? contract);
+  qc.setQueryData([...classifierPropertiesKey(kind, { namespace: "local", id: "meeting-room" })], opts.lines ?? contract);
   qc.setQueryData([...PROPERTIES_KEY], catalog);
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const edit = createEditSlot();
@@ -94,7 +94,7 @@ describe("ContractEditor on a standard", () => {
     fireEvent.click(getByLabelText("Declare property"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/meeting-room/properties/has_camera");
+    expect(put!.url).toContain("/standards/local/meeting-room/properties/og/has_camera");
     expect(await put!.json()).toEqual({ required: false, default_value: true }); // coerced to bool
   });
 
@@ -117,7 +117,7 @@ describe("ContractEditor on a standard", () => {
     fireEvent.click(getByLabelText("Save display_count"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/meeting-room/properties/display_count");
+    expect(put!.url).toContain("/standards/local/meeting-room/properties/og/display_count");
     expect(await put!.json()).toEqual({ required: false, default_value: 3 });
   });
 
@@ -138,7 +138,7 @@ describe("ContractEditor on a standard", () => {
 
     await waitFor(() => expect(del).toBeTruthy());
     expect(confirmSpy.mock.calls[0][0]).toContain("standard's contract"); // the copy names the classifier
-    expect(del!.url).toContain("/standards/meeting-room/properties/seat_count");
+    expect(del!.url).toContain("/standards/local/meeting-room/properties/og/seat_count");
   });
 
   it("renders an official standard's contract read-only", () => {
@@ -197,7 +197,7 @@ describe("ContractEditor on a location type", () => {
     fireEvent.click(getByLabelText("Declare property"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/location-types/meeting-room/properties/has_camera");
+    expect(put!.url).toContain("/location-types/local/meeting-room/properties/og/has_camera");
   });
 
   // A location type's contract is part of the location_type catalog, so the
@@ -233,7 +233,7 @@ const metricCatalog: MetricRow[] = [
 
 function mountMetric(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierMetric[]; editing?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...classifierMetricsKey(kind, "meeting-room")], opts.lines ?? metricContract);
+  qc.setQueryData([...classifierMetricsKey(kind, { namespace: "local", id: "meeting-room" })], opts.lines ?? metricContract);
   qc.setQueryData([...METRICS_KEY], metricCatalog);
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const edit = createEditSlot();
@@ -285,7 +285,7 @@ describe("ContractEditor's metric lane", () => {
     fireEvent.click(getByLabelText("Declare metric"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/products/meeting-room/metrics/tcp-connect-time");
+    expect(put!.url).toContain("/products/local/meeting-room/metrics/og/tcp-connect-time");
     expect(await put!.json()).toEqual({ required: false, default_value: 42 }); // coerced to number
   });
 
@@ -306,7 +306,44 @@ describe("ContractEditor's metric lane", () => {
 
     await waitFor(() => expect(del).toBeTruthy());
     expect(confirmSpy.mock.calls[0][0]).toContain("standard's contract"); // the copy names the classifier
-    expect(del!.url).toContain("/standards/meeting-room/metrics/icmp-rtt-avg");
+    expect(del!.url).toContain("/standards/local/meeting-room/metrics/og/icmp-rtt-avg");
+  });
+
+  // #1434: a line binds its catalog row by uuid, so withdrawing a line bound to
+  // the shipped og row reaches og, though the operator's local row of the same
+  // name is what the bare name would read.
+  it("withdraws a line bound to a shadowed og metric under og, not the local row of its name", async () => {
+    answerConfirms(true);
+    let del: Request | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "DELETE") {
+        del = req.clone();
+        return new Response(null, { status: 204 });
+      }
+      return json({ metrics: [] });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
+      { metric_type_name: "room-temperature", metric_type_id: "rt-og", required: false },
+    ]);
+    qc.setQueryData([...METRICS_KEY], [
+      { id: "rt-og", name: "room-temperature", data_type: "float", namespace: "og", official: true },
+      { id: "rt-local", name: "room-temperature", data_type: "float", namespace: "local", official: false },
+    ]);
+    qc.setQueryData([...ME_KEY], owner);
+    const edit = createEditSlot();
+    edit.begin();
+    const { getByLabelText } = render(() => (
+      <QueryClientProvider client={qc}>
+        <BladeEditContext.Provider value={edit}>
+          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
+        </BladeEditContext.Provider>
+      </QueryClientProvider>
+    ));
+    fireEvent.click(getByLabelText("Withdraw room-temperature"));
+    await waitFor(() => expect(del).toBeTruthy());
+    expect(del!.url).toContain("/products/local/meeting-room/metrics/og/room-temperature");
   });
 
   it("renders an official classifier's metric contract read-only", () => {

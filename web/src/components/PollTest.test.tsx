@@ -15,7 +15,7 @@ import { uuidFor } from "../lib/testids";
 const epId = uuidFor("ep-pdu");
 const endpoint = (over: Partial<Endpoint> = {}): Endpoint => ({ id: epId, name: "http", transport: "http", component: "power-1", outpost: "edge-hq", driver: "ferrite-pdu-api", ...over });
 const driver = (polls: string[]): Driver =>
-  ({ id: uuidFor("driver-pdu"), name: "ferrite-pdu-api", label: "Ferrite PDU", official: true, spec: { version: 1, transport: "http", polls: polls.map((name) => ({ name, schedule: { every: "30s" }, request: {}, emits: [] })) } }) as Driver;
+  ({ id: uuidFor("driver-pdu"), name: "ferrite-pdu-api", label: "Ferrite PDU", namespace: "og", official: true, spec: { version: 1, transport: "http", polls: polls.map((name) => ({ name, schedule: { every: "30s" }, request: {}, emits: [] })) } }) as Driver;
 
 const operator: Me = { user: { id: "p1", kind: "person" }, permissions: ["*:read", "endpoint:run"], grants: [] };
 const viewer: Me = { user: { id: "p2", kind: "person" }, permissions: ["*:read"], grants: [] };
@@ -25,7 +25,7 @@ function mount(opts: { me?: Me | null; ep?: Endpoint; polls?: string[] } = {}) {
   qc.setQueryData([...ME_KEY], opts.me === undefined ? operator : opts.me);
   qc.setQueryData([...ENDPOINTS_KEY], [opts.ep ?? endpoint()]);
   qc.setQueryData([...DRIVERS_KEY], [driver(opts.polls ?? ["identity"])]);
-  qc.setQueryData([...METRICS_KEY], [{ name: "uptime", data_type: "int", unit: "s", precision: 0, official: true }]);
+  qc.setQueryData([...METRICS_KEY], [{ name: "uptime", data_type: "int", unit: "s", precision: 0, namespace: "og", official: true }]);
   return render(() => (
     <QueryClientProvider client={qc}>
       <PollTest endpoint={epId} />

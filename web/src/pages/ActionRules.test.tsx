@@ -124,7 +124,7 @@ describe("ActionRules", () => {
   it("switches a rule back on from its blade footer", async () => {
     let body: unknown;
     stubFetch(async (req) => {
-      if (req.method === "PATCH" && req.url.endsWith("/action-rules/everything")) {
+      if (req.method === "PATCH" && req.url.endsWith("/action-rules/local/everything")) {
         body = await req.json();
         return json({ ...quiet, enabled: true });
       }
@@ -140,7 +140,7 @@ describe("ActionRules", () => {
   it("disables the shipped rule from its blade footer, its edit greyed and no delete (#1987)", async () => {
     let body: unknown;
     stubFetch(async (req) => {
-      if (req.method === "PATCH" && req.url.endsWith("/action-rules/platform-alarms-to-admins")) {
+      if (req.method === "PATCH" && req.url.endsWith("/action-rules/og/platform-alarms-to-admins")) {
         body = await req.json();
         return json({ ...shipped, enabled: false });
       }
@@ -204,7 +204,7 @@ describe("ActionRules", () => {
 
   it("places a refusal of the when beside the editor", async () => {
     stubFetch(async (req) => {
-      if (req.method === "PATCH" && req.url.endsWith("/action-rules/page-ops")) {
+      if (req.method === "PATCH" && req.url.endsWith("/action-rules/local/page-ops")) {
         return json({ status: 422, detail: "when: bad", errors: [{ location: "body.when", message: "unknown name sevrity", value: { line: 1, column: 1 } }] }, 422);
       }
       return refuse(req);

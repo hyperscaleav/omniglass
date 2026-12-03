@@ -114,7 +114,7 @@ export async function createLocationType(body: CreateLocationType): Promise<Loca
   const { data, error } = await api.POST("/location-types", { body });
   if (error) throw error;
   const t = data!;
-  return { id: t.id, namespace: "local", name: t.name, label: t.label, official: t.official, forked: t.forked, icon: t.icon, allowed_parent_types: t.allowed_parent_types ?? [] };
+  return { id: t.id, namespace: t.namespace, name: t.name, label: t.label, official: t.official, forked: t.forked, icon: t.icon, allowed_parent_types: t.allowed_parent_types ?? [] };
 }
 
 export type UpdateLocationType = {

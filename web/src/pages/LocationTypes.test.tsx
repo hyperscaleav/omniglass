@@ -44,13 +44,13 @@ function mount(me: Me = admin) {
   qc.setQueryData([...LOCATION_TYPES_KEY], seed);
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...PROPERTIES_KEY], catalog);
-  qc.setQueryData([...classifierPropertiesKey("location-type", "wing")], wingContract);
-  qc.setQueryData([...classifierPropertiesKey("location-type", "campus")], []);
+  qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "local", id: "wing" })], wingContract);
+  qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "og", id: "campus" })], []);
   // The metric lane mounts beside the property one; empty contracts and an
   // empty catalog keep it inert without a server.
   qc.setQueryData([...METRICS_KEY], []);
-  qc.setQueryData([...classifierMetricsKey("location-type", "wing")], []);
-  qc.setQueryData([...classifierMetricsKey("location-type", "campus")], []);
+  qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "local", id: "wing" })], []);
+  qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "og", id: "campus" })], []);
   return render(() => (
     <QueryClientProvider client={qc}>
       <LocationTypes />
@@ -141,10 +141,10 @@ describe("LocationTypes page", () => {
     let sent: unknown;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/location-types/wing")) {
+      if (req.method === "PATCH" && req.url.includes(`/location-types/local/${uuidFor("lt-wing")}`)) {
         sent = JSON.parse(await req.clone().text());
         return new Response(
-          JSON.stringify({ id: uuidFor("lt-wing"), name: "wing", label: "Wing", official: false, forked: false, icon: "map-pin", allowed_parent_types: ["campus", "root"] }),
+          JSON.stringify({ id: uuidFor("lt-wing"), name: "wing", label: "Wing", namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: ["campus", "root"] }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
@@ -269,13 +269,13 @@ describe("LocationTypes page", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData([...LOCATION_TYPES_KEY], [
       ...seed,
-      { id: uuidFor("lt-room"), name: "room", label: "Room", official: true, forked: true, icon: "map-pin", allowed_parent_types: [] },
+      { id: uuidFor("lt-room"), name: "room", label: "Room", namespace: "og", official: true, forked: true, icon: "map-pin", allowed_parent_types: [] },
     ]);
     qc.setQueryData([...ME_KEY], admin);
     qc.setQueryData([...PROPERTIES_KEY], catalog);
     qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", "room")], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", "room")], []);
+    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "og", id: "room" })], []);
+    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "og", id: "room" })], []);
     render(() => (
       <QueryClientProvider client={qc}>
         <LocationTypes />
@@ -322,7 +322,7 @@ describe("LocationTypes page", () => {
   function mountOne(row: LocationType, onPatch?: (body: unknown) => void) {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes(`/location-types/${row.name}`)) {
+      if (req.method === "PATCH" && req.url.includes(`/location-types/${row.namespace}/${row.id}`)) {
         onPatch?.(JSON.parse(await req.clone().text()));
         return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
       }
@@ -333,8 +333,8 @@ describe("LocationTypes page", () => {
     qc.setQueryData([...ME_KEY], admin);
     qc.setQueryData([...PROPERTIES_KEY], catalog);
     qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", row.name)], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", row.name)], []);
+    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: row.namespace, id: row.name })], []);
+    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: row.namespace, id: row.name })], []);
     render(() => (
       <QueryClientProvider client={qc}>
         <LocationTypes />
@@ -438,7 +438,7 @@ describe("LocationTypes page", () => {
   it("shows the server's refusal of a rule in the blade", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/location-types/deck")) {
+      if (req.method === "PATCH" && req.url.includes(`/location-types/local/${uuidFor("lt-deck")}`)) {
         return new Response(
           JSON.stringify({ title: "Unprocessable Entity", status: 422, detail: "validation failed", errors: [{ message: "expected length <= 90", location: "body.name_rule.stem" }] }),
           { status: 422, headers: { "Content-Type": "application/json" } },
@@ -448,13 +448,13 @@ describe("LocationTypes page", () => {
     });
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData([...LOCATION_TYPES_KEY], [
-      { id: uuidFor("lt-deck"), name: "deck", label: "Deck", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] },
+      { id: uuidFor("lt-deck"), name: "deck", label: "Deck", namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] },
     ]);
     qc.setQueryData([...ME_KEY], admin);
     qc.setQueryData([...PROPERTIES_KEY], catalog);
     qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", "deck")], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", "deck")], []);
+    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "local", id: "deck" })], []);
+    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "local", id: "deck" })], []);
     render(() => (
       <QueryClientProvider client={qc}>
         <LocationTypes />
@@ -551,8 +551,8 @@ describe("LocationTypes page", () => {
     qc.setQueryData([...ME_KEY], admin);
     qc.setQueryData([...PROPERTIES_KEY], catalog);
     qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", "floor")], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", "floor")], []);
+    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "og", id: "floor" })], []);
+    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "og", id: "floor" })], []);
     render(() => (
       <QueryClientProvider client={qc}>
         <LocationTypes />
@@ -627,7 +627,7 @@ describe("LocationTypes page", () => {
     fireEvent.click(within(blade).getByLabelText("Declare property"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/location-types/wing/properties/seat_count");
+    expect(put!.url).toContain("/location-types/local/wing/properties/og/seat_count");
     expect(await put!.json()).toEqual({ required: false, default_value: 12 }); // coerced to the int data_type
   });
 });

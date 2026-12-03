@@ -36,7 +36,7 @@ const catalog: PropertyRow[] = [
 // standard's uuid, which is what the page passes it), plus the component_type
 // and product catalogs its typed-slot pickers read (#626).
 const slots: DeclaredSlot[] = [{ name: "table-mic", label: "Table microphone", quorum: 2, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" }];
-const componentTypes: ComponentType[] = [{ id: uuidFor("ct-video-bar"), name: "video-bar", label: "Video Bar", official: true, forked: false, default_tags: [] }];
+const componentTypes: ComponentType[] = [{ id: uuidFor("ct-video-bar"), name: "video-bar", label: "Video Bar", namespace: "og", official: true, forked: false, default_tags: [] }];
 const products: Product[] = [{ id: uuidFor("prod-cisco-room-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("ct-video-bar"), namespace: "og", official: true }];
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
@@ -48,13 +48,13 @@ function mount(me: Me = admin, path = "/standards") {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...STANDARDS_KEY], seed);
   qc.setQueryData([...PROPERTIES_KEY], catalog);
-  qc.setQueryData([...classifierPropertiesKey("standard", "huddle-space")], contract);
-  qc.setQueryData([...classifierPropertiesKey("standard", "meeting-room")], []);
+  qc.setQueryData([...classifierPropertiesKey("standard", { namespace: "local", id: "huddle-space" })], contract);
+  qc.setQueryData([...classifierPropertiesKey("standard", { namespace: "og", id: "meeting-room" })], []);
   // The metric lane mounts beside the property one; empty contracts and an
   // empty catalog keep it inert without a server.
   qc.setQueryData([...METRICS_KEY], []);
-  qc.setQueryData([...classifierMetricsKey("standard", "huddle-space")], []);
-  qc.setQueryData([...classifierMetricsKey("standard", "meeting-room")], []);
+  qc.setQueryData([...classifierMetricsKey("standard", { namespace: "local", id: "huddle-space" })], []);
+  qc.setQueryData([...classifierMetricsKey("standard", { namespace: "og", id: "meeting-room" })], []);
   // The slot panel mounts beside the contract lanes, keyed on the uuid.
   qc.setQueryData([...COMPONENT_TYPES_KEY], componentTypes);
   qc.setQueryData([...PRODUCTS_KEY], products);
@@ -211,7 +211,7 @@ describe("Standards page", () => {
       if (req.method === "POST") {
         url = req.url;
         sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ id: uuidFor("std-huddle-2"), name: "huddle-space", label: "Huddle space", official: false }), { status: 201, headers: { "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ id: uuidFor("std-huddle-2"), name: "huddle-space", label: "Huddle space", namespace: "local", official: false }), { status: 201, headers: { "Content-Type": "application/json" } });
       }
       return new Response(JSON.stringify({ standards: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
     });

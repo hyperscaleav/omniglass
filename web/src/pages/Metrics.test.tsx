@@ -127,3 +127,53 @@ describe("Metrics page", () => {
     expect(screen.queryByText("New metric")).toBeNull();
   });
 });
+
+// #1434 (ADR-0318): a shipped og row and the operator's local row of the same
+// name are two rows, each listed and opened as its own namespace/key, never one
+// read as the other.
+describe("Metrics page, a name in two namespaces", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const twins: MetricRow[] = [
+    { id: "00000000-0000-4000-8000-0000000000b1", name: "temperature", data_type: "float", label: "Shipped temperature", unit: "celsius", namespace: "og", official: true },
+    { id: "00000000-0000-4000-8000-0000000000b2", name: "temperature", data_type: "float", label: "Our temperature", unit: "fahrenheit", namespace: "local", official: false },
+  ];
+
+  function mountTwins(path = "/") {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData([...METRICS_KEY], twins);
+    qc.setQueryData([...ME_KEY], admin);
+    history.replaceState(null, "", path);
+    return render(() => (
+      <QueryClientProvider client={qc}>
+        <Router><Route path="*" component={Metrics} /></Router>
+      </QueryClientProvider>
+    ));
+  }
+
+  const bladeKey = (blade: HTMLElement) => blade.querySelector("[data-catalog-key]")?.getAttribute("data-catalog-key");
+
+  it("lists each row under its namespace", () => {
+    mountTwins();
+    expect(screen.getByText("Shipped temperature").closest("tr")!.textContent).toContain("og/temperature");
+    expect(screen.getByText("Our temperature").closest("tr")!.textContent).toContain("local/temperature");
+  });
+
+  it("opens the shipped row as itself though the operator's row shadows its name", async () => {
+    mountTwins();
+    const blade = await openBlade("Shipped temperature");
+    expect(bladeKey(blade)).toBe("og/temperature");
+    expect(within(blade).getByText("celsius")).toBeTruthy();
+  });
+
+  it("opens a link naming the bare key as the row the search path reaches, the operator's", async () => {
+    mountTwins("/?open=temperature");
+    const blade = await waitFor(() => {
+      const el = asides()[0];
+      if (!el) throw new Error("no blade yet");
+      return el as HTMLElement;
+    });
+    expect(bladeKey(blade)).toBe("local/temperature");
+    expect(within(blade).getByText("fahrenheit")).toBeTruthy();
+  });
+});

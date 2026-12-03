@@ -332,7 +332,7 @@ describe("Rules page", () => {
     fireEvent.click(within(b).getByText("Enable"));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].method).toBe("PATCH");
-    expect(writes[0].url).toMatch(/\/event-rules\/too-hot$/);
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/too-hot$/);
     expect(writes[0].body).toEqual({ enabled: true });
   });
 
@@ -598,7 +598,7 @@ describe("Rules page", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     // Nothing else changed, so no PATCH rides: the rename alone, on the old name.
     expect(writes[0].method).toBe("POST");
-    expect(writes[0].url).toMatch(/\/event-rules\/too-hot:rename$/);
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/too-hot:rename$/);
     expect(writes[0].body).toEqual({ name: "too-warm" });
     await blade();
   });
@@ -615,7 +615,7 @@ describe("Rules page", () => {
     fireEvent.click(save);
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].method).toBe("PATCH");
-    expect(writes[0].url).toMatch(/\/event-rules\/too-hot-$/);
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/too-hot-$/);
     expect(writes[0].body).toEqual({ label: "Still trailing" });
   });
 
@@ -726,7 +726,7 @@ describe("Rules page", () => {
     // alarms stay open.
     expect(ask.mock.calls[0][0]).toMatch(/clears the alarms it holds open/);
     expect(writes[0].method).toBe("DELETE");
-    expect(writes[0].url).toMatch(/\/event-rules\/too-hot$/);
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/too-hot$/);
   });
 
   it("authors an informational rule: severity None, the event type pickers from the catalog, no clear event", async () => {
@@ -761,7 +761,7 @@ describe("Rules page", () => {
     mount(admin, [reach, hot, watch], { state: false });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
-      if (req.url.endsWith("/event-rules/input-watch/state")) return json(watchState);
+      if (req.url.endsWith("/event-rules/local/input-watch/state")) return json(watchState);
       return json({ firings: [], open: [], pending: [] });
     });
     const row = screen.getByText("Input watch").closest("tr") as HTMLElement;
