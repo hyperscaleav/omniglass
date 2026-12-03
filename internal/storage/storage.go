@@ -743,10 +743,10 @@ type Gateway interface {
 	// occurrences. reject-not-project and owner-confinement are applied by the caller
 	// before the write. ListComponentEvents backs the component event log panel.
 	InsertEvents(ctx context.Context, w KeyWriter, evs []EventWrite) error
-	ListComponentEvents(ctx context.Context, componentName string, window time.Duration, limit int, filter EventFilter) ([]Event, error)
+	ListComponentEvents(ctx context.Context, componentName string, window HistoryRange, limit int, filter EventFilter) ([]Event, error)
 	// ListSystemEvents merges the system's own events with its members',
 	// newest first, each row naming its owner (#793).
-	ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int, filter EventFilter, compRead scope.Set) ([]Event, error)
+	ListSystemEvents(ctx context.Context, systemID string, window HistoryRange, limit int, filter EventFilter, compRead scope.Set) ([]Event, error)
 	// ListSystemAlarms is the members' alarms in one read (#940): active ones
 	// whatever their age and those cleared inside the window, or those raised
 	// during an explicit range (#2425), newest first, capped.
@@ -789,13 +789,13 @@ type Gateway interface {
 	// The component and system reads take a LogFilter (#1145): a severity
 	// threshold and a source, either empty for all; the sources reads list
 	// the channels the window carries, the filter's facet.
-	ListComponentLogs(ctx context.Context, componentName string, window time.Duration, limit int, filter LogFilter) ([]LogLine, error)
-	ListComponentLogSources(ctx context.Context, componentName string, window time.Duration) ([]string, error)
+	ListComponentLogs(ctx context.Context, componentName string, window HistoryRange, limit int, filter LogFilter) ([]LogLine, error)
+	ListComponentLogSources(ctx context.Context, componentName string, window HistoryRange) ([]string, error)
 	// ListSystemLogs merges the members' raw log lines newest first, each
 	// naming its writer (#793).
-	ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error)
-	ListSystemLogSources(ctx context.Context, systemID string, window time.Duration) ([]string, error)
-	ListOutpostLogs(ctx context.Context, outpostName string, window time.Duration, limit int) ([]LogLine, error)
+	ListSystemLogs(ctx context.Context, systemID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error)
+	ListSystemLogSources(ctx context.Context, systemID string, window HistoryRange) ([]string, error)
+	ListOutpostLogs(ctx context.Context, outpostName string, window HistoryRange, limit int) ([]LogLine, error)
 
 	// The outpost tier: the edge runtime's enrollment lifecycle and worklist. An outpost
 	// is fleet-wide (all-scope create/enroll/read, like a user). The claim,

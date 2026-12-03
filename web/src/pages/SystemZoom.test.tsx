@@ -699,7 +699,7 @@ describe("the history tab (#792)", () => {
   });
 
   it("an alarm outside every stretch still shows, under other alarms", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`);
+    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history&range=30d`);
     seedAlarms(r.qc);
     const tab = screen.getByTestId("history-tab");
     expect(await within(tab).findByText("Fan speed high")).toBeTruthy();
@@ -708,7 +708,7 @@ describe("the history tab (#792)", () => {
   // #2426: a cleared alarm says how long it was raised, the same words the
   // alarms page and a component's panel use.
   it("says how long a cleared alarm outside every stretch was raised", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`);
+    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history&range=30d`);
     seedAlarms(r.qc);
     const tab = screen.getByTestId("history-tab");
     const row = (await within(tab).findByText("Fan speed high")).closest("li")!;
@@ -716,7 +716,7 @@ describe("the history tab (#792)", () => {
   });
 
   it("Activity is always on the rail, with the timeline and raise markers", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`);
+    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history&range=30d`);
     seedAlarms(r.qc);
     expect(screen.getByRole("tab", { name: "Activity" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "History" })).toBeNull();
@@ -725,7 +725,7 @@ describe("the history tab (#792)", () => {
   });
 
   it("marks each raise on the strip's axis", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`);
+    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history&range=30d`);
     seedAlarms(r.qc);
     await waitFor(() => expect(screen.getAllByTestId(/^alarm-marker-/)).toHaveLength(2));
     expect(screen.getByTestId("alarm-marker-hal-1").classList.contains("border-b-error")).toBe(true);
@@ -914,10 +914,10 @@ describe("the metrics grid on the system page (#794, #2424)", () => {
       expect(screen.queryByLabelText("From")).toBeNull();
     });
 
-    // Activity follows the range too (#2741), opening on its 30 days.
+    // Activity follows the range too (#2741), opening on the same 24 hours as every tab (#2750).
     it("carries the range control on Activity, showing the window it reads", () => {
       mount(`/web/systems/${uuidFor("szp-sys")}?tab=activity`, health, METRICS);
-      expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 30 days");
+      expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
     });
   });
 

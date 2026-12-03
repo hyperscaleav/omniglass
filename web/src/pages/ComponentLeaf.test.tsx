@@ -416,10 +416,9 @@ describe("the leaf's dispatch facts (#786)", () => {
     await waitFor(() => expect(leafClient!.getQueryCache().find({ queryKey: [...metricBucketsKey("components", uuidFor("cf-c-bar"), "icmp-rtt-avg", 168, 3600)] })).toBeTruthy());
   });
 
-  it("offers no range picker on Overview, which charts nothing", async () => {
+  it("charts nothing on Overview", async () => {
     mount();
     await screen.findByTestId("leaf-identity");
-    expect(screen.queryByTestId("time-range-trigger")).toBeNull();
     expect(screen.queryByTestId("metrics-grid")).toBeNull();
   });
 

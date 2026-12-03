@@ -27,7 +27,7 @@ func tableSpec(records string) []byte {
 	return []byte(`{"version": 1, "transport": "http",
 		"inputs": [{"name": "host", "kind": "string", "required": true}],
 		"polls": [{"name": "fans", "schedule": {"every": "30s"}, "request": {"path": "/fans"},
-			"records": "` + records + `", "instance": {"jsonpath": "id"},
+			"records": "` + records + `", "row": "fan", "instance": {"jsonpath": "id"},
 			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
 }
 

@@ -104,7 +104,7 @@ func TestLandFilesTaskLogsAndSelfLogsApart(t *testing.T) {
 	if err := s.land(ctx, "", ev, ingestBinding{LogOutpost: "outpost-a", SampleOwner: &owner, Arc: componentArc(owner), Writer: storage.OutpostWriter(owner.ComponentID, owner.EndpointName)}); err != nil {
 		t.Fatalf("land: %v", err)
 	}
-	lines, err := gw.ListComponentLogs(ctx, comp.ID, time.Hour, 10, storage.LogFilter{})
+	lines, err := gw.ListComponentLogs(ctx, comp.ID, storage.Trailing(time.Hour), 10, storage.LogFilter{})
 	if err != nil {
 		t.Fatalf("list component logs: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestLandFilesTaskLogsAndSelfLogsApart(t *testing.T) {
 	if lines[0].ReceivedAt == nil || time.Since(*lines[0].ReceivedAt) > time.Minute {
 		t.Fatalf("received_at = %v, want the server's receipt", lines[0].ReceivedAt)
 	}
-	self, err := gw.ListOutpostLogs(ctx, "outpost-a", time.Hour, 10)
+	self, err := gw.ListOutpostLogs(ctx, "outpost-a", storage.Trailing(time.Hour), 10)
 	if err != nil {
 		t.Fatalf("list outpost logs: %v", err)
 	}

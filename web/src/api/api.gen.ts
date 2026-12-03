@@ -10435,6 +10435,10 @@ export type ListComponentEventsParams = {
    * @maxLength 200
    */
   q?: string;
+  /** Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
 };
 
 export type GetComponentHealthParams = {
@@ -10469,6 +10473,10 @@ export type ListComponentLogsParams = {
    * @maxLength 200
    */
   q?: string;
+  /** Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
 };
 
 export type ListComponentLogsSeverity = typeof ListComponentLogsSeverity[keyof typeof ListComponentLogsSeverity];
@@ -10656,6 +10664,10 @@ export type ListSystemEventsParams = {
    * @maxLength 200
    */
   q?: string;
+  /** Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
 };
 
 export type GetSystemHealthParams = {
@@ -10678,6 +10690,10 @@ export type ListSystemLogsParams = {
    * @maxLength 200
    */
   q?: string;
+  /** Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
 };
 
 export type ListSystemLogsSeverity = typeof ListSystemLogsSeverity[keyof typeof ListSystemLogsSeverity];
@@ -14835,7 +14851,7 @@ export const getListComponentEventsUrl = (name: string,
 }
 
 /**
- * Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Returns the component's recent log occurrences (the log-kind sink), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's recent events
  */
 export const listComponentEvents = async (name: string,
@@ -15279,7 +15295,7 @@ export const getListComponentLogsUrl = (name: string,
 }
 
 /**
- * Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's recent log lines
  */
 export const listComponentLogs = async (name: string,
@@ -20854,7 +20870,7 @@ export const getListOutpostLogsUrl = (name: string,) => {
 }
 
 /**
- * Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, bounded to the last 24 hours. Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.
+ * Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400). Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.
  * @summary List an outpost's recent self-logs
  */
 export const listOutpostLogs = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listOutpostLogsResponse> => {
@@ -24344,7 +24360,7 @@ export const getListSystemEventsUrl = (name: string,
 }
 
 /**
- * Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's recent events, members included
  */
 export const listSystemEvents = async (name: string,
@@ -24450,7 +24466,7 @@ export const getListSystemLogsUrl = (name: string,
 }
 
 /**
- * Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' recent log lines
  */
 export const listSystemLogs = async (name: string,

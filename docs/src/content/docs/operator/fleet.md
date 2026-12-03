@@ -430,13 +430,11 @@ and the arrow keys step its buckets (Home and End jump to the ends, Escape clear
 
 ::screenshot{#fleet-data}
 
-The **time range** at the end of the tab rail sets that window for every chart on the page; on
-Activity it sits above the history instead, beside the label "History range", because it sets only
-that history (the events and logs there read a fixed last 24 hours, and say so): the last 1 hour, 6 hours, 24 hours, 7 days or 30 days, each
-sliding to now, or a custom range with a fixed start and end in your local time. With no range
-picked, Overview and the Timeline open on the last 24 hours and Activity on the last 30 days, the
-window a status page leads with; the picker on each tab shows the window that tab reads. Pick a
-range on any tab and it holds on every tab, the last 24 hours included. The range is part of the
+The **time range** at the end of the tab rail sets one window for every section of every tab
+except Configure, Activity's events and logs included: the last 1 hour, 6 hours, 24 hours, 7 days or
+30 days, each sliding to now, or a custom range with a fixed start and end in your local time. With
+no range picked, every tab opens on the last 24 hours, so switching tabs never changes the window;
+the picker shows the window the tab reads. Pick a range on any tab and it holds on every tab. The range is part of the
 address (`?range=7d`, or `?from=` and `?to=` for a custom range), so a link you copy opens on
 the same window for whoever follows it, and an address with a range it cannot read opens on the
 default rather than failing. A custom range is read through the [views](/architecture/views/)
@@ -456,9 +454,10 @@ closes at the recovery. An alarm the
 system absorbed without going unhealthy lists under **other alarms**. A system that flaps
 weekly and a system that failed once look different here, which is the point.
 
-Activity's history follows the page's time range: the timeline, the health history and the
-alarms all read over it, the last 30 days until you pick another. Narrow it to the last hour and a
-ten-minute outage is a wide red block, not a sliver at the end of a month.
+Activity follows the page's time range: the timeline, the health history, the alarms, the events and
+the logs all read over it, the last 24 hours until you pick another. Narrow it to the last hour and a
+ten-minute outage is a wide red block, not a sliver at the end of a month; pick 30 days and the history
+reaches back that far.
 
 **Uptime does not follow the range.** It is the availability KPI, the number a status page leads
 with, so it keeps its own fixed window: the healthy share of the last 30 days, never of time the
@@ -473,8 +472,9 @@ and duration; the red and amber triangles under it are alarm raises on that same
 Under the health history, the **events** are the system's story on the event lane: the system's
 own events and its members', newest first, each row labeled by the owner that raised it;
 and the **logs** are the members' raw lines merged, each naming the component that wrote
-it. Both cover the last 24 hours, capped; both scope to what you can read. A component's
-Timeline carries its own events the same way.
+it. Both cover the page's time range, capped at the newest 200, and each says which range it read ("4
+in the last hour"); both scope to what you can read. A component's Timeline carries its own events
+and logs the same way, under the same picker.
 
 ## Timeline: what happened, in order
 

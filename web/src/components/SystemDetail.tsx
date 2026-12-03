@@ -48,7 +48,7 @@ import TimeRangePicker from "./TimeRangePicker";
 import MetricsGrid from "./MetricsGrid";
 import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider } from "../lib/cursor";
-import { DEFAULT_RANGE, HISTORY_DEFAULT_RANGE, rangePhrase, resolveRange, useHostTimeRange, type TimeRange } from "../lib/time_range";
+import { DEFAULT_RANGE, rangePhrase, resolveRange, useHostTimeRange, type TimeRange } from "../lib/time_range";
 import { memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
 import { systemMembers, systemMembersKey } from "../lib/members";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -120,24 +120,20 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const coarse = createClock(HISTORY_TICK_MS);
 
   // The one time range (#2304), held in the address: the metrics grid, the
-  // timeline and the Activity tab's history read over it (#2741), and the
-  // picker on the tab rail writes it. With none given, Activity opens on the
-  // last 30 days a status page leads with and Overview and the Timeline on 24
-  // hours; a range once picked governs every tab, so every pick is written to
-  // the address, 24 hours included. A blade opens on its page's range and keeps
-  // its own.
-  const { given, setRange } = useHostTimeRange(props.host, { explicit: true });
+  // timeline, the Activity tab's history, events and logs all read it (#2741,
+  // #2750), and the picker on the tab rail writes it. With none given every tab
+  // opens on the last 24 hours, so switching tabs never changes the window. A
+  // blade opens on its page's range and keeps its own.
+  const { given, setRange } = useHostTimeRange(props.host);
   // An absolute range reads through the views read, which needs view:read: a
-  // shared link opened by a caller without it reads each tab's default
-  // instead, and the host says why rather than drawing empty charts (#2304).
+  // shared link opened by a caller without it reads the default instead, and
+  // the host says why rather than drawing empty charts (#2304).
   const canViews = () => can(me.data, "view", "read");
   const rangeDenied = () => given()?.kind === "absolute" && !!me.data && !canViews();
-  const rangeOr = (fallback: TimeRange): TimeRange => {
+  const range = (): TimeRange => {
     const g = given();
-    return g && !rangeDenied() ? g : fallback;
+    return g && !rangeDenied() ? g : DEFAULT_RANGE;
   };
-  const range = (): TimeRange => rangeOr(DEFAULT_RANGE);
-  const activityRange = (): TimeRange => rangeOr(HISTORY_DEFAULT_RANGE);
 
   const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
   // The system's health, slots and members follow its topic on the tab's one
@@ -215,7 +211,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // (carried_in) comes with it. A new range draws nothing until its own read
   // lands, so no figure is the old range's report measured as the new one.
   const history = liveQuery(() => {
-    const r = activityRange();
+    const r = range();
     return {
       topics: topics(),
       queryKey: systemHealthRangeKey(id(), r),
@@ -224,7 +220,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     };
   });
   const alarmHistory = liveQuery(() => {
-    const r = activityRange();
+    const r = range();
     return {
       topics: topics(),
       queryKey: systemAlarmsRangeKey(id(), r),
@@ -243,7 +239,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // range that ended before now stops at its end, and then nothing in it is
   // ongoing.
   const historyWindow = createMemo(() => {
-    const { from, to } = resolveRange(activityRange(), historyNow());
+    const { from, to } = resolveRange(range(), historyNow());
     const reachesNow = to >= historyNow();
     return { from, end: reachesNow ? historyNow() : to, reachesNow };
   });
@@ -268,7 +264,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
       health: windowHealth(),
       carriedIn: history.data?.carried_in,
       firstRecordedAt: history.data?.first_recorded_at,
-      range: activityRange(),
+      range: range(),
       now: historyNow(),
     }),
   );
@@ -459,15 +455,13 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               endRef={setRailEnd}
               state={tabState}
               guard={leave}
-              // The range governs every tab but Configure. On Activity it sets
-              // the health history only (events and logs read a fixed 24
-              // hours), so there the picker sits with the history, not on the
-              // rail where it reads as the whole tab's window (#2943).
-              end={tab() !== "configure" && tab() !== "activity" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
+              // The range governs every tab but Configure, Activity's events
+              // and logs included (#2750).
+              end={tab() !== "configure" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
             />
             <Show when={rangeDenied()}>
               <p data-testid="range-denied" role="status" class="px-4 pt-2 text-xs text-warning">
-                This link's custom range is read through views, which needs view:read. Showing {rangePhrase(tab() === "activity" ? HISTORY_DEFAULT_RANGE : DEFAULT_RANGE)} instead.
+                This link's custom range is read through views, which needs view:read. Showing {rangePhrase(DEFAULT_RANGE)} instead.
               </p>
             </Show>
             <Show when={tab() === "configure"}>
@@ -512,10 +506,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 </div>
               )}
             </Show>
-            <div data-testid="history-range" class="flex items-center justify-end gap-2">
-              <span class="eyebrow">History range</span>
-              <TimeRangePicker range={activityRange()} onChange={setRange} allowCustom={canViews()} />
-            </div>
             <div class="flex flex-wrap items-stretch gap-3">
               <div data-testid="uptime-kpi" class="flex min-w-36 flex-col justify-between gap-1 rounded-box border border-base-300 bg-base-100 p-3.5">
                 <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the time range on the health history sets the history, not this number." />
@@ -540,7 +530,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   from={historyWindow().from}
                   carriedIn={history.data?.carried_in}
                   endLabel={historyWindow().reachesNow ? undefined : fmtTime(new Date(historyWindow().end).toISOString())}
-                  window={`the recorded edges over ${rangePhrase(activityRange())}`}
+                  window={`the recorded edges over ${rangePhrase(range())}`}
                   transitions={history.data?.transitions ?? []}
                   health={windowHealth()}
                 />
@@ -668,14 +658,16 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
             <OccurrenceList
               kind="events"
               scope={{ type: "system", name: id() }}
+              range={range()}
               refetchMs={LEAF_POLL_MS}
-              hint="The system's story on the event lane: the system's own events and its members', newest first, each row labeled by the owner that raised it. The last 24 hours, capped."
+              hint="The system's story on the event lane: the system's own events and its members', newest first, each row labeled by the owner that raised it. Over the page's time range, capped."
             />
             <OccurrenceList
               kind="logs"
               scope={{ type: "system", name: id() }}
+              range={range()}
               refetchMs={LEAF_POLL_MS}
-              hint="The members' raw log lines merged newest first, each naming the component that wrote it. The last 24 hours, capped; an outpost's own logs live on the outpost."
+              hint="The members' raw log lines merged newest first, each naming the component that wrote it. Over the page's time range, capped; an outpost's own logs live on the outpost."
             />
           </div>
         </Show>

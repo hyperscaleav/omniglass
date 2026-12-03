@@ -79,7 +79,7 @@ import { describeError, fmtTime } from "../lib/format";
 // holds; Timeline is everything that happened over the page's range.
 //
 // Seams for the work that lands on this body: the Overview's section grid
-// (#1836, #2424), the Activity tab's occurrence rows (#2425, #2437), the
+// (#1836, #2424), the Timeline's occurrence rows (#2425, #2437), the
 // Collection section's endpoint rows (#2436), the Configure face (#2439).
 
 // ageWords renders a sample age in plain words, coarse on purpose: the card
@@ -326,8 +326,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               endRef={setRailEnd}
               state={tabState}
               guard={leave}
-              // The range governs the Timeline.
-              end={leafTab() === "timeline" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
+              // The one range (#2750) every tab but Configure reads: the
+              // Timeline today, Telemetry's trends next (#3094).
+              end={leafTab() !== "configure" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
             />
             <Show when={rangeDenied()}>
               <p data-testid="range-denied" role="status" class="px-4 pt-2 text-xs text-warning">
@@ -357,7 +358,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   <OccurrenceList
                     kind="events"
                     scope={{ type: "component", name: id() }}
-                    hint="Discrete occurrences a component published natively (its driver maps them to their event types) or a rule derived, as opposed to the sampled metric and state values on Telemetry. Newest first, last 24 hours."
+                    range={range()}
+                    hint="Discrete occurrences a component published natively (its driver maps them to their event types) or a rule derived, as opposed to the sampled metric and state values on Telemetry. Newest first, over the page's time range."
                   />
                   {/* The component's own words beside its occurrences (#1145):
                       the log lines its driver read and its listeners left
@@ -365,7 +367,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   <OccurrenceList
                     kind="logs"
                     scope={{ type: "component", name: id() }}
-                    hint="Raw log lines the component emitted, the ingest lane, untyped, that a rule may later derive events from: what its driver read as a log line, and anything its listeners did not claim. Newest first, last 24 hours."
+                    range={range()}
+                    hint="Raw log lines the component emitted, the ingest lane, untyped, that a rule may later derive events from: what its driver read as a log line, and anything its listeners did not claim. Newest first, over the page's time range."
                   />
                 </div>
               </CursorProvider>

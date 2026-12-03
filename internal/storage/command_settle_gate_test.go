@@ -226,7 +226,7 @@ func TestADriverCannotLeaveADelayedCommandTypeBehind(t *testing.T) {
 	}
 	walk := `{"version": 1, "transport": "snmp", "inputs": [{"name": "host", "kind": "string", "required": true},
 		{"name": "port", "kind": "number", "default": "161"}, {"name": "community", "kind": "secret", "secret_type": "snmp-community", "required": true}],
-		"polls": [{"name": "fans", "schedule": {"every": "30s"}, "request": {"walk": {"columns": ["1.3.6.1.4.1.9.1.2"]}},
+		"polls": [{"name": "fans", "schedule": {"every": "30s"}, "row": "fan", "request": {"walk": {"columns": ["1.3.6.1.4.1.9.1.2"]}},
 			"emits": [{"name": "fan-mode", "extract": {"oid": "1.3.6.1.4.1.9.1.2"}}]}]}`
 	drv, err := r.gw.CreateDriver(ctx, "", storage.Driver{Name: "fan-snmp", Label: "Fans", Version: "1.0.0", Spec: []byte(walk)})
 	if err != nil {
@@ -239,6 +239,7 @@ func TestADriverCannotLeaveADelayedCommandTypeBehind(t *testing.T) {
 		t.Fatalf("create a delayed type on the walked key: %v", err)
 	}
 	get := strings.Replace(walk, `"request": {"walk": {"columns": ["1.3.6.1.4.1.9.1.2"]}}`, `"request": {"get": ["1.3.6.1.4.1.9.1.2.1"]}`, 1)
+	get = strings.Replace(get, `"row": "fan", `, "", 1)
 	get = strings.Replace(get, `"oid": "1.3.6.1.4.1.9.1.2"`, `"oid": "1.3.6.1.4.1.9.1.2.1"`, 1)
 	if _, err := r.gw.UpdateDriver(ctx, "", drv.ID, storage.DriverPatch{Spec: []byte(get)}); !errors.Is(err, storage.ErrSpecInvalid) || !strings.Contains(err.Error(), "fan-set") {
 		t.Errorf("editing the driver to stop walking the key: err = %v, want refused naming fan-set", err)

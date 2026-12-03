@@ -200,6 +200,7 @@ func tableHTTPSpec() *driver.Spec {
 		Name: "ports", Schedule: driver.Schedule{Every: "30s"},
 		Request:  driver.Request{Path: "/ports"},
 		Records:  "ports",
+		Row:      "port",
 		Instance: &driver.Extract{JSONPath: "id"},
 		Emits:    []driver.Emit{{Name: "volume", Extract: driver.Extract{JSONPath: "speed"}}},
 	})
@@ -329,6 +330,28 @@ func TestADuplicateLongNameStaysWithinAnInstancesBounds(t *testing.T) {
 		if err := driver.ValidIdentity(driver.Identity{Key: "instance", Value: r}); err != nil {
 			t.Fatalf("row %q (%d bytes) is no valid instance: %v", r, len(r), err)
 		}
+	}
+}
+
+// A table read must say what one row is (#3092): the console groups a
+// table's instances by that noun, so a poll reading a table with no row is
+// refused naming the poll and the fix. A poll reading no table may omit it.
+func TestATableReadMustNameItsRow(t *testing.T) {
+	s := tableHTTPSpec()
+	s.Polls[len(s.Polls)-1].Row = ""
+	err := s.Validate(identityCatalog())
+	name := s.Polls[len(s.Polls)-1].Name
+	if err == nil || !strings.Contains(err.Error(), `poll "`+name+`"`) || !strings.Contains(err.Error(), "row") || !strings.Contains(err.Error(), "declare") {
+		t.Fatalf("a table read with no row = %v, want a refusal naming the poll %q and the fix", err, name)
+	}
+	s = tableHTTPSpec()
+	s.Polls[len(s.Polls)-1].Row = "port"
+	if err := s.Validate(identityCatalog()); err != nil {
+		t.Fatalf("a table read naming its row refused: %v", err)
+	}
+	st := instanceSpec([]string{"fan-speed[intake]"}, []string{"fan-speed[intake]"})
+	if err := st.Validate(fanCatalog()); err != nil {
+		t.Fatalf("a poll reading no table and no row refused: %v", err)
 	}
 }
 

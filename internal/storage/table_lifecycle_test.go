@@ -202,7 +202,7 @@ func TestATableDeclaresItsOwnExpiry(t *testing.T) {
 	spec := []byte(`{"version": 1, "transport": "http",
 		"inputs": [{"name": "host", "kind": "string", "required": true}],
 		"polls": [{"name": "fans", "schedule": {"every": "30s"}, "request": {"path": "/fans"},
-			"records": "fans", "instance": {"jsonpath": "id"}, "expiry": "1h",
+			"records": "fans", "row": "fan", "instance": {"jsonpath": "id"}, "expiry": "1h",
 			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
 	if _, err := r.gw.UpdateDriver(r.ctx, "", r.drv.ID, storage.DriverPatch{Spec: spec}); err != nil {
 		t.Fatalf("declare an expiry: %v", err)

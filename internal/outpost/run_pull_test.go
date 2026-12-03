@@ -79,7 +79,7 @@ func pollUntil(t *testing.T, d time.Duration, what string, cond func() bool) {
 // and, when not empty, an attribute containing detail.
 func outpostLogged(t *testing.T, ctx context.Context, gw *storage.PG, outpostName, message, detail string) bool {
 	t.Helper()
-	logs, err := gw.ListOutpostLogs(ctx, outpostName, time.Hour, 500)
+	logs, err := gw.ListOutpostLogs(ctx, outpostName, storage.Trailing(time.Hour), 500)
 	if err != nil {
 		t.Fatalf("outpost logs: %v", err)
 	}

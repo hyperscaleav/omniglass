@@ -251,14 +251,14 @@ func (f EventFilter) where(args []any) (string, []any) {
 // componentRef is resolved once (name or uuid, ADR-0062); an unknown
 // component folds into the same nil-no-error empty result the old inline
 // subquery's silent no-match gave (see ListComponentLogs).
-func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, window time.Duration, limit int, filter EventFilter) ([]Event, error) {
+func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, rng HistoryRange, limit int, filter EventFilter) ([]Event, error) {
 	c, err := scopedByName(ctx, p.pool, componentConfig, componentRef)
 	if errors.Is(err, ErrComponentNotFound) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
-	bound, args := tsSince("ts", window, c.ID, limit)
+	bound, args := rng.predicate("ts", c.ID, limit)
 	fcond, args := filter.where(args)
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select id, ts, owner_kind,
@@ -302,11 +302,11 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, windo
 // names (#3040, the rule the system's members, health and alarms follow): it is
 // injected into the query, so an event on a member the caller cannot read is
 // never fetched. The system's own events need no second check.
-func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int, filter EventFilter, compRead scope.Set) ([]Event, error) {
+func (p *PG) ListSystemEvents(ctx context.Context, systemID string, rng HistoryRange, limit int, filter EventFilter, compRead scope.Set) ([]Event, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
 	}
-	bound, args := tsSince("ts", window, systemID, limit)
+	bound, args := rng.predicate("ts", systemID, limit)
 	fcond, args := filter.where(args)
 	f := newReadFilter(componentTable, compRead, len(args)+1)
 	args = append(args, f.Args...)

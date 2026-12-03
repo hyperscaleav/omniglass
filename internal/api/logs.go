@@ -17,7 +17,7 @@ import (
 // component is a non-disclosing 404). Read-only.
 
 const (
-	logHistoryWindow = 24 * time.Hour
+	logHistoryWindow = 24 * time.Hour // the default range, when neither since nor until is given
 	logReadLimit     = 200
 )
 
@@ -46,10 +46,12 @@ type logsOutput struct {
 // 5424 set and an exact source. Spelled out on each input, since Huma reads
 // parameters off an input's own fields.
 type componentLogsInput struct {
-	Name     string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
-	Severity string `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
-	Source   string `query:"source" maxLength:"100" doc:"Only lines that arrived on this channel"`
-	Q        string `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
+	Name     string    `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
+	Severity string    `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
+	Source   string    `query:"source" maxLength:"100" doc:"Only lines that arrived on this channel"`
+	Q        string    `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
+	Since    time.Time `query:"since" doc:"Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
+	Until    time.Time `query:"until" doc:"Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
 }
 
 func (in *componentLogsInput) filter() storage.LogFilter {
@@ -57,10 +59,12 @@ func (in *componentLogsInput) filter() storage.LogFilter {
 }
 
 type systemLogsInput struct {
-	Name     string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
-	Severity string `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
-	Source   string `query:"source" maxLength:"100" doc:"Only lines that arrived on this channel"`
-	Q        string `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
+	Name     string    `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Severity string    `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
+	Source   string    `query:"source" maxLength:"100" doc:"Only lines that arrived on this channel"`
+	Q        string    `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
+	Since    time.Time `query:"since" doc:"Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
+	Until    time.Time `query:"until" doc:"Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
 }
 
 func (in *systemLogsInput) filter() storage.LogFilter {
@@ -104,13 +108,17 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/logs",
 		Summary:     "List a component's recent log lines",
-		Description: "Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentLogsInput) (*logsOutput, error) {
+		rng, err := historyRange(in.Since, in.Until, logHistoryWindow)
+		if err != nil {
+			return nil, err
+		}
 		comp, err := gw.GetComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		rows, err := gw.ListComponentLogs(ctx, comp.ID, logHistoryWindow, logReadLimit, in.filter())
+		rows, err := gw.ListComponentLogs(ctx, comp.ID, rng, logReadLimit, in.filter())
 		if err != nil {
 			// mapRefErr first: comp.ID is always a uuid (GetComponent above
 			// already resolved it), so ListComponentLogs's own resolve can
@@ -123,7 +131,7 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			}
 			return nil, huma.Error500InternalServerError("read logs")
 		}
-		sources, err := gw.ListComponentLogSources(ctx, comp.ID, logHistoryWindow)
+		sources, err := gw.ListComponentLogSources(ctx, comp.ID, rng)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read log sources")
 		}
@@ -143,13 +151,13 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/outposts/{name}/logs",
 		Summary:     "List an outpost's recent self-logs",
-		Description: "Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, bounded to the last 24 hours. Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.",
+		Description: "Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400). Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.",
 	}, "outpost", "read"), func(ctx context.Context, in *outpostPathInput) (*outpostLogsOutput, error) {
 		n, err := gw.GetOutpost(ctx, in.Name, a.scopeFor(ctx, "outpost", "read"))
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}
-		rows, err := gw.ListOutpostLogs(ctx, n.Name, logHistoryWindow, logReadLimit)
+		rows, err := gw.ListOutpostLogs(ctx, n.Name, storage.Trailing(logHistoryWindow), logReadLimit)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read outpost logs")
 		}
@@ -193,17 +201,21 @@ func registerSystemLogRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/logs",
 		Summary:     "List a system's members' recent log lines",
-		Description: "Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemLogsInput) (*systemLogsOutput, error) {
+		rng, err := historyRange(in.Since, in.Until, logHistoryWindow)
+		if err != nil {
+			return nil, err
+		}
 		sys, err := gw.GetSystem(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		rows, err := gw.ListSystemLogs(ctx, sys.ID, logHistoryWindow, logReadLimit, in.filter(), a.scopeFor(ctx, "component", "read"))
+		rows, err := gw.ListSystemLogs(ctx, sys.ID, rng, logReadLimit, in.filter(), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read system logs")
 		}
-		sources, err := gw.ListSystemLogSources(ctx, sys.ID, logHistoryWindow)
+		sources, err := gw.ListSystemLogSources(ctx, sys.ID, rng)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read system log sources")
 		}

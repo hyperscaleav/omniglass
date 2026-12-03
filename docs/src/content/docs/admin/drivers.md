@@ -241,8 +241,9 @@ scalars as a second read in the same poll. The full field list is in
 
 `row` says what one row of the table is, as an operator counts them: the console names the table's
 first column by it, counts its rows in it (*24 ports live, 2 missing*) and uses it in the remove
-confirm and the alarm rule's field. It is optional, one lowercase word of at most 20 letters (`port`,
-`outlet`, `channel`); a poll that declares none reads as **Instance**. For example, the shipped
+confirm and the alarm rule's field. A poll that reads a table (a walk, or records with no identity)
+must declare it, or the save is refused naming the poll; other polls may omit it, and then read as
+**Instance**. It is one lowercase word of at most 20 letters (`port`, `outlet`, `channel`). For example, the shipped
 `gantry-poe-snmp` declares `row: port` on its `ports` poll.
 
 ## Check, preview, and run a poll now
