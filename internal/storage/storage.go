@@ -132,7 +132,7 @@ type Gateway interface {
 	// RenameGroup moves the group's name. Its own function, not a patch field,
 	// because a rename breaks the references an operator stored outside this
 	// system; the API gates it on user_group:rename.
-	RenameGroup(ctx context.Context, actorID, ref, newName string, action scope.Set) (*Group, error)
+	RenameGroup(ctx context.Context, actorID, ref, newName string, action scope.Set, validateOnly bool) (*Group, error)
 	DeleteGroup(ctx context.Context, actorID, ref string, action scope.Set) error
 	AddGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set) error
 	RemoveGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set) error
@@ -285,7 +285,7 @@ type Gateway interface {
 	// RenameLocation moves the location's name, scoped exactly as the update is.
 	// Its own function, not a patch field, because a rename breaks the references
 	// an operator stored outside this system; the API gates it on location:rename.
-	RenameLocation(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Location, error)
+	RenameLocation(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Location, error)
 	// MoveLocation re-parents the location, scoped exactly as the update is. Its
 	// own function, not a patch field (#627 Task 13), because a placement change
 	// is an authorization act; the API gates it on location:move. A reparent
@@ -299,7 +299,7 @@ type Gateway interface {
 	// source to mint from until #687 gives its type a name rule. The API gates
 	// it on location:rename, exactly as the component and system verbs are.
 	ResetLocationName(ctx context.Context, actorID, name string, read, action scope.Set) (*Location, error)
-	LocationNameTaken(ctx context.Context, name string, parentRef *string) (bool, error)
+	LocationNameTaken(ctx context.Context, name string, parentRef *string, read scope.Set) (bool, error)
 	DeleteLocation(ctx context.Context, actorID, name string, read, action scope.Set) error
 
 	// The system tier: the standard catalog (the contract a system is built to,
@@ -325,7 +325,7 @@ type Gateway interface {
 	// RenameSystem moves the system's name, scoped exactly as the update is. Its
 	// own function, not a patch field, because a rename breaks the references an
 	// operator stored outside this system; the API gates it on system:rename.
-	RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*System, error)
+	RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*System, error)
 	// MoveSystem relocates and/or re-parents the system, scoped exactly as the
 	// update is. Its own function, not a patch field (#627 Task 13), because a
 	// placement change is an authorization act; the API gates it on system:move.
@@ -340,7 +340,7 @@ type Gateway interface {
 	// gates it on system:rename, the existing token whose blast radius
 	// (changing the name) this is exactly.
 	ResetSystemName(ctx context.Context, actorID, name string, read, action scope.Set) (*System, error)
-	SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error)
+	SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteSystem(ctx context.Context, actorID, name string, read, action scope.Set) error
 
 	// The component tier: a type catalog and scoped CRUD, on the same helpers.
@@ -370,7 +370,7 @@ type Gateway interface {
 	// RenameComponent moves the component's name, scoped exactly as the update is.
 	// Its own function, not a patch field, because a rename breaks the references
 	// an operator stored outside this system; the API gates it on component:rename.
-	RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Component, error)
+	RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Component, error)
 	// MoveComponent relocates and/or re-parents the component, scoped exactly as
 	// the update is. Its own function, not a patch field (#627 Task 13), because
 	// a placement change is an authorization act; the API gates it on
@@ -385,7 +385,7 @@ type Gateway interface {
 	// API gates it on component:rename, the existing token whose blast radius
 	// (changing the name) this is exactly.
 	ResetComponentName(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
-	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error)
+	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error
 	// DeleteBlockersOf names what stands in the way of a refused delete of a
 	// component, system or location (#2463): the rows the caller may read on

@@ -23,7 +23,9 @@ refs: [1134, 1133]
   3. **Redaction is unchanged.** Candidates are narrowed to the rows the caller may read before
      ambiguity is judged, so a candidate the caller cannot read is neither listed nor counted. A path
      with no caller scope to filter by (the three `*NameTaken` advisories) still names no candidate and
-     says only that more than one row answers to the name.
+     says only that more than one row answers to the name. **Amended (#3008):** the advisories now
+     resolve their reference within read, so they list readable candidates like any other read
+     ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
   4. **No compatibility path.** The 409 is removed, not kept beside the 404, per the pre-deployment
      stance. A create that collides on a name it is about to write (a `:move`, a rename) stays a 409,
      since that is a true conflict with a stored row.

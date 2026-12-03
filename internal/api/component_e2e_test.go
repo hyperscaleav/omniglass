@@ -114,8 +114,8 @@ func TestComponentRenameAndCheckName(t *testing.T) {
 // checkName now reports availability against the SAME placement bucket a
 // create would land in, named by the Parent field, not a single global fact.
 // A name taken under one parent is reported free under another (the exact
-// false-positive that used to block a legal create), and the advisory stays
-// blind to the caller's OWN grant scope, same as before. Skipped under -short.
+// false-positive that used to block a legal create), and the availability
+// stays blind to the caller's OWN grant scope. Skipped under -short.
 func TestComponentCheckNameIsScopedToPlacement(t *testing.T) {
 	t.Parallel()
 	dsn := seededDSN(t)
@@ -177,8 +177,8 @@ func TestComponentCheckNameIsScopedToPlacement(t *testing.T) {
 	if valid, available := check(map[string]any{"name": "sub-1"}); !valid || !available {
 		t.Fatalf("checkName(sub-1, unplaced) = valid=%v available=%v, want true,true", valid, available)
 	}
-	// scope-cam is taken unplaced (no parent, no location): the advisory
-	// remains scope-blind to the caller's own grant for this bucket too.
+	// scope-cam is taken unplaced (no parent, no location): no reference names
+	// the unplaced bucket, so its availability stays blind to the caller's grant.
 	if valid, available := check(map[string]any{"name": "scope-cam"}); !valid || available {
 		t.Fatalf("checkName(scope-cam, unplaced) = valid=%v available=%v, want true,false", valid, available)
 	}

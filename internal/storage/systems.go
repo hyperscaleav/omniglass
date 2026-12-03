@@ -1140,7 +1140,7 @@ func resolveStandardPatch(ctx context.Context, q querier, ref *string) (*string,
 // ordinal goes to NULL in the same statement. The platform allocated a number
 // for a name that no longer exists, and there is no number it owns for the one
 // the operator chose, whatever digits that name happens to contain.
-func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*System, error) {
+func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*System, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename system: %w", err)
@@ -1171,6 +1171,12 @@ func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, re
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "system", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	// validateOnly is the dry run (:rename validate_only): every check above,
+	// the unique index included, has run against the real rows, and the
+	// deferred rollback writes nothing, audit row and outpost notice included.
+	if validateOnly {
+		return after, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename system: %w", err)
@@ -1480,26 +1486,24 @@ func (p *PG) resolveSystemForAction(ctx context.Context, q querier, name string,
 // CreateSystem's own placement resolution: a parent makes it a child
 // (system_parent_name_key), no parent but a location makes it a room-level
 // system (system_location_name_key), and neither is the unplaced/root bucket
-// (system_orphan_name_key). Gated at the API by system:update.
-func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error) {
+// (system_orphan_name_key). Gated at the API by system:update. The parent
+// resolves within read (system:read) and the location within locationRead,
+// while availability stays bucket-wide; see ComponentNameTaken (#3008).
+func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error) {
 	var exists bool
 	switch {
 	case parentRef != nil && *parentRef != "":
-		parent, err := scopedByName(ctx, p.pool, systemConfig, *parentRef)
+		parent, err := resolvePlacementRef(ctx, p.pool, systemConfig, *parentRef, read)
 		if err != nil {
-			// withoutCandidates: this advisory has no caller scope to filter
-			// an ambiguous parentRef by (intentionally scope-blind, see
-			// ComponentNameTaken's comment), so a refusal here must never
-			// name a row the caller might not be able to read.
-			return false, withoutCandidates(err)
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where parent_id = $1 and name = $2)`, parent.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: system name taken: %w", err)
 		}
 	case locationRef != nil && *locationRef != "":
-		loc, err := scopedByName(ctx, p.pool, locationConfig, *locationRef)
+		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
 		if err != nil {
-			return false, withoutCandidates(err) // see the parentRef case above
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where parent_id is null and location_id = $1 and name = $2)`, loc.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: system name taken: %w", err)

@@ -135,7 +135,7 @@ func TestRenameClearsTheOrdinalAndResetReMints(t *testing.T) {
 		t.Fatalf("precondition: a generated create recorded no ordinal")
 	}
 
-	renamed, err := gw.RenameComponent(ctx, "", c.ID, "front-desk-display", all, all)
+	renamed, err := gw.RenameComponent(ctx, "", c.ID, "front-desk-display", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestBareRenderReadsTheStoredOrdinal(t *testing.T) {
 
 	// Renamed to a string in the generator's own shape. The digits are not
 	// evidence; the absent column is.
-	if _, err := gw.RenameComponent(ctx, "", c.ID, "display-9", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", c.ID, "display-9", all, all, false); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	renamed, err := gw.GetComponent(ctx, c.ID, all)
@@ -419,14 +419,14 @@ func TestStoredOrdinalsRecomputeToThemselves(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create to-be-frozen: %v", err)
 	}
-	if _, err := pg.RenameComponent(ctx, "", frozen.ID, "frozen-display", all, all); err != nil {
+	if _, err := pg.RenameComponent(ctx, "", frozen.ID, "frozen-display", all, all, false); err != nil {
 		t.Fatalf("rename the frozen row: %v", err)
 	}
 	renamed, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &mic}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create to-be-renamed: %v", err)
 	}
-	if _, err := pg.RenameComponent(ctx, "", renamed.ID, "operator-mic", all, all); err != nil {
+	if _, err := pg.RenameComponent(ctx, "", renamed.ID, "operator-mic", all, all, false); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	if _, err := pg.ResetComponentName(ctx, "", renamed.ID, all, all); err != nil {

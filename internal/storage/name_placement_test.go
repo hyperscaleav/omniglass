@@ -533,33 +533,33 @@ func TestCheckNameIsScopedToPlacement(t *testing.T) {
 	}
 
 	// Component: taken at room-a, free at room-b, free unplaced.
-	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, strptr(roomA.Name)); err != nil || !taken {
+	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, strptr(roomA.Name), scope.Set{All: true}, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("kiosk taken at room-a = %v, %v, want true, nil", taken, err)
 	}
-	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, strptr(roomB.Name)); err != nil || taken {
+	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, strptr(roomB.Name), scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("kiosk taken at room-b = %v, %v, want false, nil", taken, err)
 	}
-	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, nil); err != nil || taken {
+	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, nil, scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("kiosk taken unplaced = %v, %v, want false, nil", taken, err)
 	}
 
 	// System: same shape.
-	if taken, err := gw.SystemNameTaken(ctx, "av", nil, strptr(roomA.Name)); err != nil || !taken {
+	if taken, err := gw.SystemNameTaken(ctx, "av", nil, strptr(roomA.Name), scope.Set{All: true}, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("av taken at room-a = %v, %v, want true, nil", taken, err)
 	}
-	if taken, err := gw.SystemNameTaken(ctx, "av", nil, strptr(roomB.Name)); err != nil || taken {
+	if taken, err := gw.SystemNameTaken(ctx, "av", nil, strptr(roomB.Name), scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("av taken at room-b = %v, %v, want false, nil", taken, err)
 	}
 
 	// Location: taken under room-a, free at root (room-a itself is only taken
 	// at root, not under a parent).
-	if taken, err := gw.LocationNameTaken(ctx, "sub-room", strptr(roomA.Name)); err != nil || !taken {
+	if taken, err := gw.LocationNameTaken(ctx, "sub-room", strptr(roomA.Name), scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("sub-room taken under room-a = %v, %v, want true, nil", taken, err)
 	}
-	if taken, err := gw.LocationNameTaken(ctx, "sub-room", nil); err != nil || taken {
+	if taken, err := gw.LocationNameTaken(ctx, "sub-room", nil, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("sub-room taken at root = %v, %v, want false, nil", taken, err)
 	}
-	if taken, err := gw.LocationNameTaken(ctx, "room-a", nil); err != nil || !taken {
+	if taken, err := gw.LocationNameTaken(ctx, "room-a", nil, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("room-a taken at root = %v, %v, want true, nil", taken, err)
 	}
 }
@@ -573,7 +573,7 @@ func TestCheckNameIsScopedToPlacement(t *testing.T) {
 // table's own ancestor chain, so a component-tier id can never appear in a
 // location's ancestor chain: the bind denied every non-all caller, 100% of
 // the time, not just a genuinely out-of-scope one. These binds are
-// existence-only by design now (scope-blind, like the *NameTaken advisories),
+// existence-only by design now (scope-blind),
 // because no scope narrower than "all" ever meaningfully applies to a
 // cross-tier reference from these call sites.
 func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {

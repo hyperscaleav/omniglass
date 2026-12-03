@@ -80,7 +80,7 @@ func TestOwnerArcsSurviveARename(t *testing.T) {
 	}
 
 	// The rename. Nothing references the name, so this is a single-row update.
-	if _, err := gw.RenameLocation(ctx, "", "old-room", "new-room", all, all); err != nil {
+	if _, err := gw.RenameLocation(ctx, "", "old-room", "new-room", all, all, false); err != nil {
 		t.Fatalf("rename location: %v", err)
 	}
 

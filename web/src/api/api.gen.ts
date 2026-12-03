@@ -8086,6 +8086,8 @@ export type RenameComponentInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+  /** Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. */
+  validate_only?: boolean;
 };
 
 export type RenameEventRuleInputBody = {
@@ -8110,6 +8112,8 @@ export type RenameGroupInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+  /** Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. */
+  validate_only?: boolean;
 };
 
 export type RenameLocationInputBody = {
@@ -8122,6 +8126,8 @@ export type RenameLocationInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+  /** Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. */
+  validate_only?: boolean;
 };
 
 export type RenameSystemInputBody = {
@@ -8134,6 +8140,8 @@ export type RenameSystemInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+  /** Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. */
+  validate_only?: boolean;
 };
 
 export type RenderComponentLabelInputBody = {
@@ -15881,7 +15889,7 @@ export const getRenameComponentUrl = (name: string,) => {
 }
 
 /**
- * Moves the component's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by component:rename; read and rename scopes drive the 404 versus 403 split.
+ * Moves the component's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by component:rename; read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
  * @summary Rename a component
  */
 export const renameComponent = async (name: string,
@@ -16064,7 +16072,7 @@ export const getCheckComponentNameUrl = () => {
 }
 
 /**
- * Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update.
+ * Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's component:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
  * @summary Check a component name
  */
 export const checkComponentName = async (checkNameInputBody: NonReadonly<CheckNameInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<checkComponentNameResponse> => {
@@ -19116,7 +19124,7 @@ export const getRenameLocationUrl = (name: string,) => {
 }
 
 /**
- * Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split.
+ * Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
  * @summary Rename a location
  */
 export const renameLocation = async (name: string,
@@ -19299,7 +19307,7 @@ export const getCheckLocationNameUrl = () => {
 }
 
 /**
- * Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update.
+ * Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's location:read scope, so a parent outside read answers exactly what a parent that does not exist answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
  * @summary Check a location name
  */
 export const checkLocationName = async (checkNameInputBody: NonReadonly<CheckNameInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<checkLocationNameResponse> => {
@@ -25293,7 +25301,7 @@ export const getRenameSystemUrl = (name: string,) => {
 }
 
 /**
- * Moves the system's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by system:rename; read and rename scopes drive the 404 versus 403 split.
+ * Moves the system's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by system:rename; read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
  * @summary Rename a system
  */
 export const renameSystem = async (name: string,
@@ -25476,7 +25484,7 @@ export const getCheckSystemNameUrl = () => {
 }
 
 /**
- * Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update.
+ * Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
  * @summary Check a system name
  */
 export const checkSystemName = async (checkNameInputBody: NonReadonly<CheckNameInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<checkSystemNameResponse> => {
@@ -26991,7 +26999,7 @@ export const getRenameGroupUrl = (group: string,) => {
 }
 
 /**
- * Moves the group's name. A separate act from an update, and a separately grantable one, because it breaks the references stored outside this system; inside it nothing breaks, since membership and grants both key on the group's uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by user_group:rename (all-scope).
+ * Moves the group's name. A separate act from an update, and a separately grantable one, because it breaks the references stored outside this system; inside it nothing breaks, since membership and grants both key on the group's uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by user_group:rename (all-scope). With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
  * @summary Rename a user group
  */
 export const renameGroup = async (group: string,

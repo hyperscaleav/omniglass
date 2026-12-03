@@ -37,3 +37,7 @@ refs: [1964, 1499, 1343, 627]
   component and system drafts' root gate now follows the create's, so a location-scoped grant drafts
   the roots it creates. The `:checkName`
   advisories still resolve a parent with no scope, so they are not yet under this split (#3008).
+- **Amended (#3008):** the `:checkName` advisories now resolve their parent, and a component's or
+  system's location, within read, so an unreadable reference answers as a missing one; their
+  availability stays bucket-wide
+  ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
