@@ -733,7 +733,7 @@
             "type": "string"
           },
           "consequential": {
-            "description": "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed naming the root while it is one. False for a root",
+            "description": "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root",
             "type": "boolean"
           },
           "dedup_key": {
@@ -831,8 +831,7 @@
           "dedup_key",
           "raised_at",
           "active",
-          "acknowledged",
-          "consequential"
+          "acknowledged"
         ],
         "type": "object"
       },
@@ -7676,6 +7675,14 @@
             "description": "The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it",
             "type": "string"
           },
+          "cause": {
+            "description": "Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)",
+            "enum": [
+              "own",
+              "impacted"
+            ],
+            "type": "string"
+          },
           "first_recorded_at": {
             "description": "When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range",
             "format": "date-time",
@@ -7704,6 +7711,10 @@
           "reason": {
             "description": "A system's health in words: the slots behind it, worst first (for example: slot display is impaired (0 of 1 occupying)), or that no slot is impaired. It never names a member outside a slot. Absent for a location",
             "type": "string"
+          },
+          "root_alarm": {
+            "$ref": "#/components/schemas/AlarmRootBody",
+            "description": "The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"
           },
           "slots": {
             "description": "The contributing slots; empty for a location",
@@ -8060,6 +8071,10 @@
             "description": "The component's uuid",
             "type": "string"
           },
+          "consequential": {
+            "description": "Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -8073,6 +8088,10 @@
           "raised_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "root_alarm": {
+            "$ref": "#/components/schemas/AlarmRootBody",
+            "description": "The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read"
           },
           "severity": {
             "type": "string"
@@ -8308,8 +8327,20 @@
       "HealthTransitionBody": {
         "additionalProperties": false,
         "properties": {
+          "cause": {
+            "description": "Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were",
+            "enum": [
+              "own",
+              "impacted"
+            ],
+            "type": "string"
+          },
           "health": {
             "type": "string"
+          },
+          "root_alarm": {
+            "$ref": "#/components/schemas/AlarmRootBody",
+            "description": "The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read"
           },
           "ts": {
             "format": "date-time",

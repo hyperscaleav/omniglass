@@ -14,6 +14,7 @@
 // id to offer, and the first dot wins, which is the honest limit until the
 // assignment wire grows one.
 
+import type { AlarmRoot } from "./consequence";
 import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
@@ -216,6 +217,10 @@ export type AlarmRow = {
   // there is none, Unsnooze and the chip while there is.
   snoozedUntil: string | null;
   snoozedBy: string;
+  // Dependency correlation (#3102): whether an upstream's outage explains
+  // it, and the root as far as the reader may open it (null otherwise).
+  consequential: boolean;
+  root: AlarmRoot | null;
 };
 
 export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null): AlarmRow[] {
@@ -242,6 +247,8 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         acknowledgedBy: a.acknowledged_by ?? "",
         snoozedUntil: a.snoozed_until ?? null,
         snoozedBy: a.snoozed_by ?? "",
+        consequential: a.consequential ?? false,
+        root: a.root_alarm ?? null,
       });
     }
   }
@@ -271,6 +278,8 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         acknowledgedBy: a.acknowledged_by ?? "",
         snoozedUntil: a.snoozed_until ?? null,
         snoozedBy: a.snoozed_by ?? "",
+        consequential: a.consequential ?? false,
+        root: a.root_alarm ?? null,
       });
     }
   }

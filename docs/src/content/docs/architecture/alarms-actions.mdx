@@ -759,6 +759,13 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   CLI) carries `consequential` and `root_alarm` (its id, component, message and times). A reader who
   cannot open the root's component sees `consequential` and no root, never the component that caused it.
 
+- **The console reads one outage.** The fleet queue groups consequences under their root: the root's
+  row counts them and opens them in place, and a consequence whose root is not on the page lists after
+  every root, naming the root as far as the reader may see it. A Why strip names the cause on each
+  consequence ("upstream switch-1 down since 14:02"), and an owner whose every pulling alarm is a
+  consequence reads **Outage · impacted by switch-1**
+  ([health carries its cause](/architecture/health/#health-carries-its-cause)).
+
 A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands
 ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),
 so it never roots one: correlation is for the outages nobody planned.

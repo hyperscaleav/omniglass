@@ -157,6 +157,33 @@ Computing health on read would keep no history at all. Computing on read and wri
 is worse: the history looks real but is sampled by whoever opens a page, so a room that broke on Friday
 night and was opened on Monday reads as breaking on Monday.
 
+### Health carries its cause
+
+Health is severity plus a structured **cause** (#3102,
+[ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
+Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when every alarm pulling the owner
+down is a [consequence of an upstream outage](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
+`own` otherwise, and the earliest root alarm it sits under (a real reference, its component read through
+it), set on an impacted row and on a mixed one. A healthy row carries neither. The worst-wins order is
+unchanged: a cause never moves a value, so an outage is an outage whoever caused it.
+
+- **A component** is impacted when every active alarm whose level moves health is a consequence.
+- **A system** is impacted when every slot pulling it down is short only of components that are
+  impacted; a slot never installed, or short of a component down for its own reason, makes it `own`.
+- **A location** is impacted when every child pulling it down is.
+- **A change of cause is a transition.** The row is written when the value, the cause or the root
+  changes, so the series says when an outage stopped being the switch's and became the room's own.
+
+The reads carry it: `cause` and `root_alarm` on the health explanation and on each transition, the root
+named only when the reader's `component:read` admits its component. The console reads **Outage ·
+impacted by switch-1**, linked.
+
+The stored shape is what service levels read ([#2607](#where-health-goes-next)), with no second
+record: **experienced availability** is the share of a window an owner read `healthy`; **attributable
+availability** is the share it read `healthy` or was `impacted` (what the owner's own team answers for);
+**minutes lost by root** groups the non-healthy stretches by `root_alarm_id`, so one switch's outage is
+charged once across every room it took down. Rows recorded before causes existed read `own`.
+
 ### Recomputed at the write, in its transaction
 
 Every mutation that can move health recomputes it inside the caller's transaction, so the cause and the
@@ -165,6 +192,7 @@ health commit together or not at all:
 | the write | why it can move health |
 |---|---|
 | raise or clear an alarm; change a severity level's health effect | a component's own health, and every slot it fills, can flip |
+| an upstream outage explains an open alarm, or a consequence is promoted | a component's cause, and its owners', can flip |
 | assign or unassign a component | a slot reaches or falls below its quorum |
 | declare or withdraw a slot | a system gains or loses a slot it can be short of |
 | change a slot's quorum or impact | the same staffing crosses a different line |

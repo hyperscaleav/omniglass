@@ -22,6 +22,7 @@ import { fmtTime, rel } from "../lib/format";
 import { useSeverity } from "../lib/severity";
 import type { Chip } from "../lib/predicate";
 import Tooltip from "../components/ui/Tooltip";
+import { groupByRoot, rootWords } from "../lib/consequence";
 
 // Alarms (#2333): the fleet's alarm queue, the page an operator triages from.
 // Every active alarm the caller may read, worst severity first and newest first
@@ -40,6 +41,13 @@ import Tooltip from "../components/ui/Tooltip";
 // queue an operator works, the history of what cleared (each row with when it
 // cleared and how long it was raised), or both. A cleared row opens the same
 // drawer with its history; an open row's Duration ticks.
+//
+// A storm reads as one outage (#3102, ADR-2895): an alarm an upstream's
+// outage explains (consequential) is grouped under its root alarm. The root's
+// row counts its consequences and opens them in place; closed, they are out
+// of the operator's way. A consequence whose root is not on the page (another
+// page, cleared, or on a component the reader cannot open) is listed after
+// every root, naming the root as far as the reader may see it.
 //
 // Live means a poll: no alarm stream exists and the ingest tail does not carry
 // rule-derived transitions, so the queue refetches at the leaf cadence, and an
@@ -90,7 +98,15 @@ export default function Alarms() {
     // A new filter or page keeps the rows in view until the new ones land.
     placeholderData: keepPreviousData,
   }));
-  const rows = () => queue.data?.alarms ?? [];
+  const groups = createMemo(() => groupByRoot(queue.data?.alarms ?? []));
+  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => {
+    const next = new Set(opened());
+    if (!next.delete(id)) next.add(id);
+    setOpened(next);
+  };
+  const kids = createMemo(() => new Map(groups().flatMap((g) => (g.root ? [[g.root.id, g.children.length] as const] : []))));
+  const rows = () => groups().flatMap((g) => (g.root ? [g.root, ...(opened().has(g.root.id) ? g.children : [])] : g.children));
   const canAck = () => can(me.data, "alarm", "acknowledge");
   const canSnooze = () => can(me.data, "alarm", "snooze");
   // Reading dataUpdatedAt ties the relative times to each poll; it is never
@@ -101,8 +117,31 @@ export default function Alarms() {
     { key: "severity", label: "Severity", width: "80px", cell: (a) => <SeverityBadge name={a.severity} /> },
     {
       key: "component", label: "Component", cell: (a) => (
-        <span class="flex flex-col gap-0.5">
-          <A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>
+        <span class="flex flex-col gap-0.5" classList={{ "border-l-2 border-base-300 pl-3": !!a.consequential }} data-testid={a.consequential ? "alarm-consequence" : undefined}>
+          <span class="flex flex-wrap items-baseline gap-1.5">
+            <A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>
+            <Show when={(kids().get(a.id) ?? 0) > 0}>
+              <Tooltip
+                as="button"
+                type="button"
+                data-testid="alarm-consequences"
+                aria-expanded={opened().has(a.id)}
+                class="badge badge-soft badge-error badge-xs cursor-pointer whitespace-nowrap"
+                content="Alarms this alarm's outage explains, on components that depend on this one. Their notifications are held back while it is open; this alarm pages for them."
+                onClick={(e: MouseEvent) => { e.stopPropagation(); toggle(a.id); }}
+              >
+                {opened().has(a.id) ? "hide" : "+"} {kids().get(a.id)} {kids().get(a.id) === 1 ? "consequence" : "consequences"}
+              </Tooltip>
+            </Show>
+          </span>
+          <Show when={a.consequential}>
+            <span data-testid="alarm-root" class="text-[11px] text-faint">
+              consequence of{" "}
+              <Show when={a.root_alarm} fallback="an upstream outage">
+                {(r) => <A href={`/components/${r().component_id}`} class="font-data hover:underline" onClick={(e) => e.stopPropagation()}>{r().component}</A>}
+              </Show>
+            </span>
+          </Show>
           <span class="flex min-w-0 items-baseline gap-1.5 text-xs text-muted">
             <Tooltip as="span" class="max-w-40 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
             <Show when={a.raised_by_rule}>
@@ -227,6 +266,12 @@ export default function Alarms() {
                   <KVStacked label="Systems" value={<span class="font-data text-xs">{(a.systems ?? []).join(", ") || "none"}</span>} />
                   <Show when={a.raised_by_rule}>
                     {(rule) => <KVStacked label="Raised by rule" value={<A href={drawerHref("event_rule", rule())} class="link font-data text-xs">{rule()}</A>} />}
+                  </Show>
+                  <Show when={a.consequential}>
+                    <KVStacked label="Explained by" value={<span data-testid="alarm-explained-by" class="text-xs">{rootWords(a.root_alarm, fmtTime)}{a.root_alarm ? `: ${a.root_alarm.message}` : ""}</span>} />
+                  </Show>
+                  <Show when={a.promoted_at && a.root_alarm}>
+                    {(_) => <KVStacked label="Was a consequence of" value={<span class="text-xs">{a.root_alarm!.component}, still failing after it cleared</span>} />}
                   </Show>
                 </div>
                 <div class="flex"><AlarmActions componentId={a.component_id} alarm={a} surface={`${ACTIONS_SURFACE}:drawer`} show={actionsFor(a)} allow={{ snooze: canSnooze() }} /></div>

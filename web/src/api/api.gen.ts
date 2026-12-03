@@ -664,8 +664,8 @@ export type AlarmBody = {
   component: string;
   /** The component's uuid, the stable form of component */
   component_id: string;
-  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed naming the root while it is one. False for a root */
-  consequential: boolean;
+  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
+  consequential?: boolean;
   /** What the alarm is about: one open alarm per (component, dedup_key) */
   dedup_key: string;
   id: string;
@@ -4694,6 +4694,17 @@ export type FleetDotBody = {
   shared: boolean;
 };
 
+/**
+ * Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)
+ */
+export type FleetHealthOutputBodyCause = typeof FleetHealthOutputBodyCause[keyof typeof FleetHealthOutputBodyCause];
+
+
+export const FleetHealthOutputBodyCause = {
+  own: 'own',
+  impacted: 'impacted',
+} as const;
+
 export type HealthAlarmBody = {
   /** Whether anybody has recorded seeing this alarm; says nothing about whether it is still raised */
   acknowledged: boolean;
@@ -4705,11 +4716,15 @@ export type HealthAlarmBody = {
   component: string;
   /** The component's uuid */
   component_id: string;
+  /** Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root */
+  consequential?: boolean;
   id: string;
   /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
   instance?: string;
   message: string;
   raised_at: string;
+  /** The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read */
+  root_alarm?: AlarmRootBody;
   severity: string;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
   snoozed_by?: string;
@@ -4787,8 +4802,23 @@ export type HealthSystemBody = {
   path: string;
 };
 
+/**
+ * Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were
+ */
+export type HealthTransitionBodyCause = typeof HealthTransitionBodyCause[keyof typeof HealthTransitionBodyCause];
+
+
+export const HealthTransitionBodyCause = {
+  own: 'own',
+  impacted: 'impacted',
+} as const;
+
 export type HealthTransitionBody = {
+  /** Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were */
+  cause?: HealthTransitionBodyCause;
   health: string;
+  /** The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read */
+  root_alarm?: AlarmRootBody;
   ts: string;
 };
 
@@ -4797,6 +4827,8 @@ export type FleetHealthOutputBody = {
   readonly $schema?: string;
   /** The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
+  /** Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
+  cause?: FleetHealthOutputBodyCause;
   /** When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range */
   first_recorded_at?: string;
   /** healthy, incomplete, degraded, or outage: the rollup of the slots or systems served beside it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded */
@@ -4810,6 +4842,8 @@ export type FleetHealthOutputBody = {
   owner_kind: string;
   /** A system's health in words: the slots behind it, worst first (for example: slot display is impaired (0 of 1 occupying)), or that no slot is impaired. It never names a member outside a slot. Absent for a location */
   reason?: string;
+  /** The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted) */
+  root_alarm?: AlarmRootBody;
   /**
      * The contributing slots; empty for a location
      * @nullable

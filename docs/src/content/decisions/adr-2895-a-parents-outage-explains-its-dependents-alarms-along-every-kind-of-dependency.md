@@ -2,11 +2,11 @@
 title: "A parent's outage explains its dependents' alarms, along every kind of dependency"
 date: 2026-12-03
 status: Accepted
-summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential: it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies."
-refs: [2895, 3099, 3100, 3101, 1648, 1652, 2875, 1318, 2927]
+summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential: it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies. Health is severity plus a cause: each recorded transition carries own or impacted and the root it sits under, which is what #2607's availability reads."
+refs: [2895, 3099, 3100, 3101, 3102, 2607, 1648, 1652, 2875, 1318, 2927]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/architecture/health/#health-carries-its-cause), [alarms](/operator/alarms/#one-outage-not-a-storm)
 - **Decision:** (#2895, the architect's rulings of 2026-12-03)
   1. **A signal kind beside power, host and path.** Each kind is defined by what it propagates
      ([ADR-1648](/architecture/decisions/#adr-1648-a-disruptive-commands-hold-set-follows-dependency-edges)).
@@ -55,7 +55,25 @@ refs: [2895, 3099, 3100, 3101, 1648, 1652, 2875, 1318, 2927]
      no further sample is judged too. A hand-raised one is due at the root's clear. Another open
      outage upstream re-roots it instead. `root_alarm_id` stays on a promoted alarm as history; it
      explains others as a root. No time window beyond the rule's own sustain.
-  7. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
+  7. **Health is severity plus a structured cause** (#3102, architect, 2026-12-03). Each recorded
+     health transition gains `cause` (`own` | `impacted`) and `root_alarm_id` (a real reference to
+     the root alarm, its component read through it), nullable columns on the health samples and NULL
+     on a healthy row. `impacted` only when every alarm pulling the owner down is a consequence: a
+     component's alarms whose level moves health, a system's slots pulling it down (short only of
+     impacted components; a never-installed slot is `own`), a location's children not healthy.
+     Mixed records `own` with the earliest root it also sits under. The worst-wins order is
+     unchanged, and a change of cause or root at one value is a transition. The raise that roots a
+     dependent's open alarm recomputes that dependent in its one ordered chain, so the edge lands at
+     the root's raise. A text-only reason was rejected.
+  8. **What #2607 reads, with no second record.** Experienced availability is the share of a window
+     an owner's series reads `healthy`; attributable availability, `healthy` or `impacted`; minutes
+     lost by root, the non-healthy stretches grouped by `root_alarm_id`, so one switch's outage is
+     charged once across every room it took down. Rows recorded before causes read `own`. No SLO math
+     is built here.
+  9. **The console.** The fleet queue groups consequences under their root, counted and opened in
+     place; Why strips name the root ("upstream switch-1 down since 14:02"); a health header reads
+     "impacted by <root>", linked, within the reader's scope.
+  10. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
      while its hold stands
      ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),
      so it never roots one.

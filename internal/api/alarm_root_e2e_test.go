@@ -122,3 +122,44 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 		}
 	}
 }
+
+// A component pulled down only by a consequence reads impacted, its root
+// named on its health and recorded transition within the reader's scope
+// alone (#3102): a reader outside the root's component reads impacted with
+// no root.
+func TestHealthReadsImpactedByItsRootWithinScopeOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
+		[]grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
+	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "power", "2"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/components/pdu-1/alarms", map[string]any{"severity": "high", "message": "pdu dark"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/components/codec-1/alarms", map[string]any{"severity": "high", "message": "codec unreachable"}, http.StatusCreated)
+	type root struct{ Component string }
+	type wire struct {
+		Health      string `json:"health"`
+		Cause       string `json:"cause"`
+		RootAlarm   *root  `json:"root_alarm"`
+		Transitions []struct {
+			Cause     string `json:"cause"`
+			RootAlarm *root  `json:"root_alarm"`
+		} `json:"transitions"`
+	}
+	read := func(tok string) wire {
+		t.Helper()
+		var w wire
+		if err := json.Unmarshal(f.c.do(tok, http.MethodGet, "/components/codec-1/health", nil, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		if w.Health != "outage" || w.Cause != "impacted" || len(w.Transitions) == 0 || w.Transitions[len(w.Transitions)-1].Cause != "impacted" {
+			t.Fatalf("codec-1 health = %+v, want outage, impacted, recorded so", w)
+		}
+		return w
+	}
+	if w := read(f.owner); w.RootAlarm == nil || w.RootAlarm.Component != "pdu-1" || w.Transitions[len(w.Transitions)-1].RootAlarm == nil {
+		t.Errorf("owner reads %+v, want impacted by pdu-1", w)
+	}
+	if w := read(codecOnly); w.RootAlarm != nil || w.Transitions[len(w.Transitions)-1].RootAlarm != nil {
+		t.Errorf("a reader outside pdu-1 reads its root %+v", w)
+	}
+}

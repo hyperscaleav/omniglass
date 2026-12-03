@@ -179,11 +179,12 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 	// 29 in #674, plus #618's savepointed read of the action rules, plus the
 	// platform flag read first (#1987): a fleet transition skips the shipped
 	// platform rule on it, rather than reading the facts its when is judged on.
-	// A raise pays three more for dependency correlation (#3100): its upstream
-	// edges, whether it can explain others, and the open alarms downstream
-	// it may explain. A clear pays none.
+	// A raise pays two more for dependency correlation (#3100): three reads
+	// (its upstream edges, whether it can explain others, the open alarms
+	// downstream it may explain), less the component lookup its recompute no
+	// longer makes (#3102). A clear pays none.
 	const ceiling = 33
-	const correlation = 3
+	const correlation = 2
 
 	quiet, qc := alarmProbe(t, 1, 1)
 	lonelyRaise, lonelyClear, lonelyOpen := measureRaiseClear(t, quiet, qc, 0)
@@ -233,12 +234,12 @@ func TestAlarmRecomputeCostGrowsWithTheOwnersItTouches(t *testing.T) {
 			raise, clear, _ := measureRaiseClear(t, gw, counter, 0)
 			// The constant carries #1987's platform flag, read once per
 			// transition so a fleet component skips the shipped rule's facts.
-			// A raise also pays dependency correlation's three (#3100).
+			// A raise also pays dependency correlation's net two (#3100).
 			want := 16 + 5*tc.staffs + 4*(tc.rooms+2)
-			if raise != want+3 || clear != want {
-				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear (16 + 5*slots + 4*locations, #674, #618's savepointed action rule read and #1987's platform flag, and 3 for #3100's correlation on a raise).\n"+
+			if raise != want+2 || clear != want {
+				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear (16 + 5*slots + 4*locations, #674, #618's savepointed action rule read and #1987's platform flag, and a net 2 for #3100's correlation on a raise).\n"+
 					"If this failed because the write path was REDUCED, that is a fix and this pin should move with it, stating the new equation. If a term grew, the write path got worse in a dimension nothing else measures.",
-					raise, clear, tc.staffs, tc.rooms+2, want+3, want)
+					raise, clear, tc.staffs, tc.rooms+2, want+2, want)
 			}
 		})
 	}

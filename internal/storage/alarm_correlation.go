@@ -138,8 +138,10 @@ func correlateAlarmTx(ctx context.Context, tx pgx.Tx, alarmID, componentID strin
 // on: adoption runs inside an ingest that may hold health locks, and waiting
 // would invert ClearAlarm's row-then-health order. A skipped alarm keeps its
 // root, or none, until it is judged again (the delivery tick judges its
-// queued raise; ADR-2895 point 3).
-func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string) error {
+// queued raise; ADR-2895 point 3). It returns the components whose alarms it
+// rooted, whose health cause moved with them (#3102): the raise recomputes
+// them in its one ordered chain.
+func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string) ([]ownerRef, error) {
 	rows, err := tx.Query(ctx, `
 		with recursive down(id, depth) as (
 			select $1::uuid, 0
@@ -155,7 +157,7 @@ func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string)
 		order by near.depth, a.id
 		for no key update of a skip locked`, componentID, port)
 	if err != nil {
-		return fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
+		return nil, fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
 	}
 	type open struct{ id, component, root string }
 	alarms, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (open, error) {
@@ -163,14 +165,16 @@ func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string)
 		return o, r.Scan(&o.id, &o.component, &o.root)
 	})
 	if err != nil {
-		return fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
+		return nil, fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
 	}
 	roots := map[string]string{}
+	moved := map[string]bool{}
+	var out []ownerRef
 	for _, a := range alarms {
 		root, seen := roots[a.component]
 		if !seen {
 			if root, err = rootOf(ctx, tx, a.component); err != nil {
-				return err
+				return nil, err
 			}
 			roots[a.component] = root
 		}
@@ -179,10 +183,14 @@ func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string)
 		}
 		if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now()
 			where id = $1::uuid and cleared_at is null`, a.id, root); err != nil {
-			return fmt.Errorf("storage: root alarm %s: %w", a.id, err)
+			return nil, fmt.Errorf("storage: root alarm %s: %w", a.id, err)
+		}
+		if !moved[a.component] {
+			moved[a.component] = true
+			out = append(out, ownerRef{ID: a.component})
 		}
 	}
-	return nil
+	return out, nil
 }
 
 // explainsOthers reports whether an alarm can explain alarms downstream of
@@ -330,6 +338,9 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 	if other != "" && other != alarmID {
 		if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, alarmID, other); err != nil {
 			return fmt.Errorf("storage: re-root alarm %s: %w", alarmID, err)
+		}
+		if err := p.RecomputeHealth(ctx, tx, compID); err != nil {
+			return err
 		}
 		return tx.Commit(ctx)
 	}

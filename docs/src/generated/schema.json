@@ -2824,7 +2824,7 @@
       "nullable": true
      },
      {
-      "name": "role",
+      "name": "signal",
       "type": "text",
       "nullable": true
      }
@@ -2843,12 +2843,12 @@
       "expr": "CHECK (((port IS NULL) OR ((kind = 'path'::text) AND ((char_length(port) \u003e= 1) AND (char_length(port) \u003c= 64)))))"
      },
      {
-      "name": "component_dependency_role_check",
-      "expr": "CHECK ((((kind = 'signal'::text) = (role IS NOT NULL)) AND ((role IS NULL) OR (role = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])))))"
-     },
-     {
       "name": "component_dependency_self_check",
       "expr": "CHECK ((component_id \u003c\u003e upstream_id))"
+     },
+     {
+      "name": "component_dependency_signal_check",
+      "expr": "CHECK ((((kind = 'signal'::text) = (signal IS NOT NULL)) AND ((signal IS NULL) OR (signal = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])))))"
      }
     ],
     "uniques": [
@@ -6913,9 +6913,25 @@
       "name": "source_conduit_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "cause",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "root_alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
      }
     ],
     "checks": [
+     {
+      "name": "property_cause_check",
+      "expr": "CHECK ((((cause IS NULL) OR ((cause = ANY (ARRAY['own'::text, 'impacted'::text])) AND (source_rule = 'health-rollup'::text))) AND ((root_alarm_id IS NULL) OR (cause IS NOT NULL)))) NOT VALID"
+     },
      {
       "name": "property_lineage_check",
       "expr": "CHECK ((((provenance = 'observed'::text) AND (event_id IS NULL) AND (command_id IS NULL)) OR ((provenance = 'calculated'::text) AND (source_rule IS NOT NULL) AND (event_id IS NULL) AND (command_id IS NULL)) OR ((provenance = 'intended'::text) AND (command_id IS NOT NULL) AND (source_rule IS NULL)) OR ((provenance = 'declared'::text) AND (source_rule IS NULL) AND (event_id IS NULL) AND (command_id IS NULL))))"
