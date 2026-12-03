@@ -405,7 +405,7 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}/assignments/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unassign a component from a slot",
-		Description:   "Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it).",
+		Description:   "Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404, and so is an occupant outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and a readable occupant outside the component:update scope is a 403.",
 	}), "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
@@ -424,14 +424,15 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}:swapPositions",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Exchange two occupants' positions within a slot",
-		Description:   "Exchanges the positions of whichever components currently hold position and with within this slot: an ordering change only, it does not affect who is assigned or the system's health. Either position missing an occupant is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
+		Description:   "Exchanges the positions of whichever components currently hold position and with within this slot: an ordering change only, it does not affect who is assigned or the system's health. Either position missing an occupant, or held by one outside the caller's component:read, is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
 	}, "system", "update"), func(ctx context.Context, in *swapSlotPositionsInput) (*struct{}, error) {
 		// No requireSystemInScope here: unlike set/delete-system-slot,
 		// SwapPositions takes a scope argument and resolves it itself
 		// (ownerInScope, the same as AssignSlot and UnassignSlot), so a
 		// second check ahead of it would only duplicate the gate.
 		if err := gw.SwapPositions(ctx, actorID(ctx), in.Name, in.Slot, in.Body.Position, in.Body.With,
-			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"),
+			a.scopeFor(ctx, "component", "read")); err != nil {
 			return nil, mapSlotErr(err)
 		}
 		return nil, nil

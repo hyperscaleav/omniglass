@@ -314,7 +314,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "effective-tags",
 		Title:       "Effective tags for a component",
-		Description: "Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.",
+		Description: "Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.",
 		Method:      "GET",
 		Path:        "/components/{name}/effective-tags",
 		Permission:  "component:read",
@@ -322,7 +322,7 @@ var catalog = []tooldef.Def{
 		QueryParams: []string{"system"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"type\":\"string\"},\"system\":{\"description\":\"Resolve against this system, name or uuid (ADR-0062), which the component must be a member of. Omit to resolve against its primary membership, the default for a caller with no system in hand.\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"type\":\"string\"},\"system\":{\"description\":\"Resolve against this system, name or uuid (ADR-0062), which the component must be a member of and the caller must be able to read (system:read); one it cannot read resolves the empty band a missing one does. Omit to resolve against its primary membership, the default for a caller with no system in hand.\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "list-component-events",

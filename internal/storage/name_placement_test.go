@@ -656,7 +656,9 @@ func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {
 // "named a system with no binding here" empty-band branch regardless of
 // whether the system genuinely had one, a wrong answer with no error, not a
 // refusal. A scoped user that can read the component must still see the
-// system band its own tags cascade includes.
+// system band its own tags cascade includes. ?system= now resolves in the
+// caller's system:read, the set for that tier (#3040): a system it may read
+// gives its band, and one it may not answers as one that does not exist.
 func TestResolveTagsSystemBandSurvivesScopedCaller(t *testing.T) {
 	t.Parallel()
 	gw := openGateway(t)
@@ -680,22 +682,31 @@ func TestResolveTagsSystemBandSurvivesScopedCaller(t *testing.T) {
 		t.Fatalf("bind system tag: %v", err)
 	}
 
-	// A viewer scoped only to component:<comp> (read-only, no system grant at
-	// all) still resolves the component's effective tags including the
-	// system band its own membership cascades from.
 	compScope := scope.Set{IDs: []string{comp.ID}}
-	resolved, err := gw.ResolveTags(ctx, comp.ID, sys.Name, compScope)
-	if err != nil {
-		t.Fatalf("resolve tags scoped to component = %v, want ok", err)
-	}
-	found := false
-	for _, rt := range resolved {
-		if rt.Key == "note" && rt.OwnerKind == "system" && rt.Value == "from-system" {
-			found = true
+	hasBand := func(forSystem string, sysScope scope.Set) bool {
+		t.Helper()
+		resolved, err := gw.ResolveTags(ctx, comp.ID, forSystem, compScope, sysScope)
+		if err != nil {
+			t.Fatalf("resolve tags scoped to component (system %q) = %v, want ok", forSystem, err)
 		}
+		for _, rt := range resolved {
+			if rt.Key == "note" && rt.OwnerKind == "system" && rt.Value == "from-system" {
+				return true
+			}
+		}
+		return false
 	}
-	if !found {
-		t.Fatalf("resolved tags = %+v, want the system band's note=from-system present", resolved)
+	// Scoped to component:<comp> and system:<sys>, naming the system: its band.
+	if !hasBand(sys.Name, scope.Set{IDs: []string{sys.ID}}) {
+		t.Errorf("a caller reading the system does not see its band")
+	}
+	// With no system grant at all, the primary membership still cascades.
+	if !hasBand("", scope.Set{}) {
+		t.Errorf("the primary membership's band is missing for a component-scoped caller")
+	}
+	// Naming a system it cannot read answers as naming one that does not exist.
+	if hasBand(sys.Name, scope.Set{}) || hasBand("no-such-system", scope.Set{}) {
+		t.Errorf("a system outside system:read resolved a band")
 	}
 }
 

@@ -268,7 +268,7 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/secrets",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a secret",
-		Description:   "Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).",
+		Description:   "Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).",
 	}, "secret", "create"), "create"), func(ctx context.Context, in *createSecretInput) (*secretOutput, error) {
 		// The body says which tier the write lands at, so the tier gate runs here.
 		if in.Body.OwnerKind == platformTier {
@@ -284,6 +284,7 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			OwnerName:      in.Body.Owner,
 			AdminSensitive: in.Body.AdminSensitive,
 			Fields:         in.Body.Fields,
+			OwnerRead:      a.ownerReadFor(ctx, in.Body.OwnerKind),
 		}, a.scopeFor(ctx, "secret", "create"), a.canSecretAdmin(ctx, "create"))
 		if err != nil {
 			return nil, mapSecretErr(err)

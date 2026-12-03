@@ -76,9 +76,9 @@ const ErrComponentEndNeedsUpdate = "a membership or a slot assignment writes ont
 
 // ErrComponentEndOutOfScope is the 403 for the scope half of the same gate: the
 // caller holds component:update, but not over this component. It is reached
-// only for a component the caller may read, or one already bound into a system
-// it reads (whose member list names it), so naming the scope discloses nothing
-// a GET would not.
+// only for a component the caller may read, a member or occupant included
+// (one outside its component:read is the 404 a missing name gets, #3040), so
+// naming the scope discloses nothing a GET would not.
 const ErrComponentEndOutOfScope = "this component is outside the component:update scope your grants resolve to; a membership or a slot assignment writes onto its component as well as its system, so both must be in scope. Ask for a component:update grant covering it."
 
 // requireComponentEndPermission is the permission half of the component end
@@ -160,7 +160,7 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/systems/{name}/members/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Take a component out of a system",
-		Description:   "Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).",
+		Description:   "Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403.",
 	}), "system", "update"), "component", "update"), func(ctx context.Context, in *systemMemberPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
@@ -179,7 +179,7 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/systems/{name}/members/{component}:setPrimary",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Make this the component's default system",
-		Description:   "Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).",
+		Description:   "Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403.",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *systemMemberPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err

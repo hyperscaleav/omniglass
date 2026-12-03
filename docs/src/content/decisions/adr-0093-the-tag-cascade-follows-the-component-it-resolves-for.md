@@ -32,3 +32,7 @@ summary: "Effective tags are scoped by the component the cascade resolves FOR, n
   threaded from the API, a rule for the default seed and the ancestor walk, redaction of shadowed
   candidates, a batch contract, and that regression rewritten). It is not ruled out forever; it is
   ruled out as a patch, and it would need a threat model that wants it.
+- **Amended (#3040):** `?system=` now resolves within the caller's `system:read`, so a system it
+  cannot read resolves the empty band one that does not exist does; the values that cascade onto the
+  component, the primary seed and the ancestor walk are unchanged
+  ([ADR-3040](#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).

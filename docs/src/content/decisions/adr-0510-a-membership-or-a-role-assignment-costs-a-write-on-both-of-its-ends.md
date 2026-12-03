@@ -53,3 +53,8 @@ refs: [510, 504]
   `internal/api/role_staffing_e2e_test.go` drives the component end's through all five routes.
   The accepted narrowing: a custom role carrying `system:update` and no `component:update` no
   longer binds anything; every seeded role that holds one holds both.
+- **Amended (#3040):** a write naming a component already related to the system (remove,
+  re-default, unassign) now resolves it within `component:read` first: a member or occupant outside
+  it is the 404 a missing name gets, and a readable one outside `component:update` keeps the 403. The
+  "403 either way" above stood on the system's member list naming the component, which #3032 ended
+  ([ADR-3040](#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).

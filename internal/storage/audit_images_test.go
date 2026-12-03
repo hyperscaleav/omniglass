@@ -549,7 +549,7 @@ func TestRoleAssignmentAuditRowsCarryTheirImages(t *testing.T) {
 	assign.wantHeld(t, "assign", "component", "amp")
 	assign.wantHeld(t, "assign", "system", "room-a")
 
-	if err := gw.SwapPositions(ctx, "", "room-a", "mic", 1, 2, all, all); err != nil {
+	if err := gw.SwapPositions(ctx, "", "room-a", "mic", 1, 2, all, all, all); err != nil {
 		t.Fatalf("swap: %v", err)
 	}
 	swap := latestAuditOf(t, dsn, "system_slot_assignment", "update")

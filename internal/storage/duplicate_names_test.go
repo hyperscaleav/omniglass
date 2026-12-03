@@ -545,7 +545,7 @@ func TestResolveTagsSurvivesDuplicateSystemNames(t *testing.T) {
 
 	// Addressed by uuid: a deterministic single-system answer, never sysB's
 	// value leaking in as a shadowed candidate.
-	resolved, err := gw.ResolveTags(ctx, comp.ID, sysA.ID, all)
+	resolved, err := gw.ResolveTags(ctx, comp.ID, sysA.ID, all, all)
 	if err != nil {
 		t.Fatalf("resolve tags for sysA by id: %v", err)
 	}
@@ -573,7 +573,7 @@ func TestResolveTagsSurvivesDuplicateSystemNames(t *testing.T) {
 
 	// Addressed by the now-ambiguous bare name: a clean refusal, not a silent
 	// union and not a 500.
-	_, err = gw.ResolveTags(ctx, comp.ID, "huddle-1", all)
+	_, err = gw.ResolveTags(ctx, comp.ID, "huddle-1", all, all)
 	var ambig *storage.ErrAmbiguousName
 	if !errors.As(err, &ambig) {
 		t.Fatalf("resolve tags by ambiguous bare system name = %v, want *storage.ErrAmbiguousName", err)

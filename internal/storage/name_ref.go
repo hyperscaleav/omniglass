@@ -102,7 +102,7 @@ const EndpointRefHint = "address an endpoint as <component>/<endpoint> (the comp
 // through the component resolver's own lookup (loadByRef: a uuid, a dotted
 // address, or a bare name) narrowed to the components that carry an endpoint of
 // that name AND that the caller may read, before ambiguity is judged (the shape
-// loadByRefWithin gives the tree resolvers, done here in two set-wide
+// resolveRelatedComponent gives a removal, done here in two set-wide
 // statements). A component that carries no such endpoint was never a candidate
 // for this reference, so `display-1/ssh` resolves even where two rooms each hold
 // a display-1 and only one of them speaks ssh.

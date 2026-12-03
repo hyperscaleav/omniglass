@@ -177,7 +177,7 @@ func (f *resolveFixture) compID(t *testing.T, ctx context.Context, name string) 
 // effective resolves the winning tag per key, optionally against a named system.
 func (f *resolveFixture) effective(t *testing.T, ctx context.Context, comp, forSystem string) map[string]string {
 	t.Helper()
-	rows, err := f.gw.ResolveTags(ctx, f.compID(t, ctx, comp), forSystem, f.all)
+	rows, err := f.gw.ResolveTags(ctx, f.compID(t, ctx, comp), forSystem, f.all, f.all)
 	if err != nil {
 		t.Fatalf("resolve tags: %v", err)
 	}

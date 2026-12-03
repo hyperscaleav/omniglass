@@ -455,12 +455,12 @@ func BenchmarkResolveTags(b *testing.B) {
 	eachSize(b, func(b *testing.B, e *benchFleet) int {
 		ctx := context.Background()
 		rows := warmRows(b, func() (int, error) {
-			ts, err := e.gw.ResolveTags(ctx, e.deepComp, e.sysName, all)
+			ts, err := e.gw.ResolveTags(ctx, e.deepComp, e.sysName, all, all)
 			return len(ts), err
 		})
 		b.ResetTimer()
 		for b.Loop() {
-			if _, err := e.gw.ResolveTags(ctx, e.deepComp, e.sysName, all); err != nil {
+			if _, err := e.gw.ResolveTags(ctx, e.deepComp, e.sysName, all, all); err != nil {
 				b.Fatalf("resolve tags: %v", err)
 			}
 		}

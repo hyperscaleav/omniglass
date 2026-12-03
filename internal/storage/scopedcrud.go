@@ -430,43 +430,6 @@ func resolveMatches[T any](cfg scopedConfig[T], ref string, matches []*T) (*T, e
 	}
 }
 
-// loadByRefWithin resolves ref (uuid, dotted address, or bare name) exactly
-// as loadByRef does, then splits the result into the full match set and the
-// subset satisfying member, a caller-supplied predicate over a row's id.
-// This is resolveRef's own shape (load, narrow, judge ambiguity within the
-// narrower set), generalized past scope.Set/inScopeTree: a caller here
-// narrows by membership in some OTHER relation (a slot's current occupants,
-// a system's current members) rather than by tree scope, so ambiguity is
-// judged within that relation instead of fleet-wide (#627 review round 3,
-// closing #645: a same-named row that never touched this relation was never
-// actually a candidate for THIS call, only for a coarser, relation-blind
-// resolve).
-//
-// Returning both sets, not just the narrowed one, is deliberate: a caller
-// that wants to distinguish "no such row anywhere" from "a real row, just
-// not a member of this relation" (UnassignSlot's ErrAssignmentMissing,
-// RemoveMember's ErrMemberNotFound, both more specific and more honest than
-// a bare not-found) checks len(all) once the narrowed set comes back empty,
-// rather than losing that distinction the moment resolveMatches folds an
-// empty slice down to one generic sentinel.
-func loadByRefWithin[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref string, member func(id string) (bool, error)) (all, within []*T, err error) {
-	all, err = loadByRef(ctx, q, cfg, ref)
-	if err != nil {
-		return nil, nil, err
-	}
-	within = make([]*T, 0, len(all))
-	for _, v := range all {
-		ok, err := member(cfg.idOf(v))
-		if err != nil {
-			return nil, nil, err
-		}
-		if ok {
-			within = append(within, v)
-		}
-	}
-	return all, within, nil
-}
-
 // refPolicy is resolveRef's policy axis: what to report when a bare-name
 // reference matches at least one row, but none of the matches fall inside
 // the given scope.
@@ -646,17 +609,15 @@ func foldPathNotFound(err error) error {
 }
 
 // withoutCandidates redacts an *ErrAmbiguousName's Candidates, and folds an
-// *ErrPathNotFound the same way foldPathNotFound does, for a resolution path
-// that has no caller scope to filter by AT ALL: the member- or
-// occupant-scoped resolve a removal makes (RemoveMember, SetPrimaryMember,
-// UnassignSlot), whose candidates the system's own read already names,
-// redacted as defense in depth; and ResolveTags' forSystem, a tier mismatch with no scope of the
-// referenced tier in hand. The reference is still refused as ambiguous; the
-// response just never names uuids the caller might have no scope to read, since
-// nothing on those paths can tell which ones it may.
+// *ErrPathNotFound the same way foldPathNotFound does. Its one caller is the
+// member- or occupant-scoped resolve a removal makes (resolveRelatedComponent,
+// for RemoveMember, SetPrimaryMember and UnassignSlot), which kept the
+// redaction it carried while it resolved with no caller scope; since #3040 its
+// candidates are rows inside the caller's component:read, so the redaction is
+// only the wire those routes always had, not a guard.
 //
-// A bind that DOES resolve within the caller's own read scope on the referenced
-// tier is not one of these and must not route through here (#697): every
+// A new bind that resolves within the caller's own read scope on the referenced
+// tier must not route through here (#697): every
 // candidate it found is already a row that caller proved it may read, and an
 // ambiguity that names nothing tells an operator their input is ambiguous while
 // handing them nothing to disambiguate with. See resolvePlacementRef.
