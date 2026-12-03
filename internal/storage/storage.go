@@ -1102,7 +1102,8 @@ type Gateway interface {
 	DeleteIdentityBinding(ctx context.Context, actorID, conduit, key, value string, sc IdentityBindingScopes) error
 
 	// Component dependencies (#1648): an edge from a dependent to its upstream,
-	// of kind power (with the outlet), host or path. A write resolves the
+	// of kind power (with the outlet), host, path (with an optional port) or
+	// signal (with its role). A write resolves the
 	// dependent in read then update and the upstream in read; a cycle within a
 	// kind is refused. A disruptive command's hold set follows the power and
 	// host edges (ResolveHoldSet).

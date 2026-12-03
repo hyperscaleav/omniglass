@@ -335,7 +335,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
         <Show when={upstreams().length + downstream().length + hidden() > 0} fallback={<p class="mt-2 text-muted">No dependencies recorded.</p>}>
         <div class="mt-3 grid gap-4 md:grid-cols-2">
           <div class="flex min-w-0 flex-col gap-1.5">
-            <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, it holds this component." />
+            <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, a power, host or path edge holds this component, and any edge explains its alarms." />
             <Show when={upstreams().length > 0} fallback={<p class="text-muted">Depends on nothing.</p>}>
               <ul data-testid="dep-upstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={upstreams()}>{(d) => <UpstreamRow d={d} />}</For>
@@ -348,7 +348,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
             </Show>
           </div>
           <div class="flex min-w-0 flex-col gap-1.5">
-            <Eyebrow label="Downstream" hint="What needs this component. If this one goes down, it holds these." />
+            <Eyebrow label="Downstream" hint="What needs this component. If this one goes down, it holds those on power, host and path edges, and explains the alarms of all of them." />
             <Show when={dependents().length + hidden() > 0} fallback={<p class="text-muted">Nothing depends on it.</p>}>
               <ul data-testid="dep-downstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={downstream()}>{(dep) => <DownstreamRow dep={dep} />}</For>
@@ -430,7 +430,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           {(d) => (
             <p class="text-sm">
               <span class="font-semibold">{labelOf(d().upstream_id, d().upstream)}</span> stops being a {d().kind} upstream of this
-              component, so when it goes down it no longer holds this one.
+              component, so when it goes down it no longer {d().kind === "signal" ? "explains" : "holds"} this one.
             </p>
           )}
         </Show>
