@@ -100,7 +100,7 @@ export default function FlatTable<T>(props: {
         >
           <For each={props.columns}>{(c) => <td class={c.cellClass}>{c.cellAt ? untrack(() => c.cellAt!(p.row)) : c.cell?.(p.row())}</td>}</For>
           <Show when={hasTrailing()}>
-            <td class={props.trailingClass ?? "w-10 px-1 text-right"} data-testid="row-actions">
+            <td class={props.trailingClass ?? "w-10 min-w-10 px-1 text-right"} data-testid="row-actions">
               {props.trailingAt ? untrack(() => props.trailingAt!(p.row)) : props.trailing!(p.row())}
             </td>
           </Show>
@@ -129,7 +129,7 @@ export default function FlatTable<T>(props: {
           <tr>
             <For each={props.columns}>{(c) => <Th col={c} />}</For>
             <Show when={hasTrailing()}>
-              <th class={props.trailingHeadClass ?? "w-10"}><Show when={props.trailingLabel}><span class="sr-only">{props.trailingLabel}</span></Show></th>
+              <th class={props.trailingHeadClass ?? "w-10 min-w-10"}><Show when={props.trailingLabel}><span class="sr-only">{props.trailingLabel}</span></Show></th>
             </Show>
           </tr>
         </thead>
