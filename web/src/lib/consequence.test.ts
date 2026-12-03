@@ -49,7 +49,8 @@ describe("groupByRoot", () => {
 
 describe("rootWords", () => {
   it("names the root and since when, or says upstream when it cannot", () => {
-    expect(rootWords(root("sw"), (t) => t.slice(11, 16))).toBe("upstream c-sw down since 14:02");
+    expect(rootWords(root("sw"), (t) => t.slice(11, 16))).toBe("upstream c-sw: m-sw since 14:02");
+    expect(rootWords({ ...root("sw"), message: "" }, (t) => t.slice(11, 16))).toBe("upstream c-sw down since 14:02");
     expect(rootWords(undefined, (t) => t)).toBe("upstream outage");
   });
 });

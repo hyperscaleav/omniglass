@@ -256,7 +256,7 @@ the outline:
 **Impacted, not its own.** A health badge reads **outage · impacted by switch-1** when every alarm pulling
 the system (or the component, or the location) down is a consequence of that upstream's outage: the room
 is out, and the fix is the switch, not the room. A room with a fault of its own besides reads its health
-without it. The **Why** strip names the cause on each alarm the same way: **upstream switch-1 down since
+without it. The **Why** strip names the cause on each alarm the same way: **upstream switch-1: Reachability lost since
 14:02**.
 
 **`incomplete` is not a fault.** It means a slot is short because nobody has put the hardware in

@@ -64,7 +64,15 @@ export function groupByRoot<A extends QueueAlarm>(alarms: A[]): RootGroup<A>[] {
 // since when, or only that it is upstream when the reader cannot open it.
 export function rootWords(root: AlarmRoot | undefined | null, time: (iso: string) => string): string {
   if (!root) return "upstream outage";
-  return root.raised_at ? `upstream ${root.component} down since ${time(root.raised_at)}` : `upstream ${root.component} down`;
+  return `upstream ${root.component}${rootSuffix(root, time)}`;
+}
+
+// rootSuffix is what follows the root's component: what its alarm says (a
+// port's "Port link down", a switch's "Reachability lost") and since when,
+// so a root that is not a whole outage is not called down.
+export function rootSuffix(root: AlarmRoot, time: (iso: string) => string): string {
+  const what = root.message ? `: ${root.message}` : " down";
+  return root.raised_at ? `${what} since ${time(root.raised_at)}` : what;
 }
 
 // impactedWords is what a health header adds when the owner is impacted:

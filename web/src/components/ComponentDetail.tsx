@@ -11,6 +11,7 @@ import IdentitiesPanel from "./IdentitiesPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
+import { rootSuffix } from "../lib/consequence";
 import Eyebrow from "./Eyebrow";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
@@ -444,7 +445,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                             <Show when={a.consequential}>
                               <span data-testid="why-root" class="shrink-0 text-xs text-base-content/80">
                                 <Show when={a.root_alarm} fallback="upstream outage">
-                                  {(r) => <>upstream <A href={`/components/${r().component_id}`} class="font-data hover:underline">{r().component}</A> down{r().raised_at ? ` since ${fmtTime(r().raised_at!)}` : ""}</>}
+                                  {(r) => <>upstream <A href={`/components/${r().component_id}`} class="font-data hover:underline">{r().component}</A>{rootSuffix(r(), fmtTime)}</>}
                                 </Show>
                               </span>
                             </Show>

@@ -4,6 +4,7 @@ import { useNavigate } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
+import { rootSuffix } from "../lib/consequence";
 import HealthHistory from "./HealthHistory";
 import Eyebrow from "./Eyebrow";
 import DetailGate from "./DetailGate";
@@ -715,9 +716,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                               <span class="text-xs text-faint">{a.where} · {durationText(now() - Date.parse(a.raisedAt))}</span>
                               <Show when={a.consequential}>
                                 <span data-testid="why-root" class="text-xs text-base-content/80">
-                                  ·{" "}
                                   <Show when={a.root} fallback="upstream outage">
-                                    {(r) => <>upstream <button type="button" class="cursor-pointer font-mono hover:underline" onClick={() => openComponent(r().component_id)}>{r().component}</button> down{r().raised_at ? ` since ${fmtTime(r().raised_at!)}` : ""}</>}
+                                    {(r) => <>upstream <button type="button" class="cursor-pointer font-mono hover:underline" onClick={() => openComponent(r().component_id)}>{r().component}</button>{rootSuffix(r(), fmtTime)}</>}
                                   </Show>
                                 </span>
                               </Show>

@@ -117,7 +117,7 @@ export default function Alarms() {
     { key: "severity", label: "Severity", width: "80px", cell: (a) => <SeverityBadge name={a.severity} /> },
     {
       key: "component", label: "Component", cell: (a) => (
-        <span class="flex flex-col gap-0.5" classList={{ "border-l-2 border-base-300 pl-3": !!a.consequential }} data-testid={a.consequential ? "alarm-consequence" : undefined}>
+        <span class="flex flex-col gap-0.5" classList={{ "-ml-3 border-l-2 border-base-300 pl-2.5": !!a.consequential }} data-testid={a.consequential ? "alarm-consequence" : undefined}>
           <span class="flex flex-wrap items-baseline gap-1.5">
             <A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>
             <Show when={(kids().get(a.id) ?? 0) > 0}>
@@ -127,7 +127,7 @@ export default function Alarms() {
                 data-testid="alarm-consequences"
                 aria-expanded={opened().has(a.id)}
                 class="badge badge-soft badge-error badge-xs cursor-pointer whitespace-nowrap"
-                content="Alarms this alarm's outage explains, on components that depend on this one, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."
+                content="Alarms this alarm explains, on components that depend on this one, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."
                 onClick={(e: MouseEvent) => { e.stopPropagation(); toggle(a.id); }}
               >
                 {opened().has(a.id) ? "hide" : "+"} {kids().get(a.id)} {kids().get(a.id) === 1 ? "consequence" : "consequences"}
