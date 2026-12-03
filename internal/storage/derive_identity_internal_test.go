@@ -92,7 +92,7 @@ func TestASuffixedEmitBakesItsInstance(t *testing.T) {
 // outpost names each row as the spec declares.
 func TestATablePollBakesItsInstanceKey(t *testing.T) {
 	t.Parallel()
-	spec := strings.Replace(pinnedSpec, `"emits":`, `"records":"ports","instance":{"jsonpath":"id"},"emits":`, 1)
+	spec := strings.Replace(pinnedSpec, `"emits":`, `"records":"ports","row":"port","instance":{"jsonpath":"id"},"emits":`, 1)
 	task := derivePinned(t, spec)[0]
 	fn, err := driver.ParseBaked(task.spec)
 	if err != nil {

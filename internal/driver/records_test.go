@@ -444,6 +444,7 @@ func TestRecordsAreCapped(t *testing.T) {
 func TestRecordsWithoutIdentityRefused(t *testing.T) {
 	s := identifiedHTTPSpec()
 	s.Polls[3].Identity = nil
+	s.Polls[3].Row = "room"
 	if err := s.Validate(identityCatalog()); err != nil {
 		t.Fatalf("a records poll with no identity (a table) refused: %v", err)
 	}

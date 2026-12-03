@@ -58,7 +58,7 @@ func TestATablePollLandsOneInstancePerRow(t *testing.T) {
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "rack-fans", Label: "Rack fans", Version: "1.0.0", Spec: []byte(`{"version": 1, "transport": "http",
 		"inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "port", "kind": "number"}],
 		"polls": [{"name": "fans", "schedule": {"every": "30s"}, "request": {"path": "/fans"},
-			"records": "fans", "instance": {"jsonpath": "id"},
+			"records": "fans", "row": "fan", "instance": {"jsonpath": "id"},
 			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)}); err != nil {
 		t.Fatalf("create a driver reading its fans as a table: %v", err)
 	}
