@@ -386,6 +386,49 @@ describe("ContractEditor's metric lane", () => {
     expect(del!.url).toContain("/products/local/meeting-room/metrics/local/room-temperature");
   });
 
+  // The picker names a row exactly where og and local share a name: with
+  // local/x declared, og/x is still offered, by its address, and declared under
+  // og with og's data type.
+  it("offers og/x beside a declared local/x and declares it under og", async () => {
+    let put: Request | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "PUT") {
+        put = req.clone();
+        return json({ metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false });
+      }
+      return json({ metrics: [] });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
+      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: false },
+    ]);
+    qc.setQueryData([...METRICS_KEY], [
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "og", official: true },
+      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
+    ]);
+    qc.setQueryData([...ME_KEY], owner);
+    const edit = createEditSlot();
+    edit.begin();
+    const { getByLabelText } = render(() => (
+      <QueryClientProvider client={qc}>
+        <BladeEditContext.Provider value={edit}>
+          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
+        </BladeEditContext.Provider>
+      </QueryClientProvider>
+    ));
+    const picker = getByLabelText("Metric to declare") as HTMLSelectElement;
+    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "og/room-temperature"]);
+    fireEvent.change(picker, { target: { value: "og/room-temperature" } });
+    const def = getByLabelText("Default for the new metric") as HTMLInputElement;
+    expect(def.placeholder).toContain("float");
+    fireEvent.input(def, { target: { value: "21.5" } });
+    fireEvent.click(getByLabelText("Declare metric"));
+    await waitFor(() => expect(put).toBeTruthy());
+    expect(put!.url).toContain("/products/local/meeting-room/metrics/og/room-temperature");
+    expect(await put!.json()).toEqual({ required: false, default_value: 21.5 });
+  });
+
   it("renders an official classifier's metric contract read-only", () => {
     const { getByText, queryByLabelText } = mountMetric("product", { official: true });
     expect(getByText("icmp-rtt-avg")).toBeTruthy(); // the list still renders

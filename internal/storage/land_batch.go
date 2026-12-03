@@ -659,32 +659,47 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 // the catalog no longer bears out is cleared; one never set is never set
 // here, so a stale catalog can only make a sample judged by fewer rules.
 func confirmBareInEffect(ctx context.Context, q querier, groups []landGroup) error {
-	type ref struct{ table, namespace string }
-	keys := map[ref][]string{}
-	for _, g := range groups {
-		for _, m := range g.Metrics {
-			if m.Namespace != "" && m.BareInEffect {
-				r := ref{"metric_type", m.Namespace}
-				keys[r] = append(keys[r], m.Key)
+	// Every flagged row, a group's own and its fanned ones alike, as a
+	// pointer the check can clear.
+	type flagged struct {
+		table, namespace, key string
+		flag                  *bool
+	}
+	var rows []flagged
+	add := func(ms []MetricSampleWrite, ps []PropertySampleWrite) {
+		for i := range ms {
+			if ms[i].Namespace != "" && ms[i].BareInEffect {
+				rows = append(rows, flagged{"metric_type", ms[i].Namespace, ms[i].Key, &ms[i].BareInEffect})
 			}
 		}
-		for _, p := range g.Properties {
-			if p.Namespace != "" && p.BareInEffect {
-				r := ref{"property_type", p.Namespace}
-				keys[r] = append(keys[r], p.Key)
+		for i := range ps {
+			if ps[i].Namespace != "" && ps[i].BareInEffect {
+				rows = append(rows, flagged{"property_type", ps[i].Namespace, ps[i].Key, &ps[i].BareInEffect})
 			}
 		}
 	}
-	if len(keys) == 0 {
+	for gi := range groups {
+		add(groups[gi].Metrics, groups[gi].Properties)
+		if f := groups[gi].Fanned; f != nil {
+			add(f.Metrics, f.Properties)
+		}
+	}
+	if len(rows) == 0 {
 		return nil
+	}
+	type ref struct{ table, namespace string }
+	keys := map[ref][]string{}
+	for _, r := range rows {
+		k := ref{r.table, r.namespace}
+		keys[k] = append(keys[k], r.key)
 	}
 	reached := map[string]bool{}
 	for r, names := range keys {
-		rows, err := q.Query(ctx, `select e.name from `+r.table+`_in_effect() e where e.namespace = $1 and e.name = any($2)`, r.namespace, names)
+		res, err := q.Query(ctx, `select e.name from `+r.table+`_in_effect() e where e.namespace = $1 and e.name = any($2)`, r.namespace, names)
 		if err != nil {
 			return fmt.Errorf("storage: land batch: confirm the rows %s/%v reach: %w", r.namespace, names, err)
 		}
-		held, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		held, err := pgx.CollectRows(res, pgx.RowTo[string])
 		if err != nil {
 			return fmt.Errorf("storage: land batch: confirm the rows %s/%v reach: %w", r.namespace, names, err)
 		}
@@ -692,18 +707,9 @@ func confirmBareInEffect(ctx context.Context, q querier, groups []landGroup) err
 			reached[r.table+"\x00"+r.namespace+"\x00"+name] = true
 		}
 	}
-	for gi := range groups {
-		for i := range groups[gi].Metrics {
-			m := &groups[gi].Metrics[i]
-			if m.Namespace != "" && m.BareInEffect && !reached["metric_type\x00"+m.Namespace+"\x00"+m.Key] {
-				m.BareInEffect = false
-			}
-		}
-		for i := range groups[gi].Properties {
-			p := &groups[gi].Properties[i]
-			if p.Namespace != "" && p.BareInEffect && !reached["property_type\x00"+p.Namespace+"\x00"+p.Key] {
-				p.BareInEffect = false
-			}
+	for _, r := range rows {
+		if !reached[r.table+"\x00"+r.namespace+"\x00"+r.key] {
+			*r.flag = false
 		}
 	}
 	return nil

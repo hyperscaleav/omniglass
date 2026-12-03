@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
-import { findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
+import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
@@ -213,7 +213,6 @@ export default function ContractEditor(props: {
   const boundRow = (name: string, id?: string) => (id ? catalogRows().find((r) => r.id === id) : undefined) ?? findCatalogRow(catalogRows(), name);
   const lineRef = (name: string, id?: string): CatalogNameRef => ({ namespace: boundRow(name, id)?.namespace ?? "og", name });
 
-  const byName = createMemo(() => new Map((catalog.data ?? []).map((p) => [p.name, p])));
   // A row is keyed by the catalog row it binds (its uuid), since a contract
   // may declare both og/x and local/x: two lines of one name.
   const rows = createMemo<ContractRow[]>(() =>
@@ -240,11 +239,21 @@ export default function ContractEditor(props: {
   const canWithdraw = () => bladeEditing() && !props.official && can(me.data, resource(), "delete");
 
   // The catalog minus what the classifier already declares: an entry is declared
-  // at most once, so the picker cannot offer a duplicate.
+  // at most once, so the picker cannot offer a duplicate. A declared line takes
+  // the row it binds (by uuid), so og/x stays declarable beside a local/x line.
   const declarable = createMemo(() => {
-    const taken = new Set((q.data ?? []).map((r) => lane().nameOf(r)));
-    return [...(catalog.data ?? [])].filter((p) => !taken.has(p.name)).sort((a, b) => a.name.localeCompare(b.name));
+    const lines = q.data ?? [];
+    const takenIds = new Set(lines.map(lineId).filter(Boolean));
+    const takenNames = new Set(lines.map((r) => lane().nameOf(r)));
+    return catalogRows()
+      .filter((p) => (p.id ? !takenIds.has(p.id) : !takenNames.has(p.name)))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.namespace.localeCompare(b.namespace));
   });
+  // A picker option's value: the bare name, or namespace/name where og and
+  // local both hold it, so the choice names exactly one row (ADR-0318).
+  const optionValue = (p: { namespace: string; name: string }) =>
+    catalogRows().filter((r) => r.name === p.name).length > 1 ? catalogAddress(p) : p.name;
+  const picked = () => findCatalogRow(catalogRows(), addName());
 
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -322,12 +331,12 @@ export default function ContractEditor(props: {
   }
 
   async function declare() {
-    const name = addName();
-    if (!name) return;
+    const row = picked();
+    if (!row) return;
     setErr(null);
-    const body = buildBody(dataTypeOf(byName().get(name)), addDefault(), addRequired(), name);
+    const body = buildBody(dataTypeOf(row), addDefault(), addRequired(), row.name);
     if (!body) return;
-    await write(lineRef(name), body, resetAdd);
+    await write({ namespace: row.namespace, name: row.name }, body, resetAdd);
   }
 
   async function withdraw(r: ContractRow) {
@@ -467,14 +476,14 @@ export default function ContractEditor(props: {
             >
               <option value="">{lane().pickerPrompt}</option>
               <For each={declarable()}>
-                {(p) => <option value={p.name}>{p.label ? `${p.name} (${p.label})` : p.name}</option>}
+                {(p) => <option value={optionValue(p)}>{p.label ? `${optionValue(p)} (${p.label})` : optionValue(p)}</option>}
               </For>
             </select>
             <Show when={addName()}>
               <div class="flex items-center gap-2">
                 <input
                   class="input input-bordered input-sm min-w-0 flex-1 font-data"
-                  placeholder={`default (${dataTypeOf(byName().get(addName()))}), blank for none`}
+                  placeholder={`default (${dataTypeOf(picked())}), blank for none`}
                   aria-label={lane().addDefaultLabel}
                   value={addDefault()}
                   onInput={(e) => setAddDefault(e.currentTarget.value)}
