@@ -61,6 +61,21 @@ func vocabularyRetired() []BannedTerm {
 // that are not a product noun.
 var retiredIdentifiers = []BannedTerm{
 	{
+		// camelCase list and request parameters the API does not serve (#3028).
+		// Custom verbs in the URL are lowerCamelCase (:checkName), but every query
+		// parameter and body field is snake_case (page_token, order_by, page_size,
+		// validate_only, update_mask), so a page naming the camelCase spelling teaches
+		// a contributor to break the API's own convention. The AG-UI run input
+		// (threadId, runId, forwardedProps) is a protocol's own shape and is not
+		// listed here.
+		Pattern:     regexp.MustCompile(`\b(orderBy|pageSize|pageToken|nextPageToken|validateOnly|updateMask|expectedName)\b`),
+		Replacement: "the snake_case name the API serves (order_by, page_size, page_token, next_page_token, validate_only, update_mask, expected_name)",
+		Origin:      "#3028",
+		// A SolidJS component prop (<ListShell pageSize={...}>) is the console's own
+		// code, not a wire name.
+		Allow: regexp.MustCompile(`\bpageSize=\{`),
+	},
+	{
 		// The create form's precondition field, retired by ADR-0104's #702-review
 		// amendment: it binds the drafted NAME, because a name carries the stem
 		// and the suppression rule as well as the number and an ordinal claim was
