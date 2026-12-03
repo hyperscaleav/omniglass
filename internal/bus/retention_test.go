@@ -51,6 +51,12 @@ func (b *backlogStore) PruneAssistantConversations(ctx context.Context, before t
 	return b.PruneSamples(ctx, "assistant_conversation", before, limit)
 }
 
+// PruneEndedInstances is the ended table instance lane of the same store,
+// keyed "table_instance".
+func (b *backlogStore) PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return b.PruneSamples(ctx, "table_instance", before, limit)
+}
+
 // CompactMetricBlocks records itself as a call on the lane "block", beside the
 // trend compaction's, and answers with blocks.
 func (b *backlogStore) CompactMetricBlocks(_ context.Context, f storage.BlockFold) (storage.BlockCompaction, error) {
@@ -534,5 +540,27 @@ func TestARetentionPassPrunesConversationsToTheirOwnWindow(t *testing.T) {
 	}
 	if rep.Deleted["assistant_conversation"] != 0 || rep.Deleted["log_line/debug"] != 2 {
 		t.Fatalf("deleted %v, want the conversations skipped and the other lanes pruned", rep.Deleted)
+	}
+}
+
+// Ended table instances (#2887, ADR-2877 point 7) are pruned by the same
+// pass, to the longer of the metric and property windows, so a row's series
+// is never dropped before either lane's window has passed over its samples.
+func TestARetentionPassPrunesEndedTableInstances(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	w := defaultWindows()
+	w.MetricDays, w.PropertyDays = 30, 90
+	store := &backlogStore{windows: w, backlog: map[string]int64{"table_instance": 4}}
+	rep, err := retentionPass(context.Background(), store, now, 100, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Deleted["table_instance"] != 4 {
+		t.Fatalf("deleted %v, want the four ended instances", rep.Deleted)
+	}
+	for _, c := range store.calls {
+		if c.lane == "table_instance" && !c.before.Equal(now.AddDate(0, 0, -90)) {
+			t.Fatalf("ended instance cutoff %v, want the longer window, 90 days back", c.before)
+		}
 	}
 }

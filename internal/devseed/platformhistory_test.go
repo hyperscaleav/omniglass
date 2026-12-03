@@ -116,12 +116,15 @@ func TestSeedPlatformHistoryEndsTheSizesAfterItsOwnRows(t *testing.T) {
 	}
 }
 
-// A seed that is not asked for platform history writes none: the dev fleet
-// lands no sample on any platform component, so a learner's lab reads only
-// what its own server measured.
+// A seed that is not asked for platform history writes none: the world and
+// its training scene land no sample on any platform component, so a learner's
+// lab reads only what its own server measured.
 func TestFleetSeedWritesNoPlatformHistory(t *testing.T) {
 	t.Parallel()
-	ctx, conn, _ := seededFleet(t)
+	ctx, gw, conn := openSeededGateway(t)
+	if _, err := devseed.SeedPlan(ctx, gw, "", corporatePlan(t, 20), devseed.PlanOptions{Endpoints: true, Scene: "training"}); err != nil {
+		t.Fatal(err)
+	}
 	var n int
 	if err := conn.QueryRow(ctx, `
 		select count(*) from metric m
@@ -131,6 +134,6 @@ func TestFleetSeedWritesNoPlatformHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n != 0 {
-		t.Fatalf("the dev fleet seed wrote %d samples on platform components, want none", n)
+		t.Fatalf("the world seed wrote %d samples on platform components, want none", n)
 	}
 }

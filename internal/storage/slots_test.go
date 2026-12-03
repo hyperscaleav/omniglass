@@ -48,7 +48,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 		t.Fatalf("create standard: %v", err)
 	}
 	std := "test-huddle"
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	var micSlot string
@@ -71,7 +71,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 		t.Fatalf("declare ad-hoc slot: %v", err)
 	}
 
-	slots, err := gw.EffectiveSlots(ctx, "hq-huddle", all)
+	slots, err := gw.EffectiveSlots(ctx, "hq-huddle", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -91,13 +91,13 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 
 	// A minted video-bar product fills the table-mic slot.
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("create bar: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", all, all, all, all); err != nil {
 		t.Fatalf("assign a satisfying component: %v", err)
 	}
-	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all)
+	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all, all)
 	for _, r := range slots {
 		if r.Name == "table-mic" {
 			if r.Assigned() != 1 || r.Understaffed() != 1 {
@@ -109,7 +109,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", all, all, all, all); err != nil {
 		t.Fatalf("re-assign: %v", err)
 	}
-	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all)
+	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all, all)
 	for _, r := range slots {
 		if r.Name == "table-mic" && r.Assigned() != 1 {
 			t.Fatalf("re-assign duplicated: %d assigned", r.Assigned())
@@ -119,7 +119,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	// A display is not within the video-bar subtree: refused, and the refusal
 	// names both what the component is and what the slot wants.
 	qm := storagetest.MintProduct(t, ctx, gw, "display").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1", ProductName: &qm}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1", ProductName: &qm}, all, all, all, all, all); err != nil {
 		t.Fatalf("create panel: %v", err)
 	}
 	err = gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "panel-1", all, all, all, all)
@@ -132,13 +132,13 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	}
 
 	// A second video-bar reaches quorum.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("create second bar: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-2", all, all, all, all); err != nil {
 		t.Fatalf("assign a second satisfying component: %v", err)
 	}
-	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all)
+	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all, all)
 	for _, r := range slots {
 		if r.Name == "table-mic" && (r.Assigned() != 2 || r.Understaffed() != 0) {
 			t.Fatalf("after staffing to quorum: %+v, want 2 assigned and fully staffed", r)
@@ -188,10 +188,10 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	}
 
 	// A one-off system sees only what it declares itself.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "one-off"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "one-off"}, all, all, all); err != nil {
 		t.Fatalf("create one-off: %v", err)
 	}
-	if got, _ := gw.EffectiveSlots(ctx, "one-off", all); len(got) != 0 {
+	if got, _ := gw.EffectiveSlots(ctx, "one-off", all, all); len(got) != 0 {
 		t.Fatalf("one-off system slots = %+v, want none (it conforms to no standard)", got)
 	}
 }
@@ -200,7 +200,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 // test, isolated from whatever the boot seed happens to declare.
 func typedSlotSystem(t *testing.T, ctx context.Context, gw storage.Gateway, all scope.Set, name string) {
 	t.Helper()
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name}, all, all, all); err != nil {
 		t.Fatalf("create system %s: %v", name, err)
 	}
 }
@@ -233,7 +233,7 @@ func TestAssignRefusesWrongType(t *testing.T) {
 	}
 
 	touch := storagetest.MintProduct(t, ctx, gw, "touch-panel").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1", ProductName: &touch}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1", ProductName: &touch}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -281,7 +281,7 @@ func TestAssignAcceptsSubtype(t *testing.T) {
 		t.Fatalf("create subtype product: %v", err)
 	}
 	sub := "test-interactive-display"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-2", ProductName: &sub}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-2", ProductName: &sub}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -325,7 +325,7 @@ func TestAssignProductPin(t *testing.T) {
 		t.Fatalf("create other display product: %v", err)
 	}
 	other := "other-display"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-3", ProductName: &other}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-3", ProductName: &other}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -340,7 +340,7 @@ func TestAssignProductPin(t *testing.T) {
 	}
 
 	qm := pinned
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "qm-2", ProductName: &qm}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "qm-2", ProductName: &qm}, all, all, all, all, all); err != nil {
 		t.Fatalf("create pinned-product component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "pin-sys", "main-display", "qm-2", all, all, all, all); err != nil {
@@ -381,7 +381,7 @@ func TestSecondSlotSameComponentRefused(t *testing.T) {
 	}
 
 	bar := storagetest.MintProduct(t, ctx, gw, "").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "double-staff-sys", "main-display", "bar-1", all, all, all, all); err != nil {
@@ -510,17 +510,17 @@ func TestLoweringCapacityBelowCountRefusedAcrossInheritingSystems(t *testing.T) 
 	}); err != nil {
 		t.Fatalf("declare standard slot: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cap-sys-a", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cap-sys-a", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system a: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cap-sys-b", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cap-sys-b", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system b: %v", err)
 	}
 
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar").Name
 	newBar := func(name string) {
 		t.Helper()
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &bar}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &bar}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", name, err)
 		}
 	}

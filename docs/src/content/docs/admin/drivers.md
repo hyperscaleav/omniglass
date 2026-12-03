@@ -25,6 +25,9 @@ this page is what an admin does with the catalog around it.
 
 ## The catalog
 
+A driver's drawer lists the products that use it and the components it serves, and links each metric,
+property and command type its spec names: see [Follow the catalog](/admin/catalog-links/).
+
 A driver is consumed by the [product](/admin/products/) catalog: a product references its driver
 through an optional `driver_id`, chosen from the driver picker on the product's create and edit forms,
 and three of the shipped official products bind a driver this way. See
@@ -41,8 +44,7 @@ and three of the shipped official products bind a driver this way. See
   (with `driver:delete`) removes the row, behind a confirm. A verb you lack greys just that
   button, its hover reason naming the permission (`Requires driver:update`, `Requires driver:delete`);
   the pair never disappears.
-- An **official** row is always read-only: the blade keeps the Edit and Delete pair in place,
-  greyed, with the reason on hover: "Official: ships with Omniglass and updates with it."
+- An **official** row is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   Omniglass ships a starter set of official drivers, each with a real spec (the set the binary
   seeds is rendered under [the declarative menu](/architecture/collection/#drivers-the-declarative-menu)),
   upserted idempotently at boot so the
@@ -94,8 +96,7 @@ An endpoint carries two kinds of data, and a driver configures only one of them:
 
   Omniglass produces it from the endpoint's transport. A driver never declares or emits it, and a
   spec that emits one is refused. A driver only tunes how some of it is gathered: its `ladder` ([the driver spec](/developer/driver-spec/))
-  picks the reachability rung and whether to ping. The cadences become per-endpoint-type defaults a
-  driver and an operator can override with #1373. The keys are the `outpost-probe` and `platform` writer
+  picks the reachability rung and whether to ping. The keys are the `outpost-probe` and `platform` writer
   classes, listed from the code on [who writes a key](/architecture/properties/#who-writes-a-key-the-writer-class).
 - **Collected data** is what the device's own API says: a volume, a call state, an input. It is
   exactly what the driver's polls and listeners emit, each a **collected** key, and the driver
@@ -130,11 +131,60 @@ Polled against `{"rooms":[{"id":"r1","state":"in-call"},{"id":"r2","state":"idle
 function yields two `call-state` values, one naming room `r1` and one naming `r2`. An element with
 no `id` lands nothing while the others land; however many elements miss, the run reports one fault
 counting them and naming the first ten. At most 2048 elements are read from one answer, and one
-fault says how many past that were not. A function reading `records` must declare an `identity`
-unless it emits only log lines. Log lines carry no
+fault says how many past that were not. A listener reading `records` must declare an `identity`
+unless it emits only log lines; a poll reading `records` with no `identity` reads a table on its own
+component instead (a table, one instance per row; see [the driver spec](/developer/driver-spec/)). Log lines carry no
 identity and land as before. A save refuses a key that is not a registered property type, an
 extract the transport cannot read, and `records` on anything but a JSON body. A
 [preview](#check-preview-and-run-a-poll-now) shows each sample's identity.
+
+### Paged lists
+
+A platform with thousands of rooms lists them a page at a time. A poll that reads `records` declares
+`paginate` on its request, and one poll walks every page, gathers the records of all of them, then
+identifies and fans them out once, exactly as a single answer is. The engine knows no field name:
+the driver spells every one, so a platform's own cursor name appears only in its driver.
+
+```yaml
+polls:
+  - name: rooms
+    schedule: { every: 30s }
+    request:
+      path: /api/rooms
+      paginate:
+        style: cursor
+        size_param: page_size
+        size: 100
+        cursor_from: next_page_token     # where each answer carries the cursor
+        cursor_param: next_page_token    # the query parameter it is sent back in
+    records: rooms
+    identity: { key: ucc-room-id, extract: { jsonpath: id } }
+    emits:
+      - { name: call-state, extract: { jsonpath: state } }
+```
+
+- `style: cursor`: a value read off each answer is sent on the next request. `cursor_from` is a
+  dotted path in the JSON body (`meta.cursor`), or `cursor_from_header` a response header; send it back
+  in `cursor_param` (a query parameter) or `cursor_header` (a request header). An absent, null or
+  empty cursor is the last page.
+- `style: page`: the request sends an ascending number in `page_param`, from `first_page` (1 when
+  absent, 0 for a zero-based API). The walk stops at an answer with no records, or sooner when the
+  answer declares its total: `pages_from` (the path of the page count) or `total_from` (the path of the
+  record count; needs `size`).
+- `size_param` and `size` go together and ask for a page size; absent, the platform's default applies.
+- Bounds: `max_pages` (default 100, at most 1000) and `max_records` (default 10000, at most 100000)
+  bound one poll. Reaching either, a cursor that answers itself, or a page that fails faults the poll
+  naming the endpoint and the page, and **nothing lands**: there is no partial fan-out. A paged poll's
+  `max_records` replaces the 2048 cap of an unpaged answer.
+
+One driver may carry several such polls on its one endpoint (an endpoint is named for its transport, so
+a component holds one `https` endpoint): the UCC platform's `ucc-rooms` polls its rooms, its dashboard
+and its managed devices, each identifying its own records by its own key (`ucc-room-id` for the rooms
+and the dashboard, `ucc-device-id` for the devices), so one binding ties a room id to a system and
+another a device id to a component.
+
+A page-number API: `paginate: { style: page, page_param: page, first_page: 1, size_param: per_page, size: 100, pages_from: meta.total_pages }`.
+`paginate` rides a GET poll that declares `records`; a save refuses it anywhere else.
 
 An identified value lands on the system or component its identity is **bound** to on this
 component, never on the component itself ([shared-API
@@ -142,16 +192,58 @@ collection](/architecture/collection/#shared-api-collection-one-component-many-o
 identity where its values arrive, on the conduit component:
 
 ```bash
-omniglass component identity-binding update hq.\$comp.ucc-platform ucc-room-id zr-huddle-north \
-  --owner-kind system --owner huddle-north
+omniglass component identity-binding update hq-meeting-1 ucc-room-id hq-huddle-room-1 \
+  --owner-kind system --owner hq-huddle-room-1
 ```
 
 Until it is bound, its values land on no owner and wait in the component's unbound inbox
-(`omniglass component unbound-identity list hq.\$comp.ucc-platform`), where each row shows the
+(`omniglass component unbound-identity list hq-meeting-1`), where each row shows the
 match key, the value, how often it was heard and the keys it carried; binding it makes the next value
 land on its owner. A binding costs update on both ends: on the conduit component and on the owner.
 Only collected keys fan out, and a fanned value lands at the owner's own (empty) instance, its
-source naming the conduit and its endpoint (`ucc-platform/http`).
+source naming the conduit and its endpoint (`hq-meeting-1/https`).
+
+## Tables over SNMP: walk
+
+A switch's ports or a PDU's outlets are rows of an SNMP table. An snmp poll reads one by declaring
+`walk` on its request, the table's column OIDs, and every row the walk finds lands as one instance of
+each emit reading a column, so a port added to the switch is collected on the next poll with no
+driver edit:
+
+```yaml
+polls:
+  - name: ports
+    schedule: { every: 60s }
+    request:
+      walk: { columns: ["1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.2.2.1.8"] }   # ifName, ifOperStatus
+    instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }                           # rows named by ifName
+    row: port                                                             # what one row is
+    emits:
+      - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+```
+
+That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. The shipped
+`gantry-poe-snmp` reads a PoE switch's ports this way (#2892): its `ports` poll walks ifName,
+ifOperStatus and ifHighSpeed beside the vendor's per-port PoE draw and error columns, joined by the
+port's index, so every port lands as `link-state`, `link-speed`, `port-poe-power` and
+`port-error-count` at its ifName (`ge1` to `ge48`), and the 8-, 24- and 48-port models share the one
+driver. ifName is the name column because it is the one an agent keeps unique: ifDescr repeats across
+vendors' ports and ifAlias is operator text. With no
+`instance`, a row is named by its OID index (`10101`). The shipped `ferrite-pdu-snmp` reads a PDU's
+outlets this way with no `instance`: its `outlets` poll walks the state column
+(`1.3.6.1.4.1.55560.2.1.2`), so each outlet lands as `outlet-state` at its outlet number, which is
+physical, where the outlet's name is operator text and would rename the row. A walk stops at the end of each column, at its
+row cap (`max_rows`, 10,000 by default and 100,000 at most) or at the poll's timeout, and says which
+rows exist only when it read every column to its end: past the cap it lands the rows it read and a
+fault names the cap, and a timeout is a fault naming the column. A `get` beside the `walk` reads its
+scalars as a second read in the same poll. The full field list is in
+[the driver spec](/developer/driver-spec/).
+
+`row` says what one row of the table is, as an operator counts them: the console names the table's
+first column by it, counts its rows in it (*24 ports live, 2 missing*) and uses it in the remove
+confirm and the alarm rule's field. It is optional, one lowercase word of at most 20 letters (`port`,
+`outlet`, `channel`); a poll that declares none reads as **Instance**. For example, the shipped
+`gantry-poe-snmp` declares `row: port` on its `ports` poll.
 
 ## Check, preview, and run a poll now
 
@@ -167,7 +259,7 @@ omniglass driver preview --outpost edge-hq --spec "$(cat display-web.json)" \
   --inputs '{"host":"10.20.4.31","login":"display-login"}' | jq '.results[] | {poll, samples, faults}'
 
 # Once attached, run an endpoint's poll now; its samples land
-omniglass endpoint poll run 'hq.west.level-2.huddle.$comp.display-1/http' identity
+omniglass endpoint poll run hq-divisible-conference-1-main-display-1/http identity
 ```
 
 Validate needs only `driver:read`. A preview (`driver:preview`) answers with the samples each poll

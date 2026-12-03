@@ -28,6 +28,8 @@ import {
   SYSTEM_HEALTHS_KEY,
   type HealthSlot,
 } from "../lib/health";
+import { confirmAction } from "../lib/confirm";
+import Tooltip from "./ui/Tooltip";
 
 // SlotsPanel lists the slots a system needs filled, resolved. A SLOT is a slot:
 // a table microphone, a main display. It names the TYPED-SLOT guard (#626) a
@@ -196,8 +198,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       qc.invalidateQueries({ queryKey: systemHealthKey(props.system) }),
       qc.invalidateQueries({ queryKey: SYSTEM_HEALTHS_KEY }),
     ]);
-  const withdraw = (slot: string) => {
-    if (!confirm(`Withdraw "${slot}" from this system? Everything assigned to it is unassigned.`)) return;
+  const withdraw = async (slot: string) => {
+    if (!(await confirmAction({ title: `Withdraw "${slot}" from this system?`, body: "Everything assigned to it is unassigned.", confirmLabel: "Withdraw slot", tone: "danger" }))) return;
     return run(slot, () => deleteSystemSlot(props.system, slot));
   };
 
@@ -250,7 +252,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     <div class="flex flex-col gap-1.5 px-3 py-2.5" classList={{ "border-t border-base-300": !first() }}>
       <div class="flex flex-wrap items-baseline gap-2">
         <span class="text-sm font-medium">{entityLabel(r)}</span>
-        <span class="font-data text-[11px] text-base-content/45">{r.name}</span>
+        <span class="font-data text-[11px] text-faint">{r.name}</span>
         <span class="flex-1" />
         <Show when={props.canUpdate && !r.from_standard}>
           <Show when={editingSlot() !== r.name}>
@@ -277,12 +279,12 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
               }
             >
               {(ih) => (
-                <span
+                <Tooltip as="span" tabIndex={0}
                   class="badge badge-ghost badge-sm"
-                  title={`${ih().choice}/${ih().alternate} is not the alternate currently answering this choice, so this slot's own figures did not count toward the health`}
+                  content={`${ih().choice}/${ih().alternate} is not the alternate currently answering this choice, so this slot's own figures did not count toward the health`}
                 >
                   not counted
-                </span>
+                </Tooltip>
               )}
             </Show>
           }
@@ -301,7 +303,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             </>
           )}
         </Show>
-        <span class="tnum shrink-0 text-[11px] text-base-content/50">
+        <span class="tnum shrink-0 text-[11px] text-faint">
           <Show when={h()} fallback={staffingLabel(r)}>
             {(hr) => quorumLabel(hr())}
           </Show>
@@ -313,10 +315,10 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         fallback={
       <div class="flex flex-col gap-1">
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[10.5px] uppercase tracking-wide text-base-content/40">accepts</span>
+          <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
           <Show
             when={(r.accepted_types ?? []).length}
-            fallback={<span class="text-[11px] italic text-base-content/40">any type</span>}
+            fallback={<span class="text-[11px] italic text-faint">any type</span>}
           >
             <For each={r.accepted_types ?? []}>
               {(c) => <span class="badge badge-ghost badge-sm font-data">{c}</span>}
@@ -325,7 +327,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         </div>
         <Show when={(r.pinned_products ?? []).length}>
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-[10.5px] uppercase tracking-wide text-base-content/40">pinned to</span>
+            <span class="text-[10.5px] uppercase tracking-wide text-faint">pinned to</span>
             <For each={r.pinned_products ?? []}>
               {(c) => <span class="badge badge-ghost badge-sm font-data">{c}</span>}
             </For>
@@ -339,7 +341,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             leaves exactly that kind of gap). */}
         <Show when={(r.position_labels ?? []).length}>
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-[10.5px] uppercase tracking-wide text-base-content/40">positions</span>
+            <span class="text-[10.5px] uppercase tracking-wide text-faint">positions</span>
             <For each={r.position_labels ?? []}>
               {(pl, i) => <span class="badge badge-ghost badge-sm">{i() + 1}. {pl}</span>}
             </For>
@@ -357,19 +359,19 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       </Show>
 
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-[10.5px] uppercase tracking-wide text-base-content/40">
+        <span class="text-[10.5px] uppercase tracking-wide text-faint">
           filled by{canReorder() ? " · drag to reorder" : ""}
         </span>
         <Show
           when={(r.assigned_to ?? []).length}
-          fallback={<span class="text-[11px] italic text-base-content/40">nobody yet</span>}
+          fallback={<span class="text-[11px] italic text-faint">nobody yet</span>}
         >
           <For each={r.assigned_to ?? []}>
             {(c, i) => (
-              <span
+              <Tooltip as="span" tabIndex={0}
                 class={`badge badge-sm gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`}
                 classList={{ "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }}
-                title={down().has(c) ? "An active alarm has taken this component down" : "Occupying its slot"}
+                content={down().has(c) ? "An active alarm has taken this component down" : "Occupying its slot"}
                 draggable={canReorder()}
                 onDragStart={() => canReorder() && setDragIdx(i())}
                 onDragOver={(e) => { if (canReorder()) e.preventDefault(); }}
@@ -396,7 +398,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                     <X size={11} />
                   </button>
                 </Show>
-              </span>
+              </Tooltip>
             )}
           </For>
         </Show>
@@ -455,13 +457,13 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     <div class="flex flex-col gap-2">
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Slots</span>
-        <span class="shrink-0 text-[10.5px] text-base-content/40">the slots this system needs filled</span>
+        <span class="shrink-0 text-[10.5px] text-faint">the slots this system needs filled</span>
       </div>
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{describeError(q.error)}</span></div>
       </Show>
       <Show when={!q.isLoading && !q.error && !slots().length}>
-        <p class="text-sm text-base-content/50">
+        <p class="text-sm text-faint">
           No slots yet. A slot is a slot this system needs filled (a table microphone, a main display), declared by the
           standard it conforms to or directly on the system.
         </p>
@@ -478,8 +480,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       <Show when={adhoc().length || (props.canUpdate && !q.isLoading && !q.error)}>
         <div class="flex flex-col gap-1" role="group" aria-label="Ad hoc slots">
           <div class="flex items-baseline gap-2">
-            <span class="text-[10.5px] font-semibold uppercase tracking-wide text-base-content/50">Ad hoc</span>
-            <span class="text-[10.5px] text-base-content/40">declared on this system, not by its standard</span>
+            <span class="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Ad hoc</span>
+            <span class="text-[10.5px] text-faint">declared on this system, not by its standard</span>
           </div>
           <Show when={adhoc().length}>
             <div class="overflow-hidden rounded-box border border-dashed border-base-300">

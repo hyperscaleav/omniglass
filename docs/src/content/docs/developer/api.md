@@ -37,6 +37,14 @@ the scope your grants reach, so a token sees exactly what its user does.
 
 - **Resources and `:verb` methods.** Routes are AIP-style: a collection (`/locations`), an item by
   name or id, and a custom method after a colon for an action that is not a plain update.
+- **Removal says what it keeps.** Each `DELETE` in the [reference](/reference/api/) is marked soft
+  (the row is kept, marked removed) or hard, also as `x-removal` in the spec. Where a soft delete is
+  offered back (today, users), `:undelete` restores it and `:purge` removes it permanently; the other
+  soft deletes (an alarm clear, an instance end, a property clear) keep their history and are final.
+  **BREAKING (#2916):** `POST /users/{id}:archive` and `:restore` are deprecated aliases of
+  `DELETE /users/{id}` and `POST /users/{id}:undelete`, and `POST /component-types/{namespace}/{id}:restore` and
+  `POST /location-types/{namespace}/{id}:restore` of their `:restoreDefaults`; each still works, marked
+  `deprecated` and naming its replacement.
 - **Batch creates.** `POST /locations:batchCreate`, `/systems:batchCreate` and `/components:batchCreate`
   each take a list of up to 1000 of the single create's own bodies under `requests`, run in order in one
   transaction, every row or none. `validate_only: true` runs the same transaction and rolls it back,
@@ -44,7 +52,7 @@ the scope your grants reach, so a token sees exactly what its user does.
   it wrote carries as `from_batch`. A refused row is answered as its single create answers it, led by
   `requests[3]: `. See [creating in batches](/developer/cli/#creating-in-batches).
 - **Names address.** A resource you type the name of answers to it; the id it returns survives a rename.
-- **Lists** filter, order and page by cursor.
+- **Lists** filter and order, and the ones that can grow without bound page by cursor: `GET /components`, `/alarms` and `/audit-log`. `GET /components` takes `limit` (at most 1000, the default) and hands back a `next_page_token` to pass as `page_token`, in name order, with `total` counting every match, so a row created or removed between two pages neither repeats nor skips one. **BREAKING (#2942):** it used to return the whole fleet, and `limit=0` no longer means no cap.
 - **Errors** are one `problem+json` envelope, with the field a 422 refused named.
 - **Writes** are audited, and long-running work returns an action you read back rather than holding the
   request open.

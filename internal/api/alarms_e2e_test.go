@@ -64,7 +64,7 @@ func TestComponentAlarmsVerdictIsUnknownUntilSomethingObservesIt(t *testing.T) {
 	var ep struct {
 		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "cam-2"}, http.StatusCreated), &ep); err != nil {
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "cam-2", "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated), &ep); err != nil {
 		t.Fatalf("decode endpoint: %v", err)
 	}
 	if got := verdictOf("cam-2"); got != "unknown" {
@@ -197,13 +197,17 @@ func TestFleetAlarmQueueFiltersPagesAndStaysInScope(t *testing.T) {
 	// also read boardroom sees it named.
 	cam1ID := entityID(t, c, owner, "/components", "cam-1")
 	boardroomID := entityID(t, c, owner, "/systems", "boardroom")
+	// A self grant on hq lets each read the location the filter names (#3040:
+	// the filter resolves within location:read) without reaching anything
+	// placed in it.
+	hqSelf := grant{role: "viewer", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "hq"), scopeOp: "self"}
 	for _, tc := range []struct {
 		user    string
 		grants  []grant
 		systems string
 	}{
-		{"cam1only", []grant{{role: "viewer", scopeKind: "component", scopeID: cam1ID}}, ""},
-		{"cam1room", []grant{{role: "viewer", scopeKind: "component", scopeID: cam1ID}, {role: "viewer", scopeKind: "system", scopeID: boardroomID}}, "boardroom"},
+		{"cam1only", []grant{{role: "viewer", scopeKind: "component", scopeID: cam1ID}, hqSelf}, ""},
+		{"cam1room", []grant{{role: "viewer", scopeKind: "component", scopeID: cam1ID}, {role: "viewer", scopeKind: "system", scopeID: boardroomID}, hqSelf}, "boardroom"},
 	} {
 		tok := userWithGrants(t, ctx, dsn, tc.user, tc.grants)
 		// The location filter joins the same query, so it must keep the

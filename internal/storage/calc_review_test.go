@@ -182,7 +182,7 @@ func TestCalcRuleWriteMarks(t *testing.T) {
 		t.Fatalf("the new output names version %s, want 2", got)
 	}
 	// A component without the input is not marked.
-	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "empty-one"}, r.all, r.all, r.all, r.all); err != nil {
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "empty-one"}, r.all, r.all, r.all, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
 	off, on := false, true
@@ -205,7 +205,7 @@ func TestCalcRuleWriteMarks(t *testing.T) {
 func TestCalcStateFollowsTheSelector(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	other, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-one"}, r.all, r.all, r.all, r.all)
+	other, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-one"}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}

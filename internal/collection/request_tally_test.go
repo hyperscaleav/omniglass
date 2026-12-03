@@ -10,8 +10,9 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/nettest"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/surface"
+	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
 // The outpost's request tally is the outpost half of the closed loop the scale lab
@@ -136,14 +137,14 @@ func TestRequestTallySnapshotCarriesTouchedTransportsAndBatches(t *testing.T) {
 
 // --- against real simulated endpoints on loopback ---------------------------
 
-func newTallySimDevice(t *testing.T, auth sim.HTTPAuth) *sim.Device {
+func newTallySimDevice(t *testing.T, auth sim.HTTPAuth) *sim.Component {
 	t.Helper()
-	dev := sim.NewDevice("d", "tally-host", net.ParseIP("127.0.0.1"), "p", 1,
+	dev := sim.NewComponent("d", "tally-host", net.ParseIP("127.0.0.1"), "p", 1,
 		map[string]any{"status": map[string]any{"device": map[string]any{"uptime": 1234}}})
 	dev.HTTPAuth = auth
-	if err := dev.AddRoute("GET /api/status", "status.json.gotempl", `{"status":"ok"}`, nil); err != nil {
-		t.Fatal(err)
-	}
+	dev.AttachRoute(surface.Route{Method: "GET", Path: "/api/status", Serve: func() surface.Response {
+		return surface.Response{ContentType: "application/json", Body: []byte(`{"status":"ok"}`)}
+	}})
 	return dev
 }
 
@@ -171,7 +172,9 @@ func TestTalliedDigestHTTPFetchCountsTwoSentAndTwoConnections(t *testing.T) {
 		t.Fatalf("a digest exchange tallied %+v, want two sent on two connections, the challenge refused and the answer answered", c)
 	}
 	seen := simObservedEventually(t, dev, "http", func(o sim.ObservationCounters) bool { return o.Settled() == 2 && o.OpenConnections == 0 })
-	if seen.Received != c.Sent || seen.Accepted != c.Connections || seen.Refused != c.Refused || seen.Answered != c.Answered {
+	// The outpost tallies every 401 as refused; the sim tells the credential-free
+	// challenge (the digest's first request) from a credential it turned down.
+	if seen.Received != c.Sent || seen.Accepted != c.Connections || seen.Refused+seen.Challenged != c.Refused || seen.Challenged != 1 || seen.Answered != c.Answered {
 		t.Fatalf("the sim observed %+v against the outpost's %+v", seen, c)
 	}
 }
@@ -199,6 +202,29 @@ func TestTalliedHTTPProbeCountsOneRequest(t *testing.T) {
 	}
 }
 
+// The outpost's reachability probe carries no credential by design (#1113), so
+// a gated face challenges it; the sim counts that challenged, never refused
+// (#2867), where the outpost's own tally still reads a 401 as refused.
+func TestGatedHTTPProbeReadsChallengedNotRefusedAtTheSim(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real-socket integration test")
+	}
+	dev := newTallySimDevice(t, sim.HTTPAuth{Mode: sim.HTTPAuthBasic, User: "admin", Password: "boreal"})
+	if err := dev.StartHTTP(0, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(dev.StopHTTP)
+	tally := collection.NewRequestTally()
+	res, err := collection.NewTalliedHTTPProber(tally).Probe(context.Background(), collection.HTTPTask{Target: dev.HTTPAddrs()[0].String(), Timeout: 2 * time.Second})
+	if err != nil || !res.Responded {
+		t.Fatalf("probe = %+v, %v", res, err)
+	}
+	seen := simObservedEventually(t, dev, "http", func(o sim.ObservationCounters) bool { return o.Settled() == 1 })
+	if seen.Challenged != 1 || seen.Refused != 0 {
+		t.Fatalf("the sim observed %+v, want the probe challenged and nothing refused", seen)
+	}
+}
+
 // A websocket endpoint's probe is a plain GET / (#1034), which the face's
 // listener accepts and answers without an upgrade. The probe tallies under
 // the task's transport, so the outpost's websocket row pairs with the sim's
@@ -210,7 +236,7 @@ func TestTalliedWebSocketProbeCountsWhereTheFaceReceivesIt(t *testing.T) {
 		t.Skip("real-socket integration test")
 	}
 	dev := newTallySimDevice(t, sim.HTTPAuth{})
-	dev.SetWebSocket(profile.WebSocket{Path: "/api/ws", Paths: []string{"status"}}, sim.HTTPAuth{})
+	dev.SetWebSocket(wire.WebSocket{Path: "/api/ws", Paths: []string{"status"}}, sim.HTTPAuth{})
 	addr, err := dev.StartWebSocket(0, false)
 	if err != nil {
 		t.Fatal(err)
@@ -350,7 +376,7 @@ func TestTalliedRefusedConnectionCountsNothing(t *testing.T) {
 	}
 }
 
-func simObservedEventually(t *testing.T, d *sim.Device, protocol string, ok func(sim.ObservationCounters) bool) sim.ObservationCounters {
+func simObservedEventually(t *testing.T, d *sim.Component, protocol string, ok func(sim.ObservationCounters) bool) sim.ObservationCounters {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {

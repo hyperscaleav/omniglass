@@ -107,14 +107,14 @@ func registerStandardMetricRoutes(api huma.API, a *authenticator, gw storage.Gat
 		return &standardMetricOutput{Body: toStandardMetricBody(sm)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-standard-metric",
 		Method:        http.MethodDelete,
 		Path:          "/standards/{namespace}/{id}/metrics/{metric_namespace}/{metric}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a metric from a standard",
 		Description:   "Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.",
-	}, "standard", "delete"), func(ctx context.Context, in *standardMetricPathInput) (*struct{}, error) {
+	}), "standard", "delete"), func(ctx context.Context, in *standardMetricPathInput) (*struct{}, error) {
 		if err := gw.DeleteStandardMetric(ctx, actorID(ctx), in.ID, in.Metric); err != nil {
 			return nil, mapStandardMetricErr(err)
 		}

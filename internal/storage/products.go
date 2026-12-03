@@ -307,6 +307,44 @@ func (p *PG) UpsertProduct(ctx context.Context, m Product) error {
 	return nil
 }
 
+// ListProductsDeclaring returns the products whose contract declares the named
+// metric (lane "metric") or property (lane "property"), in ListProducts' order
+// (#2430): the reverse of a product's own contract read, so a metric's page can
+// say which products carry it without fetching every product's contract. name
+// is the catalog row's name or uuid; one that names nothing matches nothing.
+func (p *PG) ListProductsDeclaring(ctx context.Context, lane, name string) ([]Product, error) {
+	var contract, typeTable, typeCol string
+	switch lane {
+	case "metric":
+		contract, typeTable, typeCol = "product_metric", "metric_type", "metric_type_id"
+	case "property":
+		contract, typeTable, typeCol = "product_property", "property_type", "property_type_id"
+	default:
+		return nil, fmt.Errorf("storage: list products declaring: unknown lane %q", lane)
+	}
+	col := "name"
+	if isUUID(name) {
+		col = "id"
+	}
+	rows, err := p.pool.Query(ctx, `select `+productCols+` from product
+		where exists (select 1 from `+contract+` c join `+typeTable+` t on t.id = c.`+typeCol+`
+		              where c.product_id = product.id and t.`+col+` = $1)
+		order by label nulls last, name`, name)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list products declaring %s %q: %w", lane, name, err)
+	}
+	defer rows.Close()
+	out := []Product{}
+	for rows.Next() {
+		m, err := scanProduct(rows)
+		if err != nil {
+			return nil, fmt.Errorf("storage: scan product: %w", err)
+		}
+		out = append(out, *m)
+	}
+	return out, rows.Err()
+}
+
 // ListProducts returns every product, ordered alphabetically by label,
 // with unlabelled rows last and the name breaking ties (#613; see ListVendors for
 // why `nulls last` is written out).
@@ -408,7 +446,18 @@ func (p *PG) CreateProduct(ctx context.Context, actorID string, m Product) (*Pro
 // Official rows are read-only (ErrTypeOfficial); an unknown id is
 // ErrTypeNotFound; an unknown reference is ErrProductRefNotFound; an
 // out-of-set kind is ErrProductInvalidKind.
+//
+// A type change re-judges its components' event rules and marks their calc
+// rules, which can cross a calc tick's locks (calc_eval.go's lock order), so
+// the write is retried whole on a deadlock abort (retryDeadlock).
 func (p *PG) UpdateProduct(ctx context.Context, actorID, id string, patch ProductPatch) (*Product, error) {
+	return retryDeadlock(ctx, func() (*Product, error) {
+		return p.updateProductOnce(ctx, actorID, id, patch)
+	})
+}
+
+// updateProductOnce is one attempt at UpdateProduct's transaction.
+func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch ProductPatch) (*Product, error) {
 	if patch.Kind != nil && !validProductKind(*patch.Kind) {
 		return nil, ErrProductInvalidKind
 	}
@@ -452,11 +501,19 @@ func (p *PG) UpdateProduct(ctx context.Context, actorID, id string, patch Produc
 	setLabel, labelVal := labelPatch(patch.Label)
 	// The type before the write, to tell a reclassification from a patch that
 	// restates it (#1030).
-	var priorTypeID string
+	// The type lineage before it too, which the event rules select its
+	// components by (#1920).
+	var (
+		priorTypeID  string
+		priorLineage []string
+	)
 	if componentTypeID != nil {
 		if err := tx.QueryRow(ctx, `select component_type_id::text from product where id = $1::uuid`, auditImageID(before)).
 			Scan(&priorTypeID); err != nil {
 			return nil, fmt.Errorf("storage: read product component_type: %w", err)
+		}
+		if priorLineage, err = readProductLineage(ctx, tx, auditImageID(before)); err != nil {
+			return nil, err
 		}
 	}
 	m, err := scanProduct(tx.QueryRow(ctx, `
@@ -498,10 +555,25 @@ func (p *PG) UpdateProduct(ctx context.Context, actorID, id string, patch Produc
 		return nil, err
 	}
 	// A reclassification moves every component of the product into or out of
-	// the component rules that select by type, as a component's product change
-	// does (#1015): mark their rules, and the serve settles each.
+	// the rules that select by type, as a component's product change does.
+	// Each event rule a component came into judges its newest sample now, and
+	// each it left ends its conditions there (#1920). The calc rules are
+	// marked, and the serve settles each (#1015). The three steps keep the
+	// lock order a sample write takes: the event rule rows, then the calc
+	// marks, then the series and health locks the judging takes.
 	if componentTypeID != nil && *componentTypeID != priorTypeID {
+		lineage, err := readProductLineage(ctx, tx, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		rs, err := lockReselect(ctx, tx, priorLineage, lineage)
+		if err != nil {
+			return nil, err
+		}
 		if err := markProductCalcRules(ctx, tx, m.ID); err != nil {
+			return nil, err
+		}
+		if err := p.applyProductReselect(ctx, tx, actorID, rs, m.ID); err != nil {
 			return nil, err
 		}
 	}

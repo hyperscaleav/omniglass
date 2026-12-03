@@ -12,7 +12,7 @@
   (beside a churning squatter, about 3% of the collection package's refused-dial runs connected).
   The suite is flaky only under the parallel use it most needs to survive.
 - **Fix:** bind port 0 and read the address back: an in-process simulator serves on
-  `sim.EphemeralPorts` and tests aim at `Device.Faces`; a face restarted mid-test rebinds the port
+  `sim.EphemeralPorts` and tests aim at `Component.Faces`; a face restarted mid-test rebinds the port
   it reported. Where a port is fixed by design (the `sim run` mode binds the profile's ports on the
   endpoint's address, so the endpoints must target those) or pinned on purpose (a port bound on one
   address and rebound on another), claim an address no other test holds (`simtest.ClaimLoopback`).

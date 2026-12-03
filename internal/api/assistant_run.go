@@ -104,6 +104,7 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 			"Context entries the person hands over with a prompt (references and the page, at most 20) are framed as data ahead of it. " +
 			"forwardedProps.skill names an embedded skill whose prompt, with its arguments, the run carries out; an unknown skill or a missing argument is a 422. " +
 			"The run talks to the model the assistant settings configure, read as it starts; with none, the server's recording, if it has one. " +
+			"A recording answers only the prompts it was recorded for: any other question is a 422 (type urn:omniglass:omnibot-replay-unmatched) that touches nothing; the list route names the prompts. " +
 			"A server with no model, or a configured model whose key no longer resolves, is a 503. Gated by assistant:use.",
 	}, "assistant", "use"), func(ctx context.Context, in *runAssistantConversationInput) (*huma.StreamResponse, error) {
 		u, ok := userFrom(ctx)
@@ -130,6 +131,12 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 		}
 		if len(in.Body.Resume) == 0 && prompt == "" {
 			return nil, huma.Error422UnprocessableEntity("a run needs a user message or a resume")
+		}
+		// A recording answers only what it was recorded for: any other
+		// question is refused here, before the conversation is claimed or
+		// touched, rather than played an unrelated run (#2443).
+		if sc, ok := model.(provider.Scripted); ok && len(in.Body.Resume) == 0 && !sc.Plays(prompt) {
+			return nil, replayUnmatched()
 		}
 
 		tok, hash, prefix, err := auth.NewBearerToken()
@@ -167,6 +174,13 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 		}
 		l := &assistant.Loop{Provider: model, Tools: mcpserver.NewLocal(o.self, "Bearer "+tok), Pause: true}
 
+		// A call the transcript leaves open while the conversation holds no
+		// pending call was spent by a run that never stored its end (#2132): it
+		// is answered as interrupted, never run, so the person can go on. A
+		// resume of it stays refused by the take.
+		if len(in.Body.Resume) == 0 && conv.Pending == nil {
+			history = assistant.Abandon(history)
+		}
 		waiting, open, err := l.Waiting(ctx, history)
 		if err != nil {
 			revoke()
@@ -180,6 +194,17 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 				return nil, huma.Error409Conflict("no call by that id waits in this conversation; read it again")
 			}
 			approved = r.Status == "resolved" && approvedIn(r.Payload)
+			// Take the call before anything runs it: an approved call is spent
+			// here, so a run that cannot store its transcript after the write
+			// ran leaves nothing a later resume can run again (#2132). A decline
+			// runs nothing and is only checked, so it stays answerable.
+			if err := gw.TakeAssistantCall(ctx, actorID(ctx), callerID(ctx), conv.Name, claim.Run, r.InterruptID, approved); err != nil {
+				revoke()
+				if errors.Is(err, storage.ErrAssistantCallNotWaiting) || errors.Is(err, storage.ErrAssistantConversationBusy) {
+					return nil, mapAssistantErr(err)
+				}
+				return nil, huma.Error500InternalServerError("take the waiting call")
+			}
 		} else if open {
 			revoke()
 			return nil, huma.Error409Conflict("a call waits in this conversation; answer it with a resume first")
@@ -191,12 +216,10 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 		}
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
 			defer revoke()
-			hctx.SetHeader("Content-Type", "text/event-stream")
-			hctx.SetHeader("Cache-Control", "no-cache")
-			hctx.SetStatus(http.StatusOK)
+			defer startSSE(hctx, "no-cache")()
 			rctx, cancel := context.WithDeadline(hctx.Context(), exp)
 			defer cancel()
-			run := agui.NewRun(hctx.BodyWriter(), conv.Name, runID)
+			run := agui.NewRun(newSSEWriter(hctx.BodyWriter()), conv.Name, runID)
 			l.Events = run.Hear
 			run.Start()
 
@@ -211,6 +234,14 @@ func registerAssistantRunRoute(api huma.API, a *authenticator, gw storage.Gatewa
 			if err != nil {
 				o.log.Error("omnibot run", "conversation", conv.Name, "err", err)
 				run.Error("the run stopped: "+err.Error(), "run")
+			}
+			if approved && out.Messages == nil {
+				// The tools could not be listed, so the approved call was never
+				// reached: give it back, still waiting, rather than leave it spent
+				// and the conversation answerable by nothing.
+				if err := giveBackCall(rctx, gw, conv.Name, claim.Run, ms, waiting); err != nil {
+					o.log.Error("omnibot run: give back the call", "conversation", conv.Name, "err", err)
+				}
 			}
 			if len(out.Messages) > len(history) {
 				if err := keepRun(rctx, gw, conv.Name, claim.Run, ms, out); err != nil {
@@ -262,6 +293,42 @@ func runProvider(ctx context.Context, gw storage.Gateway, o options) (provider.P
 		Client: egress.New(pol, eo)}, nil
 }
 
+// replayUnmatchedType names the refusal of a question the server's recording
+// has no script for, so a client tells it from any other 422.
+const replayUnmatchedType = "urn:omniglass:omnibot-replay-unmatched"
+
+func replayUnmatched() error {
+	err := huma.Error422UnprocessableEntity("This lab plays a recording; connect a model to ask your own question")
+	var em *huma.ErrorModel
+	if errors.As(err, &em) {
+		em.Type = replayUnmatchedType
+		em.Title = "Unrecorded question"
+	}
+	return err
+}
+
+// omnibotFacts is what omnibot answers from, read as a client asks: a
+// configured model is live whatever its key's state, else a server's
+// recording is a replay of the prompts it answers, else omnibot has no model.
+// Nothing of the configuration is told.
+func omnibotFacts(ctx context.Context, gw storage.Gateway, o options) (assistantOmnibotFacts, error) {
+	facts := assistantOmnibotFacts{Mode: "none", Prompts: []string{}}
+	cfg, err := gw.OmnibotModel(ctx)
+	if err != nil && !errors.Is(err, storage.ErrModelKeyInvalid) {
+		return facts, huma.Error500InternalServerError("read omnibot's model")
+	}
+	switch {
+	case err != nil || cfg != nil:
+		facts.Mode = "live"
+	case o.omnibotModel != nil:
+		facts.Mode = "replay"
+		if sc, ok := o.omnibotModel.(provider.Scripted); ok {
+			facts.Prompts = append(facts.Prompts, sc.Prompts()...)
+		}
+	}
+	return facts, nil
+}
+
 // runHistory is the stored transcript as the loop carries it on.
 func runHistory(ms []storage.AssistantMessage) ([]provider.Message, error) {
 	out := make([]provider.Message, 0, len(ms))
@@ -273,6 +340,21 @@ func runHistory(ms []storage.AssistantMessage) ([]provider.Message, error) {
 		out = append(out, pm)
 	}
 	return out, nil
+}
+
+// giveBackCall restores a spent call as the conversation's pending one, under
+// the run's claim, for a run that took it and never reached the tool.
+func giveBackCall(ctx context.Context, gw storage.Gateway, name, run string, ms []storage.AssistantMessage, waiting assistant.Pending) error {
+	b, err := json.Marshal(waiting)
+	if err != nil {
+		return err
+	}
+	app := storage.AssistantAppend{Run: run, Pending: b}
+	if len(ms) > 0 {
+		app.After = ms[len(ms)-1].Seq
+	}
+	_, err = gw.AppendAssistantMessages(context.WithoutCancel(ctx), actorID(ctx), callerID(ctx), name, app)
+	return err
 }
 
 // keepRun appends what the run added after the stored transcript, and keeps

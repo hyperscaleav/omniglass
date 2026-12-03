@@ -9,4 +9,4 @@
 - **Fix:** read a whole number as its digits before matching (`wholeDigits`,
   internal/storage/holdset.go), keeping the literal for a fraction or anything past 2^53 so
   [json-number-as-identity](json-number-as-identity.md) still holds, and test every spelling the
-  schema accepts (`TestOutletOffHoldsHoweverTheOutletIsSpelled`).
+  schema accepts (`TestSetOutletOffHoldsHoweverTheOutletIsSpelled`, the case carried to set-outlet by #2891).

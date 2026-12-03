@@ -74,7 +74,7 @@ func TestWorklistChangesAnnounceTheOutpostsAWriteTouches(t *testing.T) {
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "panel-proto", Label: "Panel", Version: "1.0.0", Spec: []byte(wrong)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-n"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-n"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"edge-a", "edge-b"} {

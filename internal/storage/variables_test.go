@@ -90,7 +90,7 @@ func TestVariableOwnerScope(t *testing.T) {
 	ctx := context.Background()
 	// campus is the official type allowed at root; the type is incidental
 	// here, only the name (rm) is asserted below.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "rm", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "rm", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("seed location: %v", err)
 	}
 
@@ -159,12 +159,12 @@ func TestVariableCascadeResolve(t *testing.T) {
 	mustLoc(t, gw, "campus", "campus", nil)
 	mustLoc(t, gw, "bldg", "building", strptr("campus"))
 	mustLoc(t, gw, "room", "room", strptr("bldg"))
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys"}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "codec-1", SystemName: strptr("sys"), LocationName: strptr("room"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component: %v", err)
 	}

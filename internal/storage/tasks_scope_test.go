@@ -36,15 +36,15 @@ func TestTaskDerivedScope(t *testing.T) {
 
 	// Each interface DERIVES exactly one poll task. The interface is protocol-named
 	// (name = type), so these three differ by component / transport.
-	ifA, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-a")}, all)
+	ifA, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-a"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create interface on comp-a: %v", err)
 	}
-	ifB, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-b")}, all)
+	ifB, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-b"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create interface on comp-b: %v", err)
 	}
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp"}, all); err != nil {
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Params: []byte(`{"target":"127.0.0.1"}`)}, all); err != nil {
 		t.Fatalf("create component-less interface: %v", err)
 	}
 

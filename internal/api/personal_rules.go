@@ -179,14 +179,14 @@ func registerPersonalRuleRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		return &personalRuleOutput{Body: toPersonalRuleBody(r)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-auth-me-action-rule",
 		Method:        http.MethodDelete,
 		Path:          "/auth/me/action-rules/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unsubscribe: delete one of your alarm subscriptions",
 		Description:   "Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe.",
-	}, "notification", "subscribe"), func(ctx context.Context, in *personalRuleRefInput) (*struct{}, error) {
+	}), "notification", "subscribe"), func(ctx context.Context, in *personalRuleRefInput) (*struct{}, error) {
 		if err := gw.DeletePersonalRule(ctx, actorID(ctx), callerID(ctx), in.Name); err != nil {
 			return nil, mapPersonalRuleErr(err)
 		}

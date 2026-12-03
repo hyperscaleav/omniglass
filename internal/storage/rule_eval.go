@@ -71,8 +71,10 @@ type ruleOwner struct {
 // Lock order, the same on every path that acts on a rule's alarms: the
 // rule's row first (FOR SHARE here and in the sweep, FOR UPDATE in a rule
 // write), then the series lock (ruleSeriesLockKey), then the health locks a
-// raise or clear takes. The row lock is the first lock an ingest takes, so
-// it never waits on a rule while holding a series or health lock. A severity
+// raise or clear takes. The row lock is the first lock an ingest takes
+// after its receipt and its instance-cap locks (lockInstanceCaps, which only
+// a landing takes), so it never waits on a rule while holding a series or
+// health lock. A severity
 // level write (UpdateSeverityLevel) enters the same order at its top: the
 // rules naming the level FOR UPDATE, then the level's row, then health.
 //
@@ -266,7 +268,7 @@ func ruleAlarmOn(ruleID, instance string) string {
 // name key), and returns its id ("" when none was open). Should both be open
 // (an older replica raised beside this one), both resolve, and the uuid
 // key's id is returned.
-func (p *PG) clearRuleAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string) (string, error) {
+func (p *PG) clearRuleAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, cause clearCause) (string, error) {
 	rows, err := tx.Query(ctx, `select a.dedup_key from alarm a where a.component_id = $1::uuid and a.cleared_at is null and `+
 		ruleAlarmOn("$2::uuid", "$3")+` order by (a.dedup_key = $4) desc, a.raised_at`, comp.ID, r.ID, instance, ruleDedupKey(r.ID, instance))
 	if err != nil {
@@ -288,7 +290,7 @@ func (p *PG) clearRuleAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, r 
 	id := r.ID
 	first := ""
 	for _, k := range keys {
-		alarmID, err := p.clearAlarmByDedupTx(ctx, tx, actorID, comp, k, &id)
+		alarmID, err := p.clearAlarmByDedupTx(ctx, tx, actorID, comp, k, &id, cause)
 		if err != nil {
 			return "", err
 		}
@@ -315,7 +317,7 @@ func ruleMessage(r EventRule) string {
 // (a deadlock, a recompute fault) is logged and rolled back to the savepoint,
 // and the sample itself still lands. An ingest is never refused for a rule's
 // sake.
-func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerKind, ownerID, key, instance string, ts time.Time, value any) error {
+func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerKind, ownerID, key, instance, source string, ts time.Time, value any) error {
 	// Event rules judge component-owned samples only; a system-owned sample
 	// (a system calc rule's output, #997) is not judged until #1002.
 	if e == nil || ownerKind != "component" || len(e.byKey[key]) == 0 {
@@ -325,7 +327,7 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	if err != nil {
 		return fmt.Errorf("storage: rule savepoint: %w", err)
 	}
-	judged, err := e.judge(ctx, sp, lane, ownerID, key, instance, ts, value)
+	judged, err := e.judge(ctx, sp, lane, ownerID, key, instance, source, ts, value)
 	if err != nil {
 		_ = sp.Rollback(ctx)
 		slog.Warn("event rule evaluation failed; the sample landed, the rule did not act", "facility", "rules",
@@ -367,13 +369,15 @@ func (e *ruleEvaluator) stampJudged(ctx context.Context, tx pgx.Tx) error {
 // judge is observe's work. Only a component owns an alarm today. A sample
 // older than its series' newest is history and decides nothing: a late or
 // redelivered down after an up must not reopen an alarm nothing will
-// clear. A sample a rule cannot evaluate (the wrong type) is logged and
-// breaks any streak it held, since nothing it says can continue one.
+// clear. Its series is its observer's (ADR-2877): another observer of the
+// instance writing newer is not this one's history. A sample a rule cannot
+// evaluate (the wrong type) is logged and breaks any streak it held, since
+// nothing it says can continue one.
 //
 // It returns the ids of the rules that judged the sample.
-func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance string, ts time.Time, value any) ([]string, error) {
+func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
 	newer := `select exists (select 1 from property s join property_type_in_effect() t on t.id = s.property_type_id
-		where s.component_id = $1::uuid and t.name = $2 and s.instance = $3 and s.ts > $4)`
+		where s.component_id = $1::uuid and t.name = $2 and s.instance = $3 and s.source = $5 and s.ts > $4)`
 	if lane == rules.LaneMetric {
 		// The metric lane's samples are its hot tier: a command's intended
 		// row (the declared tier) is not an observation and judges nothing
@@ -389,10 +393,10 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		}
 		newer = `select exists (select 1 from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", e.days) + `) n
-			where s.owner_id = $1::uuid and s.owner_kind = 'component' and t.name = $2 and s.instance = $3 and n.ts > $4)`
+			where s.owner_id = $1::uuid and s.owner_kind = 'component' and t.name = $2 and s.instance = $3 and s.source = $5 and n.ts > $4)`
 	}
 	var stale bool
-	if err := tx.QueryRow(ctx, newer, ownerID, key, instance, ts).Scan(&stale); err != nil {
+	if err := tx.QueryRow(ctx, newer, ownerID, key, instance, ts, source).Scan(&stale); err != nil {
 		return nil, fmt.Errorf("storage: rule newest check: %w", err)
 	}
 	if stale {
@@ -415,11 +419,31 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		if err != nil {
 			return nil, err
 		}
-		action, ok := e.p.decide(r, o, instance, value, history)
+		action, ok := e.p.decide(r, o, instance, source, value, history)
 		if ok {
 			judged = append(judged, r.ID)
 		}
-		if err := e.p.stepRule(ctx, tx, r, &o.comp, instance, action, e.now, sampled(value)); err != nil {
+		// The instance's other observers are read only when this one's
+		// clear would act on what they may still report: a firing in force
+		// or a fire streak pending.
+		others := func() (rules.Action, error) {
+			obs, err := e.p.newestSamples(ctx, tx, lane, key, ownerID, instance)
+			if err != nil {
+				return rules.Hold, err
+			}
+			var rest []observerValue
+			for _, s := range obs {
+				if s.observer != observerOf(source) {
+					rest = append(rest, observerValue{s.source, s.value})
+				}
+			}
+			a, decided, _ := e.p.decideObservers(r, o, instance, rest, history)
+			if !decided {
+				return rules.Clear, nil
+			}
+			return a, nil
+		}
+		if err := e.p.stepRule(ctx, tx, r, &o.comp, instance, action, e.now, sampled(value), others); err != nil {
 			return nil, err
 		}
 	}
@@ -439,7 +463,13 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 // firing a concurrent fire or clear is about to change. The caller already
 // holds the rule's row (newRuleEvaluator's FOR SHARE, or a rule write's FOR
 // UPDATE), per the lock order newRuleEvaluator documents.
-func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s edgeSample) error {
+//
+// others, when set, is the decision of the instance's other observers
+// (ADR-2877): action is one observer's, so a clear that would end a firing
+// or break a fire streak first asks whether another observer still fires
+// (or holds), and the worse of the two acts. Nil when action already
+// reduces every observer (decideObservers).
+func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s edgeSample, others func() (rules.Action, error)) error {
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, comp.ID, instance)); err != nil {
 		return err
 	}
@@ -447,12 +477,32 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 	if err != nil {
 		return err
 	}
-	action = unlessInForce(action, inForce)
 	prev, err := loadStreak(ctx, tx, r.ID, comp.ID, instance)
 	if err != nil {
 		return err
 	}
+	if action == rules.Clear && others != nil && (inForce || prev.Pending == rules.Fire) {
+		rest, err := others()
+		if err != nil {
+			return err
+		}
+		if actionRank(rest) > actionRank(action) {
+			action = rest
+		}
+	}
+	action = unlessInForce(action, inForce)
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
+	if effect == rules.Fire {
+		// A planned disruption holds a due fire back: the streak waits
+		// (heldByPlannedDisruption).
+		held, err := heldByPlannedDisruption(ctx, tx, r, comp.ID, instance, now)
+		if err != nil {
+			return err
+		}
+		if held {
+			next, effect = rules.Continued(prev, action, now), rules.Hold
+		}
+	}
 	if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
 		if err := saveStreak(ctx, tx, r.ID, comp.ID, instance, next); err != nil {
 			return err
@@ -496,10 +546,51 @@ func unlessInForce(action rules.Action, inForce bool) rules.Action {
 	return action
 }
 
-// seriesSample is the newest sample of one component's series.
+// seriesSample is the newest sample of one component's series: one
+// observer's (source) of one instance.
 type seriesSample struct {
-	component, instance string
-	value               any
+	component, instance, source string
+	// observer is the source as two rows of one observer compare it
+	// (observerKeySQL): a fanned row's endpoint, whatever its conduit was
+	// called when it was written.
+	observer string
+	value    any
+}
+
+// observerOf is observerKeySQL for a sample being judged: a fanned
+// sample's source is <conduit>/<endpoint>, compared by its endpoint.
+func observerOf(source string) string {
+	if i := strings.LastIndexByte(source, '/'); i >= 0 {
+		return source[i+1:]
+	}
+	return source
+}
+
+// instanceSamples groups the newest samples of each (component, instance)
+// in their order, each group one instance's observers.
+func instanceSamples(series []seriesSample) [][]seriesSample {
+	var out [][]seriesSample
+	at := map[[2]string]int{}
+	for _, s := range series {
+		k := [2]string{s.component, s.instance}
+		i, ok := at[k]
+		if !ok {
+			i = len(out)
+			at[k] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], s)
+	}
+	return out
+}
+
+// observerValues is one instance's samples as decideObservers takes them.
+func observerValues(series []seriesSample) []observerValue {
+	out := make([]observerValue, len(series))
+	for i, s := range series {
+		out[i] = observerValue{s.source, s.value}
+	}
+	return out
 }
 
 // laneTables names a lane's sample table, its type catalog, and the
@@ -511,55 +602,156 @@ func laneTables(lane rules.Lane) (table, typeTable, value string) {
 	return "property", "property_type", `s.value #>> '{}'`
 }
 
-// seriesNewestSQL reads one series' newest sample value on a lane: the
-// component, type id and instance are SQL expressions (parameters, or a
-// lateral's columns). It is an index probe on each lane, the series' own
-// (component, type, instance, ts desc) index, never a scan of the key's
-// history (TestSeriesNewestIsAnIndexProbe). days is the metric lane's days
-// (metricLane), which the series read's block fallback needs.
+// seriesNewestSQL reads one instance's newest sample of each of its live
+// observers on a lane, as one jsonb array of [source, value] pairs (empty
+// when it has none): the component, type id and instance are SQL expressions
+// (parameters, or a lateral's columns). An instance's observers are its
+// series by source (ADR-2877), so a rule reduces across them
+// (decideObservers) rather than taking whichever observer wrote last. An
+// observed series is counted while its observer is live (observerLiveSQL:
+// an endpoint since deleted, or whose driver no longer emits the key, no
+// longer speaks for the instance); a probe key's observer is the endpoint
+// its instance names, so its source is not judged. Each observer's newest is an index probe,
+// never a scan of the key's history (TestSeriesNewestIsAnIndexProbe): on the
+// metric lane each series' own probe; on the property lane each source a
+// step of a walk of property_source_series_idx and a probe of its own, and
+// a newest row that is not observed (a calculated key's, a declared or
+// intended value) one probe of property_series_idx, counted as it always
+// was. days is the metric lane's days (metricLane), which the series read's
+// block fallback needs.
 func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) string {
+	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	if lane == rules.LaneMetric {
-		// Every series of the key on the component's instance (one per
-		// provenance, source and collecting outpost), each one probe.
-		return fmt.Sprintf(`select n.value from metric_series s cross join lateral (%[4]s) n
-		where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
-		order by n.ts desc, n.id desc limit 1`, component, typeID, instance, metricNewestSQL("s.id", days))
+		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
+		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer) order by o.observer), '[]'::jsonb) as value from (
+			select distinct on (%[6]s) s.source, n.value, %[6]s as observer
+			from metric_series s cross join lateral (%[4]s) n
+			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
+			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
+			order by %[6]s, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
+			observerLiveSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", component, transports, key, native),
+			observerKeySQL("s.source", "s.source_conduit_id"), key, native)
 	}
-	table, typeTable, value := laneTables(lane)
-	return fmt.Sprintf(`select %[3]s as value from %[1]s s
-		where s.component_id = %[4]s and s.%[2]s_id = %[5]s and s.instance = %[6]s
-		order by s.ts desc, s.id desc limit 1`, table, typeTable, value, component, typeID, instance)
+	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
+	return fmt.Sprintf(`with recursive src(source) as (
+			(select x.source from property x
+				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
+				order by x.source limit 1)
+			union all
+			select nx.source from src cross join lateral (select x.source from property x
+				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
+				  and x.source > src.source
+				order by x.source limit 1) nx)
+		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer) order by o.observer), '[]'::jsonb) as value from (
+			(select distinct on (b.observer) b.source, b.value, b.observer from (
+				select n.source, n.value, n.ts, n.id, %[7]s as observer
+				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.source_conduit_id, x.ts, x.id from property x
+					where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
+					  and x.source = src.source
+					order by x.ts desc, x.id desc limit 1) n
+				where %[5]s = any(%[6]s) or %[4]s) b
+			order by b.observer, b.ts desc, b.id desc)
+			union all
+			select t.source, t.value, t.source from (select x.source, x.value #>> '{}' as value, x.provenance from property x
+				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
+				order by x.ts desc, x.id desc limit 1) t
+			where t.provenance <> 'observed') o`, component, typeID, instance,
+		observerLiveSQL(instance, "n.source", "n.source_conduit_id", "'component'", component, transports, key, native), key, native,
+		observerKeySQL("n.source", "n.source_conduit_id"))
+}
+
+// textArrayLiteral is a list of names as a SQL text array literal, for a
+// statement whose parameters are already spoken for. The names are the
+// platform's own (transport names, probe keys), never an operator's.
+func textArrayLiteral(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = "'" + strings.ReplaceAll(n, "'", "''") + "'"
+	}
+	return "array[" + strings.Join(quoted, ", ") + "]::text[]"
+}
+
+// decodeObservers reads seriesNewestSQL's array into one instance's samples.
+func decodeObservers(component, instance string, raw []byte) ([]seriesSample, error) {
+	var triples [][3]any
+	if err := json.Unmarshal(raw, &triples); err != nil {
+		return nil, fmt.Errorf("storage: decode an instance's observers: %w", err)
+	}
+	out := make([]seriesSample, 0, len(triples))
+	for _, tr := range triples {
+		src, _ := tr[0].(string)
+		obs, _ := tr[2].(string)
+		out = append(out, seriesSample{component: component, instance: instance, source: src, observer: obs, value: tr[1]})
+	}
+	return out, nil
 }
 
 // newestSamples reads the newest sample (by its timestamp, the series'
-// order) of every component series of a key on a lane, or of one series
-// when componentID is set.
+// order) of every component series of a key on a lane, one per instance and
+// observer, or of each live observer of one instance when componentID is
+// set.
 func (p *PG) newestSamples(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID, instance string) ([]seriesSample, error) {
-	days := ""
-	if lane == rules.LaneMetric {
-		var err error
-		if days, err = p.metricLane(ctx, tx); err != nil {
-			return nil, err
-		}
+	days, err := p.laneDays(ctx, tx, lane)
+	if err != nil {
+		return nil, err
 	}
 	if componentID != "" {
 		return newestOfSeries(ctx, tx, lane, key, componentID, instance, days)
 	}
+	return newestSamplesOn(ctx, tx, lane, key, "", days)
+}
+
+// newestSamplesOfComponent reads the newest sample of every series of a key
+// one component holds on a lane, one per instance and observer (#2475): what
+// a rule that has just come to select the component judges it by.
+func (p *PG) newestSamplesOfComponent(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID string) ([]seriesSample, error) {
+	days, err := p.laneDays(ctx, tx, lane)
+	if err != nil {
+		return nil, err
+	}
+	return newestSamplesOn(ctx, tx, lane, key, componentID, days)
+}
+
+// laneDays is the metric lane's days (metricLane), "" on the property lane.
+func (p *PG) laneDays(ctx context.Context, tx pgx.Tx, lane rules.Lane) (string, error) {
+	if lane != rules.LaneMetric {
+		return "", nil
+	}
+	return p.metricLane(ctx, tx)
+}
+
+// newestSamplesOn reads the newest sample of every component series of a
+// key on a lane, one per instance and observer (source, ADR-2877), in
+// (component, instance) order, of one component's series when componentID
+// is set ("" for every component).
+func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID, days string) ([]seriesSample, error) {
 	table, typeTable, value := laneTables(lane)
-	q := fmt.Sprintf(`select distinct on (s.component_id, s.instance) s.component_id::text, s.instance, %s
-		from %s s join %s t on t.id = s.%s_id
-		where t.name = $1 and s.component_id is not null`, value, table, typeTable, typeTable) +
-		` order by s.component_id, s.instance, s.ts desc, s.id desc`
+	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
+	observer := observerKeySQL("s.source", "s.source_conduit_id")
+	// Only a live observer's newest counts, as seriesNewestSQL counts it
+	// (a probe key's observer is its instance's endpoint).
+	live := func(owner string) string {
+		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
+			observerLiveSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", owner, transports, "$1", native) + ")"
+	}
+	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value from (
+			select distinct on (s.component_id, s.instance, %[5]s) s.component_id::text as component_id, s.instance, s.source,
+				%[5]s as observer, %[1]s as value, s.provenance, s.source_conduit_id
+			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
+			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
+			order by s.component_id, s.instance, %[5]s, s.ts desc, s.id desc) x
+		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
+		observerLiveSQL("x.instance", "x.source", "x.source_conduit_id", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
-		q = `select distinct on (s.owner_id, s.instance) s.owner_id::text, s.instance, n.value
+		q = `select distinct on (s.owner_id, s.instance, ` + observer + `) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-			where t.name = $1 and s.owner_kind = 'component'
-			order by s.owner_id, s.instance, n.ts desc, n.id desc`
+			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid) and ` + live("s.owner_id") + `
+			order by s.owner_id, s.instance, ` + observer + `, n.ts desc, n.id desc`
 	}
-	args := []any{key}
+	args := []any{key, nullIfEmpty(componentID)}
 	rows, err := tx.Query(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: newest samples of %s: %w", key, err)
@@ -568,7 +760,7 @@ func (p *PG) newestSamples(ctx context.Context, tx pgx.Tx, lane rules.Lane, key,
 	var out []seriesSample
 	for rows.Next() {
 		var s seriesSample
-		if err := rows.Scan(&s.component, &s.instance, &s.value); err != nil {
+		if err := rows.Scan(&s.component, &s.instance, &s.source, &s.observer, &s.value); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -588,15 +780,11 @@ func newestOfSeries(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compon
 	if err != nil {
 		return nil, fmt.Errorf("storage: newest sample of %s: %w", key, err)
 	}
-	s := seriesSample{component: componentID, instance: instance}
-	err = tx.QueryRow(ctx, seriesNewestSQL(lane, "$1::uuid", "$2::uuid", "$3", days), componentID, typeID, instance).Scan(&s.value)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
+	var raw []byte
+	if err := tx.QueryRow(ctx, seriesNewestSQL(lane, "$1::uuid", "$2::uuid", "$3", days), componentID, typeID, instance).Scan(&raw); err != nil {
 		return nil, fmt.Errorf("storage: newest sample of %s: %w", key, err)
 	}
-	return []seriesSample{s}, nil
+	return decodeObservers(componentID, instance, raw)
 }
 
 // primeRule judges the newest sample of every series a rule selects, at the
@@ -615,8 +803,8 @@ func (p *PG) primeRule(ctx context.Context, tx pgx.Tx, r EventRule) error {
 		return err
 	}
 	m := newRuleMatcher(p, nil)
-	for _, s := range series {
-		o, err := m.ownerFacts(ctx, tx, s.component)
+	for _, inst := range instanceSamples(series) {
+		o, err := m.ownerFacts(ctx, tx, inst[0].component)
 		if err != nil {
 			return err
 		}
@@ -627,19 +815,29 @@ func (p *PG) primeRule(ctx context.Context, tx pgx.Tx, r EventRule) error {
 		if !picked {
 			continue
 		}
-		history, err := p.ruleHistory(ctx, tx, r, s.component, s.instance)
-		if err != nil {
-			return err
-		}
-		action, ok := p.decide(r, o, s.instance, s.value, history)
-		if !ok {
-			continue
-		}
-		if err := p.stepRule(ctx, tx, r, &o.comp, s.instance, action, now, sampled(s.value)); err != nil {
+		if err := p.primeSeries(ctx, tx, r, o, inst, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// primeSeries judges one instance's newest samples, one per observer, by a
+// rule that selects its owner, at now, as though they had just arrived
+// (decideObservers reduces them): the step primeRule takes for each
+// instance it selects, and reselectComponentRules for a rule a component
+// came into.
+func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwner, inst []seriesSample, now time.Time) error {
+	component, instance := inst[0].component, inst[0].instance
+	history, err := p.ruleHistory(ctx, tx, r, component, instance)
+	if err != nil {
+		return err
+	}
+	action, ok, value := p.decideObservers(r, o, instance, observerValues(inst), history)
+	if !ok {
+		return nil
+	}
+	return p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
 }
 
 // edgeSample is the sample that moved a rule across an edge, which its
@@ -659,7 +857,7 @@ func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compon
 	case rules.Fire:
 		return p.startFiring(ctx, tx, r, comp, instance, s)
 	case rules.Clear:
-		return p.endFiring(ctx, tx, "", r, comp, instance, s)
+		return p.endFiring(ctx, tx, "", r, comp, instance, s, clearCause{})
 	}
 	return nil
 }
@@ -702,19 +900,20 @@ func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 }
 
 // endFiring clears a rule on a component and
-// instance (#949): it deletes the firing row, resolves the alarm the rule
+// instance (#949), the alarm's clear carrying cause when it has one (an
+// instance that ended, #2888): it deletes the firing row, resolves the alarm the rule
 // holds there, and writes the clear event carrying it when the rule has a
 // clear type. The clear event is written only when a firing row was
 // deleted: an alarm open with no row (raised by an older binary, which wrote
 // no fire event either; firingInForce counts it as in force) is resolved
 // with no event, so its episode never has an end without a start.
-func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample) error {
+func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample, cause clearCause) error {
 	tag, err := tx.Exec(ctx, `delete from event_rule_firing where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 		r.ID, comp.ID, instance)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s clear on %s: %w", r.Name, comp.Name, err)
 	}
-	alarmID, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, comp, instance)
+	alarmID, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, comp, instance, cause)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s clear on %s: %w", r.Name, comp.Name, err)
 	}
@@ -828,7 +1027,7 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 			rows.Close()
 			return err
 		}
-		d.rule = r
+		d.rule, d.now = r, now
 		d.streak = rules.Streak{Pending: rules.Clear, Since: since}
 		if pending == "fire" {
 			d.streak.Pending = rules.Fire
@@ -854,6 +1053,7 @@ type dueStreak struct {
 	component, instance string
 	streak              rules.Streak
 	rule                EventRule
+	now                 time.Time // the sweep's clock
 }
 
 // sweepStreak acts on one due streak, in its own transaction, holding the
@@ -864,7 +1064,9 @@ type dueStreak struct {
 // sweep moved in the meantime comes back empty and the sweep does nothing.
 // It then acts only when the act still holds: the rule is still enabled and
 // still selects the component, and the series' newest sample still decides
-// the streak's action; otherwise the claimed streak is simply dropped.
+// the streak's action; otherwise the claimed streak is simply dropped. A fire
+// a planned disruption holds back (#2927) is not claimed: its streak stays,
+// due, for the first sweep after the hold ends.
 func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -878,6 +1080,14 @@ func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 	}
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(d.rule.ID, d.component, d.instance)); err != nil {
 		return err
+	}
+	if live && d.streak.Pending == rules.Fire {
+		// A fire a planned disruption holds back keeps its streak unclaimed
+		// for a later sweep (heldByPlannedDisruption).
+		held, err := heldByPlannedDisruption(ctx, tx, r, d.component, d.instance, d.now)
+		if err != nil || held {
+			return err
+		}
 	}
 	var claimed int
 	err = tx.QueryRow(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3
@@ -926,7 +1136,7 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	action, ok := p.decide(r, o, d.instance, newest[0].value, history)
+	action, ok, value := p.decideObservers(r, o, d.instance, observerValues(newest), history)
 	if !ok || action != d.streak.Pending {
 		return nil, nil, nil, nil
 	}
@@ -937,14 +1147,17 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 	if unlessInForce(action, inForce) == rules.Hold {
 		return nil, nil, nil, nil
 	}
-	return &r, &o.comp, newest[0].value, nil
+	return &r, &o.comp, value, nil
 }
 
 // clearRuleAlarms clears a rule's open alarms on every component keep
-// refuses (nil keeps none): a rule disabled or deleted lets go of what it
-// holds, and one narrowed lets go of what it no longer watches.
-func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, keep func(*ruleOwner) (bool, error)) error {
-	rows, err := tx.Query(ctx, `select component_id::text, dedup_key from alarm where raised_by_rule_id = $1 and cleared_at is null`, r.ID)
+// refuses (nil keeps none), on one component when on is set ("" for every
+// component): a rule disabled or deleted lets go of what it holds, one
+// narrowed lets go of what it no longer watches, and a component that left
+// a rule's selection lets go of what the rule held on it.
+func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner) (bool, error)) error {
+	rows, err := tx.Query(ctx, `select component_id::text, dedup_key from alarm where raised_by_rule_id = $1 and cleared_at is null
+		and ($2::uuid is null or component_id = $2::uuid)`, r.ID, nullIfEmpty(on))
 	if err != nil {
 		return fmt.Errorf("storage: rule %s open alarms: %w", r.Name, err)
 	}
@@ -978,7 +1191,7 @@ func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r E
 				continue
 			}
 		}
-		if _, err := p.clearAlarmByDedupTx(ctx, tx, actorID, &o.comp, a.dedup, &id); err != nil {
+		if _, err := p.clearAlarmByDedupTx(ctx, tx, actorID, &o.comp, a.dedup, &id, clearCause{}); err != nil {
 			return err
 		}
 	}
@@ -992,7 +1205,13 @@ func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r E
 // the rule still holds open with no firing behind it (an upgrade the
 // backfill did not reach) is resolved after, by clearRuleAlarms.
 func (p *PG) endRuleFirings(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, keep func(*ruleOwner) (bool, error)) error {
-	conds, err := ruleFirings(ctx, tx, r)
+	return p.endFiringsOn(ctx, tx, actorID, r, "", keep)
+}
+
+// endFiringsOn is endRuleFirings on one component when on is set ("" for
+// every component).
+func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner) (bool, error)) error {
+	conds, err := ruleFirings(ctx, tx, r, on)
 	if err != nil {
 		return err
 	}
@@ -1014,19 +1233,22 @@ func (p *PG) endRuleFirings(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 			return err
 		}
-		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, edgeSample{}); err != nil {
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, edgeSample{}, clearCause{}); err != nil {
 			return err
 		}
 	}
-	return p.clearRuleAlarms(ctx, tx, actorID, r, keep)
+	return p.clearRuleAlarms(ctx, tx, actorID, r, on, keep)
 }
 
 // ruleFiring is one firing a rule holds.
 type ruleFiring struct{ component, instance string }
 
-func ruleFirings(ctx context.Context, tx pgx.Tx, r EventRule) ([]ruleFiring, error) {
+// ruleFirings lists the firings a rule holds, on one component when on is
+// set ("" for every component).
+func ruleFirings(ctx context.Context, tx pgx.Tx, r EventRule, on string) ([]ruleFiring, error) {
 	rows, err := tx.Query(ctx, `select component_id::text, instance from event_rule_firing where rule_id = $1::uuid
-		order by component_id, instance`, r.ID)
+		and ($2::uuid is null or component_id = $2::uuid)
+		order by component_id, instance`, r.ID, nullIfEmpty(on))
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule %s firings: %w", r.Name, err)
 	}
@@ -1053,7 +1275,7 @@ func ruleFirings(ctx context.Context, tx pgx.Tx, r EventRule) ([]ruleFiring, err
 func (p *PG) settleSeverity(ctx context.Context, tx pgx.Tx, actorID string, old, r EventRule) error {
 	switch {
 	case old.Severity == "" && r.Severity != "":
-		conds, err := ruleFirings(ctx, tx, r)
+		conds, err := ruleFirings(ctx, tx, r, "")
 		if err != nil {
 			return err
 		}
@@ -1071,7 +1293,7 @@ func (p *PG) settleSeverity(ctx context.Context, tx pgx.Tx, actorID string, old,
 			}
 		}
 	case old.Severity != "" && r.Severity == "":
-		conds, err := ruleFirings(ctx, tx, r)
+		conds, err := ruleFirings(ctx, tx, r, "")
 		if err != nil {
 			return err
 		}
@@ -1084,12 +1306,12 @@ func (p *PG) settleSeverity(ctx context.Context, tx pgx.Tx, actorID string, old,
 			if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 				return err
 			}
-			if _, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, &o.comp, c.instance); err != nil {
+			if _, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, &o.comp, c.instance, clearCause{}); err != nil {
 				return err
 			}
 		}
 		// An alarm open with no firing behind it has nothing left to hold it.
-		return p.clearRuleAlarms(ctx, tx, actorID, r, nil)
+		return p.clearRuleAlarms(ctx, tx, actorID, r, "", nil)
 	}
 	return nil
 }
@@ -1246,9 +1468,11 @@ func (m RuleMark) Min(o RuleMark) RuleMark {
 type ruleCandidate struct {
 	rule                EventRule
 	component, instance string
-	value               any
-	inForce             bool
-	pending             *string
+	// observers is the newest sample of each of the instance's live
+	// observers (seriesNewestSQL).
+	observers []observerValue
+	inForce   bool
+	pending   *string
 	// The component's name and type, which the criteria may read.
 	componentName, componentType string
 }
@@ -1261,10 +1485,19 @@ type ruleCandidate struct {
 // rule's compiled criteria come from the gateway's per-version cache. A rule
 // that reads its series' history cannot be judged here (readsHistory).
 func (p *PG) drifted(c ruleCandidate) bool {
-	action, err := p.decideSample(c.rule, rules.Sample{Value: c.value, Key: c.rule.SampleKey, Instance: c.instance,
-		Component: rules.Component{Name: c.componentName, Type: c.componentType}})
-	if err != nil {
-		action = rules.Hold // judge breaks a streak on a sample it cannot evaluate
+	// The instance's observers reduce as decideObservers reduces them; a
+	// sample the rule cannot evaluate decides nothing, and an instance none
+	// of whose samples can be judged holds (judge breaks a streak on it).
+	action, rank := rules.Hold, -1
+	for _, ov := range c.observers {
+		a, err := p.decideSample(c.rule, rules.Sample{Value: ov.value, Key: c.rule.SampleKey, Instance: c.instance, Source: ov.source,
+			Component: rules.Component{Name: c.componentName, Type: c.componentType}})
+		if err != nil {
+			continue
+		}
+		if n := actionRank(a); n > rank {
+			rank, action = n, a
+		}
 	}
 	want := unlessInForce(action, c.inForce)
 	have := rules.Hold
@@ -1500,11 +1733,16 @@ func ruleCandidates(ctx context.Context, q querier, lane rules.Lane, from, to in
 	var out []ruleCandidate
 	for rows.Next() {
 		var c ruleCandidate
-		r, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &c.value, &c.inForce, &c.pending, &c.componentName, &c.componentType)
+		var raw []byte
+		r, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType)
 		if err != nil {
 			return nil, err
 		}
-		c.rule = r
+		obs, err := decodeObservers(c.component, c.instance, raw)
+		if err != nil {
+			return nil, err
+		}
+		c.rule, c.observers = r, observerValues(obs)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -1635,34 +1873,49 @@ func (p *PG) rejudgeSeries(ctx context.Context, c ruleCandidate, releaseEmpty bo
 	if err != nil || !picked {
 		return err
 	}
-	newest, err := p.newestSamples(ctx, tx, r.SampleLane, r.SampleKey, c.component, c.instance)
-	if err != nil {
-		return err
-	}
-	if len(newest) == 0 {
-		if !releaseEmpty {
-			return nil
-		}
-		if err := p.endFiring(ctx, tx, "", r, &o.comp, c.instance, edgeSample{}); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
-			r.ID, c.component, c.instance); err != nil {
-			return fmt.Errorf("storage: rule %s release streak on %s: %w", r.Name, c.component, err)
-		}
-		return tx.Commit(ctx)
-	}
-	history, err := p.ruleHistory(ctx, tx, r, c.component, c.instance)
-	if err != nil {
-		return err
-	}
-	action, _ := p.decide(r, o, c.instance, newest[0].value, history)
-	now, err := dbNow(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if err := p.stepRule(ctx, tx, r, &o.comp, c.instance, action, now, sampled(newest[0].value)); err != nil {
+	if _, err := p.judgeSeriesTx(ctx, tx, "", r, o, c.instance, releaseEmpty, clearCause{}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// judgeSeriesTx judges one series of a rule on a component as though its
+// newest samples had just arrived, under the series lock the caller holds:
+// on a series that already agrees that changes nothing. With release, a
+// series left with no live sample lets go of what the rule holds on it (its
+// firing, the alarm with it, carrying cause, and its streak), audited as
+// actorID, and it reports that it did; but never while its instance is
+// missing (instanceHeld), since a missing row holds its alarm (#2888,
+// ADR-2877 point 5).
+func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, o *ruleOwner, instance string, release bool, cause clearCause) (bool, error) {
+	newest, err := p.newestSamples(ctx, tx, r.SampleLane, r.SampleKey, o.comp.ID, instance)
+	if err != nil {
+		return false, err
+	}
+	if len(newest) == 0 {
+		if !release {
+			return false, nil
+		}
+		if held, err := instanceHeld(ctx, tx, o.comp.ID, instance, r.SampleKey); err != nil || held {
+			return false, err
+		}
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
+			r.ID, o.comp.ID, instance); err != nil {
+			return false, fmt.Errorf("storage: rule %s release streak on %s: %w", r.Name, o.comp.Name, err)
+		}
+		return true, nil
+	}
+	history, err := p.ruleHistory(ctx, tx, r, o.comp.ID, instance)
+	if err != nil {
+		return false, err
+	}
+	action, _, value := p.decideObservers(r, o, instance, observerValues(newest), history)
+	now, err := dbNow(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	return false, p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
 }

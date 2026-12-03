@@ -22,11 +22,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
 const protocolsPortShift = 25000
@@ -48,13 +47,10 @@ func simulatedProductOn(t *testing.T, driverID string) string {
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		t.Fatal(err)
 	}
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cat := shipped.Catalog(t)
 	var names []string
 	for _, p := range facts.Products {
-		if _, _, ok := store.ForProduct(p.ID); ok && p.DriverID == driverID {
+		if _, ok := cat.ForProduct(p.ID); ok && p.DriverID == driverID {
 			names = append(names, p.ID)
 		}
 	}
@@ -114,7 +110,7 @@ func TestOperatorMonitorsAndConfiguresSimulatedDevices(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 	for name, product := range map[string]string{"sim-display": snmpProduct, "sim-panel": nvpProduct} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := conn.Exec(ctx, `update component set product_id = (select id from product where name = $1) where name = $2`, product, name); err != nil {

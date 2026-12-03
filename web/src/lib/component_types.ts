@@ -121,10 +121,10 @@ export async function deleteComponentType(ref: CatalogIdRef): Promise<void> {
 
 // restoreComponentType discards the operator's fork of a shipped row, so reads
 // return the values this release ships and later releases can improve them
-// again. It is the only removal a shipped row admits: it removes the fork, not
-// the row.
+// again. It is the only undo a shipped row admits: it removes the fork, not the
+// row, so its verb is :restoreDefaults, never :undelete (ADR-2916).
 export async function restoreComponentType(ref: CatalogIdRef): Promise<void> {
-  const { error } = await api.POST("/component-types/{namespace}/{id}:restore", { params: { path: { namespace: ref.namespace, id: ref.id } } });
+  const { error } = await api.POST("/component-types/{namespace}/{id}:restoreDefaults", { params: { path: { namespace: ref.namespace, id: ref.id } } });
   if (error) throw error;
 }
 

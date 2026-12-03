@@ -22,12 +22,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
+	"github.com/hyperscaleav/omniglass/sim/spec"
+	"github.com/hyperscaleav/omniglass/sim/wire"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -40,21 +41,35 @@ import (
 // refused credential is sent once per connection fingerprint, and a changed
 // https key is held beneath the gate until an operator trusts it.
 
+// fleetShape is one test's own shaping of the simulated fleet: the Go families
+// it derived from shipped ones (a copy that logs in another way), served beside
+// the shipped catalog. A shape is one test's, so nothing crosses tests.
+type fleetShape struct{ variants []spec.Spec }
+
+func newFleetShape() *fleetShape { return &fleetShape{} }
+
+// catalogOf is the simulator's catalog a test serves from: every shipped Go
+// family and the variants derived for the shape.
+func catalogOf(t testing.TB, shape *fleetShape) *spec.Catalog {
+	t.Helper()
+	return shipped.Catalog(t, shape.variants...)
+}
+
 // httpStack is one test's server, simulated components and outpost.
 type httpStack struct {
 	*gateStack
 	dsn     string
-	devices map[string]*sim.Device // by profile
-	ips     map[string]string      // by profile
+	devices map[string]*sim.Component // by profile
+	ips     map[string]string         // by profile
 	engine  *sim.Engine
-	snaps   []sim.DeviceSnapshot
+	snaps   []sim.ComponentSnapshot
 }
 
 // newHTTPStack serves each profile pick names on a claimed loopback
 // address; shape adds variants to the catalog first. The profiles are
 // derived from the catalogs (pick), never named, so a catalog rename touches
 // the YAML and nothing here (#804).
-func newHTTPStack(t *testing.T, outpostName string, shape func(*profile.Store), pick func(*profile.Store) []string) *httpStack {
+func newHTTPStack(t *testing.T, outpostName string, shape func(*fleetShape), pick func(*fleetShape) []string) *httpStack {
 	t.Helper()
 	ctx := context.Background()
 	dsn := storagetest.NewDSN(t)
@@ -67,23 +82,20 @@ func newHTTPStack(t *testing.T, outpostName string, shape func(*profile.Store), 
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newFleetShape()
 	if shape != nil {
 		shape(store)
 	}
 	names := pick(store)
-	engine := sim.NewEngine(store, profiles.Templates())
+	engine := sim.NewEngineOver(catalogOf(t, store))
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
 	ips := map[string]string{}
-	var snaps []sim.DeviceSnapshot
+	var snaps []sim.ComponentSnapshot
 	for _, name := range names {
 		ip := simtest.ClaimLoopback(t)
 		ips[name] = ip
-		snaps = append(snaps, sim.DeviceSnapshot{DeviceID: name, Hostname: name, LoopbackIP: ip, ProfileName: name, Version: 1})
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: name, Hostname: name, LoopbackIP: ip, ProfileName: name, Version: 1})
 	}
 	if err := engine.Sync(snaps); err != nil {
 		t.Fatal(err)
@@ -103,10 +115,10 @@ func newHTTPStack(t *testing.T, outpostName string, shape func(*profile.Store), 
 	t.Cleanup(srv.Shutdown)
 	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithOutpostRunner(srv)))
 	t.Cleanup(apiSrv.Close)
-	s := &httpStack{gateStack: &gateStack{t: t, ctx: ctx, gw: gw, all: all, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Device{}},
-		dsn: dsn, devices: map[string]*sim.Device{}, ips: ips, engine: engine, snaps: snaps}
-	for _, d := range engine.Devices() {
-		s.devices[d.DeviceID] = d
+	s := &httpStack{gateStack: &gateStack{t: t, ctx: ctx, gw: gw, all: all, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Component{}},
+		dsn: dsn, devices: map[string]*sim.Component{}, ips: ips, engine: engine, snaps: snaps}
+	for _, d := range engine.Components() {
+		s.devices[d.ComponentID] = d
 	}
 	t.Cleanup(func() {
 		if s.stop != nil {
@@ -149,7 +161,7 @@ func (s *httpStack) attachHTTP(comp, drv, outpostName string, inputs map[string]
 
 // driverProfile is the simulator profile serving a product the shipped
 // driver reads, derived from both catalogs.
-func driverProfile(t *testing.T, store *profile.Store, driver string) string {
+func driverProfile(t *testing.T, store *fleetShape, driver string) string {
 	t.Helper()
 	raw, err := seed.FactsJSON()
 	if err != nil {
@@ -169,33 +181,12 @@ func driverProfile(t *testing.T, store *profile.Store, driver string) string {
 		if p.DriverID != driver {
 			continue
 		}
-		if name, _, ok := store.ForProduct(p.ID); ok {
-			names = append(names, name)
+		if r, ok := catalogOf(t, store).ForProduct(p.ID); ok {
+			names = append(names, r.Definition.ID())
 		}
 	}
 	if len(names) == 0 {
 		t.Fatalf("no simulator profile serves a %s product", driver)
-	}
-	sort.Strings(names)
-	return names[0]
-}
-
-// xmlProfile is the simulator profile whose http face serves its status as
-// namespaced XML (GET /api/status.xml) beside an HTML dashboard.
-func xmlProfile(t *testing.T, store *profile.Store) string {
-	t.Helper()
-	var names []string
-	for name, d := range store.Devices {
-		for _, iface := range d.Interfaces {
-			for _, r := range iface.Routes {
-				if iface.Protocol == "http" && r.Match == "GET /api/status.xml" {
-					names = append(names, name)
-				}
-			}
-		}
-	}
-	if len(names) == 0 {
-		t.Fatal("no simulator profile serves GET /api/status.xml")
 	}
 	sort.Strings(names)
 	return names[0]
@@ -236,7 +227,7 @@ func TestOutpostHTTPSKestrelPollsActuatesAndPinsItsKey(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var barProfile string
-	s := newHTTPStack(t, "edge-https", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-https", nil, func(store *fleetShape) []string {
 		barProfile = driverProfile(t, store, "kestrel-api")
 		return []string{barProfile}
 	})
@@ -257,7 +248,7 @@ func TestOutpostHTTPSKestrelPollsActuatesAndPinsItsKey(t *testing.T) {
 	s.waitFor("bar-1", ep.Name, "call-state", func(v string) bool { return v == "active" || v == "idle" }, "the call state, mapped")
 	// The volume rides the audio poll, a batch of its own beside the call
 	// poll's, so it is waited on rather than read the instant call-state is.
-	for deadline := time.Now().Add(20 * time.Second); ; {
+	for deadline := time.Now().Add(patience(20 * time.Second)); ; {
 		v, ok := s.metric("bar-1", ep.Name, "volume")
 		// The bar holds a percent; the metric holds the ratio canon.
 		if ok && fmt.Sprint(math.Round(v*100)) == fmt.Sprint(bar.ReadPath("status.audio.volume")) {
@@ -288,7 +279,7 @@ func TestOutpostHTTPSKestrelPollsActuatesAndPinsItsKey(t *testing.T) {
 		if _, err := s.gw.IssueCommand(s.ctx, owner, "component", "bar-1", c.typ, "", json.RawMessage(c.value), nil); err != nil {
 			t.Fatalf("issue %s: %v", c.typ, err)
 		}
-		deadline := time.Now().Add(20 * time.Second)
+		deadline := time.Now().Add(patience(20 * time.Second))
 		for fmt.Sprint(bar.ReadPath(c.path)) != c.want && time.Now().Before(deadline) {
 			time.Sleep(25 * time.Millisecond)
 		}
@@ -298,7 +289,7 @@ func TestOutpostHTTPSKestrelPollsActuatesAndPinsItsKey(t *testing.T) {
 	}
 	s.waitFor("bar-1", ep.Name, "power-state", is("standby"), "standby, settled from the bar's reply")
 	settled := func(typ string) bool { return s.commandStatus(typ) == "settled" }
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(patience(10 * time.Second))
 	for !(settled("set-volume") && settled("set-mute") && settled("set-power")) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -336,7 +327,7 @@ func TestOutpostHTTPSKestrelPollsActuatesAndPinsItsKey(t *testing.T) {
 	}
 	s.waitFor("bar-1", ep.Name, "endpoint-rejection", is("none"), "none, the key trusted")
 	before := requests()
-	deadline = time.Now().Add(20 * time.Second)
+	deadline = time.Now().Add(patience(20 * time.Second))
 	for requests() == before && time.Now().Before(deadline) {
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -368,22 +359,16 @@ func TestOutpostHTTPAuthVariantsAndTheRefusedCredential(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
-	variant := func(store *profile.Store, name string, auth profile.Auth) {
-		base := *store.Devices[xmlProfile(t, store)]
-		base.Name = name
-		base.Interfaces = append([]profile.Interface(nil), base.Interfaces...)
-		for i := range base.Interfaces {
-			if base.Interfaces[i].Protocol == "http" {
-				base.Interfaces[i].Auth = auth
-			}
-		}
-		store.Devices[name] = &base
+	// The DSP's family serves the namespaced XML beside an HTML dashboard; a
+	// copy of it under another name logs in another way.
+	variant := func(store *fleetShape, name string, auth wire.Auth) {
+		loginVariant(store, "polaris-dsp", name, auth)
 	}
 	var sensorProfile string
-	s := newHTTPStack(t, "edge-http", func(store *profile.Store) {
-		variant(store, "dsp-bearer", profile.Auth{Type: "bearer", APIKey: "dsp-token", Enforce: true})
-		variant(store, "dsp-query", profile.Auth{Type: "query", Query: "key", APIKey: "dsp-key", Enforce: true})
-	}, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-http", func(store *fleetShape) {
+		variant(store, "dsp-bearer", wire.Auth{Type: "bearer", APIKey: "dsp-token", Enforce: true})
+		variant(store, "dsp-query", wire.Auth{Type: "query", Query: "key", APIKey: "dsp-key", Enforce: true})
+	}, func(store *fleetShape) []string {
 		sensorProfile = driverProfile(t, store, "tessellate-census-http")
 		return []string{sensorProfile, "dsp-bearer", "dsp-query"}
 	})

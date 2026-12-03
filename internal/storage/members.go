@@ -440,28 +440,49 @@ func (p *PG) SetPrimaryMember(ctx context.Context, actorID, systemName, componen
 	return nil
 }
 
-// ListMembers returns the components bound into a system, ordered by name.
-func (p *PG) ListMembers(ctx context.Context, systemName string, read scope.Set) ([]Member, error) {
+// ListMembers returns the components bound into a system that the caller may
+// read, ordered by name. read admits the system; compRead, the caller's
+// component:read set, decides which members it names (#3032, the rule the
+// system's health read follows, #458): the scope is injected into the query,
+// so a member the caller cannot read is never fetched.
+func (p *PG) ListMembers(ctx context.Context, systemName string, read, compRead scope.Set) ([]Member, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	sys, err := scopedGet(ctx, p, systemConfig, systemName, read)
 	if err != nil {
 		return nil, err
 	}
-	return p.membersWhere(ctx, `m.system_id = $1::uuid order by c.name`, sys.ID)
+	return p.membersWhere(ctx, `m.system_id = $1::uuid`, `c.id`, `order by c.name`, sys.ID, componentTable, compRead)
 }
 
-// ComponentMemberships returns the systems a component is bound into, ordered by
-// name. This is the many-valued direction, and the one the old single pointer
-// could not express: a shared device answers with every system it serves.
-func (p *PG) ComponentMemberships(ctx context.Context, componentName string, read scope.Set) ([]Member, error) {
+// ComponentMemberships returns the systems a component is bound into that the
+// caller may read, ordered by name. This is the many-valued direction, and the
+// one the old single pointer could not express: a shared device answers with
+// every system it serves. read admits the component; sysRead, the caller's
+// system:read set, decides which systems it names (#3032), injected into the
+// query as ListMembers injects the component scope. Each row's SystemCount
+// still counts every system the component is in, named or not.
+func (p *PG) ComponentMemberships(ctx context.Context, componentName string, read, sysRead scope.Set) ([]Member, error) {
+	if err := checkScopeWiring(sysRead, "system"); err != nil {
+		return nil, err
+	}
 	c, err := scopedGet(ctx, p, componentConfig, componentName, read)
 	if err != nil {
 		return nil, err
 	}
-	return p.membersWhere(ctx, `m.component_id = $1::uuid order by s.name`, c.ID)
+	return p.membersWhere(ctx, `m.component_id = $1::uuid`, `s.id`, `order by s.name`, c.ID, systemTable, sysRead)
 }
 
-func (p *PG) membersWhere(ctx context.Context, where string, arg string) ([]Member, error) {
-	rows, err := p.pool.Query(ctx, `select `+memberCols+memberFrom+` where `+where, arg)
+// membersWhere lists the memberships matching where (binding arg as $1) whose
+// far end, the column col of tier tbl, shown admits, in order.
+func (p *PG) membersWhere(ctx context.Context, where, col, order, arg string, tbl scopeTable, shown scope.Set) ([]Member, error) {
+	f := newReadFilter(tbl, shown, 2)
+	sql := `select ` + memberCols + memberFrom + ` where ` + where + ` and ` + f.Pred(col) + ` ` + order
+	if f.With != "" {
+		sql = f.With + ` ` + sql
+	}
+	rows, err := p.pool.Query(ctx, sql, append([]any{arg}, f.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list members: %w", err)
 	}
@@ -512,29 +533,16 @@ func (p *PG) resolveMembershipEnds(ctx context.Context, q txQuerier, systemName,
 
 // resolveMembershipEndsForRemoval resolves the same pair for a write naming a
 // component that is already bound into this system (RemoveMember,
-// SetPrimaryMember), judging the name's ambiguity within THIS system's current
-// members, not fleet-wide (#627 review round 3, closing #645 without a wire
-// change): a same-named component elsewhere in the fleet that was never a member
-// here was never a candidate. A name matching nothing anywhere is
-// ErrComponentNotFound; a name matching something real that just is not a member
-// here is ErrMemberNotFound.
-//
-// The member must then be inside componentAction, the caller's component:update
-// set (#510), or the write is ErrComponentForbidden. A member gets no
-// non-disclosing not-found, deliberately: it is a member of a system the caller
-// already reads, and the system's member list names it, so answering "not
-// found" would deny a row the caller is looking at.
-//
-// A name that is not a member here is told apart from one that names nothing
-// only within componentRead, the caller's component:read set: a match outside
-// it answers the same ErrComponentNotFound a missing name does, so the route is
-// never an oracle for which components exist beyond what the caller may read.
+// SetPrimaryMember): the system in read then action, as resolveMembershipEnds
+// resolves it, and the component among this system's members through
+// resolveRelatedComponent, so a member the caller cannot read answers exactly
+// as a name matching nothing does (#3040).
 func (p *PG) resolveMembershipEndsForRemoval(ctx context.Context, q txQuerier, systemName, componentName string, read, action, componentRead, componentAction scope.Set) (systemID, componentID string, err error) {
 	sys, err := resolveScoped(ctx, q, systemConfig, systemName, read, action)
 	if err != nil {
 		return "", "", err
 	}
-	all, members, err := loadByRefWithin(ctx, q, componentConfig, componentName, func(id string) (bool, error) {
+	c, err := resolveRelatedComponent(ctx, q, componentName, componentRead, componentAction, ErrMemberNotFound, func(id string) (bool, error) {
 		var ok bool
 		err := q.QueryRow(ctx, `select exists(
 			select 1 from system_member
@@ -545,47 +553,82 @@ func (p *PG) resolveMembershipEndsForRemoval(ctx context.Context, q txQuerier, s
 	if err != nil {
 		return "", "", err
 	}
-	c, err := resolveMatches(componentConfig, componentName, members)
-	if err != nil {
-		if errors.Is(err, ErrComponentNotFound) {
-			readable, err := anyComponentInScope(ctx, q, all, componentRead)
-			if err != nil {
-				return "", "", err
-			}
-			if readable {
-				return "", "", ErrMemberNotFound
-			}
-			return "", "", ErrComponentNotFound
-		}
-		return "", "", withoutCandidates(err)
-	}
-	if err := requireComponentAction(ctx, q, c.ID, componentAction); err != nil {
-		return "", "", err
-	}
 	return sys.ID, c.ID, nil
 }
 
-// anyComponentInScope reports whether any of the matched components sits inside
-// set: the test a removal makes before it says a name exists but is not bound
-// here, so it says so only of a component the caller may read (#510).
-func anyComponentInScope(ctx context.Context, q querier, matches []*Component, set scope.Set) (bool, error) {
-	for _, m := range matches {
-		ok, err := inScopeTree(ctx, q, componentConfig.table, m.ID, set)
+// resolveRelatedComponent resolves the component a write names through a
+// relation it already holds to a system the caller writes: a member being
+// unbound or re-defaulted (RemoveMember, SetPrimaryMember), an occupant being
+// unassigned (UnassignSlot). related reports whether a component holds the
+// relation; notRelated is the relation's own not-found.
+//
+// Scope decides first (ruling 2 of #627, and #3040): the reference narrows to
+// the components inside componentRead, the caller's component:read set, before
+// the relation or ambiguity is judged, so a component the caller cannot read
+// is never a candidate, whatever relation it holds. Of the readable matches:
+//
+//   - one holding the relation: it, once inside componentAction, the caller's
+//     component:update set (#510), else ErrComponentForbidden, a truthful 403
+//     because the caller may read the component;
+//   - none holding it, but one the caller may read: notRelated, a real row the
+//     caller can open that is just not related here;
+//   - none the caller may read: ErrComponentNotFound, the answer a name matching
+//     nothing gets, so the route never tells a member or an occupant the caller
+//     cannot read from a component that does not exist. The relation's own read
+//     (a system's members, a slot's occupants) names only what the caller's
+//     component:read admits (#3032), so it is a row the caller was never shown.
+//
+// Ambiguity is judged among the readable related rows only (two same-named
+// members, both readable), so the refusal names each candidate by its dotted
+// address, as a bind's does (#697): every one is a row the caller may read.
+func resolveRelatedComponent(ctx context.Context, q querier, ref string, componentRead, componentAction scope.Set, notRelated error, related func(id string) (bool, error)) (*Component, error) {
+	if err := checkScopeWiring(componentRead, "component"); err != nil {
+		return nil, err
+	}
+	all, err := loadByRef(ctx, q, componentConfig, ref)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(all))
+	for i, c := range all {
+		ids[i] = c.ID
+	}
+	readable, err := inScopeIDs(ctx, q, componentTable, ids, componentRead)
+	if err != nil {
+		return nil, err
+	}
+	var seen, within []*Component
+	for _, c := range all {
+		if !readable[c.ID] {
+			continue
+		}
+		seen = append(seen, c)
+		ok, err := related(c.ID)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		if ok {
-			return true, nil
+			within = append(within, c)
 		}
 	}
-	return false, nil
+	c, err := resolveMatches(componentConfig, ref, within)
+	switch {
+	case errors.Is(err, ErrComponentNotFound) && len(seen) > 0:
+		return nil, notRelated
+	case err != nil:
+		return nil, withAddresses(ctx, q, componentTable, err)
+	}
+	if err := requireComponentAction(ctx, q, c.ID, componentAction); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // requireComponentAction refuses a write through an already-related component
 // (a member being unbound or re-defaulted, an occupant being unassigned) that
 // sits outside the caller's component action set (#510). It is the action half
-// of the read-then-action split alone: the caller reached the component through
-// a relation of a system it reads, so there is no read half left to hide behind.
+// of the read-then-action split alone: resolveRelatedComponent made the read
+// half, so a component this refuses is one the caller may read.
 func requireComponentAction(ctx context.Context, q querier, componentID string, componentAction scope.Set) error {
 	ok, err := inScopeTree(ctx, q, componentConfig.table, componentID, componentAction)
 	if err != nil {

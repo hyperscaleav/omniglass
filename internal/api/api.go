@@ -82,9 +82,14 @@ type options struct {
 	// viewWatch bounds the /views:watch streams (#1830); a zero field takes
 	// the default.
 	viewWatch viewWatchLimits
+	// streams is the server's shutdown signal to its open streams (#2731);
+	// nil is a handler whose streams end only with their clients.
+	streams *StreamShutdown
 	// lab marks a server `omniglass lab` started (#1195); /auth/status
 	// reports it so the console shows the lab banner.
 	lab bool
+	// labCalendar is what GET /lab/calendar reads (#2770); nil is an empty one.
+	labCalendar LabCalendarSource
 	// reportEvery is the server's own collection report window (#1369),
 	// overriding the platform's: a test's. Zero reads the platform's.
 	reportEvery time.Duration
@@ -179,6 +184,12 @@ func WithViewWatchLimits(perUser int, lifetime, heartbeat time.Duration) Option 
 	return func(o *options) {
 		o.viewWatch = viewWatchLimits{perUser: perUser, lifetime: lifetime, heartbeat: heartbeat}
 	}
+}
+
+// WithStreamShutdown hands the handler the server's shutdown signal: its
+// streams end with a final mark when it closes (#2731).
+func WithStreamShutdown(s *StreamShutdown) Option {
+	return func(o *options) { o.streams = s }
 }
 
 // WithTelemetryPublisher supplies the bus seam the push-ingest route publishes
@@ -468,6 +479,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerSimFleetRoutes(api, a, gw, o.simHub)
 	registerSimSystemRoutes(api, a, gw, o.simHub)
 	registerImpairmentRoutes(api, a, gw)
+	registerLabCalendarRoutes(api, a, gw, o.labCalendar)
 	registerEventTypeRoutes(api, a, gw)
 	registerSeverityLevelRoutes(api, a, gw)
 	registerEventRuleRoutes(api, a, gw)
@@ -498,6 +510,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerStandardMetricRoutes(api, a, gw)
 	registerLocationTypeMetricRoutes(api, a, gw)
 	registerEffectiveMetricRoutes(api, a, gw)
+	registerTableInstanceRoutes(api, a, gw)
 	registerSlotRoutes(api, a, gw)
 	registerMemberRoutes(api, a, gw)
 	registerIdentityBindingRoutes(api, a, gw)
@@ -510,7 +523,10 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		viewLog = slog.Default()
 	}
 	registerViewRoutes(api, a, gw, viewLog)
-	registerViewRunRoutes(api, a, gw, viewLog, o.viewWatch)
+	registerSearchRoutes(api, a, gw, viewLog)
+	watch := o.viewWatch
+	watch.shutdown = o.streams
+	registerViewRunRoutes(api, a, gw, viewLog, watch)
 	registerPlatformSimulationView(api, a, gw, o.ring, viewLog)
 	registerOutpostRoutes(api, a, gw, o.natsURL, o.simHub)
 	registerSecretRoutes(api, a, gw)

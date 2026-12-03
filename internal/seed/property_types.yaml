@@ -40,6 +40,16 @@ property_types:
       (an HTTP request drew a response, an SSH exchange completed). A port that
       accepts but never answers is reachable and not responsive, which is the
       distinction this reachability exists to draw.
+  - name: endpoint-responsive-reason
+    data_type: string
+    label: Endpoint Responsive Reason
+    description: >-
+      Why a udp or snmp endpoint's transport rung reads as it does, written
+      beside endpoint-responsive on change: responded (a request was answered),
+      timeout (silence, which proves nothing about the host) or refused (the
+      port answered ICMP port-unreachable, so it is closed). The reading
+      carries up or down alone; this is how the console tells a closed port
+      from no answer.
   - name: endpoint-authenticated
     data_type: string
     validation: { enum: [yes, no] }
@@ -186,29 +196,18 @@ property_types:
     description: >-
       Whether a component is on, off, or in standby. A settable state: the set-power
       command tells the component which to enter, and its report settles it.
-  # A switched outlet's state on a power conditioner (#1368). One name per
-  # outlet until a driver can name an instance (#1252), when they become one
-  # outlet-state with the outlet as its instance.
-  - name: outlet-1-state
+  # A switched outlet's state on a power conditioner (#1368), one instance
+  # per outlet named by its number (#2891, ADR-2877 point 10): outlet 3 is
+  # outlet-state[3]. It replaced outlet-1-state .. outlet-4-state, whose
+  # history the migration 20261129154749 carried onto these instances.
+  - name: outlet-state
     data_type: string
     validation: { enum: ["on", "off"] }
-    label: Outlet 1 State
-    description: Whether the first outlet of a power conditioner is switched on or off, as the component reports it.
-  - name: outlet-2-state
-    data_type: string
-    validation: { enum: ["on", "off"] }
-    label: Outlet 2 State
-    description: Whether the second outlet of a power conditioner is switched on or off, as the component reports it.
-  - name: outlet-3-state
-    data_type: string
-    validation: { enum: ["on", "off"] }
-    label: Outlet 3 State
-    description: Whether the third outlet of a power conditioner is switched on or off, as the component reports it.
-  - name: outlet-4-state
-    data_type: string
-    validation: { enum: ["on", "off"] }
-    label: Outlet 4 State
-    description: Whether the fourth outlet of a power conditioner is switched on or off, as the component reports it.
+    label: Outlet State
+    description: >-
+      Whether one outlet of a power conditioner is switched on or off, as the
+      component reports it. One instance per outlet, named by its number as the
+      component numbers it (outlet 3 is instance 3).
   - name: mute
     data_type: string
     validation: { enum: ["true", "false"] }
@@ -262,7 +261,11 @@ property_types:
     data_type: string
     validation: { enum: [up, down] }
     label: Link State
-    description: Whether the link between a signal device and its far end (an extender's cable run to its transmitter) is up or down, as the device reports it.
+    description: >-
+      Whether a link is up or down, as the component at its end reports it: a
+      signal device's link to its far end (an extender's cable run to its
+      transmitter), or a network switch's port, one instance per port named by
+      its ifName.
   - name: playback-state
     data_type: string
     validation: { enum: [playing, paused, stopped] }
@@ -286,6 +289,51 @@ property_types:
     validation: { enum: [booked, free] }
     label: Booking State
     description: Whether a space is booked now (a meeting in progress) or free, as its scheduling service reports it.
+  - name: platform-state
+    data_type: string
+    validation: { enum: [online, offline] }
+    label: Platform State
+    description: Whether the cloud platform that manages a device hears from it (online) or has lost it (offline), as the platform lists it.
+  # What a UCC platform reports of a room and its peripherals (#2865): the room's
+  # status on the platform, the health the platform rates it, the first issue it
+  # lists, each of its peripherals (an instance per camera, microphone and
+  # speaker) by name, kind and whether it is connected, and the meeting the
+  # room holds.
+  - name: room-status
+    data_type: string
+    validation: { enum: [available, in-meeting, offline, under-construction] }
+    label: Room Status
+    description: The status a UCC platform lists a room in (available, in a meeting, offline, or still being set up).
+  - name: platform-health
+    data_type: string
+    label: Platform Health
+    description: The health a UCC platform rates a room (healthy, warning or critical as the simulated one says); kept as the platform words it.
+  - name: platform-issue
+    data_type: string
+    label: Platform Issue
+    description: The first issue a UCC platform lists for a room, in its words (a controller or a peripheral disconnected, the room offline); empty when it lists none.
+  - name: peripheral-name
+    data_type: string
+    label: Peripheral Name
+    description: The name a UCC platform gives one of a room's peripherals, an instance per peripheral.
+  - name: peripheral-kind
+    data_type: string
+    validation: { enum: [camera, microphone, speaker] }
+    label: Peripheral Kind
+    description: What one of a room's peripherals is (a camera, a microphone or a speaker), as its UCC platform lists it, an instance per peripheral.
+  - name: peripheral-connection
+    data_type: string
+    validation: { enum: [connected, disconnected] }
+    label: Peripheral Connection
+    description: Whether one of a room's peripherals is connected, as its UCC platform reports it, an instance per peripheral.
+  - name: meeting-topic
+    data_type: string
+    label: Meeting Topic
+    description: The topic of the meeting a room holds now, as its UCC platform reports it; empty when it holds none.
+  - name: meeting-host
+    data_type: string
+    label: Meeting Host
+    description: Who hosts the meeting a room holds now, as its UCC platform reports it; empty when it holds none.
   - name: program-state
     data_type: string
     validation: { enum: [running, stopped] }
@@ -296,6 +344,32 @@ property_types:
     validation: { enum: [idle, presentation, vc] }
     label: Scene State
     description: The current scene a room is in, as reported by a control panel or processor (idle, presentation, or video conference mode).
+  # A video bar's own state, read off its API (#2754): the platform it hosts,
+  # the account it is signed in as, the touch controller paired to it, and
+  # its camera.
+  - name: app-mode
+    data_type: string
+    validation: { enum: [ucc, signage, standalone] }
+    label: App Mode
+    description: The application a conferencing component hosts, as it reports it (a unified-communications client, signage, or standalone).
+  - name: ucc-signin
+    data_type: string
+    label: UCC Sign-in
+    description: The unified-communications account a conferencing component reports it is signed in as; empty when signed out.
+  - name: touch-pair
+    data_type: string
+    label: Touch Pair
+    description: The touch controller a conferencing component reports paired to it, by its hostname; empty when none is paired.
+  - name: camera-state
+    data_type: string
+    validation: { enum: ["on", "off"] }
+    label: Camera State
+    description: Whether a component's camera is on (sending video) or off (its privacy shutter closed), as the component reports it.
+  - name: video-resolution
+    data_type: string
+    validation: { pattern: "^[0-9]+x[0-9]+$" }
+    label: Video Resolution
+    description: The video resolution a component reports it sends, width by height in pixels (3840x2160).
   # Declared attribute properties: the starter set a field draws from.
   - name: serial-number
     data_type: string
@@ -314,6 +388,25 @@ property_types:
     data_type: string
     label: Model number
     description: The manufacturer model number.
+  - name: manufacturer
+    data_type: string
+    label: Manufacturer
+    description: The company that makes the device, as the device or the platform that manages it names it.
+  # More of the identity a device reports of itself (#2754), beside the
+  # serial, model and firmware above: slow-changing, read on a driver's identity poll and
+  # shown under the component's "What it is".
+  - name: hardware-revision
+    data_type: string
+    label: Hardware revision
+    description: The hardware revision of the device, as its manufacturer marks it.
+  - name: hostname
+    data_type: string
+    label: Hostname
+    description: The name the device reports for itself on the network.
+  - name: ip-address
+    data_type: string
+    label: IP address
+    description: The primary IP address the device reports it holds.
   # Identity match keys (#1282): the key an identity binding ties a conduit's
   # reported value to an owner by. A key is a registered property type, so
   # every driver reporting it shares one name.
@@ -325,3 +418,25 @@ property_types:
       reports on. A driver on the service's component reads it off each
       record, and an identity binding on that component ties each id to the
       system or component it names.
+  - name: ucc-device-id
+    data_type: string
+    label: UCC device id
+    description: >-
+      The id a unified-communications service gives one of the devices it
+      lists. A driver on the service's component reads it off each record,
+      and an identity binding on that component ties each id to the component
+      it names.
+  - name: sched-room-id
+    data_type: string
+    label: Scheduling room id
+    description: >-
+      The id a room-booking platform gives one of the rooms it serves. A driver on the service's component reads it off each
+      record, and an identity binding on that component ties each id to the
+      system or component it names.
+  - name: recording-room-id
+    data_type: string
+    label: Recording room id
+    description: >-
+      The id a recording service gives one of the rooms it records. A driver on the service's component reads it off each
+      record, and an identity binding on that component ties each id to the
+      system it names.

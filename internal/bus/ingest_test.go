@@ -80,7 +80,7 @@ func TestTelemetryRoundTrip(t *testing.T) {
 	// Components + interfaces + tasks: disp-1 bound to outpost-a (the happy path);
 	// disp-2 bound to outpost-b (the confinement target outpost-a must not reach).
 	for _, name := range []string{"disp-1", "disp-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", name, err)
 		}
 	}
@@ -118,8 +118,8 @@ func TestTelemetryRoundTrip(t *testing.T) {
 		t.Fatalf("outpost run: %v", err)
 	}
 	dp := waitProperty(t, ctx, gw, "disp-1", "tcp-open", "disp-1-tcp", func(d *storage.PropertySample) bool { return d != nil && d.Value == "open" })
-	if dp.OwnerKind != "component" || dp.Provenance != "observed" || dp.Source != "tcp" {
-		t.Fatalf("tcp-open row = %+v, want component/observed/tcp", dp)
+	if dp.OwnerKind != "component" || dp.Provenance != "observed" || dp.Source != "disp-1-tcp" {
+		t.Fatalf("tcp-open row = %+v, want component/observed from disp-1-tcp", dp)
 	}
 	// connect_time landed too (the port was open).
 	waitMetric(t, ctx, gw, "disp-1", "tcp-connect-time", func(d *storage.MetricSample) bool { return d != nil })
@@ -384,7 +384,7 @@ func TestOutpostTickLandsEveryGroupOverNATS(t *testing.T) {
 		t.Fatalf("mint a: %v", err)
 	}
 	for _, name := range []string{"disp-1", "disp-2", "disp-3"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", name, err)
 		}
 	}
@@ -451,7 +451,7 @@ func waitEvent(t *testing.T, ctx context.Context, gw storage.Gateway, comp strin
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		evs, err := gw.ListComponentEvents(ctx, comp, time.Hour, 50)
+		evs, err := gw.ListComponentEvents(ctx, comp, time.Hour, 50, storage.EventFilter{})
 		if err != nil {
 			t.Fatalf("list events %s: %v", comp, err)
 		}

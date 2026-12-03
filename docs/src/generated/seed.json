@@ -19,7 +19,7 @@
   {
    "id": "operator",
    "label": "Operator",
-   "description": "Day-to-day operations: create or edit components, endpoints (retry an endpoint's rejected session, or run its poll now), secrets, variables, the property, metric, event, command and notification catalogs, issue commands in scope, preview a driver spec through an outpost, and impair simulated devices. Sees, reveals and binds the device secrets in its scope (never the admin-sensitive platform credentials). Inherits Viewer.",
+   "description": "Day-to-day operations: create or edit components, endpoints (retry an endpoint's rejected session, or run its poll now), secrets, variables, the property, metric, event, command and notification catalogs, issue commands in scope, preview a driver spec through an outpost, and impair simulated components. Sees, reveals and binds the device secrets in its scope (never the admin-sensitive platform credentials). Inherits Viewer.",
    "inherits": [
     "viewer"
    ],
@@ -85,7 +85,7 @@
   {
    "id": "deploy",
    "label": "Deploy",
-   "description": "Integrator or field tech: create, update, rename, and move on locations, systems, and components, and no delete. Granted at a location with the \"under only\" operator, it builds out and edits the rooms under that location, never the location itself, plus the secrets those locations own. The same grant reads the systems and components placed in that location and creates new ones there, but does not edit, rename, or move them: that takes a system-scoped or component-scoped grant of this role, until a location grant's scope spans the modify actions too. Inherits Viewer, whose read floor is scoped the same way.",
+   "description": "Integrator or field tech: create, update, rename, and move on locations, systems, and components, create and update their endpoints, and no delete. Granted at a location with the \"under only\" operator, it builds out and edits the rooms under that location, never the location itself, plus the secrets those locations own. The same grant reads the systems and components placed in that location and creates new ones there, and attaches the endpoint that makes a device it placed collect, but does not edit, rename, or move them: that takes a system-scoped or component-scoped grant of this role, until a location grant's scope spans the modify actions too. Inherits Viewer, whose read floor is scoped the same way.",
    "inherits": [
     "viewer"
    ],
@@ -93,6 +93,7 @@
     "location:create,update,rename,move",
     "system:create,update,rename,move",
     "component:create,update,rename,move",
+    "endpoint:create,update",
     "secret:read,reveal,bind,create,update",
     "file:create"
    ],
@@ -109,6 +110,8 @@
     "component:update",
     "component:rename",
     "component:move",
+    "endpoint:create",
+    "endpoint:update",
     "secret:read",
     "secret:reveal",
     "secret:bind",
@@ -307,6 +310,12 @@
    "description": "The layer-7 rung beside endpoint-reachable: the protocol itself answered (an HTTP request drew a response, an SSH exchange completed). A port that accepts but never answers is reachable and not responsive, which is the distinction this reachability exists to draw."
   },
   {
+   "name": "endpoint-responsive-reason",
+   "data_type": "string",
+   "label": "Endpoint Responsive Reason",
+   "description": "Why a udp or snmp endpoint's transport rung reads as it does, written beside endpoint-responsive on change: responded (a request was answered), timeout (silence, which proves nothing about the host) or refused (the port answered ICMP port-unreachable, so it is closed). The reading carries up or down alone; this is how the console tells a closed port from no answer."
+  },
+  {
    "name": "endpoint-authenticated",
    "data_type": "string",
    "label": "Endpoint Authenticated",
@@ -409,28 +418,10 @@
    "description": "Whether a component is on, off, or in standby. A settable state: the set-power command tells the component which to enter, and its report settles it."
   },
   {
-   "name": "outlet-1-state",
+   "name": "outlet-state",
    "data_type": "string",
-   "label": "Outlet 1 State",
-   "description": "Whether the first outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-2-state",
-   "data_type": "string",
-   "label": "Outlet 2 State",
-   "description": "Whether the second outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-3-state",
-   "data_type": "string",
-   "label": "Outlet 3 State",
-   "description": "Whether the third outlet of a power conditioner is switched on or off, as the component reports it."
-  },
-  {
-   "name": "outlet-4-state",
-   "data_type": "string",
-   "label": "Outlet 4 State",
-   "description": "Whether the fourth outlet of a power conditioner is switched on or off, as the component reports it."
+   "label": "Outlet State",
+   "description": "Whether one outlet of a power conditioner is switched on or off, as the component reports it. One instance per outlet, named by its number as the component numbers it (outlet 3 is instance 3)."
   },
   {
    "name": "mute",
@@ -484,7 +475,7 @@
    "name": "link-state",
    "data_type": "string",
    "label": "Link State",
-   "description": "Whether the link between a signal device and its far end (an extender's cable run to its transmitter) is up or down, as the device reports it."
+   "description": "Whether a link is up or down, as the component at its end reports it: a signal device's link to its far end (an extender's cable run to its transmitter), or a network switch's port, one instance per port named by its ifName."
   },
   {
    "name": "playback-state",
@@ -517,6 +508,60 @@
    "description": "Whether a space is booked now (a meeting in progress) or free, as its scheduling service reports it."
   },
   {
+   "name": "platform-state",
+   "data_type": "string",
+   "label": "Platform State",
+   "description": "Whether the cloud platform that manages a device hears from it (online) or has lost it (offline), as the platform lists it."
+  },
+  {
+   "name": "room-status",
+   "data_type": "string",
+   "label": "Room Status",
+   "description": "The status a UCC platform lists a room in (available, in a meeting, offline, or still being set up)."
+  },
+  {
+   "name": "platform-health",
+   "data_type": "string",
+   "label": "Platform Health",
+   "description": "The health a UCC platform rates a room (healthy, warning or critical as the simulated one says); kept as the platform words it."
+  },
+  {
+   "name": "platform-issue",
+   "data_type": "string",
+   "label": "Platform Issue",
+   "description": "The first issue a UCC platform lists for a room, in its words (a controller or a peripheral disconnected, the room offline); empty when it lists none."
+  },
+  {
+   "name": "peripheral-name",
+   "data_type": "string",
+   "label": "Peripheral Name",
+   "description": "The name a UCC platform gives one of a room's peripherals, an instance per peripheral."
+  },
+  {
+   "name": "peripheral-kind",
+   "data_type": "string",
+   "label": "Peripheral Kind",
+   "description": "What one of a room's peripherals is (a camera, a microphone or a speaker), as its UCC platform lists it, an instance per peripheral."
+  },
+  {
+   "name": "peripheral-connection",
+   "data_type": "string",
+   "label": "Peripheral Connection",
+   "description": "Whether one of a room's peripherals is connected, as its UCC platform reports it, an instance per peripheral."
+  },
+  {
+   "name": "meeting-topic",
+   "data_type": "string",
+   "label": "Meeting Topic",
+   "description": "The topic of the meeting a room holds now, as its UCC platform reports it; empty when it holds none."
+  },
+  {
+   "name": "meeting-host",
+   "data_type": "string",
+   "label": "Meeting Host",
+   "description": "Who hosts the meeting a room holds now, as its UCC platform reports it; empty when it holds none."
+  },
+  {
    "name": "program-state",
    "data_type": "string",
    "label": "Program State",
@@ -527,6 +572,36 @@
    "data_type": "string",
    "label": "Scene State",
    "description": "The current scene a room is in, as reported by a control panel or processor (idle, presentation, or video conference mode)."
+  },
+  {
+   "name": "app-mode",
+   "data_type": "string",
+   "label": "App Mode",
+   "description": "The application a conferencing component hosts, as it reports it (a unified-communications client, signage, or standalone)."
+  },
+  {
+   "name": "ucc-signin",
+   "data_type": "string",
+   "label": "UCC Sign-in",
+   "description": "The unified-communications account a conferencing component reports it is signed in as; empty when signed out."
+  },
+  {
+   "name": "touch-pair",
+   "data_type": "string",
+   "label": "Touch Pair",
+   "description": "The touch controller a conferencing component reports paired to it, by its hostname; empty when none is paired."
+  },
+  {
+   "name": "camera-state",
+   "data_type": "string",
+   "label": "Camera State",
+   "description": "Whether a component's camera is on (sending video) or off (its privacy shutter closed), as the component reports it."
+  },
+  {
+   "name": "video-resolution",
+   "data_type": "string",
+   "label": "Video Resolution",
+   "description": "The video resolution a component reports it sends, width by height in pixels (3840x2160)."
   },
   {
    "name": "serial-number",
@@ -553,10 +628,52 @@
    "description": "The manufacturer model number."
   },
   {
+   "name": "manufacturer",
+   "data_type": "string",
+   "label": "Manufacturer",
+   "description": "The company that makes the device, as the device or the platform that manages it names it."
+  },
+  {
+   "name": "hardware-revision",
+   "data_type": "string",
+   "label": "Hardware revision",
+   "description": "The hardware revision of the device, as its manufacturer marks it."
+  },
+  {
+   "name": "hostname",
+   "data_type": "string",
+   "label": "Hostname",
+   "description": "The name the device reports for itself on the network."
+  },
+  {
+   "name": "ip-address",
+   "data_type": "string",
+   "label": "IP address",
+   "description": "The primary IP address the device reports it holds."
+  },
+  {
    "name": "ucc-room-id",
    "data_type": "string",
    "label": "UCC room id",
    "description": "The id a unified-communications service gives one of the rooms it reports on. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system or component it names."
+  },
+  {
+   "name": "ucc-device-id",
+   "data_type": "string",
+   "label": "UCC device id",
+   "description": "The id a unified-communications service gives one of the devices it lists. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the component it names."
+  },
+  {
+   "name": "sched-room-id",
+   "data_type": "string",
+   "label": "Scheduling room id",
+   "description": "The id a room-booking platform gives one of the rooms it serves. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system or component it names."
+  },
+  {
+   "name": "recording-room-id",
+   "data_type": "string",
+   "label": "Recording room id",
+   "description": "The id a recording service gives one of the rooms it records. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system it names."
   }
  ],
  "metric_types": [
@@ -599,7 +716,7 @@
    "name": "poll-held-count",
    "data_type": "int",
    "label": "Held Polls",
-   "description": "The endpoint's due driver polls its gate held in the report window because its probe reads it unreachable, a disruptive command (a reboot) holds it, or a component it is reached through is down (which holds its probes too, counted here); never sent, so not failures; reported only when nonzero."
+   "description": "The endpoint's due driver polls its gate held in the report window because its probe reads it unreachable, a disruptive command (a reboot) holds it, or a component it is reached through is down (which holds its probes too, counted here), and the polls that found its held session still making its first connection; never sent, so not failures; reported only when nonzero."
   },
   {
    "name": "hold-expiry-count",
@@ -1213,6 +1330,19 @@
    "description": "People detected in the space by the room's occupancy source."
   },
   {
+   "name": "people-count",
+   "data_type": "int",
+   "label": "People Count",
+   "description": "People a counter detects in its field of view, as the device reports them."
+  },
+  {
+   "name": "room-sensor-temperature",
+   "data_type": "float",
+   "unit": "C",
+   "label": "Room Sensor Temperature",
+   "description": "Ambient temperature a device reads off its room's sensor, in degrees Celsius, as the device reports it."
+  },
+  {
    "name": "booking-count",
    "data_type": "int",
    "label": "Booking Count",
@@ -1291,6 +1421,43 @@
    "description": "The total current a component reports drawing, in amperes."
   },
   {
+   "name": "link-speed",
+   "data_type": "int",
+   "unit": "Mbps",
+   "label": "Link Speed",
+   "description": "The rate a link reports it negotiated, in megabits per second (a switch port's, one instance per port); 0 when the link is down."
+  },
+  {
+   "name": "port-poe-power",
+   "data_type": "float",
+   "unit": "W",
+   "precision": 1,
+   "label": "Port PoE Power",
+   "description": "The power a network switch reports delivering to the component on one of its ports, in watts, one instance per port; 0 when nothing is powered."
+  },
+  {
+   "name": "port-error-count",
+   "data_type": "int",
+   "label": "Port Errors",
+   "description": "The frames one port of a network switch reports received in error and sent in error since it started, one instance per port, a counter that only rises until the switch restarts."
+  },
+  {
+   "name": "poe-power",
+   "data_type": "float",
+   "unit": "W",
+   "precision": 1,
+   "label": "PoE Power",
+   "description": "The total power a network switch reports delivering to its ports, in watts."
+  },
+  {
+   "name": "poe-power-budget-ratio",
+   "data_type": "float",
+   "unit": "ratio",
+   "precision": 3,
+   "label": "PoE Budget Used",
+   "description": "The share of its power budget a network switch reports delivering to its ports, as a fraction (0 to 1); above 1 is over budget."
+  },
+  {
    "name": "pan-angle",
    "data_type": "float",
    "unit": "deg",
@@ -1325,6 +1492,66 @@
    "data_type": "int",
    "label": "Peripheral Count",
    "description": "How many peripherals (cameras, microphones, touch panels) a component reports attached to it."
+  },
+  {
+   "name": "packet-loss-ratio",
+   "data_type": "float",
+   "unit": "ratio",
+   "precision": 4,
+   "label": "Packet Loss",
+   "description": "The share of a call's media packets a component reports lost, as a fraction (0 to 1); 0 is healthy, and 0 when no call is up."
+  },
+  {
+   "name": "jitter",
+   "data_type": "float",
+   "unit": "ms",
+   "precision": 1,
+   "label": "Jitter",
+   "description": "The variation in a call's media packet arrival a component reports, in milliseconds; 0 when no call is up."
+  },
+  {
+   "name": "bitrate",
+   "data_type": "float",
+   "unit": "kbps",
+   "label": "Bitrate",
+   "description": "The rate a component reports sending a call's video at, in kilobits per second; 0 when no call is up."
+  },
+  {
+   "name": "frame-rate",
+   "data_type": "float",
+   "unit": "fps",
+   "label": "Frame Rate",
+   "description": "The frames per second a component reports sending a call's video at; 0 when no call is up."
+  },
+  {
+   "name": "speaker-level",
+   "data_type": "float",
+   "unit": "ratio",
+   "precision": 3,
+   "label": "Speaker Level",
+   "description": "The output level a component reports at its speakers, as a fraction of its range (0 to 1); 0 when it plays nothing."
+  },
+  {
+   "name": "cpu-utilization",
+   "data_type": "float",
+   "unit": "ratio",
+   "precision": 3,
+   "label": "CPU Utilization",
+   "description": "How busy a component reports its processor (its CPU or its DSP engine), as a fraction of its capacity (0 to 1)."
+  },
+  {
+   "name": "memory-utilization",
+   "data_type": "float",
+   "unit": "ratio",
+   "precision": 3,
+   "label": "Memory Utilization",
+   "description": "How much of its memory a component reports in use, as a fraction of its capacity (0 to 1)."
+  },
+  {
+   "name": "active-channel-count",
+   "data_type": "int",
+   "label": "Active Channel Count",
+   "description": "The channels a component reports active (carrying signal) of those it has."
   },
   {
    "name": "storage-utilization",
@@ -1443,6 +1670,21 @@
    "description": "A conferencing endpoint left an active call: call-started's closing half, caught natively or derived. The pair brackets a session for usage reads."
   },
   {
+   "name": "participant-joined",
+   "label": "Participant Joined",
+   "description": "Someone joined a conferencing endpoint's call in progress. Caught natively where the device reports it; its payload names the call and the count it reached."
+  },
+  {
+   "name": "participant-left",
+   "label": "Participant Left",
+   "description": "Someone left a conferencing endpoint's call in progress: participant-joined's opposite. Its payload names the call and the count left."
+  },
+  {
+   "name": "room-issue",
+   "label": "Room Issue",
+   "description": "A UCC platform raised or cleared an issue post on a room (a controller, a scheduling display or a selected peripheral disconnected, the room offline). Its message is the platform's issue; its payload says whether the issue post was triggered or cleared and which part of the room it concerns."
+  },
+  {
    "name": "input-changed",
    "label": "Input Changed",
    "description": "A display or switcher moved to a different source input. Caught natively where the device reports it; a frequent, benign occurrence that teaches the event lane's volume without implying a fault."
@@ -1480,14 +1722,9 @@
    "description": "Tell a component to restart. A fire-and-forget command: it opens no intended value, so its outpost's execution report settles or fails it, and it times out when no report arrives within its delivery window. A disruptive one: its delivery closes the gates of its hold set on that outpost (the component's in-band endpoints and those of what it hosts), the outpost runs nothing against them for the quiet period, then each reopens on its own first up reading, with the hold as the backstop for one that never reads up."
   },
   {
-   "name": "outlet-off",
-   "label": "Outlet Off",
-   "description": "Switch one outlet of a PDU off. A fire-and-forget command and a power command: its delivery closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, so the outpost sends nothing to a component while its power is cut. Each reopens on its own first up reading after the quiet period, with the hold as the backstop for one that stays dark."
-  },
-  {
-   "name": "outlet-on",
-   "label": "Outlet On",
-   "description": "Switch one outlet of a PDU on. A fire-and-forget command that disrupts nothing: restoring power holds no gate, and what the outlet feeds reads up again on its own probes as it boots."
+   "name": "set-outlet",
+   "label": "Set Outlet",
+   "description": "Switch one outlet of a PDU on or off, or reboot it (off, then on again after the PDU's reboot delay). A settleable command: it intends the state at the outlet's instance of outlet-state (on, for a reboot) and settles when the PDU reports that outlet in that state within the settle window; a reboot settles only once the outlet was seen off and then confirmed on after its delay. A power command when it cuts the outlet: state off or reboot closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, each reopening on its own first up reading after the quiet period with the hold as the backstop; state on holds nothing."
   },
   {
    "name": "set-volume",
@@ -1712,6 +1949,7 @@
    ],
    "probe_keys": [
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "udp-response-time",
     "endpoint-reachable"
    ]
@@ -1847,6 +2085,7 @@
    ],
    "probe_keys": [
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "snmp-response-time",
     "endpoint-authenticated",
     "endpoint-reachable"
@@ -2625,7 +2864,7 @@
    "kind": "standard_template",
    "name": "divisible-conference",
    "label": "Divisible Conference",
-   "description": "One side of a combinable space: two displays and two room microphones each, with one DSP and amplifier rack shared by both sides, the shared-component quorum case.",
+   "description": "One side of a combinable space: two displays, two room microphones and a wireless microphone each, with one DSP, amplifier, power conditioner and PoE switch rack shared by both sides, the shared-component quorum case.",
    "standard": {
     "slots": [
      {
@@ -2633,6 +2872,20 @@
       "label": "Video Bar",
       "accepted_types": [
        "video-bar"
+      ]
+     },
+     {
+      "name": "camera",
+      "label": "Camera",
+      "accepted_types": [
+       "camera"
+      ]
+     },
+     {
+      "name": "codec",
+      "label": "Codec",
+      "accepted_types": [
+       "codec"
       ]
      },
      {
@@ -2652,6 +2905,13 @@
       ]
      },
      {
+      "name": "wireless-mic",
+      "label": "Wireless Microphone",
+      "accepted_types": [
+       "wireless-mic"
+      ]
+     },
+     {
       "name": "dsp",
       "label": "DSP",
       "accepted_types": [
@@ -2666,6 +2926,41 @@
       ]
      },
      {
+      "name": "control-system",
+      "label": "Control System",
+      "accepted_types": [
+       "control-processor"
+      ]
+     },
+     {
+      "name": "video-switcher",
+      "label": "Video Switcher",
+      "accepted_types": [
+       "presentation-switcher"
+      ]
+     },
+     {
+      "name": "display-endpoint",
+      "label": "Display Endpoint",
+      "accepted_types": [
+       "av-extender"
+      ]
+     },
+     {
+      "name": "power",
+      "label": "Power Conditioner",
+      "accepted_types": [
+       "power-device"
+      ]
+     },
+     {
+      "name": "network-switch",
+      "label": "Network Switch",
+      "accepted_types": [
+       "network-device"
+      ]
+     },
+     {
       "name": "touch-control",
       "label": "Touch Control",
       "accepted_types": [
@@ -2677,6 +2972,20 @@
       "label": "Scheduling Panel",
       "accepted_types": [
        "scheduling-panel"
+      ]
+     },
+     {
+      "name": "people-counter",
+      "label": "People Counter",
+      "accepted_types": [
+       "occupancy-sensor"
+      ]
+     },
+     {
+      "name": "projection",
+      "label": "Projection",
+      "accepted_types": [
+       "projector"
       ]
      }
     ],
@@ -2923,6 +3232,7 @@
      {
       "name": "main-display",
       "label": "Main Display",
+      "impact": "outage",
       "accepted_types": [
        "display"
       ]
@@ -2970,6 +3280,7 @@
      {
       "name": "main-display",
       "label": "Main Display",
+      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -3049,6 +3360,7 @@
      {
       "name": "main-display",
       "label": "Main Display",
+      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -3099,6 +3411,7 @@
      {
       "name": "main-display",
       "label": "Main Display",
+      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -3149,6 +3462,7 @@
      {
       "name": "main-display",
       "label": "Main Display",
+      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -3199,6 +3513,7 @@
      {
       "name": "main-display",
       "label": "Main Display",
+      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -3604,6 +3919,12 @@
    "website": "https://ferrite.example"
   },
   {
+   "id": "gantry",
+   "label": "Gantry",
+   "kind": "manufacturer",
+   "website": "https://gantry.example"
+  },
+  {
    "id": "kestrel",
    "label": "Kestrel",
    "kind": "manufacturer",
@@ -3721,7 +4042,14 @@
    "label": "Ferrite PDU SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 3
+  },
+  {
+   "id": "gantry-poe-snmp",
+   "label": "Gantry PoE SNMP",
+   "version": "1.0.0",
+   "transport": "snmp",
+   "polls": 3
   },
   {
    "id": "ferrite-pdu-api",
@@ -3729,15 +4057,15 @@
    "version": "1.0.0",
    "transport": "http",
    "polls": 1,
-   "commands": 2
+   "commands": 1
   },
   {
    "id": "kestrel-api",
    "label": "Kestrel Device API",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 3,
-   "listeners": 7,
+   "polls": 4,
+   "listeners": 10,
    "commands": 3
   },
   {
@@ -3777,7 +4105,7 @@
    "label": "Newtron Core NVP",
    "version": "1.0.0",
    "transport": "tcp",
-   "polls": 3,
+   "polls": 4,
    "listeners": 3,
    "commands": 1
   },
@@ -3833,6 +4161,14 @@
    "polls": 2
   },
   {
+   "id": "tessellate-census-feed",
+   "label": "Tessellate Census Feed",
+   "version": "1.0.0",
+   "transport": "tcp",
+   "polls": 1,
+   "listeners": 1
+  },
+  {
    "id": "boreal-cast-api",
    "label": "Boreal Cast API",
    "version": "1.0.0",
@@ -3844,7 +4180,7 @@
    "label": "Recording Service API",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 2,
+   "polls": 3,
    "listeners": 1
   },
   {
@@ -3860,21 +4196,28 @@
    "version": "1.0.0",
    "transport": "http",
    "polls": 1,
-   "commands": 1
+   "commands": 2
   },
   {
    "id": "ucc-webhook",
    "label": "UCC Webhooks",
    "version": "1.0.0",
    "transport": "webhook",
-   "listeners": 5
+   "listeners": 9
   },
   {
-   "id": "ucc-rooms",
-   "label": "UCC Rooms",
+   "id": "scheduling-service-api",
+   "label": "Scheduling Service Rooms",
    "version": "1.0.0",
    "transport": "https",
    "polls": 1
+  },
+  {
+   "id": "ucc-rooms",
+   "label": "UCC Rooms and Devices",
+   "version": "1.0.0",
+   "transport": "https",
+   "polls": 4
   }
  ],
  "products": [
@@ -4102,6 +4445,30 @@
    "kind": "device"
   },
   {
+   "id": "gantry-poe-8",
+   "label": "Gantry PoE 8",
+   "vendor_id": "gantry",
+   "driver_id": "gantry-poe-snmp",
+   "component_type": "network-device",
+   "kind": "device"
+  },
+  {
+   "id": "gantry-poe-24",
+   "label": "Gantry PoE 24",
+   "vendor_id": "gantry",
+   "driver_id": "gantry-poe-snmp",
+   "component_type": "network-device",
+   "kind": "device"
+  },
+  {
+   "id": "gantry-poe-48",
+   "label": "Gantry PoE 48",
+   "vendor_id": "gantry",
+   "driver_id": "gantry-poe-snmp",
+   "component_type": "network-device",
+   "kind": "device"
+  },
+  {
    "id": "polaris-dsp-16",
    "label": "Polaris DSP 16",
    "vendor_id": "polaris",
@@ -4145,6 +4512,14 @@
    "label": "Shinra Recording Service",
    "vendor_id": "shinra-cloud",
    "driver_id": "recording-service-api",
+   "component_type": "generic-service",
+   "kind": "service"
+  },
+  {
+   "id": "scheduling-service",
+   "label": "Shinra Scheduling Platform",
+   "vendor_id": "shinra-cloud",
+   "driver_id": "scheduling-service-api",
    "component_type": "generic-service",
    "kind": "service"
   },
@@ -4202,35 +4577,35 @@
    "label": "Info",
    "color": "gray",
    "rank": 10,
-   "outage": false
+   "health_effect": "none"
   },
   {
    "name": "warning",
    "label": "Warning",
    "color": "yellow",
    "rank": 20,
-   "outage": false
+   "health_effect": "degraded"
   },
   {
    "name": "average",
    "label": "Average",
    "color": "orange",
    "rank": 30,
-   "outage": false
+   "health_effect": "degraded"
   },
   {
    "name": "high",
    "label": "High",
    "color": "red",
    "rank": 40,
-   "outage": true
+   "health_effect": "outage"
   },
   {
    "name": "disaster",
    "label": "Disaster",
    "color": "darkred",
    "rank": 50,
-   "outage": true
+   "health_effect": "outage"
   }
  ],
  "event_rules": [

@@ -104,6 +104,8 @@ export default defineConfig({
     '/contributing/walkthroughs/': '/contributing/demos/',
     // The collecting process became the outpost (ADR-2031, #2059).
     '/architecture/nodes/': '/architecture/outposts/',
+    // The frozen architecture glossary left for the generated one (#2320).
+    '/architecture/glossary/': '/reference/glossary/',
   },
   integrations: [
     // Diagrams are authored in D2 and rendered to inline SVG. ELK layout; dark theme
@@ -194,50 +196,6 @@ export default defineConfig({
           // section deletes it and its entry here (ADR-2087.2). The group leaves with the last one.
           label: 'Being rebuilt',
           items: [
-            {
-              label: 'Architecture',
-              collapsed: true,
-              items: [
-                // the fleet model, then the shapes it pins
-                { label: 'Core entities', slug: 'architecture/core-entities' },
-                // the journey, in the order the data travels
-                { label: 'Data collection', slug: 'architecture/collection' },
-                { label: 'Metrics and properties', slug: 'architecture/properties' },
-                { label: 'Commands', slug: 'architecture/commands' },
-                { label: 'Config & credentials', slug: 'architecture/variables' },
-                { label: 'Cascade', slug: 'architecture/cascade' },
-                { label: 'Health & KPIs', slug: 'architecture/health' },
-                { label: 'Alarms and actions', slug: 'architecture/alarms-actions' },
-                { label: 'UI', slug: 'architecture/ui' },
-                { label: 'API', slug: 'architecture/api' },
-                { label: 'Messaging', slug: 'architecture/messaging' },
-                // the foundations underneath
-                { label: 'Outposts', slug: 'architecture/outposts' },
-                { label: 'Simulation', slug: 'architecture/simulation' },
-                { label: 'Storage', slug: 'architecture/storage' },
-                { label: 'Data model', slug: 'architecture/data-model' },
-                { label: 'Workers', slug: 'architecture/workers' },
-                { label: 'Scaling and deployment', slug: 'architecture/scaling' },
-                { label: 'Settings', slug: 'architecture/settings' },
-                { label: 'Identity and access', slug: 'architecture/identity-access' },
-                { label: 'Glossary', slug: 'architecture/glossary' },
-              ],
-            },
-            {
-              // The pages that describe entirely unbuilt capability: every one is a
-              // :::design sketch, and graduates out of this group as its subsystem
-              // lands (#434).
-              label: 'Design sketches',
-              collapsed: true,
-              items: [
-                { label: 'Templates', slug: 'architecture/templates' },
-                { label: 'Calculations', slug: 'architecture/calculations' },
-                { label: 'Expressions', slug: 'architecture/expressions' },
-                { label: 'Time', slug: 'architecture/time' },
-                { label: 'Views', slug: 'architecture/views' },
-                { label: 'AI', slug: 'architecture/ai' },
-              ],
-            },
             {
               label: 'Contributing',
               collapsed: true,

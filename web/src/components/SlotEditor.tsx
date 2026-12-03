@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
+import CatalogRef from "./CatalogRef";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
@@ -17,6 +18,7 @@ import {
 import { useMe, can } from "../lib/auth";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
+import { confirmAction } from "../lib/confirm";
 
 // SlotEditor is the standard detail-blade panel for curating the SLOTS a standard
 // declares: the slots every conforming system needs filled (a table microphone, a
@@ -183,7 +185,7 @@ function TokenSet(p: {
   return (
     <div class="flex flex-col gap-1.5">
       <div class="flex flex-wrap items-center gap-1.5">
-        <Show when={p.picked.length} fallback={<span class="text-[11px] italic text-base-content/40">{p.emptyLabel}</span>}>
+        <Show when={p.picked.length} fallback={<span class="text-[11px] italic text-faint">{p.emptyLabel}</span>}>
           <For each={p.picked}>
             {(c) => (
               <span class="badge badge-outline badge-sm gap-1 font-data">
@@ -230,7 +232,7 @@ function LabelSet(p: { labels: string[]; placeholder: string; removeLabel: (v: s
   return (
     <div class="flex flex-col gap-1.5">
       <div class="flex flex-wrap items-center gap-1.5">
-        <Show when={p.labels.length} fallback={<span class="text-[11px] italic text-base-content/40">unlabeled positions</span>}>
+        <Show when={p.labels.length} fallback={<span class="text-[11px] italic text-faint">unlabeled positions</span>}>
           <For each={p.labels}>
             {(v, i) => (
               <span class="badge badge-outline badge-sm gap-1">
@@ -510,7 +512,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   const refresh = () => qc.invalidateQueries({ queryKey: key() });
 
   async function withdraw(slot: string) {
-    if (!confirm(`Withdraw "${slot}" from this standard? Every conforming system loses it, and its assignments with it.`)) return;
+    if (!(await confirmAction({ title: `Withdraw "${slot}" from this standard?`, body: "Every conforming system loses it, and its assignments with it.", confirmLabel: "Withdraw slot", tone: "danger" }))) return;
     setBusy(true);
     setErr(null);
     try {
@@ -528,11 +530,11 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     <div class="flex flex-col gap-2">
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Declared slots</span>
-        <span class="shrink-0 text-[10.5px] text-base-content/40">
+        <span class="shrink-0 text-[10.5px] text-faint">
           {props.official ? "official slots, read-only" : "the standard's slots"}
         </span>
       </div>
-      <p class="text-[11px] text-base-content/50">
+      <p class="text-[11px] text-faint">
         A slot is a slot every system conforming to this standard needs filled. A component may fill one only if its
         product's type falls within an accepted type (any type, if none are named), and, if products are pinned, only
         if its product is one of them.
@@ -546,7 +548,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
       </Show>
 
       <Show when={!q.isLoading && !q.error && !rows().length}>
-        <p class="text-sm text-base-content/50">This standard declares no slots.</p>
+        <p class="text-sm text-faint">This standard declares no slots.</p>
       </Show>
 
       <Show when={rows().length}>
@@ -558,7 +560,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                   <span class="min-w-0 flex-1 truncate">
                     <span class="font-data text-sm">{r.name}</span>
                     <Show when={r.label && r.label !== r.name}>
-                      <span class="ml-2 text-[11px] text-base-content/50">{r.label}</span>
+                      <span class="ml-2 text-[11px] text-faint">{r.label}</span>
                     </Show>
                   </span>
                   <span class="badge badge-ghost badge-sm shrink-0 tnum">{r.quorum} wanted</span>
@@ -578,18 +580,18 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                   fallback={
                     <div class="flex flex-col gap-1">
                       <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="text-[10.5px] uppercase tracking-wide text-base-content/40">accepts</span>
+                        <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
                         <Show
                           when={(r.accepted_types ?? []).length}
-                          fallback={<span class="text-[11px] italic text-base-content/40">any type</span>}
+                          fallback={<span class="text-[11px] italic text-faint">any type</span>}
                         >
-                          <For each={r.accepted_types ?? []}>{(c) => <span class="badge badge-ghost badge-sm font-data">{c}</span>}</For>
+                          <For each={r.accepted_types ?? []}>{(c) => <span class="badge badge-ghost badge-sm"><CatalogRef kind="component_type" name={c} /></span>}</For>
                         </Show>
                       </div>
                       <Show when={(r.pinned_products ?? []).length}>
                         <div class="flex flex-wrap items-center gap-1.5">
-                          <span class="text-[10.5px] uppercase tracking-wide text-base-content/40">pinned to</span>
-                          <For each={r.pinned_products ?? []}>{(c) => <span class="badge badge-ghost badge-sm font-data">{c}</span>}</For>
+                          <span class="text-[10.5px] uppercase tracking-wide text-faint">pinned to</span>
+                          <For each={r.pinned_products ?? []}>{(c) => <span class="badge badge-ghost badge-sm"><CatalogRef kind="product" name={c} /></span>}</For>
                         </div>
                       </Show>
                     </div>

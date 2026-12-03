@@ -78,7 +78,7 @@ func TestLandFilesTaskLogsAndSelfLogsApart(t *testing.T) {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "outpost-a"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component: %v", err)
 	}

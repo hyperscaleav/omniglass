@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmTimeline from "./AlarmTimeline";
 import { ME_KEY, type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
+import { tipOf } from "../test-tip";
 
 // An alarm's timeline carries the notifications its transitions queued
 // (#618): each after the edge that caused it, reading how its delivery
@@ -87,7 +88,7 @@ describe("AlarmTimeline notifications", () => {
     expect(lis[2].textContent).toContain("the receiver answered 503 (3 attempts)");
     const why = Array.from(lis[4].querySelectorAll("span")).find((s) => s.textContent === "the alarm is snoozed until 2026-10-29 14:30 UTC by root");
     expect(why, "no snooze reason").toBeTruthy();
-    expect(why!.className).toContain("text-base-content/45");
+    expect(why!.className).toContain("text-faint");
     // Neither a sent nor a queued row (even one on its second attempt) carries a reason.
     expect(lis[1].textContent).not.toContain("attempts");
     expect(lis[5].textContent).not.toContain("attempts");
@@ -125,7 +126,7 @@ describe("AlarmTimeline notifications", () => {
       expect(pillOf(li)?.textContent).toBe("sent");
       expect(bySpan(li)).toBeUndefined();
       // The rendered subject rides as the addressee's hint.
-      expect(li.querySelector('[title="[High] Lobby display: no video"]')).toBeTruthy();
+      expect(await tipOf(li.querySelector(".font-data[tabindex]"))).toContain("[High] Lobby display: no video");
     }
   });
 

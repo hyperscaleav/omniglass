@@ -51,6 +51,10 @@ type Config struct {
 	// breaks on purpose (things for a learner to find and fix), read from
 	// the seed: readiness does not wait for them.
 	PlantedFaults []string
+	// Faulted names the components the seed impairs on purpose (a scenario
+	// scene's faults, #2932): a scale lab's readiness counts each as come up,
+	// since an unplugged one never reads up.
+	Faulted []string
 	// Hold keeps the lab up until ctx ends, then tears it down. Without
 	// it, Run returns once the lab is ready and leaves it running (the
 	// integration test's way in); TearDown removes it.
@@ -261,7 +265,7 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 			return nil, fmt.Errorf("the image %s is not built; run `make`", ref)
 		}
 		r.step("image", "pulling "+ref+" (a one-time download)")
-		if err := r.Engine.PullImage(ctx, ref); err != nil {
+		if err := pullImage(ctx, ref, r.Engine.PullImage, func(m string) { r.step("image", m) }); err != nil {
 			return nil, fmt.Errorf("pull %s: %w", ref, err)
 		}
 	}
@@ -362,6 +366,9 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 	}
 	res := ParseSeedResult(seedLog)
 	r.step("seed", res.Summary)
+	for _, n := range res.Notes {
+		r.step("note", n)
+	}
 	_ = r.Engine.StopAndRemove(ctx, seedID)
 	delete(lab.ids, "seed")
 
@@ -409,6 +416,10 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 	lab.client = client
 	r.step("sign in", fmt.Sprintf("the login %s / %s works", LoginUser, LoginPassword))
 
+	if cfg.ScaleRun != nil && cfg.NoOutpost {
+		r.step("outposts", "none runs (--no-outpost): the fleet holds still, with nothing collecting from it, and the first site's outpost, enrolled, reads silent")
+		return lab, nil
+	}
 	if cfg.ScaleRun != nil {
 		*stage = "starting the sites' outposts"
 		for _, n := range run.Outposts {
@@ -443,7 +454,14 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 	}
 	lab.OutpostRunning = true
 	lab.guarded = append(lab.guarded, "outpost")
+	// A pusher the server refuses is said so by name now, not left to the
+	// emulator's log: its push fails every time, whatever the wait below ends
+	// up saying (#2194).
+	refused := r.checkPushers(ctx, lab, cfg.Pushers)
 	last, err := r.waitCollecting(ctx, lab, client, cfg.PlantedFaults)
+	if err != nil && len(refused) > 0 {
+		err = fmt.Errorf("%w (the pusher %s was refused its token by the server)", err, strings.Join(refused, ", "))
+	}
 	switch {
 	case errors.Is(err, errTimedOut) && last.Running == last.Components && last.Components > 0:
 		// Everything runs and the outpost collects; some endpoints have not read
@@ -454,6 +472,18 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 		return nil, r.withLogs(ctx, err, "outpost", id)
 	}
 	return lab, nil
+}
+
+// checkPushers says, by name, each pusher whose token the server refuses, and
+// returns them. The check is the pusher's own first call, made from here with
+// the token the lab minted it.
+func (r *Runner) checkPushers(ctx context.Context, lab *Lab, pushers []Pusher) []string {
+	c := &http.Client{Timeout: 10 * time.Second, Transport: r.HTTP.Transport}
+	bad := unauthenticatedPushers(ctx, c, lab.BaseURL, pushers)
+	for _, name := range bad {
+		r.step("pusher", fmt.Sprintf("%s cannot authenticate: the server answered 401 to its token, so it pushes nothing; omniglass lab run --fresh reseeds it", name))
+	}
+	return bad
 }
 
 // errTimedOut is a readiness wait that ran out of time.
@@ -847,7 +877,7 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 		r.say("             %s --fresh starts over from the seed.", RestartCommand(cfg.Options))
 	}
 	r.say("")
-	if cfg.ScaleRun == nil {
+	if cfg.ScaleRun == nil || cfg.Learner {
 		r.say("Where to go next: the guided walkthroughs, each recorded on this same lab,")
 		r.say("so every screen matches yours:")
 		r.say("  %s", WalkthroughsURL)
@@ -860,5 +890,5 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	}
 }
 
-// WalkthroughsURL is the lab guide's list of guided walkthroughs.
-const WalkthroughsURL = "https://docs.omniglass.hyperscaleav.com/start/first-ten-minutes/#walk-through-it"
+// WalkthroughsURL is the docs page listing the guided walkthroughs.
+const WalkthroughsURL = "https://docs.omniglass.hyperscaleav.com/start/walkthroughs/"

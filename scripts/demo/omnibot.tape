@@ -9,7 +9,7 @@
 # (#1166).
 
 Hide
-Type `demo_hush "printf '%s' '{\"turns\":[{\"tool_calls\":[{\"name\":\"get-component\",\"arguments\":{\"name\":\"hq.west.level-4.meeting-405.\$comp.videobar-1\"}}]},{\"tool_calls\":[{\"name\":\"set-component-tag\",\"arguments\":{\"name\":\"hq.west.level-4.meeting-405.\$comp.videobar-1\",\"key\":\"asset-id\",\"value\":\"AV-0415\"}}]},{\"tool_calls\":[{\"name\":\"set-component-tag\",\"arguments\":{\"name\":\"hq.west.level-4.meeting-405.\$comp.videobar-1\",\"key\":\"category\",\"value\":\"conferencing\"}}]},{\"text\":\"Tagged the meeting 405 video bar as AV-0415. The category stays as it was.\"}]}' > /tmp/lobby.json"`
+Type `demo_hush "printf '%s' '{\"turns\":[{\"tool_calls\":[{\"name\":\"get-component\",\"arguments\":{\"name\":\"hq-mr86-1-video-bar-1\"}}]},{\"tool_calls\":[{\"name\":\"set-component-tag\",\"arguments\":{\"name\":\"hq-mr86-1-video-bar-1\",\"key\":\"asset-id\",\"value\":\"AV-0415\"}}]},{\"tool_calls\":[{\"name\":\"set-component-tag\",\"arguments\":{\"name\":\"hq-mr86-1-video-bar-1\",\"key\":\"category\",\"value\":\"conferencing\"}}]},{\"text\":\"Tagged the Hubble video bar as AV-0415. The category stays as it was.\"}]}' > /tmp/lobby.json"`
 Enter
 Wait
 Show
@@ -17,7 +17,7 @@ Show
 Type "# Ask omnibot to tag a video bar; the read runs on its own, each write asks first"
 Enter
 Wait
-Type `omniglass omnibot --replay /tmp/lobby.json "tag the meeting 405 video bar with its asset id"`
+Type `omniglass omnibot --replay /tmp/lobby.json "tag the Hubble video bar with its asset id"`
 Enter
 Wait+Screen /Run it\?/
 Type "y"

@@ -128,6 +128,18 @@ func inScopeTree(ctx context.Context, q querier, tbl scopeTable, targetID string
 	return ok, nil
 }
 
+// rootPlaceable reports whether create could admit a root system or component
+// at all, before any reference resolves: an all scope places anywhere, and
+// otherwise only a location named under a location grant could (#1498), which
+// placeAdmits then decides once that location has resolved. A false answer
+// refuses the root without resolving anything, so nothing the body names is
+// looked up for a create that no grant admits. The create and its :renderLabel
+// draft both ask this pair, so the draft admits exactly the roots the create
+// does (#3006).
+func rootPlaceable(create scope.Set, locationNamed bool) bool {
+	return create.All || (locationNamed && len(create.LocationIDs) > 0)
+}
+
 // placeAdmits reports whether a root system or component created at
 // locationID is inside create: an all scope places anywhere, and otherwise the
 // location must sit at or under one of the set's cross-tier location roots
@@ -245,7 +257,7 @@ func subtractRoots(a, b []string) []string {
 // arm here.
 func scopedListSQL(tbl scopeTable, cols string, read scope.Set) string {
 	if read.All {
-		return `select ` + cols + ` from ` + string(tbl) + ` order by name`
+		return `select ` + cols + ` from ` + string(tbl) + ` order by name, id`
 	}
 	placed, placedArm := "", ""
 	if len(placedRoots(tbl, read)) > 0 {
@@ -260,7 +272,7 @@ func scopedListSQL(tbl scopeTable, cols string, read scope.Set) string {
 		) cycle id set is_cycle using path` + placed + `
 		select ` + cols + ` from ` + string(tbl) + `
 		where id in (select id from sub) or id = any($2::uuid[])` + placedArm + `
-		order by name`
+		order by name, id`
 }
 
 // scopedListArgs is the bind values scopedListSQL's rooted form takes for read

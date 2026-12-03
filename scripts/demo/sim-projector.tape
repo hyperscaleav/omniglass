@@ -1,14 +1,14 @@
 # The Boreal projector is simulated and collected
 #
-# The dev fleet's Boreal Beam 340 now has a simulator profile of its own: a projector is not a display.
+# The lab's Boreal Beam 340 now has a simulator profile of its own: a projector is not a display.
 # Its web admin sets power, the shutter and the input behind HTTP Digest, and its SNMP agent answers the
 # light-source hours a projector is serviced by. Its own driver, boreal-beam-snmp, reads them, so the
 # projector carries signals of its class beside its identity and uptime (#899).
 
-Type "# The auditorium's projector, collected by its own driver"
+Type "# The headquarters hall's projector, collected by its own driver"
 Enter
 Wait
-Type `pj='east.hall.level-1.auditorium.$comp.projector-1'`
+Type `pj='hq-auditorium-1-projection-1'`
 Enter
 Wait
 Hide

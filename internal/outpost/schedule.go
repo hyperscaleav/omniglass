@@ -105,6 +105,17 @@ func (s *pollSchedule) refusedRun(taskID string) {
 	s.refused[taskID] = true
 }
 
+// heldForSession books a poll held because its session is still making its
+// first connection (#2755): no backoff, and released the moment the session
+// is up by the same sweep that releases a refused poll (releaseRefused), so
+// its first data lands when the session connects, not an interval later.
+func (s *pollSchedule) heldForSession(taskID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.backoff, taskID)
+	s.refused[taskID] = true
+}
+
 // book records when the dispatcher next runs a task.
 func (s *pollSchedule) book(taskID string, at time.Time) {
 	s.mu.Lock()
@@ -144,6 +155,13 @@ func (s *pollSchedule) releaseRefused(taskID string, sessionUp bool) bool {
 	delete(s.refused, taskID)
 	delete(s.next, taskID)
 	return true
+}
+
+// isRefused reports a poll waiting on its gate's release.
+func (s *pollSchedule) isRefused(taskID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refused[taskID]
 }
 
 // refusedIDs is every refused poll, sorted, for the dispatcher's release
@@ -248,12 +266,23 @@ func (s *pollSchedule) commitChanged(taskID string, seen []collection.Sample) {
 // occurrenceSlot names the emit an occurrence came from: its index in the
 // poll's function, since two log lines share a name ("") and two events may
 // share a type; and, for a function reading records (#1386), the record's
-// identity (or, with none, its index), so two rooms' events are remembered
-// apart.
+// identity (with its row's instance on an identified table, ADR-2865), or a
+// table row's instance (#2853: a row leaving the table
+// shifts the others' positions), or else its index, so two rooms' events are
+// remembered apart.
 func occurrenceSlot(d collection.Sample) string {
 	slot := d.Lane + "\x00" + strconv.Itoa(d.Emit)
 	if d.Identity != nil {
-		return slot + "\x00" + d.Identity.Key + "\x00" + d.Identity.Value
+		// An identified table's rows (ADR-2865) share their owner: each is
+		// remembered by its row too.
+		slot += "\x00" + d.Identity.Key + "\x00" + d.Identity.Value
+		if d.Instance != "" {
+			slot += "\x00[" + d.Instance
+		}
+		return slot
+	}
+	if d.Instance != "" {
+		return slot + "\x00[" + d.Instance
 	}
 	if d.Record > 0 {
 		return slot + "\x00#" + strconv.Itoa(d.Record)

@@ -65,7 +65,7 @@ describe("edit slot", () => {
   // A blade's drafts must never outlive the row they were seeded from (#741).
   // The slot is the only shared thing that knows an editor is open, so it owns
   // both triggers: entering edit, and a body that replaced the row underneath
-  // one (`:restore` discards an operator's fork).
+  // one (`:restoreDefaults` discards an operator's fork).
   it("seeds the bound drafts on entering edit, before the controls render", () =>
     createRoot((dispose) => {
       const slot = createEditSlot();

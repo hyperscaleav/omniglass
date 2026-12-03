@@ -1,6 +1,8 @@
-# Fix a rejected session (#1059): the huddle's touch panel had its console
-# password rotated, and its telnet endpoint still logs in with the secret that
-# holds the old one (internal/devseed/fixtures.yaml, sim_endpoints). The panel
+# Fix a rejected session (#1059): the Wilkins room's touch panel
+# (hq-mr65-1-touch-control-1) had its console password rotated, and its telnet
+# endpoint "Panel console" still logs in with the secret that holds the old one
+# (the training scene's planted faults, internal/lab/scenario/scenes/training.yaml,
+# sim_endpoints). The panel
 # answers "auth rejected", the driver declares that terminal, so the session
 # reads rejected after one attempt and the outpost dials no more. Pointing the
 # endpoint's login at the rotated secret moves the connection fingerprint, and
@@ -8,9 +10,9 @@
 title: Fix a rejected session
 description: A touch panel refused its console login, so the outpost stopped dialing it. Read why, point the endpoint at the rotated credential, and watch the session come up.
 steps:
-  - goto: /systems/huddle
-    caption: This location's system. Its touch panel fills no slot, but an outpost collects it.
-  - click: 'button:has([data-label]:text-is("Touch Panel 1"))'
+  - goto: /systems/hq-mr65-1
+    caption: This location's system. Its touch panel fills the touch-control slot, and an outpost collects it.
+  - click: 'button:has([data-label]:text-is("Touch Panel"))'
     caption: Open the touch panel.
   - click: 'aside[data-blade] button[aria-label=Expand]'
     caption: Expand it to the component's view, where collection is read.
@@ -25,6 +27,6 @@ steps:
     caption: Point the login at the secret holding the rotated password.
   - click: 'aside[data-blade] button:has-text("Save")'
     caption: Save. What the endpoint connects with changed, so the refusal no longer holds.
-  - wait: { selector: 'aside[data-blade] [data-testid=endpoint-session]:has([data-testid=session-pill][data-state=up])', timeout: 20000 }
+  - wait: { selector: 'aside[data-blade] [data-testid=endpoint-detail]:has([data-testid=session-pill][data-state=up])', timeout: 20000 }
     caption: The outpost logs in at its next check-in, and the session reads up.
     poster: true

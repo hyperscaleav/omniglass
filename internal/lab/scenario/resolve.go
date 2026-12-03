@@ -3,12 +3,14 @@ package scenario
 import (
 	"fmt"
 	"sort"
-
-	"github.com/hyperscaleav/omniglass/internal/sim/fleet"
+	"strings"
 )
 
-// MaxSystems bounds the size knob: the name generator's space of distinct
-// labels is about 13,500, and the scale lab's largest target is 3,000 (#1357).
+// MaxSystems bounds the size knob: headroom over the scale lab's largest
+// target, 3,000 systems (#1357). Above about 4,000 the account-wide platforms'
+// paged polls reach their declared max_pages (and the UCC platform's
+// peripherals poll, several records a room, its max_records) and refuse the
+// poll, so a lab that large raises those caps first (#2805).
 const MaxSystems = 10000
 
 // Count is how many of a named thing: systems of a standard, or components
@@ -67,15 +69,25 @@ type PusherPlan struct {
 	Profile string
 	Systems []string
 	Webhook bool
+	// Service is a polled cloud service (#2765): a component seeded once for
+	// the fleet, covering Systems. It is also a webhook sender (Webhook) when
+	// its profile posts webhooks as well (#2790).
+	Service bool
+	// Label is the service's manifest label (#2757), "" for none.
+	Label string
 }
 
+// IsComponent says whether the actor is a component the site's simulator
+// serves (a webhook sender or a polled service) rather than a token user.
+func (p PusherPlan) IsComponent() bool { return p.Webhook || p.Service }
+
 // Simulated is how many components the site's simulator serves: the site's
-// own and each webhook sender's (#1747), a component with an address on the
+// own but its passive ones (#2932), and each webhook sender's (#1747), a component with an address on the
 // site's outpost. A token pusher is no component and is not counted.
 func (s SitePlan) Simulated() int {
-	n := s.Totals.Components
+	n := s.Totals.Components - s.Totals.Passive
 	for _, p := range s.Pushers {
-		if p.Webhook {
+		if p.IsComponent() {
 			n++
 		}
 	}
@@ -91,11 +103,30 @@ func (p *Plan) Simulated() int {
 	return n
 }
 
-// BuildingPlan is one building and its floor count.
+// BuildingPlan is one building and its floor count. Its Label is what the
+// site calls it, the manifest's building name in words ("Tower", "Annex"),
+// never the address its Name spells (#2934).
 type BuildingPlan struct {
 	Name   string
+	Label  string
 	Floors int
 }
+
+// placeLabel is a manifest name in words, each hyphenated word capitalized:
+// "tower" reads "Tower", "north-wing" "North Wing".
+func placeLabel(name string) string {
+	words := strings.Split(name, "-")
+	for i, w := range words {
+		if w != "" {
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// FloorLabel is what a site calls its n-th floor (#2934): "Floor 12", the
+// building it sits in being the place above it.
+func FloorLabel(n int) string { return fmt.Sprintf("Floor %d", n) }
 
 // SlotFill is one slot of a planned system and the product staffing it: Count
 // components of Product fill Slot. A slot's fill is how a seeded system comes
@@ -104,6 +135,29 @@ type SlotFill struct {
 	Slot    string
 	Product string
 	Count   int
+	// Control is a slot the standard wires with its product's control face
+	// as well (Standard.Control, #2649).
+	Control bool
+	// Platform is the kind a meeting platform lists the component as
+	// (PlatformDeviceType), "" when it lists none (#2790).
+	Platform string
+	// PoweredBy are the outlets that power each component of the slot
+	// (Standard.Feeds, #2915), in the order the standard declares them.
+	PoweredBy []PowerFeed
+	// Member is a component in the room that fills no slot (Standard.Members,
+	// #2932): Slot is the name it is known by, and the seed makes it a member
+	// of the system rather than staffing a slot.
+	Member bool
+	// Passive is a product with no network interface (Catalog.Passive,
+	// #2932): placed and staffing its slot, served by no simulator.
+	Passive bool
+}
+
+// PowerFeed is one outlet powering a slot's components: the slot whose first
+// component is the power source, and the outlet as it numbers them.
+type PowerFeed struct {
+	Slot   string
+	Outlet string
 }
 
 // SystemPlan is one planned system: its name, its generated label, its
@@ -131,8 +185,11 @@ func SiteOutpost(site string) string { return "edge-" + site }
 type Totals struct {
 	Systems    int
 	Components int
-	Standards  []Count
-	Products   []Count
+	// Passive is how many of Components are passive (SlotFill.Passive): placed,
+	// served by no simulator.
+	Passive   int
+	Standards []Count
+	Products  []Count
 }
 
 // MinSystems is the smallest size the manifest resolves at: one system for
@@ -158,17 +215,18 @@ func Resolve(m *Manifest, cat Catalog, size int) (*Plan, error) {
 	type site struct {
 		name, label string
 		arch        *Archetype
+		ordinal     int // the repeat of its archetype, 1 for the headquarters
 	}
 	var sites []site
 	perArchetype := archetypeSites(m, SiteCount(m, size))
 	for i := range m.Archetypes {
 		a := &m.Archetypes[i]
 		if a.Headquarters {
-			sites = append(sites, site{name: a.Name.Name, label: a.Label, arch: a})
+			sites = append(sites, site{name: a.Name.Name, label: a.Label, arch: a, ordinal: 1})
 			continue
 		}
 		for k := 1; k <= perArchetype[i]; k++ {
-			sites = append(sites, site{name: fmt.Sprintf("%s-%02d", a.Name.Name, k), label: siteLabel(a, k), arch: a})
+			sites = append(sites, site{name: fmt.Sprintf("%s-%02d", a.Name.Name, k), label: siteLabel(a, k), arch: a, ordinal: k})
 		}
 	}
 	weights := make([]int, len(sites))
@@ -177,11 +235,10 @@ func Resolve(m *Manifest, cat Catalog, size int) (*Plan, error) {
 	}
 	perSite := apportion(size-len(sites), weights)
 
-	names := fleet.NewNameGenerator()
 	plan := &Plan{Scenario: m.Name, Label: m.Label, Size: size}
 	byArchetype := map[string][]SystemPlan{}
 	for i, s := range sites {
-		sp := resolveSite(m.Name, s.name, s.label, s.arch, perSite[i]+1, c, names)
+		sp := resolveSite(m.Name, s.name, s.label, s.arch, s.ordinal, perSite[i]+1, c)
 		sp.Totals = count(m, sp.Systems)
 		sp.Pushers = placePushers(m.Pushers, sp.Name, sp.Systems, cat)
 		plan.Sites = append(plan.Sites, sp)
@@ -202,6 +259,31 @@ func Resolve(m *Manifest, cat Catalog, size int) (*Plan, error) {
 	plan.Totals = count(m, plan.allSystems())
 	for _, d := range m.Pushers {
 		plan.Pushers = addCount(plan.Pushers, d.Profile.Name, d.PerSite*len(plan.Sites))
+	}
+	// A polled service is one account for the whole fleet (#2765): placed once,
+	// at the headquarters, covering every room of every site, each room by the
+	// first system the plan puts there. A room a sign shares (shares_room_with)
+	// is booked, held and recorded once, as the room it is, not once more for
+	// the sign.
+	if len(plan.Sites) > 0 {
+		var all []string
+		booked := map[string]bool{}
+		for _, s := range plan.allSystems() {
+			if booked[s.Room] {
+				continue
+			}
+			booked[s.Room] = true
+			all = append(all, s.Name)
+		}
+		hq := &plan.Sites[0]
+		for _, d := range m.Services {
+			// A service whose profile also posts webhooks (the meeting
+			// platform, #2790) is a sender too: its signed posts name the
+			// rooms it covers as a polled list does.
+			sender := cat.Sender != nil && cat.Sender(d.Profile.Name)
+			hq.Pushers = append(hq.Pushers, PusherPlan{Name: fmt.Sprintf("%s-%s-1", hq.Name, d.Name.Name), Profile: d.Profile.Name, Systems: all, Service: true, Webhook: sender, Label: d.Label})
+			plan.Pushers = addCount(plan.Pushers, d.Profile.Name, 1)
+		}
 	}
 	return plan, nil
 }
@@ -307,14 +389,16 @@ func siteLabel(a *Archetype, k int) string {
 // places each one. Systems are placed in the archetype's standard order, then
 // by index: system j lands on floor j mod F of the site's F floors (buildings
 // in order, floors bottom up) in that floor's room j/F+1, so every floor
-// fills evenly.
-func resolveSite(scenario, name, label string, a *Archetype, n int, c *compiled, names *fleet.NameGenerator) SitePlan {
+// fills evenly. A system of a standard that shares its room (#2934) takes no
+// room of its own while the standard it names has one left to share: the k-th
+// sits in that standard's k-th system's room.
+func resolveSite(scenario, name, label string, a *Archetype, ordinal, n int, c *compiled) SitePlan {
 	sp := SitePlan{Name: name, Label: label, Archetype: a.Name.Name}
 	type floor struct{ building, name string }
 	var floors []floor
 	for _, b := range a.Buildings {
 		building := name + "-" + b.Name.Name
-		sp.Buildings = append(sp.Buildings, BuildingPlan{Name: building, Floors: b.Floors})
+		sp.Buildings = append(sp.Buildings, BuildingPlan{Name: building, Label: placeLabel(b.Name.Name), Floors: b.Floors})
 		for f := 1; f <= b.Floors; f++ {
 			floors = append(floors, floor{building: building, name: fmt.Sprintf("%s-%d", building, f)})
 		}
@@ -325,24 +409,64 @@ func resolveSite(scenario, name, label string, a *Archetype, n int, c *compiled,
 		ratios[i] = r.Weight
 	}
 	perStandard := apportion(n, ratios)
-
-	j := 0
+	// The one_each standards (#2932): one room each, first, each taken from
+	// the largest share that holds more than one (the earlier on a tie).
+	type placed struct {
+		standard string
+		count    int
+	}
+	var order []placed
+	for _, ref := range a.OneEach {
+		donor := -1
+		for i, k := range perStandard {
+			if k > 1 && (donor < 0 || k > perStandard[donor]) {
+				donor = i
+			}
+		}
+		if donor < 0 {
+			break
+		}
+		perStandard[donor]--
+		order = append(order, placed{ref.Name, 1})
+	}
 	for i, r := range a.Systems {
-		cs := c.standards[r.Standard.Name]
-		for k := 1; k <= perStandard[i]; k++ {
-			fl := floors[j%len(floors)]
+		order = append(order, placed{r.Standard.Name, perStandard[i]})
+	}
+
+	theme := defaultRoomTheme
+	if len(a.RoomNames) > 0 {
+		theme = a.RoomNames[(ordinal-1)%len(a.RoomNames)].Name
+	}
+	namer := newRoomNamer(scenario, name, theme)
+
+	// rooms is each standard's systems' places, in order, for a standard
+	// that shares one (#2934).
+	type place struct{ building, floor, room string }
+	rooms := map[string][]place{}
+	j := 0
+	for _, o := range order {
+		cs := c.standards[o.standard]
+		for k := 1; k <= o.count; k++ {
+			var at place
+			if shared := rooms[cs.sharesRoomWith]; cs.sharesRoomWith != "" && k <= len(shared) {
+				at = shared[k-1]
+			} else {
+				fl := floors[j%len(floors)]
+				at = place{fl.building, fl.name, fmt.Sprintf("%s-%02d", fl.name, j/len(floors)+1)}
+				j++
+			}
+			rooms[cs.name] = append(rooms[cs.name], at)
 			sp.Systems = append(sp.Systems, SystemPlan{
 				Name:       fmt.Sprintf("%s-%s-%d", name, cs.name, k),
-				Label:      names.Next(fmt.Sprintf("%s/%s/%s/%d", scenario, name, cs.name, k)),
+				Label:      roomLabel(namer, cs, k, o.count),
 				Standard:   cs.name,
 				SystemType: cs.systemType,
-				Building:   fl.building,
-				Floor:      fl.name,
-				Room:       fmt.Sprintf("%s-%02d", fl.name, j/len(floors)+1),
+				Building:   at.building,
+				Floor:      at.floor,
+				Room:       at.room,
 				Components: cs.components,
 				Slots:      cs.slots,
 			})
-			j++
 		}
 	}
 	return sp
@@ -367,6 +491,11 @@ func count(m *Manifest, systems []SystemPlan) Totals {
 		for _, c := range s.Components {
 			perProduct[c.Name] += c.Count
 			t.Components += c.Count
+		}
+		for _, f := range s.Slots {
+			if f.Passive {
+				t.Passive += f.Count
+			}
 		}
 	}
 	for _, s := range m.Standards {
@@ -413,4 +542,13 @@ func apportion(total int, weights []int) []int {
 		out[i]++
 	}
 	return out
+}
+
+// roomLabel is the name the k-th of n rooms of a standard goes by (#2757): the
+// standard's function when it has one, else the next word of the site's theme.
+func roomLabel(r *roomNamer, cs compiledStandard, k, n int) string {
+	if cs.roomName != "" {
+		return function(cs.roomName, k, n)
+	}
+	return r.themed(cs.name, k)
 }

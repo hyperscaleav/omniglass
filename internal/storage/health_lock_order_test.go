@@ -75,7 +75,7 @@ func newLockOrderFixture(t *testing.T) *lockOrderFixture {
 	// #627 made unresolvable.
 	for i, name := range []string{"sys-in-first-415a", "sys-in-second-415a"} {
 		room := f.room[i]
-		s, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, LocationName: &room}, f.all, f.all)
+		s, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, LocationName: &room}, f.all, f.all, f.all)
 		if err != nil {
 			t.Fatalf("create system %s: %v", name, err)
 		}
@@ -88,7 +88,7 @@ func (f *lockOrderFixture) location(t *testing.T, ctx context.Context, kind, nam
 	t.Helper()
 	loc, err := f.gw.CreateLocation(ctx, "", storage.LocationSpec{
 		Name: name, LocationType: kind, ParentName: parent,
-	}, f.all)
+	}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("create location %s/%s: %v", kind, name, err)
 	}

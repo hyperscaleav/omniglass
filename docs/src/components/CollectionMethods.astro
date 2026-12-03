@@ -1,15 +1,15 @@
 ---
-// The dev fleet's collection-method table, rendered from the generated facts
-// (docs/src/generated/methods.json, written by make gen via cmd/labgen from
-// the fixture's simulated endpoints and the coverage test's gap list). The
-// pages used to say which component carries which driver and which methods
-// are gaps in prose; this renders the fixture the coverage test holds, so a
-// moved endpoint or a closed gap changes the page.
+// The training scene's collection-method table, rendered from the generated
+// facts (docs/src/generated/methods.json, written by make gen via cmd/labgen
+// from the scene's simulated endpoints resolved on the learner's world, and
+// the coverage test's gap list). The pages used to say which component carries
+// which driver and which methods are gaps in prose; this renders the scene, so
+// a moved endpoint or a closed gap changes the page.
 //
 // Usage: <CollectionMethods /> for every attached method and every gap, or
-// <CollectionMethods location="boardroom-a" /> for one location's methods alone
+// <CollectionMethods location="hq-tower-12-01" /> for one room's methods alone
 // (a gap belongs to no location, so a location-scoped table has none). The
-// location prop is the location key from the fixture (stable), not the display name.
+// location prop is the room's name (stable), not the display name.
 import facts from '../generated/methods.json';
 
 interface Props {

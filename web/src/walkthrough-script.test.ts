@@ -18,11 +18,15 @@ import {
   idProblem,
   parseWalkthrough,
   runSetup,
+  setupBudget,
+  probeTimeout,
   setupCollisions,
   stepFailure,
   stillName,
   validateWalkthrough,
+  countCopyIn,
 } from "../e2e/walkthroughlib.mjs";
+import { attentionPhrase } from "./lib/attention";
 
 // The walkthrough script format (#924) is data, so its validation is pure and
 // strict: a typo in a script fails before a browser starts, naming the file and
@@ -164,6 +168,35 @@ describe("walkthrough setup", () => {
     expect(bad({ title: "T", steps: [{ wait: { text: "x" }, caption: "a" }], setup: { post: "/x" } })).toContain("setup must be a list");
   });
 
+  // A scene that needs a fault and its recovery (#2425: an alarm raised and
+  // cleared before the camera rolls) puts a device's state, waits until a
+  // read says the platform saw it, and pauses while time passes.
+  it("takes a put, an until and a pause beside the creates", () => {
+    const w = ok([{ wait: { text: "x" }, caption: "a" }], {
+      setup: [
+        { put: "/components/d/impairment", body: { unplugged: true } },
+        { until: { get: "/components/d/alarms", contains: "raised_at", timeout: 120000 } },
+        { pause: 60 },
+      ],
+    });
+    expect(w.setup).toEqual([
+      { method: "PUT", path: "/components/d/impairment", body: { unplugged: true } },
+      { method: "UNTIL", path: "/components/d/alarms", contains: "raised_at", timeout: 120000 },
+      { method: "PAUSE", seconds: 60 },
+    ]);
+  });
+  it("refuses an until without a read or a text, and a pause past five minutes", () => {
+    const m = bad({
+      title: "T",
+      steps: [{ wait: { text: "x" }, caption: "a" }],
+      setup: [{ until: { get: "x", contains: "" } }, { pause: 301 }, { put: "/x" }],
+    });
+    expect(m).toContain('setup 1 (until) needs get: an API path starting with "/"');
+    expect(m).toContain("setup 1 (until) needs contains: the text the read must hold");
+    expect(m).toContain("setup 2 (pause) must be 1 to 300 seconds");
+    expect(m).toContain("setup 3 (put) needs a body");
+  });
+
 });
 
 // What a walkthrough's lab runs beyond the dev fleet (#2362): a closed list,
@@ -241,6 +274,43 @@ describe("walkthrough setup requests", () => {
   it("fails naming the setup item, the request and the answer", async () => {
     const f = fake([422]);
     await expect(runSetup(setup, { base: "http://s", token: "t", fetch: f.fetch })).rejects.toThrow(/setup 1: POST \/components answered 422/);
+  });
+  it("puts a state, polls a read until it holds the text, and pauses, on an injected clock", async () => {
+    const calls: Call[] = [];
+    const answers = ["{}", '{"alarms":[]}', '{"alarms":[{"raised_at":"t"}]}'];
+    const fetch = async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(answers[calls.length - 1] ?? "{}", { status: 200 });
+    };
+    let clock = 0;
+    const slept: number[] = [];
+    const sleep = async (ms: number) => {
+      slept.push(ms);
+      clock += ms;
+    };
+    await runSetup(
+      [
+        { method: "PUT", path: "/components/d/impairment", body: { unplugged: true } },
+        { method: "UNTIL", path: "/components/d/alarms", contains: "raised_at", timeout: 60000 },
+        { method: "PAUSE", seconds: 30 },
+      ],
+      { base: "http://s", token: "t", fetch, sleep, now: () => clock },
+    );
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(["PUT http://s/api/v1/components/d/impairment", "GET http://s/api/v1/components/d/alarms", "GET http://s/api/v1/components/d/alarms"]);
+    expect(slept).toEqual([2000, 30000]);
+  });
+  it("fails an until that never holds, naming it and how long it waited", async () => {
+    let clock = 0;
+    const fetch = async () => new Response("{}", { status: 200 });
+    await expect(
+      runSetup([{ method: "UNTIL", path: "/x", contains: "never", timeout: 10000 }], {
+        base: "http://s",
+        token: "t",
+        fetch,
+        sleep: async (ms: number) => void (clock += ms),
+        now: () => clock,
+      }),
+    ).rejects.toThrow(/setup 1: GET \/x never held "never" in 10s/);
   });
   it("needs a token only when there is something to set up", async () => {
     await expect(runSetup([], { base: "http://s", token: undefined, fetch: fake([]).fetch })).resolves.toBeUndefined();
@@ -426,6 +496,38 @@ describe("the shipped walkthroughs", () => {
   }
 });
 
+// A wait that names count-dependent copy passes or fails with how many things
+// the lab has flagged when the recording reaches it (#2708): "1 system needs
+// attention" never contains "need attention". The script format rejects such a
+// wait, so the failure is at validation, not a timeout on one lab in three.
+describe("waits on count-dependent copy", () => {
+  const wait = (target: unknown) => [{ goto: "/", caption: "a" }, { wait: target, caption: "b" }];
+  it("matches the attention phrase in each of its forms, so a rewording cannot slip past", () => {
+    for (const [systems, components] of [[0, 0], [1, 0], [0, 1], [2, 0], [1, 1], [3, 2]]) {
+      const phrase = attentionPhrase({ systems, components, total: systems + components });
+      expect(countCopyIn(phrase), phrase).toBe(true);
+    }
+  });
+  it("rejects a text or selector wait on the plural form, naming the step", () => {
+    expect(bad({ title: "T", steps: wait({ text: "need attention" }) })).toContain('w.yaml: step 2 (wait) waits on copy that changes with a count ("need attention")');
+    expect(bad({ title: "T", steps: wait({ selector: '[data-testid="explore-counts"] button:has-text("need attention")' }) })).toContain("step 2 (wait)");
+  });
+  it("rejects the singular form and a role name", () => {
+    expect(bad({ title: "T", steps: wait({ text: "1 system needs attention" }) })).toContain("waits on copy that changes with a count");
+    expect(bad({ title: "T", steps: wait({ role: "button", name: "Needs attention" }) })).toContain("waits on copy that changes with a count");
+  });
+  it("rejects it in a ready wait", () => {
+    expect(bad({ title: "T", ready: { goto: "/", wait: { text: "need attention" } }, steps: wait({ text: "ok" }) })).toContain("ready (wait) waits on copy that changes with a count");
+  });
+  it("lets a wait on a testid, an attribute or copy that does not change with a count through", () => {
+    expect(() => ok(wait({ selector: '[data-testid="explore-counts"] button[aria-pressed="true"]' }))).not.toThrow();
+    expect(() => ok(wait({ text: "Matches" }))).not.toThrow();
+  });
+  it("lets a click on the phrase through: only a wait races the lab's timing", () => {
+    expect(() => ok([{ click: 'button:has-text("need attention")', caption: "a" }, { wait: { text: "ok" }, caption: "b" }])).not.toThrow();
+  });
+});
+
 // The probe replays every walkthrough on one stack, in order (#1404), while the
 // recorder gives each a lab of its own, so two walkthroughs whose setups claim
 // the same component or alarm and whose steps change it pass recorded and fail
@@ -461,6 +563,34 @@ describe("setup collisions", () => {
       .sort()
       .map((f) => ({ id: f.slice(0, -".yaml".length), ...parseWalkthrough(readFileSync(join(dir, f), "utf8"), f) }));
     expect(setupCollisions(all)).toEqual([]);
+  });
+});
+
+// The probe's runner kills a test at its timeout, and a walkthrough's setup runs
+// inside that test (#3077): the timeline's setup pauses four minutes with a
+// display unplugged, so a timeout counted from the steps alone ended the test
+// mid-setup, recorded nothing, and left the setup running into the walkthroughs
+// after it. The timeout is built from the setup too.
+describe("probe timeout", () => {
+  const look = { wait: { text: "x" }, caption: "c" };
+  it("counts each pause in full, each wait up to its timeout, and a request budget per write", () => {
+    const w = ok([look], {
+      setup: [{ put: "/a", body: {} }, { pause: 20 }, { until: { get: "/b", contains: "x", timeout: 30000 } }],
+    });
+    expect(setupBudget(w.setup)).toBe(10_000 + 20_000 + 30_000);
+    expect(setupBudget([])).toBe(0);
+  });
+  it("covers the setup before the ready wait and the steps", () => {
+    const w = ok([look, look], { setup: [{ pause: 240 }], ready: { goto: "/x", wait: { text: "y", timeout: 5000 } } });
+    expect(probeTimeout(w, 10_000)).toBe(30_000 + 240_000 + 5_000 + 20_000);
+  });
+  it("holds the shipped timeline walkthrough past its four-minute pause, its ready wait and its longest step wait", () => {
+    // The script that was killed mid-setup (#3077): pauses 240 s, waits up to
+    // 120 s to be ready, and one step waits up to 60 s. Without the setup term
+    // the timeout is about 260 s and this fails.
+    const f = "read-what-happened-on-the-timeline.yaml";
+    const w = parseWalkthrough(readFileSync(join(__dirname, "../e2e/walkthroughs", f), "utf8"), f);
+    expect(probeTimeout(w, 10_000)).toBeGreaterThanOrEqual(240_000 + 120_000 + 60_000);
   });
 });
 

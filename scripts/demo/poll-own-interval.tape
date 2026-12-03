@@ -18,10 +18,10 @@ Type `omniglass outpost run --name demo --token demo --probe-every 0 2>&1 || tru
 Enter
 Wait
 
-Type "# The boardroom's power conditioner: its driver polls its status every 30s, on an outpost that checks in every 2s"
+Type "# The headquarters conference room's power conditioner: its driver polls its status every 30s, on an outpost that checks in every 2s"
 Enter
 Wait
-Type `pdu='hq.west.level-2.boardroom-a.$comp.power-1'`
+Type `pdu='hq-divisible-conference-1-power-1'`
 Enter
 Wait
 Hide

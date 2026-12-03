@@ -41,7 +41,7 @@ week), and why it was chosen. Do not second-guess it; steering is the missions f
 Start it in the background (the Bash tool's `run_in_background`), logging to a file:
 
 ```bash
-STACK_SCENARIO=<mission.scenario> PROBE_USER=<mission.user> bash web/e2e/probe.sh hold > /tmp/hold.log 2>&1
+STACK_SCENARIO=<mission.scenario> STACK_SYSTEMS=<mission.systems, when it has one> PROBE_USER=<mission.user> bash web/e2e/probe.sh hold > /tmp/hold.log 2>&1
 ```
 
 then wait for it with a second background command, `until grep -q 'holding the lab'

@@ -34,7 +34,10 @@ operational checklist.
   [the lab guide](docs/src/content/docs/developer/lab.mdx).
 - **Go and Node** are needed for `make test` (the Go tiers and the SPA's typecheck and vitest
   suite), `make gen`, and the console's fast loop below. `make dev` builds the `make` outputs and
-  runs `npm install` in `web/`, so the loop is ready; it starts nothing.
+  runs `pnpm install` in `web/`, so the loop is ready; it starts nothing. Node is the major in
+  `.nvmrc` (CI's setup-node reads it too, and `nvm use` picks it up). The console and the docs
+  site both install with pnpm 10 (`npm install -g pnpm@10`), since Node no longer ships corepack;
+  in `web/`, pnpm switches itself to the exact version `package.json`'s `packageManager` names.
 
 ### The console's fast loop
 
@@ -42,11 +45,11 @@ Run a lab in one terminal and the console from source in another:
 
 ```bash
 ./bin/omniglass lab run       # terminal 1: the lab, console on http://127.0.0.1:8080/web
-cd web && npm run dev         # terminal 2: the console from source with hot reload, /api proxied to the lab
+cd web && pnpm run dev        # terminal 2: the console from source with hot reload, /api proxied to the lab
 ```
 
 The Vite dev server proxies to `http://127.0.0.1:8080`; for a lab on another `--port`, set
-`OMNIGLASS_LAB_URL` (`OMNIGLASS_LAB_URL=http://127.0.0.1:8081 npm run dev`). A change to server,
+`OMNIGLASS_LAB_URL` (`OMNIGLASS_LAB_URL=http://127.0.0.1:8081 pnpm run dev`). A change to server,
 outpost or simulator Go code needs `make` again (the image rebuilds from cache), then the lab.
 
 ## Workflow
@@ -63,8 +66,8 @@ git push -u origin <type>/<short-name>
   `docs`, `ci`, `chore`, `refactor`, `test`, `perf`. CI will enforce the PR-title format
   once the toolchain lands; today it is convention.
 - **Squash merge only.** The PR title becomes the commit on `main` and a line in the
-  next release's notes, grouped by its type. Releases are cut from a `release/<major>.<minor>` branch,
-  whose name sets the version, not the titles (see
+  next release's notes, grouped by its type, and its type picks the next version: release-please
+  cuts every release from `main` when its release PR is merged, with no release branches (see
   [Release and CI](docs/src/content/docs/contributing/release-ci.md)).
 - **Validate locally before pushing.** Once the Go toolchain lands, `make test-short`
   for fast iteration and `make test` before opening the PR. Do not lean on CI to find
@@ -86,7 +89,7 @@ The workflows behind these gates, and which of them are automated today, are in
 ## House style
 
 - **No em dashes** in written artifacts. Use commas, colons, periods, or parentheses.
-- **Head-noun-last naming** (`<qualifier>_<genus>`), matching the architecture glossary.
+- **Head-noun-last naming** (`<qualifier>_<genus>`), matching the [glossary](https://docs.omniglass.hyperscaleav.com/reference/glossary/).
 
 ## Licensing of contributions
 

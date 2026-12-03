@@ -29,11 +29,11 @@ func viewGateway(t *testing.T) (context.Context, *storage.PG, *storage.Component
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	a, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "view-a"}, all, all, all, all)
+	a, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "view-a"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
-	b, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "view-b"}, all, all, all, all)
+	b, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "view-b"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestReadViewsFilterSelectsTheRightEntities(t *testing.T) {
 	all := scope.Set{All: true}
 
 	// filter.system: create a system, bind view-a into it, leave view-b out.
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "filter-sys"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "filter-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
@@ -296,7 +296,7 @@ func TestReadViewsFilterSelectsTheRightEntities(t *testing.T) {
 		t.Fatalf("create product: %v", err)
 	}
 	prodName := prod.Name
-	pc, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "view-prod", ProductName: &prodName}, all, all, all, all)
+	pc, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "view-prod", ProductName: &prodName}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create product component: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestReadViewsFilterSelectsTheRightEntities(t *testing.T) {
 		t.Fatalf("create system type: %v", err)
 	}
 	stID := st.ID.String()
-	sys2, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "filter-typed-sys", SystemTypeID: &stID}, all, all)
+	sys2, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "filter-typed-sys", SystemTypeID: &stID}, all, all, all)
 	if err != nil {
 		t.Fatalf("create typed system: %v", err)
 	}
@@ -349,18 +349,18 @@ func TestReadViewsFilterSystemAmbiguousNameRefuses(t *testing.T) {
 	all := scope.Set{All: true}
 
 	// Two root systems with the same name in different location placements.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "site-a", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "site-a", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create location site-a: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "site-b", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "site-b", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create location site-b: %v", err)
 	}
 	locA := "site-a"
 	locB := "site-b"
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared-name", LocationName: &locA}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared-name", LocationName: &locA}, all, all, all); err != nil {
 		t.Fatalf("create system in site-a: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared-name", LocationName: &locB}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared-name", LocationName: &locB}, all, all, all); err != nil {
 		t.Fatalf("create system in site-b: %v", err)
 	}
 
@@ -381,11 +381,11 @@ func TestReadViewsFilterSystemScopedToCallersSystems(t *testing.T) {
 	ctx, gw, _, _ := viewGateway(t)
 	all := scope.Set{All: true}
 
-	inScope, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "scope-sys-in"}, all, all)
+	inScope, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "scope-sys-in"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create in-scope system: %v", err)
 	}
-	outOfScope, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "scope-sys-out"}, all, all)
+	outOfScope, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "scope-sys-out"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create out-of-scope system: %v", err)
 	}
@@ -583,7 +583,7 @@ func TestInsertEventsPairsEachTailRowWithItsOwnID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read tail: %v", err)
 	}
-	stored, err := gw.ListComponentEvents(ctx, "view-a", 0, 100)
+	stored, err := gw.ListComponentEvents(ctx, "view-a", 0, 100, storage.EventFilter{})
 	if err != nil {
 		t.Fatalf("list events: %v", err)
 	}

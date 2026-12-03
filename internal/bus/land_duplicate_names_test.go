@@ -61,19 +61,19 @@ func TestLandSurvivesDuplicateComponentNames(t *testing.T) {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "outpost-a"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}
-	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-a", LocationType: "campus"}, all)
+	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-a", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-a: %v", err)
 	}
-	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-b", LocationType: "campus"}, all)
+	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-b", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-b: %v", err)
 	}
-	compA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", LocationName: landStrptr(roomA.Name)}, all, all, all, all)
+	compA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", LocationName: landStrptr(roomA.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component in room-a: %v", err)
 	}
-	compB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", LocationName: landStrptr(roomB.Name)}, all, all, all, all)
+	compB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", LocationName: landStrptr(roomB.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component in room-b: %v", err)
 	}

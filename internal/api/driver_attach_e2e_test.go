@@ -41,11 +41,11 @@ func TestDriverAttachAPI(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-9"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-9"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	for _, name := range []string{"amp-10", "amp-11", "amp-12"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", name, err)
 		}
 	}

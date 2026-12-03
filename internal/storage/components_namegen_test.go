@@ -25,7 +25,7 @@ func TestCreateGeneratesFromTypeStem(t *testing.T) {
 	}
 
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
-	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestCreateGeneratesFromTypeStem(t *testing.T) {
 		t.Fatalf("first.NameGenerated = false, want true")
 	}
 
-	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestCreateGeneratesFromTypeStem(t *testing.T) {
 	// A DIFFERENT placement bucket restarts the ordinal at 1: the scope is
 	// per-placement, not fleet-wide.
 	root := mustCreateComponent(t, gw, storage.ComponentSpec{Name: "namegen-root"}, all)
-	third, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, ParentName: &root.Name}, all, all, all, all)
+	third, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, ParentName: &root.Name}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create third (under a parent): %v", err)
 	}
@@ -57,18 +57,18 @@ func TestCreateGeneratesFromTypeStem(t *testing.T) {
 
 	// The LOCATION bucket (unparented, placed) is its own scope too, not
 	// just the parent and orphan buckets exercised above.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-loc", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-loc", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create location: %v", err)
 	}
 	locName := "namegen-loc"
-	fourth, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, LocationName: &locName}, all, all, all, all)
+	fourth, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, LocationName: &locName}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create fourth (at a location): %v", err)
 	}
 	if fourth.Name != "display-1" {
 		t.Fatalf("fourth generated name (location bucket) = %q, want display-1", fourth.Name)
 	}
-	fifth, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, LocationName: &locName}, all, all, all, all)
+	fifth, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, LocationName: &locName}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create fifth (same location): %v", err)
 	}
@@ -95,7 +95,7 @@ func TestSubtypeInheritsStem(t *testing.T) {
 		t.Fatalf("create product under interactive-display: %v", err)
 	}
 
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &prod.Name}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &prod.Name}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestRenameFreezes(t *testing.T) {
 	}
 
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestRenameFreezes(t *testing.T) {
 		t.Fatalf("precondition: NameGenerated = false, want true")
 	}
 
-	renamed, err := gw.RenameComponent(ctx, "", c.ID, "operator-chosen", all, all)
+	renamed, err := gw.RenameComponent(ctx, "", c.ID, "operator-chosen", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestResetReturnsPen(t *testing.T) {
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
 
 	// An operator-typed component from the start.
-	typed, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "operator-panel", ProductName: &edge55}, all, all, all, all)
+	typed, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "operator-panel", ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create typed: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestReclassifyRecomputes(t *testing.T) {
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
 	mic := storagetest.MintProduct(t, ctx, gw, "ceiling-mic").Name
 
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, Label: "My Display"}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, Label: "My Display"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestComponentTypeStemEditDoesNotRecomputeExistingNames(t *testing.T) {
 		t.Fatalf("create product: %v", err)
 	}
 
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &prod.Name}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &prod.Name}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -327,7 +327,7 @@ func TestConcurrentCreateSerialisesOrdinals(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			results[i], errs[i] = gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+			results[i], errs[i] = gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 		}(i)
 	}
 	close(start)

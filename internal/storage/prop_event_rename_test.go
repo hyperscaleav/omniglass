@@ -39,11 +39,11 @@ func TestPropertiesAndEventsSurviveARename(t *testing.T) {
 	if err := gw.UpsertStandard(ctx, storage.Standard{Name: std, Label: "Rename"}); err != nil {
 		t.Fatalf("standard: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "old-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "old-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	bar := storagetest.MintProduct(t, ctx, gw, "").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "old-comp", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "old-comp", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 
@@ -59,10 +59,10 @@ func TestPropertiesAndEventsSurviveARename(t *testing.T) {
 	}
 
 	newSys, newComp := "new-sys", "new-comp"
-	if _, err := gw.RenameSystem(ctx, "", "old-sys", newSys, all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", "old-sys", newSys, all, all, false); err != nil {
 		t.Fatalf("rename system: %v", err)
 	}
-	if _, err := gw.RenameComponent(ctx, "", "old-comp", newComp, all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", "old-comp", newComp, all, all, false); err != nil {
 		t.Fatalf("rename component: %v", err)
 	}
 
@@ -80,7 +80,7 @@ func TestPropertiesAndEventsSurviveARename(t *testing.T) {
 		t.Errorf("the property did not follow its system through a rename (got %+v)", props)
 	}
 
-	evs, err := gw.ListComponentEvents(ctx, newComp, time.Hour, 10)
+	evs, err := gw.ListComponentEvents(ctx, newComp, time.Hour, 10, storage.EventFilter{})
 	if err != nil {
 		t.Fatalf("list events: %v", err)
 	}

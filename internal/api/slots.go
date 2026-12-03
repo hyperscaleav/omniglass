@@ -83,14 +83,14 @@ type effectiveSlotBody struct {
 	Impact         string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
 	Alternate      string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
 	FromStandard   bool     `json:"from_standard" doc:"True when the slot is inherited from the system's standard; false when declared on the system"`
-	AssignedTo     []string `json:"assigned_to" doc:"The component names filling this slot in this system"`
+	AssignedTo     []string `json:"assigned_to" doc:"The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one"`
 	// Positions is index-for-index with AssignedTo: Positions[i] is
 	// AssignedTo[i]'s own 1-based position. A gap left by an unassign is
 	// never compacted (#626), so the array is not assumed dense; a caller
 	// reordering occupants (the console's drag-to-reorder) must read the
 	// real position here rather than assume AssignedTo[i] sits at i+1.
 	Positions []int `json:"positions" doc:"AssignedTo's own 1-based position, index for index; not necessarily i+1, since an unassign leaves a gap rather than compacting"`
-	Assigned  int   `json:"assigned" doc:"How many components fill the slot"`
+	Assigned  int   `json:"assigned" doc:"How many components fill the slot, including any the caller may not read"`
 	// Understaffed counts assignment rows against quorum regardless of
 	// health, so it can disagree with the health read's short for the same
 	// slot at the same instant when an assigned component's own verdict is
@@ -296,14 +296,14 @@ func registerStandardSlotRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		return &systemSlotOutput{Body: toSystemSlotBody(r)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-standard-slot",
 		Method:        http.MethodDelete,
 		Path:          "/standards/{namespace}/{id}/slots/{slot}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a slot from a standard",
 		Description:   "Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete.",
-	}, "standard", "delete"), func(ctx context.Context, in *standardSlotPathInput) (*struct{}, error) {
+	}), "standard", "delete"), func(ctx context.Context, in *standardSlotPathInput) (*struct{}, error) {
 		if err := gw.DeleteSystemSlot(ctx, actorID(ctx), "standard", in.ID, in.Slot); err != nil {
 			return nil, mapSlotErr(err)
 		}
@@ -321,9 +321,9 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/slots",
 		Summary:     "List a system's effective slots",
-		Description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemPathInput) (*listSystemSlotsOutput, error) {
-		slots, err := gw.EffectiveSlots(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
+		slots, err := gw.EffectiveSlots(ctx, in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapSlotErr(err)
 		}
@@ -362,14 +362,14 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		return &systemSlotOutput{Body: toSystemSlotBody(r)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-system-slot",
 		Method:        http.MethodDelete,
 		Path:          "/systems/{name}/slots/{slot}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a slot from a system",
 		Description:   "Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split.",
-	}, "system", "update"), func(ctx context.Context, in *systemSlotPathInput) (*struct{}, error) {
+	}), "system", "update"), func(ctx context.Context, in *systemSlotPathInput) (*struct{}, error) {
 		sysID, err := requireSystemInScope(ctx, a, gw, in.Name)
 		if err != nil {
 			return nil, err
@@ -399,14 +399,14 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		return nil, nil
 	})
 
-	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "unassign-system-slot",
 		Method:        http.MethodDelete,
 		Path:          "/systems/{name}/slots/{slot}/assignments/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unassign a component from a slot",
-		Description:   "Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it).",
-	}, "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
+		Description:   "Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404, and so is an occupant outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and a readable occupant outside the component:update scope is a 403.",
+	}), "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
 		}
@@ -424,14 +424,15 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}:swapPositions",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Exchange two occupants' positions within a slot",
-		Description:   "Exchanges the positions of whichever components currently hold position and with within this slot: an ordering change only, it does not affect who is assigned or the system's health. Either position missing an occupant is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
+		Description:   "Exchanges the positions of whichever components currently hold position and with within this slot: an ordering change only, it does not affect who is assigned or the system's health. Either position missing an occupant, or held by one outside the caller's component:read, is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
 	}, "system", "update"), func(ctx context.Context, in *swapSlotPositionsInput) (*struct{}, error) {
 		// No requireSystemInScope here: unlike set/delete-system-slot,
 		// SwapPositions takes a scope argument and resolves it itself
 		// (ownerInScope, the same as AssignSlot and UnassignSlot), so a
 		// second check ahead of it would only duplicate the gate.
 		if err := gw.SwapPositions(ctx, actorID(ctx), in.Name, in.Slot, in.Body.Position, in.Body.With,
-			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"),
+			a.scopeFor(ctx, "component", "read")); err != nil {
 			return nil, mapSlotErr(err)
 		}
 		return nil, nil

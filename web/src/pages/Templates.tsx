@@ -92,12 +92,11 @@ export default function Templates(): JSX.Element {
           columns,
           empty: "No templates in this catalog.",
           rowId: (t) => t.name,
-          openId: () => param(params.open),
           blades: { registry: { template: templateBlade }, rootKind: "template", controller: blades },
           chips,
           onChips,
           railExtra: () => (
-            <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-base-content/60" data-testid="template-teach">
+            <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-muted" data-testid="template-teach">
               An example you clone, then own
               <InfoTip label="templates" text={TEMPLATE_HINT} />
             </span>
@@ -151,7 +150,7 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Template not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Template not found.</p>}>
       {(t) => (
         <div class="flex flex-col gap-4">
           <Show when={t().description}>
@@ -164,7 +163,7 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
               <KVStacked label="Variant of" mono hint="A variant is created only once you hold the standard it hangs off." value={t().standard!.parent!} />
             </Show>
             <Show when={!mayStart()}>
-              <KVStacked label="To start one" hint="Starting one writes every piece as you, so it needs each permission those writes need." value={<span data-testid="start-needs" class="font-data text-xs text-base-content/60">needs {permText(missing())}</span>} />
+              <KVStacked label="To start one" hint="Starting one writes every piece as you, so it needs each permission those writes need." value={<span data-testid="start-needs" class="font-data text-xs text-muted">needs {permText(missing())}</span>} />
             </Show>
           </div>
           <Eyebrow label="What it creates" hint="Read from the template itself. A system is staffed to the slots of the standard it is built to: yours of that name when you hold one, which may differ from the template's copy." />

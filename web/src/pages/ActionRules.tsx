@@ -5,6 +5,7 @@ import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
 import KVStacked from "../components/KVStacked";
+import CatalogRef from "../components/CatalogRef";
 import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import ExpressionField from "../components/ExpressionField";
@@ -35,6 +36,8 @@ import {
   type ActionRule,
   type ActionRuleDraft,
 } from "../lib/action_rules";
+import { confirmDelete } from "../lib/confirm";
+import Truncate from "../components/ui/Truncate";
 
 // Action rules (Catalog > Actions > Action rules, #1346): when a message about
 // an alarm is sent. On an alarm's raise, clear or both, when the rule's
@@ -73,10 +76,10 @@ function TransitionPills(p: { on: string[] | null | undefined }): JSX.Element {
   );
 }
 
-function TargetChips(p: { targets: string[] | null | undefined }): JSX.Element {
+function TargetChips(p: { targets: string[] | null | undefined; linked?: boolean }): JSX.Element {
   return (
     <span class="flex flex-wrap gap-1">
-      <For each={p.targets ?? []}>{(t) => <span class={`${PILL_NEUTRAL} font-data`}>{t}</span>}</For>
+      <For each={p.targets ?? []}>{(t) => <span class={`${PILL_NEUTRAL} font-data`}><Show when={p.linked} fallback={t}><CatalogRef kind="notification_target" name={t} /></Show></span>}</For>
     </span>
   );
 }
@@ -107,8 +110,8 @@ export default function ActionRules(): JSX.Element {
       width: "240px",
       sortVal: (r) => r.when ?? "",
       cell: (r) => (
-        <Show when={r.when} fallback={<span class="text-[12px] text-base-content/40">every alarm</span>}>
-          <code class="block truncate font-data text-[12px]" title={r.when}>{r.when}</code>
+        <Show when={r.when} fallback={<span class="text-[12px] text-faint">every alarm</span>}>
+          <Truncate as="code" class="font-data text-[12px]" text={r.when} />
         </Show>
       ),
     },
@@ -136,7 +139,7 @@ export default function ActionRules(): JSX.Element {
             rowId: (r) => r.name,
             blades: { registry: { action_rule: actionRuleBlade }, rootKind: "action_rule", controller: blades },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-base-content/50">
+              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
                 What an action rule does
                 <InfoTip
                   label="action rules"
@@ -206,7 +209,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
   }
 
   async function remove(r: ActionRule) {
-    if (!confirm(`Delete action rule "${r.name}"? What it already queued still delivers, and keeps its name.`)) return;
+    if (!(await confirmDelete({ kind: "action rule", name: r.name, consequence: "What it already queued still delivers, and keeps its name." }))) return;
     setErr(null);
     try {
       await deleteActionRule(r);
@@ -250,8 +253,8 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
     <Show
       when={row()}
       fallback={
-        <Show when={lookup.loaded()} fallback={<p class="text-sm text-base-content/40">Loading…</p>}>
-          <p class="text-sm text-base-content/50">Action rule not found.</p>
+        <Show when={lookup.loaded()} fallback={<p class="text-sm text-faint">Loading…</p>}>
+          <p class="text-sm text-faint">Action rule not found.</p>
         </Show>
       }
     >
@@ -268,8 +271,8 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
               label="Sends"
               hint={ACTION_RULE_HINTS.type}
               value={
-                <Show when={r().notification_type} fallback={<span class="text-base-content/60">the official message</span>}>
-                  <span class="font-data">{r().notification_type}</span>
+                <Show when={r().notification_type} fallback={<span class="text-muted">the official message</span>}>
+                  <CatalogRef kind="notification_type" name={r().notification_type} />
                 </Show>
               }
             />
@@ -283,13 +286,13 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
           </Show>
           <section class="flex flex-col gap-2" aria-label="When">
             <Eyebrow label="When" hint={ACTION_RULE_HINTS.when} />
-            <Show when={r().when} fallback={<span class="text-sm text-base-content/60" data-testid="action-rule-when">every alarm</span>}>
+            <Show when={r().when} fallback={<span class="text-sm text-muted" data-testid="action-rule-when">every alarm</span>}>
               <code class="break-all font-data text-[12px] text-base-content/80" data-testid="action-rule-when">{r().when}</code>
             </Show>
           </section>
           <section class="flex flex-col gap-2" aria-label="Sends to">
             <Eyebrow label="Sends to" hint={ACTION_RULE_HINTS.targets} />
-            <TargetChips targets={r().targets} />
+            <TargetChips targets={r().targets} linked />
           </section>
           <Show when={can(me.data, "notification", "read")}>
             <RecentNotifications rule={r().name} hint={ACTION_RULE_HINTS.recent} />
@@ -437,7 +440,7 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
           />
         </FieldRow>
         <Show when={!when().trim()}>
-          <span class="text-[11px] text-base-content/50" data-testid="action-rule-when-empty">Empty: every alarm transition sends.</span>
+          <span class="text-[11px] text-faint" data-testid="action-rule-when-empty">Empty: every alarm transition sends.</span>
         </Show>
         <Show when={whenRefused()}>{(m) => <span class="text-[11px] text-error" data-testid="action-rule-when-refused">{m()}</span>}</Show>
       </div>
@@ -456,7 +459,7 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
             />
           }
         >
-          <Show when={targetOptions().length > 0} fallback={<span class="text-[12px] text-base-content/50">No targets yet: make one on Targets first.</span>}>
+          <Show when={targetOptions().length > 0} fallback={<span class="text-[12px] text-faint">No targets yet: make one on Targets first.</span>}>
             <div class="flex flex-wrap gap-x-4 gap-y-2" role="group" aria-label="Send to">
               <For each={targetOptions()}>
                 {(t) => (

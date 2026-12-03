@@ -11,8 +11,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
-	"github.com/hyperscaleav/omniglass/internal/simhub"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/simhub"
 )
 
 // TestDeletedOutpostLeavesTheSimulatorRegistry holds that decommissioning an outpost
@@ -43,7 +43,7 @@ func TestDeletedOutpostLeavesTheSimulatorRegistry(t *testing.T) {
 			t.Fatal(err)
 		}
 		comp, outpost := "panel-"+n, n
-		created, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp, ProductName: &panel}, all, all, all, all)
+		created, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp, ProductName: &panel}, all, all, all, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}

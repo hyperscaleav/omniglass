@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -23,20 +24,19 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
 // TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange drives #1032 end to end:
 // the shipped newtron-nvp-ssh driver attached to the simulator's panel. The
 // outpost's ssh session authenticates, trusts the panel's host key on first use
 // (ssh-host-key lands on the server, which delivers it back as the pin), and
-// polls over the shell. The panel is replaced (a new key at the same
-// address): the session reads rejected, class host-key, naming both keys,
+// polls over the shell. The panel is replaced (a new key, restarted on a port
+// the kernel picks while a neighbour holds the old one, #2898): the session reads rejected, class host-key, naming both keys,
 // and dials no more. The operator retries with the new key: the session
 // redials onto it and reads up.
 func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
@@ -56,18 +56,15 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	all := scope.Set{All: true}
 
 	panelIP := simtest.ClaimLoopback(t)
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	engine := sim.NewEngine(store, profiles.Templates())
+	store := newFleetShape()
+	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: panelIP,
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: panelIP,
 		ProfileName: nvpProfile(t, store), Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	panel := engine.Devices()[0]
+	panel := engine.Components()[0]
 	sshPort := panelPort(t, panel, "ssh")
 
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-h"}, all, all); err != nil {
@@ -78,7 +75,7 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-h", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
@@ -116,7 +113,7 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	}()
 
 	latest := func(key string) string {
-		v, err := gw.LatestProperty(ctx, comp, key, ep.Name)
+		v, err := gw.LatestProperty(ctx, comp, key, observedAt(key, ep.Name))
 		if err != nil || v == nil {
 			return ""
 		}
@@ -124,7 +121,7 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	}
 	waitFor := func(key string, ok func(string) bool, what string) {
 		t.Helper()
-		deadline := time.Now().Add(15 * time.Second)
+		deadline := time.Now().Add(patience(15 * time.Second))
 		for time.Now().Before(deadline) {
 			if ok(latest(key)) {
 				return
@@ -140,7 +137,7 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	waitFor("ssh-host-key", is(first), "the panel's key, trusted on first use")
 	waitFor("video-input", is("hdmi1"), "hdmi1")
 	// The server delivers the trusted key back as the pin.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(patience(5 * time.Second))
 	for {
 		wl, err := gw.OutpostWorklist(ctx, "edge-h")
 		if err != nil {
@@ -166,8 +163,17 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	if err := panel.RotateSSHHostKey(); err != nil {
 		t.Fatal(err)
 	}
-	if err := panel.StartSSH(sshPort, "admin", "newtron", false); err != nil {
+	// The replacement binds a port the kernel picks and the endpoint is
+	// re-pointed at it: restarting on the old port races whatever else on a
+	// busy host takes it in the gap (#2898).
+	if err := panel.StartSSH(0, "admin", "newtron", false); err != nil {
 		t.Fatal(err)
+	}
+	newPort := panel.SSHAddr().(*net.TCPAddr).Port
+	if _, err := gw.UpdateEndpoint(ctx, "", ep.ID, storage.EndpointPatch{
+		Inputs: map[string]string{"port": fmt.Sprint(newPort)}, SecretRead: all, SecretBind: all, CanAdmin: true,
+	}, all, all); err != nil {
+		t.Fatalf("re-point the endpoint at the replacement panel: %v", err)
 	}
 	second := ssh.FingerprintSHA256(panel.SSHHostKey())
 	waitFor("session-state", is("rejected"), "rejected")

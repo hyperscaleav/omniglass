@@ -17,7 +17,7 @@ Wait
 Type "# Ask omnibot on the server; the read runs on its own, the tag asks first"
 Enter
 Wait
-Type `omniglass omnibot "tag the meeting 405 video bar with its asset id"`
+Type `omniglass omnibot "tag the Hubble video bar with its asset id"`
 Enter
 Wait+Screen /Run it\?/
 Type "y"

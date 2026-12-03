@@ -104,7 +104,7 @@ func TestCommandWireActuates(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "outpost-b", hashHex(tokenB), all); err != nil {
 		t.Fatalf("mint b: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	// A short-window twin of set-input, so the loop can wait out the window
@@ -225,11 +225,12 @@ func TestCommandWireActuates(t *testing.T) {
 	}
 
 	// The device now reports the input it was told: the observed value lands
-	// (the poll path's write, hand-driven here, so on the endpoint the command
-	// was dispatched over, the series an un-instanced dispatched command is
-	// judged on, ADR-0456) and the command settles.
+	// (the poll path's write, hand-driven here: the component's own value
+	// observed by the endpoint the command was dispatched over, what an
+	// un-instanced dispatched command is judged on, ADR-2877) and the command
+	// settles.
 	if err := gw.InsertPropertySamples(ctx, storage.OutpostWriter("switcher-1", "tcp"), []storage.PropertySampleWrite{{
-		OwnerKind: "component", OwnerID: "switcher-1", Key: "video-input", Instance: "tcp",
+		OwnerKind: "component", OwnerID: "switcher-1", Key: "video-input", Instance: "",
 		Value: "hdmi-2", Source: "tcp", TS: time.Now().UTC(),
 	}}); err != nil {
 		t.Fatalf("observed sample: %v", err)

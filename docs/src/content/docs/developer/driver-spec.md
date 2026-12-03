@@ -78,6 +78,134 @@ listeners:
           facility: { value: panel }
         message: { extract: { regex: "^LOG (?:\\S+\\s+)?(.+)$" } }
 ```
+An emit's name may end in an **instance suffix**, `name[instance]`, naming which of several values
+of one key it is: a fan, a port, a channel
+([the instance dimension](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
+`fan-speed[intake]` and `fan-speed[exhaust]` land two series of the one catalog key `fan-speed` on
+the component, each at its instance, the endpoint that collected them in `source`; an emit with no
+suffix is the component's own value, at the empty instance. The spec's write parses the suffix once:
+the name splits at its last `[`, which a `]` must close at the end, the bare name is held to the
+catalog as any emit's is, and a write is refused, naming the function and the emit, when the bare
+name or the instance is empty (`[intake]`, `fan-speed[]`), a bracket does not close (`fan-speed[`,
+`fan-speed]x[`), the brackets nest or repeat (`fan[a][b]`), the instance carries surrounding space,
+a control character or more than 256 bytes, or it names a transport
+(`fan-speed[snmp]`: an endpoint is a value's observer, its `source`, never one of its instances). It is
+one grammar on every lane of every poll and listener. A function with an `identity` refuses a
+suffix, since its records fan out to each owner's own value. A static instance is live while the
+driver's spec still emits it: drop `fan-speed[exhaust]` from the spec and exhaust leaves every
+owner-level read, the fan's history kept.
+
+```yaml
+polls:
+  - name: fans
+    schedule: { every: 30s }
+    request: { line: "GET FANS" }
+    emits:
+      - { name: "fan-speed[intake]", extract: { regex: "INTAKE (\\d+)" } }
+      - { name: "fan-speed[exhaust]", extract: { regex: "EXHAUST (\\d+)" } }
+```
+A poll that reads `records` with no `identity` reads a **table** on its own component: each element
+of the array is a row, and each row is an instance of every emit's type, the endpoint that read it in
+`source` ([records and identity](/admin/drivers/#records-and-identity-one-answer-about-many-owners) is the
+fan-out an `identity` makes instead). `instance: { jsonpath: <field> }` names each row by a field of
+its own record; with no `instance`, a row is named by its index in the read (`0`, `1`, ...).
+
+```yaml
+polls:
+  - name: fans
+    schedule: { every: 30s }
+    request: { path: /fans }
+    records: fans
+    instance: { jsonpath: id }
+    emits:
+      - { name: fan-speed, extract: { jsonpath: rpm } }
+```
+
+Polled against `{"fans":[{"id":"intake","rpm":1200},{"id":"exhaust","rpm":1400}]}`, that poll lands
+`fan-speed` at instance `intake` and at instance `exhaust` on the component. A row whose declared name
+is missing, empty, carries a control character or more than 256 bytes, or names a transport, lands at
+its index instead, and the run reports one fault counting such rows. Two rows sharing a name in one
+read land as `<name>#<index>` (`lag#0`, `lag#2`) with a fault naming the duplicate; the read still
+counts as complete. The save refuses an `instance` with no `records`, an `instance` read by anything
+but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is its instance).
+
+A poll declaring both an `identity` and an `instance` reads an **identified table**
+([ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes),
+amending ADR-2877 point 11): each record is fanned out to the owner its identity's binding names, and
+lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
+instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
+a name shared within one owner lands as `<name>#<index>`, the index its position among that owner's rows,
+with a fault. No complete read is accounted for an identified table, so its rows are not tracked
+missing or ended and it takes no `expiry`: a row a read stops listing holds its last value, live to the
+owner's reads, until the poll stops emitting the key or the identity's binding goes. The shipped `ucc-rooms` driver reads each
+room's peripherals this way (`records: peripherals`, `identity` the room, `instance: { jsonpath: id }`).
+
+A row instance is **live** while the latest complete read of its table saw it: a read that no longer
+lists `exhaust` takes exhaust out of every owner-level read, its history kept, and a later read that
+lists it again resumes its series. An empty array is a complete read of no rows. A read that fails, or
+holds more records than a read may (2048, or a paged poll's `max_records`), changes nothing about
+which rows are live. A spec that stops reading the table, or stops emitting the key, keeps none of its
+rows live. A row the latest complete read lacks is **missing** from that read, and **ends** once the
+table's `expiry` has passed since it was last observed: a duration on the poll, a minute to a year
+(`expiry: 168h`), 7 days when absent, declared only on a poll that reads a table (records with no
+`identity`, or a walk). A row seen again, missing or ended, is live on the series it had
+([the lifecycle](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
+A component holds at most 4,096 instances of a key from its tables; a read's new rows past that are
+refused with a fault naming `max_instances`.
+
+A poll that names rows may declare `row`, the noun one row is (`row: port`, `row: outlet`): the
+console names the table's first column, its counts, its remove confirm and the alarm rule's
+instance field by it, and says **Instance** when a poll declares none. The instance read lists it per
+key, on each poll that emits the key (`polls[].row`), and draws the keys one poll emits as one table, a
+column each. The save refuses a `row` that is not one lowercase word of at most 20 letters (a to z
+alone), and one on a poll that names no rows: a poll that reads no table and declares no static
+instance (`name[instance]`). A poll of static instances may declare one too (`row: fan`).
+
+A poll may declare `min_interval`, the fastest a **settle watch** may read it (#2891): while a
+delivered command whose target the poll emits is unsettled, the outpost reads the poll every second
+until the command's window closes, never faster than this. A duration above zero and no slower than
+the poll's own `schedule`; absent, a watch reads every second. A device that cannot take a read a
+second declares its floor here (`min_interval: 5s`).
+
+An snmp poll reads a table by declaring **`walk`** on its request: `columns`, the column OIDs of one
+table whose rows share an index, each walked by GETBULK to the end of its subtree; `max_repetitions`,
+the OIDs one GETBULK asks for (25 when absent, at most 100); and `max_rows`, the row cap (10,000 when
+absent, at most 100,000). Every emit reads either a column of the walk, landing once per row at the
+row's instance, or an OID of the `get` beside it, landing at its own instance as a scalar does:
+
+```yaml
+transport: snmp
+polls:
+  - name: ports
+    schedule: { every: 60s }
+    request:
+      get: ["1.3.6.1.2.1.1.3.0"]                    # sysUpTime.0, a scalar beside the table
+      walk:
+        columns: ["1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.2.2.1.8"]   # ifName, ifOperStatus
+        max_repetitions: 25
+    instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }    # each row named by its ifName
+    emits:
+      - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
+      - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+```
+
+Against an agent with ports `10101` and `10102` (ifName `Gi1/0/1` and `Gi1/0/2`), that poll lands
+`link-state` at instances `Gi1/0/1` and `Gi1/0/2` and `uptime` at the empty instance. A row is named
+by its declared name column (`instance: { oid: <column> }`, a column of the walk), else by its OID
+index, the suffix after its column (`10101`, or `6.0.12.41.34.55.66` for a multi-arc index), and the
+rules above hold: an empty or unusable name falls back to the index with a fault, and two rows sharing
+a name land as `<name>#<index>` (`uplink#10101`). A row a column lacks faults that column's emit on
+that row, and the read stays complete. Name a row by a stable column: `ifName`, never `ifDescr`,
+which vendors repeat, or `ifAlias`, which is operator text and better collected as its own property.
+
+The walk and the get are **two reads in one task**: each lands or faults on its own. A walk that
+reaches the end of every column is a complete read of the table, and only it says which rows exist; a
+column past `max_rows` lands the rows read before the cap and faults naming it; a walk the poll's
+timeout ends (the whole walk shares it) is a fault naming the column, never an empty table. The save
+refuses a walk on any other transport, a walk with no columns, a column that is not a numeric OID,
+named twice or under another, a bound outside its range, an emit reading neither a column nor a get
+OID, an emit reading both, an OID named as both a get and a column, a name column the walk does not
+read, and a column emit with a `name[instance]` suffix.
 A spec may declare a **session** block, the auth step the held session runs before anything rides
 it ([auth and rejection](/architecture/collection/#auth-and-rejection)). `session.login` is a login
 dialog: its `steps` each wait for a prompt (`expect`, a `prefix` or `regex` that may match a prompt
@@ -111,7 +239,7 @@ to have the outpost read a key the component presents since); with no refusal he
 declares a pin ahead of time, for a replacement whose key you already know.
 
 A driver on `tls` speaks the line protocol over a TLS connection, its handshake the transport rung
-([tls](/architecture/collection/#tls)). How the handshake judges the certificate is the driver's
+([tls](/architecture/transports/#tls)). How the handshake judges the certificate is the driver's
 `tls-mode` input, a string input the engine reads by name, like `host` and `port`: `verify` (the
 certificate chains to one of the outpost's system roots and names the host), `pin` (the first public
 key offered is trusted, any other refused) or `skip` (nothing is checked). The driver declares its
@@ -152,7 +280,7 @@ reporting ([the gate](/architecture/collection/#the-connection-fingerprint-and-t
 except an snmp endpoint's get, which carries the community, so beneath its auth gate it is not sent
 and reads up, held (`held: auth since <ts>`): the refusal was an answer.
 
-A udp driver speaks the line protocol as datagrams ([udp](/architecture/collection/#udp)). An open
+A udp driver speaks the line protocol as datagrams ([udp](/architecture/transports/#udp)). An open
 udp port cannot be detected, so it must name its request rung, and it may declare a `listen-port`
 input, the local port its endpoint binds, which its requests leave from and the component's pushes
 arrive on (unset, the outpost picks one, which suits a component that answers to a request's source).
@@ -197,7 +325,7 @@ ladder:
     request: { get: ["1.3.6.1.2.1.1.2.0"] }
 ```
 
-An http or https driver sends real requests ([http and https](/architecture/collection/#http-and-https)).
+An http or https driver sends real requests ([http and https](/architecture/transports/#http-and-https)).
 A request declares its `method` (GET unless it says otherwise), `path`, `query`, `headers`, a `body`
 (a JSON value, encoded by its `body_format`: `json`, `form`, `xml` or `text`) and the answer's
 `format` (`json`, `xml`, `html` or `text`, declared rather than read off the `Content-Type`, which gear
@@ -259,7 +387,7 @@ poll to carry it to the outpost. Over `https` the `tls-mode` input and the pinne
 (above), and `omniglass endpoint retry <component>/https --certificate <the offered key>` trusts a changed key.
 
 Gear whose web API signs in once declares `session.login` instead of a scheme
-([logging in over http](/architecture/collection/#logging-in-over-http)): the login dialog a telnet
+([logging in over http](/architecture/transports/#logging-in-over-http)): the login dialog a telnet
 driver declares, its steps requests. A step names only the secret fields it sends
 (`${secret.login.password}`); the outpost keeps the session it opens (the component's cookies, the
 values `capture` locates in the last answer, the `headers` that send them) in its memory alone, per
@@ -303,7 +431,7 @@ names only a capture, never a secret, `Cookie` or a header a poll or command set
 
 A component whose web page updates live from a server-sent events stream declares the stream in its
 session block, and listeners claim its events ([a server-sent events
-stream](/architecture/collection/#a-server-sent-events-stream)). The stream is a `GET` (a `path`, a
+stream](/architecture/transports/#a-server-sent-events-stream)). The stream is a `GET` (a `path`, a
 `query`, `headers` other than `Accept` and `Last-Event-ID`, which the outpost sends), read as `json`
 (the default) or `text`, and it rides the session's scheme or login like every request. A listener
 over http declares no `arm` (a stream has no upstream); its `match` may name the event (`event:
@@ -329,7 +457,7 @@ stream needs a listener (with none, nothing holds it), and a listener over http 
 
 A component whose control API is a websocket declares `transport: websocket` (or `wss`, over the
 TLS handshake, with a `tls-mode` input as `tls` and `https` take), and one held socket carries its
-polls, its commands and its listeners ([websocket and wss](/architecture/collection/#websocket-and-wss)).
+polls, its commands and its listeners ([websocket and wss](/architecture/transports/#websocket-and-wss)).
 `session.upgrade` is the `GET` that opens it (a `path`, the root when absent, a `query`, `headers`,
 never one the handshake owns), riding the session's scheme (`basic`, `bearer` or `api-key`; not
 `digest`) or an http login. A request is a frame: a `line` sent as is, or a JSON `body` (a
@@ -399,7 +527,7 @@ against the spec's declared inputs; no re-attach. Clearing an optional input res
 a required one cannot be cleared.
 
 A cloud service or a component that posts to omniglass declares `transport: webhook`
-([push ingress](/architecture/collection/#push-ingress-webhooks-on-the-server)). Nothing is dialed,
+([push ingress](/architecture/transports/#push-ingress-webhooks-on-the-server)). Nothing is dialed,
 so the spec declares listeners alone (no poll, no command, no ladder), and the server hosts them.
 The session block says how a post is authenticated, never by default: `scheme: hmac` with a
 `credential` naming an `hmac-key` secret input and a `webhook.signature` (the `header` it rides,

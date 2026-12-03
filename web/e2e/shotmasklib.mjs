@@ -11,6 +11,13 @@
 //   { selector: "<s>", width: N, align: "right" }
 //                                 the same box anchored at each element's RIGHT edge
 //                                 instead, for a right-aligned value (#1482).
+//   { selector: "<s>", width: N, pin: true }
+//                                 the same declared box, and the BASELINE also pins
+//                                 each resolved element to N pixels wide while it is
+//                                 shot, for a value that other content follows on its
+//                                 line (#2827). The box then covers the whole span the
+//                                 value takes up, so what follows it holds still
+//                                 instead of sitting half under the box and half live.
 //   { selector: "<s>", pad: N }   a PADDED box: each resolved element's bounding box
 //                                 grown by N CSS pixels on every side, for an element
 //                                 whose varying part overflows it, such as a badge
@@ -32,6 +39,17 @@
 // and the box is anchored there. A value wider
 // than its declared box would leave its tail live, so the capture refuses it by
 // name rather than writing a baseline that moves.
+//
+// A declared box alone holds still only for a value that ENDS its line. Content
+// after the value (the tag pill that follows a header's since-line) sits where
+// the text ends, so a different width moves it a pixel or more, and a box wider
+// than the text covers part of it and leaves the rest live: a baseline that moves
+// with the clock (#2827). `pin: true` fixes that in the capture and not in the
+// console: the baseline render sets each resolved element to the declared width
+// for the length of the shot, so everything after it is laid out from the same x
+// whatever the text reads, and the element's own box is the box that is painted.
+// The check above runs on the element's natural width, before it is pinned, so a
+// value wider than its box still fails the capture by name.
 
 // A DELIBERATE redaction panel over the baseline, the console's own neutral
 // surface (--color-neutral in web/src/app.css), so a diff artifact viewed by a
@@ -66,15 +84,17 @@ export const STANDING_MASKS = [
 ];
 
 const DECLARED_BOX = 'data-og-mask-box';
+const PINNED = 'data-og-mask-pinned';
 
 /** @param {unknown} entry */
 export function normalizeMask(entry) {
   if (typeof entry === 'string' && entry.length > 0) return { selector: entry };
   if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
     const keys = Object.keys(entry).sort().join(',');
-    const { selector, width, align } = /** @type {{ selector?: unknown, width?: unknown, align?: unknown }} */ (entry);
+    const { selector, width, align, pin } = /** @type {{ selector?: unknown, width?: unknown, align?: unknown, pin?: unknown }} */ (entry);
     const declared = typeof selector === 'string' && selector.length > 0 && Number.isInteger(width) && width > 0;
     if (declared && keys === 'selector,width') return { selector, width };
+    if (declared && keys === 'pin,selector,width' && pin === true) return { selector, width, pin };
     if (declared && keys === 'align,selector,width' && align === 'right') return { selector, width, align };
     const { pad } = /** @type {{ pad?: unknown }} */ (entry);
     if (keys === 'pad,selector' && typeof selector === 'string' && selector.length > 0 && Number.isInteger(pad) && pad > 0) {
@@ -83,7 +103,7 @@ export function normalizeMask(entry) {
   }
   throw new Error(
     `invalid mask entry ${JSON.stringify(entry)}: a selector string, { selector, width } with a whole-pixel width` +
-      ` (and optionally align: right), or { selector, pad } with a whole-pixel pad`,
+      ` (and optionally align: right, or pin: true), or { selector, pad } with a whole-pixel pad`,
   );
 }
 
@@ -163,7 +183,7 @@ export function describeMask(m) {
       ? `${r.tag} ${Math.round(r.width)}x${Math.round(r.height)} padded ${m.pad}`
       : m.width === undefined
         ? `${r.tag} ${Math.round(r.width)}x${Math.round(r.height)}`
-        : `box ${m.width}x${Math.round(r.height)} over ${r.tag} ${Math.round(r.width)}`,
+        : `box ${m.width}x${Math.round(r.height)}${m.pin ? ' pinned' : ''} over ${r.tag} ${Math.round(r.width)}`,
   );
   const distinct = [...new Set(shapes)];
   return (
@@ -227,31 +247,34 @@ async function pageState(page) {
 // selector mask re-resolves through its locator at the screenshot, and a declared
 // box planted where the value used to be would leave the value's tail live.
 export async function shootBaseline(page, plan, { path, log } = {}) {
+  const declared = plan.filter(paintsBox);
+  // A value wider than its box fails here, on its natural width, before a pin
+  // would hide it.
+  for (const m of declared) await measure(m, m.locator);
   const boxes = [];
-  for (const m of plan.filter(paintsBox)) {
-    boxes.push({ ...m, rects: await measure(m, m.locator) });
-  }
-  await page.evaluate(
-    ({ attr, color, boxes }) => {
-      for (const b of boxes) {
-        const el = document.createElement('div');
-        el.setAttribute(attr, '');
-        Object.assign(el.style, {
-          position: 'fixed',
-          left: `${b.x}px`,
-          top: `${b.y}px`,
-          width: `${b.width}px`,
-          height: `${b.height}px`,
-          background: color,
-          pointerEvents: 'none',
-          zIndex: '2147483647',
-        });
-        document.body.appendChild(el);
-      }
-    },
-    { attr: DECLARED_BOX, color: MASK_COLOR, boxes: paintedBoxes(boxes) },
-  );
   try {
+    await pinMasks(declared);
+    for (const m of declared) boxes.push({ ...m, rects: await measure(m, m.locator) });
+    await page.evaluate(
+      ({ attr, color, boxes }) => {
+        for (const b of boxes) {
+          const el = document.createElement('div');
+          el.setAttribute(attr, '');
+          Object.assign(el.style, {
+            position: 'fixed',
+            left: `${b.x}px`,
+            top: `${b.y}px`,
+            width: `${b.width}px`,
+            height: `${b.height}px`,
+            background: color,
+            pointerEvents: 'none',
+            zIndex: '2147483647',
+          });
+          document.body.appendChild(el);
+        }
+      },
+      { attr: DECLARED_BOX, color: MASK_COLOR, boxes: paintedBoxes(boxes) },
+    );
     const mask = plan.filter((m) => !paintsBox(m)).map((m) => m.locator);
     if (boxes.length > 0) mask.push(page.locator(`[${DECLARED_BOX}]`));
     return await withCaptureRetry(
@@ -260,6 +283,45 @@ export async function shootBaseline(page, plan, { path, log } = {}) {
       log ? { log } : {},
     );
   } finally {
-    await page.evaluate((attr) => document.querySelectorAll(`[${attr}]`).forEach((el) => el.remove()), DECLARED_BOX);
+    await page.evaluate((box) => document.querySelectorAll(`[${box}]`).forEach((el) => el.remove()), DECLARED_BOX);
+    await unpinMasks(page);
   }
+}
+
+// Pin the element every `pin: true` mask in plan resolves to at its declared width,
+// for the baseline render, remembering each element's own inline style so
+// unpinMasks puts the page back as it was.
+export async function pinMasks(plan) {
+  for (const m of plan.filter((p) => p.pin)) await pinWidth(m.locator, m.width);
+}
+
+export async function unpinMasks(page) {
+  await page.evaluate((pinned) => {
+    document.querySelectorAll(`[${pinned}]`).forEach((el) => {
+      const prior = el.getAttribute(pinned);
+      if (prior) el.setAttribute('style', prior);
+      else el.removeAttribute('style');
+      el.removeAttribute(pinned);
+    });
+  }, PINNED);
+}
+
+async function pinWidth(locator, width) {
+  await locator.evaluateAll(
+    (els, { attr, width }) => {
+      for (const el of els) {
+        if (!el.hasAttribute(attr)) el.setAttribute(attr, el.getAttribute('style') ?? '');
+        Object.assign(el.style, {
+          display: 'inline-block',
+          boxSizing: 'border-box',
+          width: `${width}px`,
+          minWidth: `${width}px`,
+          maxWidth: `${width}px`,
+          flexShrink: '0',
+          whiteSpace: 'nowrap',
+        });
+      }
+    },
+    { attr: PINNED, width },
+  );
 }

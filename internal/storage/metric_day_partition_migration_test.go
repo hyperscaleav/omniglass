@@ -65,7 +65,7 @@ func standMonthLayout(t *testing.T) (*storage.PG, *pgx.Conn, string) {
 	cols := `ts, owner_kind, component_id, metric_type_id, instance, provenance, value, source_rule, source_rule_version, source_rule_id`
 	owner := `'component', (select id from component where name = 'swap-c1'), (select id from metric_type where name = 'swap-rtt')`
 	mustExec(t, conn, storagetest.WideMetricInsert(cols,
-		`select $1::timestamptz - g * interval '5 hours', `+owner+`, case when g % 4 = 0 then 'icmp' else '' end,
+		`select $1::timestamptz - g * interval '5 hours', `+owner+`, case when g % 4 = 0 then 'port-1' else '' end,
 			'observed', g * 1.25, null, null, null
 		from generate_series(0, 200) g`), anchor)
 	mustExec(t, conn, storagetest.WideMetricInsert(cols,
@@ -114,7 +114,7 @@ func spellSettings(t *testing.T, conn *pgx.Conn, fromTable, fromCol, toTable, to
 func metricReads(t *testing.T, gw *storage.PG) map[string]string {
 	t.Helper()
 	ctx := context.Background()
-	icmp := "icmp"
+	port := "port-1"
 	out := map[string]string{}
 	add := func(name string, v any, err error) {
 		if err != nil {
@@ -128,11 +128,11 @@ func metricReads(t *testing.T, gw *storage.PG) map[string]string {
 	}
 	latest, err := gw.LatestMetric(ctx, "swap-c1", "swap-rtt")
 	add("LatestMetric", latest, err)
-	inst, err := gw.LatestMetricInstance(ctx, "swap-c1", "swap-rtt", "icmp")
+	inst, err := gw.LatestMetricInstance(ctx, "swap-c1", "swap-rtt", "port-1")
 	add("LatestMetricInstance", inst, err)
 	series, err := gw.ListMetricSeries(ctx, "component", "swap-c1", "swap-rtt", 21*24*time.Hour, 1000)
 	add("ListMetricSeries", series, err)
-	buckets, err := gw.ListMetricBuckets(ctx, "component", "swap-c1", "swap-rtt", &icmp, 30*24*time.Hour, 24*time.Hour)
+	buckets, err := gw.ListMetricBuckets(ctx, "component", "swap-c1", "swap-rtt", &port, 30*24*time.Hour, 24*time.Hour)
 	add("ListMetricBuckets", []any{buckets.Instance, buckets.Buckets}, err)
 	return out
 }

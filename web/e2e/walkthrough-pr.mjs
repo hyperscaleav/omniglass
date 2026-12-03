@@ -8,6 +8,9 @@
 //       those its body (env PR_BODY) tags with demo: <id>, plus any tape or
 //       walkthrough script among the changed paths (one per line on stdin);
 //       a tag naming no demo in the tree fails, naming it
+//   node web/e2e/walkthrough-pr.mjs retag <reason>
+//       the PR body (env PR_BODY) with each demo tag line rewritten to
+//       demo: none (<reason>), the rest kept
 //   node web/e2e/walkthrough-pr.mjs every
 //       every demo in the tree, the same JSON: what the freshness run records
 //   node web/e2e/walkthrough-pr.mjs tag
@@ -42,7 +45,8 @@
 // workflow, which records each demo on a runner of its own and downloads each
 // runner's out/ as LEGS/demo-leg-<id>/), that directory; else its recorder's
 // out/ (make demo). Either holds the recorder's <id>/ directory, its
-// failed.txt and its stack-up mark; a leg also holds head, the commit it
+// failed.txt, its stack-up mark and, when its lab never came up because the
+// registry refused an image pull for its rate limit, an infra mark (#2020); a leg also holds head, the commit it
 // recorded, and one marking another commit than HEAD_SHA (an earlier
 // attempt's, left in the run) counts as never run. A selected demo counts as recorded only if
 // failed.txt does not list it and its manifest carries the budget mark the
@@ -62,6 +66,7 @@ import {
   evidenceRefsToPrune,
   freshnessReport,
   legOutcome,
+  retagBody,
   selectDemos,
   tapeEvidenceFiles,
 } from './walkthroughpr.mjs';
@@ -132,10 +137,11 @@ function legHead(id) {
 }
 
 // Every selected demo's result, by recorder (walkthroughpr.mjs legOutcome):
-// recorded (its manifest), failed, or never ran.
+// recorded (its manifest), failed, infra (its lab never came up because the
+// registry refused a pull for its rate limit, #2020), or never ran.
 function results() {
-  /** @type {Record<'tape' | 'walkthrough', { recorded: any[], failed: string[], unstarted: string[] }>} */
-  const r = { tape: { recorded: [], failed: [], unstarted: [] }, walkthrough: { recorded: [], failed: [], unstarted: [] } };
+  /** @type {Record<'tape' | 'walkthrough', { recorded: any[], failed: string[], unstarted: string[], infra: string[] }>} */
+  const r = { tape: { recorded: [], failed: [], unstarted: [], infra: [] }, walkthrough: { recorded: [], failed: [], unstarted: [], infra: [] } };
   for (const id of selected()) {
     const kind = kindOf(id);
     const head = legHead(id);
@@ -143,6 +149,7 @@ function results() {
       manifest: passed(id),
       listedFailed: listedFailed(id).includes(id),
       stackUp: existsSync(join(outOf(id), 'stack-up')),
+      infra: existsSync(join(outOf(id), 'infra')),
       legHead: head,
       headSha: head === undefined ? undefined : env('HEAD_SHA'),
     });
@@ -192,6 +199,10 @@ function main([cmd, ...args]) {
       console.log(`demo tag: ${picked.map((d) => `${d.id} (${d.kind === 'tape' ? 'terminal demo' : 'walkthrough'})`).join(', ')}`);
       return 0;
     }
+    case 'retag':
+      // The PR body (env PR_BODY) with its demo tag lines made demo: none (args[0]).
+      process.stdout.write(retagBody(body(), args[0] || 'its demo could not be checked here'));
+      return 0;
     case 'ref':
       console.log(evidenceRef(Number(args[0])));
       return 0;

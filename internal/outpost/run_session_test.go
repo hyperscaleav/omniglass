@@ -26,12 +26,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
 // TestOutpostHoldsASessionThroughADeviceOutage drives #816 end to end over the
@@ -63,18 +62,15 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	// kernel handed it (unprivileged, and never another run's), which the
 	// endpoint takes from the panel.
 	panelIP := simtest.ClaimLoopback(t)
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatalf("load profiles: %v", err)
-	}
-	engine := sim.NewEngine(store, profiles.Templates())
+	store := newFleetShape()
+	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: panelIP,
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: panelIP,
 		ProfileName: nvpProfile(t, store), Version: 1}}); err != nil {
 		t.Fatalf("serve the panel: %v", err)
 	}
-	panel := engine.Devices()[0]
+	panel := engine.Components()[0]
 	nvpPort := panelPort(t, panel, "tcp")
 
 	// The operator's configuration: an outpost, a component, the driver attach.
@@ -86,7 +82,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-s", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp, drv, outpostName := "panel-1", "newtron-panel-nvp", "edge-s"
@@ -122,7 +118,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	}()
 
 	latest := func(key string) string {
-		v, err := gw.LatestProperty(ctx, comp, key, ep.Name)
+		v, err := gw.LatestProperty(ctx, comp, key, observedAt(key, ep.Name))
 		if err != nil || v == nil {
 			return ""
 		}
@@ -130,7 +126,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	}
 	waitValue := func(key, want string) {
 		t.Helper()
-		deadline := time.Now().Add(15 * time.Second)
+		deadline := time.Now().Add(patience(15 * time.Second))
 		for time.Now().Before(deadline) {
 			if latest(key) == want {
 				return
@@ -171,7 +167,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	}
 
 	// The reasons ride the outpost's own logs.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(patience(5 * time.Second))
 	for {
 		logs, err := gw.ListOutpostLogs(ctx, "edge-s", time.Hour, 200)
 		if err != nil {
@@ -198,7 +194,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 		t.Fatalf("outpost run: %v", err)
 	}
 	stopped = true
-	deadline = time.Now().Add(3 * time.Second)
+	deadline = time.Now().Add(patience(3 * time.Second))
 	for panel.TCPSession().SessionCount() != 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("the panel still holds %d sessions after outpost shutdown", panel.TCPSession().SessionCount())
@@ -231,18 +227,15 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	all := scope.Set{All: true}
 
 	panelIP := simtest.ClaimLoopback(t)
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatalf("load profiles: %v", err)
-	}
-	engine := sim.NewEngine(store, profiles.Templates())
+	store := newFleetShape()
+	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: panelIP,
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: panelIP,
 		ProfileName: nvpProfile(t, store), Version: 1}}); err != nil {
 		t.Fatalf("serve the panel: %v", err)
 	}
-	panel := engine.Devices()[0]
+	panel := engine.Components()[0]
 	nvpPort := panelPort(t, panel, "tcp")
 	target := net.JoinHostPort(panelIP, fmt.Sprint(nvpPort))
 	lx := collection.NewLineExchanger()
@@ -262,7 +255,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-l", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-2"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-2"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp, drv, outpostName := "panel-2", "newtron-panel-nvp", "edge-l"
@@ -292,7 +285,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	defer func() { stop(); <-ran }()
 
 	latest := func(key string) string {
-		v, err := gw.LatestProperty(ctx, comp, key, ep.Name)
+		v, err := gw.LatestProperty(ctx, comp, key, observedAt(key, ep.Name))
 		if err != nil || v == nil {
 			return ""
 		}
@@ -310,27 +303,27 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 		t.Fatalf("%s on %s[%s] = %q, want %q within %s", key, comp, ep.Name, latest(key), want, within)
 	}
 
-	waitValue("session-state", "up", 15*time.Second)
-	waitValue("video-input", "hdmi1", 15*time.Second) // the first tick's poll
+	waitValue("session-state", "up", patience(15*time.Second))
+	waitValue("video-input", "hdmi1", patience(15*time.Second)) // the first tick's poll
 
 	set("dp1")
-	waitValue("video-input", "dp1", time.Second) // pushed: nothing polls for an hour
+	waitValue("video-input", "dp1", pushWindow) // pushed: nothing polls for an hour
 
 	panel.StopTCPSession()
-	waitValue("session-state", "recovering", 15*time.Second)
+	waitValue("session-state", "recovering", patience(15*time.Second))
 	if err := panel.StartTCPSession(nvpPort); err != nil {
 		t.Fatalf("restart the panel's listener: %v", err)
 	}
-	waitValue("session-state", "up", 15*time.Second)
+	waitValue("session-state", "up", patience(15*time.Second))
 
 	set("hdmi3")
-	waitValue("video-input", "hdmi3", time.Second) // re-armed on recover
+	waitValue("video-input", "hdmi3", pushWindow) // re-armed on recover
 }
 
 // panelPort is the port the panel serves a protocol on (tcp for the NVP line
 // protocol, telnet, ssh), as its face reported binding it: the one face it
 // serves over that protocol.
-func panelPort(t *testing.T, panel *sim.Device, protocol string) int {
+func panelPort(t *testing.T, panel *sim.Component, protocol string) int {
 	t.Helper()
 	var found []sim.Face
 	for _, f := range panel.Faces() {
@@ -351,7 +344,7 @@ func panelPort(t *testing.T, panel *sim.Device, protocol string) int {
 // nvpProfile picks the simulator profile serving a product the shipped
 // newtron-panel-nvp driver reads, derived from both catalogs rather than named, so
 // a catalog rename touches the YAML and nothing here (#804).
-func nvpProfile(t *testing.T, store *profile.Store) string {
+func nvpProfile(t *testing.T, store *fleetShape) string {
 	t.Helper()
 	raw, err := seed.FactsJSON()
 	if err != nil {
@@ -371,8 +364,8 @@ func nvpProfile(t *testing.T, store *profile.Store) string {
 		if p.DriverID != "newtron-panel-nvp" {
 			continue
 		}
-		if name, _, ok := store.ForProduct(p.ID); ok {
-			names = append(names, name)
+		if r, ok := catalogOf(t, store).ForProduct(p.ID); ok {
+			names = append(names, r.Definition.ID())
 		}
 	}
 	if len(names) == 0 {
@@ -385,7 +378,7 @@ func nvpProfile(t *testing.T, store *profile.Store) string {
 // fleetSession is one of the fifty held endpoints and the panel behind it.
 type fleetSession struct {
 	comp, ep, target string
-	panel            *sim.Device
+	panel            *sim.Component
 }
 
 // faultLineDialer is the real held line dialer, counting the connects in
@@ -499,11 +492,8 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatalf("load profiles: %v", err)
-	}
-	engine := sim.NewEngine(store, profiles.Templates())
+	store := newFleetShape()
+	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
 	nvp := nvpProfile(t, store)
@@ -511,17 +501,17 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 	for i := range fleet {
 		panelIPs[i] = simtest.ClaimLoopback(t)
 	}
-	var snaps []sim.DeviceSnapshot
+	var snaps []sim.ComponentSnapshot
 	for i := range fleet {
-		snaps = append(snaps, sim.DeviceSnapshot{DeviceID: fmt.Sprintf("panel-%02d", i), Hostname: fmt.Sprintf("panel-%02d", i),
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: fmt.Sprintf("panel-%02d", i), Hostname: fmt.Sprintf("panel-%02d", i),
 			LoopbackIP: panelIPs[i], ProfileName: nvp, Version: 1})
 	}
 	if err := engine.Sync(snaps); err != nil {
 		t.Fatalf("serve the panels: %v", err)
 	}
-	panels := map[string]*sim.Device{}
-	for _, d := range engine.Devices() {
-		panels[d.DeviceID] = d
+	panels := map[string]*sim.Component{}
+	for _, d := range engine.Components() {
+		panels[d.ComponentID] = d
 	}
 
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-f"}, all, all); err != nil {
@@ -542,7 +532,7 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 		}
 		ip, port := panelIPs[i], panelPort(t, panel, "tcp")
 		comp := "fleet-" + host
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component: %v", err)
 		}
 		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
@@ -644,7 +634,7 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 	if got, err := lx.Exchange(ctx, victim.target, "SET INPUT dp1", 2*time.Second); err != nil || got != "INPUT dp1" {
 		t.Fatalf("SET INPUT dp1 on %s = %q, %v", victim.comp, got, err)
 	}
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(patience(15 * time.Second))
 	for countState(t, gw, victim, "recovering") == 0 || latest(victim) != "up" {
 		if time.Now().After(deadline) {
 			t.Fatalf("the victim's session-state = %q with %d recovering, want it recovered to up", latest(victim), countState(t, gw, victim, "recovering"))
@@ -691,7 +681,7 @@ func countState(t *testing.T, gw *storage.PG, h fleetSession, state string) int 
 // waitPanel waits until the panel holds n sessions.
 func waitPanel(t *testing.T, h fleetSession, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(patience(5 * time.Second))
 	for h.panel.TCPSession().SessionCount() != n {
 		if time.Now().After(deadline) {
 			t.Fatalf("%s's panel holds %d sessions, want %d", h.comp, h.panel.TCPSession().SessionCount(), n)
@@ -704,7 +694,7 @@ func waitPanel(t *testing.T, h fleetSession, n int) {
 // carries reason.
 func waitOutpostLog(t *testing.T, gw *storage.PG, outpostName, message, reason string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(patience(5 * time.Second))
 	for {
 		logs, err := gw.ListOutpostLogs(context.Background(), outpostName, time.Hour, 500)
 		if err != nil {

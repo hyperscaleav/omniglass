@@ -193,7 +193,7 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 		}
 		sched, req := poll.Schedule, poll.Request
 		baked, err := json.Marshal(driver.BakedFunction{Driver: d.Name, Version: d.Version, Function: poll.Name, Schedule: &sched, Request: &req, Emits: emits,
-			Records: poll.Records, Identity: poll.Identity})
+			Records: poll.Records, Identity: poll.Identity, Instance: poll.Instance})
 		if err != nil {
 			return nil, fmt.Errorf("storage: marshal preview task: %w", err)
 		}
@@ -279,7 +279,9 @@ func (p *PG) PlanEndpointRun(ctx context.Context, actorID, ref, poll string, rea
 	if ep.Outpost == nil {
 		return nil, fmt.Errorf("%w: endpoint %q is placed on no outpost, so no outpost can run its poll", ErrEndpointUnplaced, ep.Name)
 	}
-	rows, err := tx.Query(ctx, `select id, coalesce(spec->>'function', '') from task where endpoint_id = $1 and mode = 'poll' and enabled order by 2`, ep.ID)
+	// A poll-mode task with no function is the endpoint's reachability probe,
+	// not a poll an operator can name: it is neither listed nor matched.
+	rows, err := tx.Query(ctx, `select id, spec->>'function' from task where endpoint_id = $1 and mode = 'poll' and enabled and coalesce(spec->>'function', '') <> '' order by 2`, ep.ID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: endpoint %q polls: %w", ep.Name, err)
 	}

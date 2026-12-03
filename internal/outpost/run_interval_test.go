@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/outpost"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
 )
 
 // TestAPollRunsOnItsOwnIntervalBesideADeadDevice drives #1634 over the real
@@ -35,7 +34,7 @@ func TestAPollRunsOnItsOwnIntervalBesideADeadDevice(t *testing.T) {
 	}
 	const every = 10 * time.Second
 	var sensorProfile string
-	s := newHTTPStack(t, "edge-interval", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-interval", nil, func(store *fleetShape) []string {
 		sensorProfile = driverProfile(t, store, "tessellate-census-http")
 		return []string{sensorProfile}
 	})
@@ -71,7 +70,7 @@ func TestAPollRunsOnItsOwnIntervalBesideADeadDevice(t *testing.T) {
 	// samples is at most 35s and change.
 	const want = 4
 	var at []time.Time
-	deadline := time.Now().Add(55 * time.Second)
+	deadline := time.Now().Add(patience(55 * time.Second))
 	for time.Now().Before(deadline) {
 		series, err := s.gw.ListMetricSeries(s.ctx, "component", "sensor-live", "uptime", 0, 10)
 		if err != nil {

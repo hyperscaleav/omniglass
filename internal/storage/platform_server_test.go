@@ -115,16 +115,16 @@ func TestServerComponentIsReserved(t *testing.T) {
 	t.Parallel()
 	gw, ctx := platformGateway(t)
 	c := serverComponent(t, ctx, gw, "reserved-server")
-	if _, err := gw.RenameComponent(ctx, "", c.Name, "taken-over", all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
+	if _, err := gw.RenameComponent(ctx, "", c.Name, "taken-over", all, all, false); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("rename = %v, want ErrPlatformComponentReserved", err)
 	}
 	if err := gw.DeleteComponent(ctx, "", c.Name, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("delete = %v, want ErrPlatformComponentReserved", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hung", ParentName: &c.Name}, all, all, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hung", ParentName: &c.Name}, all, all, all, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("create under = %v, want ErrPlatformComponentReserved", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "borrower"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "borrower"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if err := gw.AddMember(ctx, "", "borrower", c.Name, all, all, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {

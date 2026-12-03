@@ -3,12 +3,14 @@ package lab
 import (
 	"context"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/assistant"
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/mcp/skills"
 )
 
@@ -38,12 +40,40 @@ func TestLabServerPlaysTheOmnibotRecording(t *testing.T) {
 	}
 }
 
+// A lab carrying a scene plays that scene's recording (#2933), written for the
+// world it is layered on, so the learner's lab and the recorders' lab answer
+// its prompts; the bare corporate world a capture stages its outage on keeps
+// corporate-outage, and the empty install keeps default.
+func TestALabWithASceneWritesItsScenesRecording(t *testing.T) {
+	t.Parallel()
+	o := scaleOptions()
+	o.Scene = DefaultScene
+	s, err := Plan(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Seed.Cmd[slices.Index(s.Seed.Cmd, "--omnibot-replay")+1]; got != DefaultScene {
+		t.Errorf("a corporate lab with the %s scene plays %q, want %q", DefaultScene, got, DefaultScene)
+	}
+}
+
+// Every scene ships the recording its labs play, so a scene added without one
+// fails here rather than at a lab's seed.
+func TestEverySceneShipsItsRecording(t *testing.T) {
+	t.Parallel()
+	for _, scene := range scenario.SceneNames() {
+		if err := CheckOmnibotReplay(scene); err != nil {
+			t.Errorf("scene %s: %v", scene, err)
+		}
+	}
+}
+
 // The seed is told which recording to write: the default one, or the one the
 // run names (#2298), on a seeded and a scale lab alike.
 func TestLabSeedWritesTheNamedRecording(t *testing.T) {
 	t.Parallel()
 	// With none named, a lab plays the recording written for its scenario's
-	// fleet, so its calls resolve: the dev fleets default, corporate its
+	// fleet, so its calls resolve: the empty install's default, corporate its
 	// outage (#2312's review).
 	want := map[string]string{"seeded": DefaultOmnibotReplay, "scale": "corporate-outage"}
 	for name, o := range map[string]Options{"seeded": testOptions(), "scale": scaleOptions()} {
@@ -109,7 +139,7 @@ func TestWriteOmnibotReplayWritesAPlayableRecording(t *testing.T) {
 // the tag conversation to any other prompt (#2163).
 func TestOmnibotReplayTriagesTheTriageSkill(t *testing.T) {
 	t.Parallel()
-	r, err := provider.ParseReplay(mustRecording(t, DefaultOmnibotReplay))
+	r, err := provider.ParseReplay(mustRecording(t, "training"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +147,7 @@ func TestOmnibotReplayTriagesTheTriageSkill(t *testing.T) {
 	if !ok {
 		t.Fatal("no triage-alarm skill")
 	}
-	prompt, err := sk.Prompt(map[string]string{"component": "hq.west.level-4.meeting-405.$comp.videobar-1"})
+	prompt, err := sk.Prompt(map[string]string{"component": "hq-mr86-1-video-bar-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,9 +173,29 @@ func TestOmnibotReplayTriagesTheTriageSkill(t *testing.T) {
 		}
 	}
 
-	other, err := p.Next(context.Background(), []provider.Message{{Role: provider.RoleUser, Text: "tag the meeting 405 video bar AV-0415"}}, nil)
-	if err != nil || len(other.ToolCalls) != 1 || other.ToolCalls[0].Name != "get-component" {
-		t.Fatalf("another prompt plays %+v, %v, want the tag conversation's get-component", other, err)
+	assertRecordedPrompts(t, p, "training", "get-component")
+}
+
+// assertRecordedPrompts holds a recording to the contract the panel relies on
+// (#2443): it lists prompts, its first plays a read of tool first, each
+// listed prompt is played, and a question it was not recorded for is not.
+func assertRecordedPrompts(t *testing.T, p provider.Provider, name, first string) {
+	t.Helper()
+	sc, ok := p.(provider.Scripted)
+	if !ok || len(sc.Prompts()) == 0 {
+		t.Fatalf("%s lists no prompts, want the questions it answers", name)
+	}
+	for _, q := range sc.Prompts() {
+		if !sc.Plays(q) {
+			t.Errorf("%s lists %q but does not play it", name, q)
+		}
+	}
+	got, err := p.Next(context.Background(), []provider.Message{{Role: provider.RoleUser, Text: sc.Prompts()[0]}}, nil)
+	if err != nil || len(got.ToolCalls) != 1 || got.ToolCalls[0].Name != first {
+		t.Fatalf("%s's first prompt plays %+v, %v, want %s", name, got, err, first)
+	}
+	if sc.Plays("Which alarm is worst?") {
+		t.Errorf("%s plays a question it was not recorded for", name)
 	}
 }
 
@@ -198,8 +248,55 @@ func TestOmnibotCorporateOutageTriagesTheDisplay(t *testing.T) {
 			msgs = append(msgs, provider.Message{Role: provider.RoleTool, ToolCallID: c.ID, Text: "{}"})
 		}
 	}
-	other, err := p.Next(context.Background(), []provider.Message{{Role: provider.RoleUser, Text: "Why is this room down?"}}, nil)
-	if err != nil || len(other.ToolCalls) != 1 || other.ToolCalls[0].Name != "get-system-health" {
-		t.Fatalf("another prompt plays %+v, %v, want the room's get-system-health", other, err)
+	assertRecordedPrompts(t, p, "corporate-outage", "get-system-health")
+}
+
+// Whatever recording a lab plays names only places its world has (#2935): the
+// empty install's names none and calls nothing; the corporate world's, with or
+// without the training scene, call only components of the default world's plan.
+func TestEveryLabsRecordingNamesOnlyPlacesItsWorldHas(t *testing.T) {
+	t.Parallel()
+	m, err := scenario.Shipped(DefaultScenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := scenario.Resolve(m, cat, DefaultSystems)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed := map[string]bool{}
+	for _, site := range plan.Sites {
+		for _, sys := range site.Systems {
+			placed[sys.Name] = true
+			for _, fill := range sys.Slots {
+				for n := 1; n <= fill.Count; n++ {
+					placed[scenario.ComponentName(sys.Name, fill.Slot, n)] = true
+				}
+			}
+		}
+	}
+	callName := regexp.MustCompile(`arguments:\s*\{name:\s*([^,}\s]+)`)
+	for _, c := range []struct{ scenario, scene string }{{EmptyScenario, ""}, {DefaultScenario, ""}, {DefaultScenario, DefaultScene}} {
+		name := OmnibotReplayFor(c.scenario, c.scene)
+		calls := callName.FindAllStringSubmatch(string(mustRecording(t, name)), -1)
+		if c.scenario == EmptyScenario && len(calls) > 0 {
+			t.Errorf("the empty lab plays %s, which calls %d tools on a world it does not have", name, len(calls))
+		}
+		if c.scenario != EmptyScenario && len(calls) == 0 {
+			t.Errorf("the %s lab (scene %q) plays %s, whose tool calls the pattern no longer reads", c.scenario, c.scene, name)
+		}
+		for _, call := range calls {
+			ref := call[1]
+			if i := strings.LastIndex(ref, "$comp."); i >= 0 {
+				ref = ref[i+len("$comp."):]
+			}
+			if !placed[ref] {
+				t.Errorf("the %s lab (scene %q) plays %s, which names %s; the default world does not place it", c.scenario, c.scene, name, call[1])
+			}
+		}
 	}
 }

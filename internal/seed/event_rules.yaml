@@ -4,7 +4,8 @@
 # (fire_event_type, required) and clears (clear_event_type, optional), and the
 # severity its alarm is raised at (absent: informational, no alarm) (#948).
 # Criteria are expressions over the sample (#957): value, key, instance,
-# component.name and component.type; an absent clear is !(fire). A rule with
+# source (its observer, ADR-2877), component.name and component.type; an
+# absent clear is !(fire). A rule with
 # a sample_window also reads window, the series' points over that span, oldest
 # first, so its criteria can judge a trend with slope, growth and span (#1985).
 rules:

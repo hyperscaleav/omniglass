@@ -67,7 +67,7 @@ func TestAgentReviewLensesDealEveryCatalogEntryOnce(t *testing.T) {
 	for _, l := range lenses {
 		got = append(got, l.Name)
 	}
-	if strings.Join(got, ",") != "catalog-1,catalog-2,catalog-3,catalog-4,catalog-5,catalog-6,invariants,neighbor" {
+	if strings.Join(got, ",") != "catalog-1,catalog-2,catalog-3,catalog-4,catalog-5,catalog-6,invariants,invariants-web,neighbor" {
 		t.Fatalf("lenses = %v", got)
 	}
 	for _, c := range "abcdefg" {
@@ -249,6 +249,80 @@ func TestAgentReviewLensesFilterByDiff(t *testing.T) {
 	}
 	if !strings.Contains(out4, "invariants") {
 		t.Fatalf("no diff: invariants lens missing: %s", out4)
+	}
+}
+
+// The invariants lens is split by area so no one lens judges the whole of a
+// mixed diff (#2216): `invariants` takes the code outside web/src, and
+// `invariants-web` takes web/src and carries the solidjs skill. A lens whose
+// area the diff does not touch is not dealt, and the neighbor lens greps the
+// docs pages and the decision files, never the build log or generated files.
+func TestAgentReviewLensesSplitInvariantsByArea(t *testing.T) {
+	dir := catalog(t, "a-entry.md", "b-entry.md")
+	names := func(diff string) (map[string]string, string) {
+		f := filepath.Join(t.TempDir(), "x.diff")
+		if err := os.WriteFile(f, []byte(diff), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, code := agentReview(t, "", "lenses", dir, f)
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, out)
+		}
+		var ls []lens
+		if err := json.Unmarshal([]byte(out), &ls); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		m := map[string]string{}
+		for _, l := range ls {
+			m[l.Name] = l.Task
+		}
+		return m, out
+	}
+	// Go only: invariants, no web lens, and no solidjs skill to load.
+	goOnly, _ := names("+++ b/internal/x.go\n")
+	if _, ok := goOnly["invariants"]; !ok {
+		t.Fatalf("go diff: no invariants lens")
+	}
+	if _, ok := goOnly["invariants-web"]; ok {
+		t.Errorf("go diff: invariants-web dealt with no web/src in the diff")
+	}
+	if strings.Contains(goOnly["invariants"], "solidjs") {
+		t.Errorf("go diff: the invariants lens loads the solidjs skill with no web/src in the diff")
+	}
+	// Web only: invariants-web, and no invariants lens with nothing outside web/src.
+	webOnly, _ := names("+++ b/web/src/App.tsx\n")
+	if _, ok := webOnly["invariants-web"]; !ok {
+		t.Fatalf("web diff: no invariants-web lens")
+	}
+	if _, ok := webOnly["invariants"]; ok {
+		t.Errorf("web diff: an invariants lens with nothing outside web/src to judge")
+	}
+	if !strings.Contains(webOnly["invariants-web"], "solidjs") {
+		t.Errorf("web diff: invariants-web does not load the solidjs skill")
+	}
+	// Both: two lenses that split the work, each naming the other's area.
+	both, _ := names("+++ b/internal/x.go\n+++ b/web/src/App.tsx\n")
+	if both["invariants"] == "" || both["invariants-web"] == "" {
+		t.Fatalf("mixed diff: lenses %v, want invariants and invariants-web", both)
+	}
+	if !strings.Contains(both["invariants"], "outside web/src") {
+		t.Errorf("mixed diff: invariants does not leave web/src to the other lens: %s", both["invariants"])
+	}
+	// No diff at all (a full run): every lens, including both invariants lenses.
+	all, _ := agentReview(t, "", "lenses", dir)
+	if !strings.Contains(all, `"invariants"`) || !strings.Contains(all, `"invariants-web"`) {
+		t.Errorf("no diff: lenses %s, want both invariants lenses", all)
+	}
+	// The neighbor lens greps the docs pages and the decision files (an ADR can
+	// still state behavior a diff flips), and skips only the build log and the
+	// generated pages.
+	for _, want := range []string{"docs/src/content/docs", "docs/src/content/decisions", "not the build log or the generated pages", "advisory"} {
+		if !strings.Contains(both["neighbor"], want) {
+			t.Errorf("neighbor task lacks %q: %s", want, both["neighbor"])
+		}
+	}
+	if strings.Contains(both["neighbor"], "not the build log, the decision files") {
+		t.Errorf("neighbor task still skips the decision files: %s", both["neighbor"])
 	}
 }
 
@@ -1168,6 +1242,18 @@ func TestAgentReviewGate(t *testing.T) {
 		{"red", `{"mergeable":"MERGEABLE","checks":[{"name":"test","status":"completed","conclusion":"failure"},{"name":"e2e","status":"in_progress"},{"name":"test","status":"completed","conclusion":"failure"}]}`, "hold: test failed"},
 		{"running", `{"mergeable":"UNKNOWN","checks":[{"name":"test","status":"in_progress"},{"name":"lint","status":"completed","conclusion":"success"}]}`, "wait"},
 		{"own checks ignored", `{"mergeable":"MERGEABLE","checks":[{"name":"agent-review","status":"completed","conclusion":"failure"},{"name":"lens (invariants)","status":"completed","conclusion":"failure"},{"name":"plan","status":"in_progress"}]}`, "review"},
+		// The tests gate the review (#2597): a required check that has not
+		// registered yet is not a green PR.
+		{"required check not registered yet", `{"require":["test","e2e"],"mergeable":"MERGEABLE","checks":[{"name":"changes","status":"completed","conclusion":"success"},{"name":"test","status":"queued"}]}`, "wait"},
+		{"no checks at all yet", `{"require":["test"],"mergeable":"MERGEABLE","checks":[]}`, "wait"},
+		{"every required check done", `{"require":["test","e2e"],"mergeable":"MERGEABLE","checks":[{"name":"test","status":"completed","conclusion":"success"},{"name":"e2e","status":"completed","conclusion":"success"}]}`, "review"},
+		{"a skipped required check counts as done", `{"require":["e2e"],"mergeable":"MERGEABLE","checks":[{"name":"e2e","status":"completed","conclusion":"skipped"}]}`, "review"},
+		{"red wins over a missing check", `{"require":["test","e2e"],"mergeable":"MERGEABLE","checks":[{"name":"test","status":"completed","conclusion":"failure"}]}`, "hold: test failed"},
+		// Only the newest run of a name counts (#2629): a superseded or
+		// re-run check leaves its older runs on the head.
+		{"an older red run is superseded by a newer green one", `{"require":["test"],"mergeable":"MERGEABLE","checks":[{"id":1,"name":"test","status":"completed","conclusion":"failure"},{"id":2,"name":"test","status":"completed","conclusion":"success"}]}`, "review"},
+		{"the newest run wins whatever order it is listed in", `{"require":["test"],"mergeable":"MERGEABLE","checks":[{"id":2,"name":"test","status":"completed","conclusion":"success"},{"id":1,"name":"test","status":"completed","conclusion":"cancelled"}]}`, "review"},
+		{"an older green run does not hide a newer red one", `{"require":["e2e"],"mergeable":"MERGEABLE","checks":[{"id":1,"name":"e2e","status":"completed","conclusion":"success"},{"id":2,"name":"e2e","status":"completed","conclusion":"failure"}]}`, "hold: e2e failed"},
 	} {
 		in := strings.Replace(c.in, `{"mergeable"`, `{"ignore":"`+ignore+`","mergeable"`, 1)
 		out, code := agentReview(t, in, "gate")
@@ -1177,5 +1263,341 @@ func TestAgentReviewGate(t *testing.T) {
 	}
 	if _, code := agentReview(t, `{}`, "gate"); code != 2 {
 		t.Fatalf("bad input: exit %d, want 2", code)
+	}
+}
+
+// The reviewer on its threads (#2253).
+
+func TestAgentReviewReplyGate(t *testing.T) {
+	base := `{"sender":"fred","sender_type":"User","in_reply_to_id":5,"root_author":"hyperscale-reviewer","bots":["hyperscale-reviewer[bot]","hyperscale-agent[bot]"]}`
+	cases := map[string]string{
+		"run":                     base,
+		"skip: a top-level":       strings.Replace(base, `"in_reply_to_id":5`, `"in_reply_to_id":null`, 1),
+		"skip: the reply is from": strings.Replace(base, `"User"`, `"Bot"`, 1),
+		"skip: the thread is not": strings.Replace(base, `"root_author":"hyperscale-reviewer"`, `"root_author":"fred"`, 1),
+	}
+	for want, in := range cases {
+		out, code := agentReview(t, in, "reply-gate")
+		if code != 0 || !strings.HasPrefix(out, want) {
+			t.Errorf("%s: got %q (%d)", want, out, code)
+		}
+	}
+	if _, code := agentReview(t, "[]", "reply-gate"); code != 2 {
+		t.Errorf("bad input exit %d", code)
+	}
+}
+
+func TestAgentReviewReplyPromptCarriesOnlyTheThread(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "mocked-sut.md"), []byte("ENTRY-TEXT"), 0o644)
+	in := `{"path":"x.go","line":7,"lines":"LINE-SEVEN","comments":[
+		{"author":"hyperscale-reviewer","body":"**❌ t**\n<!-- agent-review severity=blocking lens=a rule=mocked-sut -->"},
+		{"author":"fred","body":"it is fine"}]}`
+	out, code := agentReview(t, in, "reply-prompt", dir)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	for _, w := range []string{"x.go:7", "LINE-SEVEN", "ENTRY-TEXT", "it is fine"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("prompt lacks %q", w)
+		}
+	}
+}
+
+func TestAgentReviewReplyResult(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"resolve":true,"reply":"Agreed — fine."}`:                 `{"body":"Agreed - fine.","resolve":true}`,
+		"Here:\n```json\n{\"resolve\":false,\"reply\":\"no\"}\n```": `{"body":"no","resolve":false}`,
+		`garbage`: `{"body":"","resolve":false}`,
+	} {
+		if out, _ := agentReview(t, in, "reply-result"); out != want {
+			t.Errorf("%q: got %s want %s", in, out, want)
+		}
+	}
+}
+
+// Advisory findings stay inline but never block a merge (#2222): after a review
+// posts, the reviewer resolves its own unresolved advisory threads, and only
+// those. A blocking thread, an already resolved one and a person's stay as they
+// are, so a blocking finding still holds the merge open.
+func TestAgentReviewAdvisoryThreadsListsOnlyTheReviewersOwnAdvisories(t *testing.T) {
+	in := `{"bots":["hyperscale-reviewer[bot]"],"threads":[
+		{"id":"T1","isResolved":false,"isOutdated":false,"path":"x.go","line":5,"comments":{"nodes":[{"databaseId":11,"author":{"login":"hyperscale-reviewer"},
+			"body":"**⚠️ Nit**\n\n<!-- agent-review severity=advisory lens=a rule=r1 -->"}]}},
+		{"id":"T2","isResolved":false,"isOutdated":false,"path":"x.go","line":9,"comments":{"nodes":[{"databaseId":12,"author":{"login":"hyperscale-reviewer"},
+			"body":"**❌ Bug**\n\n<!-- agent-review severity=blocking lens=a rule=r2 -->"}]}},
+		{"id":"T3","isResolved":true,"isOutdated":false,"path":"x.go","line":1,"comments":{"nodes":[{"databaseId":13,"author":{"login":"hyperscale-reviewer"},
+			"body":"**⚠️ Old**\n\n<!-- agent-review severity=advisory lens=a rule=r3 -->"}]}},
+		{"id":"T4","isResolved":false,"isOutdated":false,"path":"x.go","line":2,"comments":{"nodes":[{"databaseId":14,"author":{"login":"fullmetal-fred"},
+			"body":"<!-- agent-review severity=advisory lens=a rule=r4 -->"}]}},
+		{"id":"T5","isResolved":false,"isOutdated":true,"path":"y.go","line":null,"originalLine":3,"comments":{"nodes":[{"databaseId":15,"author":{"login":"hyperscale-reviewer"},
+			"body":"**⚠️ Moved**\n\n<!-- agent-review severity=advisory lens=a rule=r5 -->"}]}},
+		{"id":"T6","isResolved":false,"isOutdated":false,"path":"z.go","line":4,"comments":{"nodes":[{"databaseId":16,"author":{"login":"hyperscale-reviewer"},"body":"unreadable"}]}}
+	]}`
+	out, code := agentReview(t, in, "advisory-threads")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if want := `[{"thread_id":"T1","comment_id":11},{"thread_id":"T5","comment_id":15}]`; out != want {
+		t.Fatalf("got %s\nwant %s", out, want)
+	}
+	if _, code := agentReview(t, `{"threads":[]}`, "advisory-threads"); code != 2 {
+		t.Fatalf("input with no bots: exit %d, want 2", code)
+	}
+}
+
+// A resolved advisory thread still dedupes (#2222): resolving advisories on
+// posting drops them out of the open threads, so without this an advisory no one
+// fixed would be posted again as a new resolved thread on every rerun. Only an
+// advisory finding is deduped against them; a blocking finding on the same line
+// is new and still posts, and a different rule or line is new.
+func TestAgentReviewDoesNotRepostAResolvedAdvisory(t *testing.T) {
+	const resolved = `"resolved_advisories":[{"path":"x.go","line":5,"start_line":3,"rule":"r1","severity":"advisory","comment_id":31,"thread_id":"T31"}]`
+	lens := func(findings string) string {
+		return `{"head_sha":"abcdef1234","expected":["a"],` + resolved + `,"lenses":[{"name":"a","findings":[` + findings + `]}]}`
+	}
+	f := func(sev, path string, line int, rule string) string {
+		return `{"severity":"` + sev + `","path":"` + path + `","line":` + strconv.Itoa(line) + `,"rule":"` + rule + `","failure":"f","fix":"x"}`
+	}
+	r := reviewOf(t, lens(f("advisory", "x.go", 4, "r1")))
+	if len(r.Comments) != 0 || strings.Contains(r.Body, "1 advisory") {
+		t.Fatalf("a resolved advisory was posted again: %+v", r)
+	}
+	for name, finding := range map[string]string{
+		"blocking on the same line": f("blocking", "x.go", 4, "r1"),
+		"another rule":              f("advisory", "x.go", 4, "r2"),
+		"outside its lines":         f("advisory", "x.go", 9, "r1"),
+		"another file":              f("advisory", "y.go", 4, "r1"),
+	} {
+		if r := reviewOf(t, lens(finding)); len(r.Comments) != 1 {
+			t.Errorf("%s: got %d inline comments, want 1: %+v", name, len(r.Comments), r)
+		}
+	}
+	// A resolved advisory is not an open thread: it is not carried or rechecked.
+	out, _ := agentReview(t, lens(""), "followups")
+	if out != "[]" {
+		t.Errorf("followups on a resolved advisory = %s, want []", out)
+	}
+	// A thread resolved after a "Verified fixed" reply (two comments) is not a
+	// resolved-on-posting advisory: the finding coming back on its lines is a
+	// regression and posts, rather than being dropped as a repeat.
+	verified := `{"bots":["hyperscale-reviewer[bot]"],"threads":[
+		{"id":"T9","isResolved":true,"isOutdated":false,"path":"x.go","line":5,"comments":{"totalCount":2,"nodes":[{"databaseId":41,"author":{"login":"hyperscale-reviewer"},"body":"<!-- agent-review severity=advisory lens=a rule=r1 -->"}]}}]}`
+	if out, _ := agentReview(t, verified, "resolved-advisories"); out != "[]" {
+		t.Errorf("a verified-fixed thread listed as resolved on posting: %s", out)
+	}
+	// resolved-advisories lists the reviewer's resolved advisory threads in the open-thread shape.
+	in := `{"bots":["hyperscale-reviewer[bot]"],"threads":[
+		{"id":"T1","isResolved":true,"isOutdated":false,"path":"x.go","line":5,"comments":{"nodes":[{"databaseId":11,"author":{"login":"hyperscale-reviewer"},"body":"<!-- agent-review severity=advisory lens=a rule=r1 -->"}]}},
+		{"id":"T2","isResolved":true,"isOutdated":false,"path":"x.go","line":7,"comments":{"nodes":[{"databaseId":12,"author":{"login":"hyperscale-reviewer"},"body":"<!-- agent-review severity=blocking lens=a rule=r2 -->"}]}},
+		{"id":"T3","isResolved":false,"isOutdated":false,"path":"x.go","line":8,"comments":{"nodes":[{"databaseId":13,"author":{"login":"hyperscale-reviewer"},"body":"<!-- agent-review severity=advisory lens=a rule=r3 -->"}]}}]}`
+	out, code := agentReview(t, in, "resolved-advisories")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 1 || got[0]["rule"] != "r1" || got[0]["severity"] != "advisory" {
+		t.Fatalf("resolved-advisories = %s (%v)", out, err)
+	}
+}
+
+// A head the reviewer has already reviewed costs no second review (#2277): a
+// reopen, a relabel, a draft flipped to ready or a manual run on a head that
+// has a completed review by an App bot with the round marker says "seen". A new
+// commit, a forced run and the review:deep label always review.
+func TestAgentReviewSeenSkipsAReviewedHead(t *testing.T) {
+	const head = "abcdef1234567890abcdef1234567890abcdef12"
+	marker := `ok\n<!-- agent-review round blocking=0 head=abcdef1234567890abcdef1234567890abcdef12 -->`
+	rev := func(id int, user, typ, state, commit, body string) string {
+		return `{"id":` + strconv.Itoa(id) + `,"user":"` + user + `","type":"` + typ + `","state":"` + state + `","commit_id":"` + commit + `","body":"` + body + `"}`
+	}
+	seen := func(event, action, label string, force bool, reviews ...string) string {
+		in := `{"head_sha":"` + head + `","event":"` + event + `","action":"` + action + `","label":"` + label +
+			`","force":` + strconv.FormatBool(force) + `,"reviews":[` + strings.Join(reviews, ",") + `]}`
+		out, code := agentReview(t, in, "seen")
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, out)
+		}
+		return out
+	}
+	done := rev(7, "reviewer[bot]", "Bot", "COMMENTED", head, marker)
+	cases := []struct {
+		name, want string
+		got        string
+	}{
+		{"reopened on a reviewed head", "seen: 7", seen("pull_request", "reopened", "", false, done)},
+		{"ready_for_review on a reviewed head", "seen: 7", seen("pull_request", "ready_for_review", "", false, done)},
+		{"a changes-requested review counts", "seen: 8", seen("pull_request", "reopened", "", false, rev(8, "reviewer[bot]", "Bot", "CHANGES_REQUESTED", head, marker))},
+		{"the newest of several is named", "seen: 9", seen("pull_request", "reopened", "", false, done, rev(9, "agent[bot]", "Bot", "COMMENTED", head, marker))},
+		{"a manual run on a reviewed head", "seen: 7", seen("workflow_dispatch", "", "", false, done)},
+		{"a push always reviews", "review", seen("pull_request", "synchronize", "", false, done)},
+		{"a forced manual run reviews", "review", seen("workflow_dispatch", "", "", true, done)},
+		{"review:deep always reviews", "review", seen("pull_request", "labeled", "review:deep", false, done)},
+		{"another head has no review of this one", "review", seen("pull_request", "reopened", "", false, rev(7, "reviewer[bot]", "Bot", "COMMENTED", "1111111111111111111111111111111111111111", marker))},
+		{"a pending review is not complete", "review", seen("pull_request", "reopened", "", false, rev(7, "reviewer[bot]", "Bot", "PENDING", head, marker))},
+		{"a dismissed review is not", "review", seen("pull_request", "reopened", "", false, rev(7, "reviewer[bot]", "Bot", "DISMISSED", head, marker))},
+		{"a person's review is not the reviewer's", "review", seen("pull_request", "reopened", "", false, rev(7, "fred", "User", "COMMENTED", head, marker))},
+		{"a bot review with no round marker is not the reviewer's", "review", seen("pull_request", "reopened", "", false, rev(7, "dependabot[bot]", "Bot", "COMMENTED", head, "bump"))},
+		{"no reviews", "review", seen("pull_request", "reopened", "", false)},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, c.got, c.want)
+		}
+	}
+	if _, code := agentReview(t, `{"reviews":[]}`, "seen"); code != 2 {
+		t.Fatalf("input with no head: exit %d, want 2", code)
+	}
+}
+
+// A thread the reviewer verified fixed is resolved in the same run, an
+// advisory one included; the thread id is found from the comment when the
+// open-thread list has none.
+func TestAgentReviewVerifiedFixedAdvisoryThreadResolves(t *testing.T) {
+	r := `{"head_sha":"abcdef1234","expected":["recheck"],
+		"open_threads":[{"path":"w.yml","line":135,"rule":"r","severity":"advisory","comment_id":21,"thread_id":"T21"}],
+		"lenses":[{"name":"recheck","findings":[],"rechecks":[{"comment_id":21,"status":"fixed","note":""}]}]}`
+	out, _ := agentReview(t, r, "followups")
+	if !strings.Contains(out, `"resolve":true`) {
+		t.Fatalf("advisory fixed thread not resolved: %s", out)
+	}
+	threads := `{"threads":[{"id":"TX","comments":{"nodes":[{"databaseId":4}]}},{"id":"TY","comments":{"nodes":[{"databaseId":21},{"databaseId":22}]}}]}`
+	if out, _ := agentReview(t, threads, "thread-of", "22"); out != "TY" {
+		t.Fatalf("thread-of = %q", out)
+	}
+	if out, _ := agentReview(t, threads, "thread-of", "9"); out != "" {
+		t.Fatalf("thread-of unknown = %q", out)
+	}
+}
+
+func TestAgentReviewReviewOpensWithHeadAndCarriesRoundMarker(t *testing.T) {
+	r := reviewOf(t, `{"head_sha":"abcdef1234","expected":["a"],"lenses":[{"name":"a","findings":[{"severity":"blocking","path":"x.go","line":1,"rule":"r","failure":"f","fix":"x"}]}]}`)
+	if !strings.HasPrefix(r.Body, "❌ Changes requested · 1 blocking · 0 advisory · head `abcdef1`") || !strings.Contains(r.Body, "<!-- agent-review round blocking=1 head=abcdef1234 -->") {
+		t.Fatalf("body: %q", r.Body)
+	}
+	// The verdict still reads the blocking count under the head line.
+	out, _ := agentTrust(t, "verdict", `{"app_bot":"b[bot]","head_sha":"h","reviews":[{"user":"b[bot]","state":"COMMENTED","commit_id":"h","body":`+strconv.Quote(r.Body)+`}]}`)
+	if !strings.HasPrefix(out, "block") {
+		t.Fatalf("verdict = %q", out)
+	}
+}
+
+func TestAgentReviewRoundsSurviveDismissal(t *testing.T) {
+	reviews := `[
+	 {"user":"hyperscale-reviewer[bot]","state":"DISMISSED","body":"x\n<!-- agent-review round blocking=2 head=a -->"},
+	 {"user":"hyperscale-reviewer[bot]","state":"DISMISSED","body":"Superseded by review 9."},
+	 {"user":"hyperscale-reviewer[bot]","state":"COMMENTED","body":"clean\n<!-- agent-review round blocking=0 head=b -->"},
+	 {"user":"hyperscale-reviewer[bot]","state":"CHANGES_REQUESTED","body":"old, no marker"},
+	 {"user":"fred","state":"CHANGES_REQUESTED","body":"<!-- agent-review round blocking=3 -->"}]`
+	if out, _ := agentReview(t, reviews, "rounds", "hyperscale-reviewer[bot],hyperscale-agent[bot]"); out != "2" {
+		t.Fatalf("rounds = %q, want 2", out)
+	}
+}
+
+func TestAgentReviewSupersede(t *testing.T) {
+	reviews := `[
+	 {"id":1,"node_id":"N1","user":"hyperscale-reviewer[bot]","state":"CHANGES_REQUESTED"},
+	 {"id":2,"node_id":"N2","user":"hyperscale-reviewer[bot]","state":"COMMENTED"},
+	 {"id":3,"node_id":"N3","user":"hyperscale-reviewer[bot]","state":"COMMENTED"},
+	 {"id":4,"node_id":"N4","user":"fred","state":"CHANGES_REQUESTED"}]`
+	out, _ := agentReview(t, reviews, "supersede", "hyperscale-reviewer[bot]", "3")
+	var got []struct {
+		ID      int  `json:"id"`
+		Dismiss bool `json:"dismiss"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 2 || got[0].ID != 1 || !got[0].Dismiss || got[1].ID != 2 || got[1].Dismiss {
+		t.Fatalf("supersede = %s (%v)", out, err)
+	}
+}
+
+// agent-fix's own check is the fixer's, not the PR's: its failure must not hold
+// the review (#2629). The ignore pattern is the workflow's own, so the two
+// cannot drift.
+func TestAgentReviewGateIgnoresAgentFixWithTheWorkflowsPattern(t *testing.T) {
+	wf, err := os.ReadFile("../.github/workflows/agent-review.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ignore string
+	for line := range strings.SplitSeq(string(wf), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "IGNORE: '"); ok {
+			ignore = strings.TrimSuffix(rest, "'")
+		}
+	}
+	if ignore == "" {
+		t.Fatal("no IGNORE in agent-review.yml")
+	}
+	facts, err := json.Marshal(map[string]any{
+		"ignore":    ignore,
+		"mergeable": "MERGEABLE",
+		"require":   []string{"test"},
+		"checks": []map[string]any{
+			{"id": 1, "name": "test", "status": "completed", "conclusion": "success"},
+			{"id": 2, "name": "agent-fix", "status": "completed", "conclusion": "failure"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, code := agentReview(t, string(facts), "gate"); code != 0 || out != "review" {
+		t.Fatalf("an agent-fix failure held the review: %q (exit %d), want review", out, code)
+	}
+}
+
+// The Supersede step probes whether the default branch's agent-review.sh knows
+// `supersede` (#2634). Actions runs a step's script with bash -e, and the probe's
+// usage exit (64, by design) used to abort the step before it was read, so every
+// review ended red. This runs the step's own probe lines under bash -e against a
+// script that has supersede and one that does not.
+func TestAgentReviewSupersedeProbeSurvivesErrexit(t *testing.T) {
+	wf, err := os.ReadFile("../.github/workflows/agent-review.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(wf)
+	start := strings.Index(text, "          set -uo pipefail\n          script=trusted/scripts/agent-review.sh\n")
+	end := strings.Index(text[start+1:], "          reviews=$(gh api")
+	if start < 0 || end < 0 {
+		t.Fatal("cannot find the Supersede step's probe in agent-review.yml")
+	}
+	var probe strings.Builder
+	for line := range strings.SplitSeq(text[start:start+1+end], "\n") {
+		probe.WriteString(strings.TrimPrefix(line, "          ") + "\n")
+	}
+	probe.WriteString("echo PAST-THE-PROBE\n")
+
+	run := func(t *testing.T, script string) (string, int) {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "trusted", "scripts"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "trusted", "scripts", "agent-review.sh"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", "-e", "-c", probe.String())
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		code := 0
+		if exit, ok := err.(*exec.ExitError); ok {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return string(out), code
+	}
+
+	real, err := os.ReadFile("agent-review.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, code := run(t, string(real)); code != 0 || !strings.Contains(out, "PAST-THE-PROBE") || strings.Contains(out, "cannot supersede") {
+		t.Errorf("a script with supersede: exit %d, output %q; want the step to go on past the probe", code, out)
+	}
+	// A default branch's script from before supersede existed: usage exit 64.
+	old := "#!/usr/bin/env bash\nprintf 'usage\\n' >&2\nexit 64\n"
+	out, code := run(t, old)
+	if code != 0 || !strings.Contains(out, "cannot supersede yet") || strings.Contains(out, "PAST-THE-PROBE") {
+		t.Errorf("a script without supersede: exit %d, output %q; want the warning and a clean exit before the step goes on", code, out)
 	}
 }

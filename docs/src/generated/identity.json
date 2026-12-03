@@ -123,6 +123,12 @@
       "labelled": false
     },
     {
+      "table": "deleted_endpoint_instance",
+      "shape": "id only",
+      "reason": "an instance a deleted endpoint read (#2903), keyed by its component, instance and source until retention drops its series; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "driver",
       "shape": "key-bearing",
       "labelled": true
@@ -484,6 +490,18 @@
       "labelled": true
     },
     {
+      "table": "table_instance",
+      "shape": "id only",
+      "reason": "a row a table read has seen (#2886), keyed by its table and the instance the read named it; read by liveness, never addressed on its own",
+      "labelled": false
+    },
+    {
+      "table": "table_read",
+      "shape": "id only",
+      "reason": "when a table an endpoint's poll reads was last read whole (#2886), keyed by the endpoint's uuid and its poll's function; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "tag",
       "shape": "key-bearing",
       "labelled": true
@@ -527,6 +545,11 @@
       "table": "user_group",
       "shape": "key-bearing",
       "labelled": true
+    },
+    {
+      "table": "user_group_idp_mapping",
+      "shape": "id only",
+      "labelled": false
     },
     {
       "table": "user_group_member",

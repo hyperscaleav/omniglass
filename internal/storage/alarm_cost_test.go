@@ -79,16 +79,16 @@ func alarmProbe(t *testing.T, staffs, roomsN int) (storage.Gateway, *querycount.
 		t.Fatalf("seed: %v", err)
 	}
 	sc := scope.Set{All: true}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, sc); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, sc, sc); err != nil {
 		t.Fatalf("create campus: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-b1", LocationType: "building", ParentName: strptr("hq")}, sc); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-b1", LocationType: "building", ParentName: strptr("hq")}, sc, sc); err != nil {
 		t.Fatalf("create building: %v", err)
 	}
 	roomNames := make([]string, 0, roomsN)
 	for i := range roomsN {
 		n := fmt.Sprintf("hq-r%d", i)
-		if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: n, LocationType: "room", ParentName: strptr("hq-b1")}, sc); err != nil {
+		if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: n, LocationType: "room", ParentName: strptr("hq-b1")}, sc, sc); err != nil {
 			t.Fatalf("create %s: %v", n, err)
 		}
 		roomNames = append(roomNames, n)
@@ -103,14 +103,14 @@ func alarmProbe(t *testing.T, staffs, roomsN int) (storage.Gateway, *querycount.
 		t.Fatalf("declare slot: %v", err)
 	}
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, sc, sc, sc, sc); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, sc, sc, sc, sc, sc); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	std := "probe-std"
 	for i := range staffs {
 		name := fmt.Sprintf("sys-%d", i)
 		if _, err := gw.CreateSystem(ctx, "",
-			storage.SystemSpec{Name: name, StandardID: &std, LocationName: strptr(roomNames[i%len(roomNames)])}, sc, sc); err != nil {
+			storage.SystemSpec{Name: name, StandardID: &std, LocationName: strptr(roomNames[i%len(roomNames)])}, sc, sc, sc); err != nil {
 			t.Fatalf("create system %d: %v", i, err)
 		}
 		if err := gw.AssignSlot(ctx, "", name, "table-mic", "bar-1", sc, sc, sc, sc); err != nil {

@@ -101,6 +101,9 @@ func TestTheSNMPRungIsAStandardGetAnswered(t *testing.T) {
 	if r := got[collection.SignalEndpointResponsive]; r.Text != "down" || r.Labels[collection.ReasonLabel] != string(collection.Timedout) {
 		t.Fatalf("silent responsive = %+v, want down, timeout", r)
 	}
+	if r := got[collection.SignalEndpointResponsiveReason]; r.Text != string(collection.Timedout) {
+		t.Fatalf("silent responsive reason = %+v, want the text timeout", r)
+	}
 	if _, ok := got[collection.SignalEndpointAuthenticated]; ok {
 		t.Fatal("a silent agent said something of the community")
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/nettest"
 )
 
 // The real SNMP getter against a real agent (the capability carve-out). The
@@ -284,4 +285,21 @@ func TestSNMPGetterReal(t *testing.T) {
 			t.Fatalf("err = %v, want a terminal auth refusal", err)
 		}
 	})
+}
+
+// A get to a udp port nothing listens on is the host's ICMP port-unreachable,
+// which the getter surfaces and Classify reads as refused: a closed port, not
+// silence (#2567). The datagram rung stores that reason beside its reading.
+func TestSNMPGetToAClosedPortClassifiesRefused(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real-socket integration test")
+	}
+	closed := nettest.RefusedAddr(t) // no udp socket is bound on a held tcp port's number
+	_, err := collection.NewSNMPGetter().Get(context.Background(), closed, "public", []string{"1.3.6.1.2.1.1.3.0"}, 2*time.Second)
+	if err == nil {
+		t.Fatal("a get to a closed port answered")
+	}
+	if r, ok := collection.Classify(err); !ok || r != collection.Refused {
+		t.Fatalf("closed port classified %q (ok %v) from %v, want refused", r, ok, err)
+	}
 }

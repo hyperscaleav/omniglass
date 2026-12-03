@@ -45,6 +45,10 @@ type fakeEngine struct {
 	cmds map[string][]string
 	// seedHangs makes the seed run until its context ends.
 	seedHangs bool
+	// pullErrs are the errors the next pulls return, one each, before a pull
+	// succeeds (a registry's rate limit, #2020).
+	pullErrs []error
+	pulls    map[string]int
 }
 
 // retagTo is the image a reference is re-pointed to.
@@ -99,6 +103,17 @@ func (f *fakeEngine) InspectImage(_ context.Context, ref string) (ImageInfo, boo
 	return ImageInfo{ID: id, Labels: l}, ok, nil
 }
 func (f *fakeEngine) PullImage(_ context.Context, ref string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pulls == nil {
+		f.pulls = map[string]int{}
+	}
+	f.pulls[ref]++
+	if len(f.pullErrs) > 0 {
+		err := f.pullErrs[0]
+		f.pullErrs = f.pullErrs[1:]
+		return err
+	}
 	f.images[ref] = map[string]string{}
 	return nil
 }
@@ -366,6 +381,65 @@ func TestRunCreatesAPulledImageFromItsID(t *testing.T) {
 	}
 	if got := eng.ran["server"]; got != "sha256:released" {
 		t.Fatalf("the server was created from %q, want the pulled image's ID", got)
+	}
+}
+
+// A demo run builds the omniglass image and pulls Postgres once and loads both
+// into every record job (#2020): a lab that finds both images already local
+// pulls and builds nothing, so a hundred labs never ask Docker Hub.
+func TestRunPullsNothingWhenTheImagesAreAlreadyLoaded(t *testing.T) {
+	srv := fakeServer(t)
+	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
+	cfg := testConfig()
+	eng.images[cfg.Image.Ref] = map[string]string{VersionLabel: "abc123"}
+	eng.images[PostgresImage] = map[string]string{}
+	var out bytes.Buffer
+	if _, err := testRunner(eng, &out).Run(context.Background(), cfg); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if len(eng.pulls) != 0 {
+		t.Fatalf("pulled %v with both images already loaded, want no pull", eng.pulls)
+	}
+	if strings.Contains(out.String(), "pulling") {
+		t.Fatalf("the lab announced a pull:\n%s", out.String())
+	}
+}
+
+// A rate limited pull of the lab's Postgres is retried, not fatal (#2020): the
+// nightly demo run starts a hundred labs at once against Docker Hub's anonymous
+// limit.
+func TestRunRetriesARateLimitedPostgresPull(t *testing.T) {
+	fastBackoff(t)
+	srv := fakeServer(t)
+	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
+	delete(eng.images, PostgresImage)
+	eng.pullErrs = []error{errTooMany, errTooMany}
+	var out bytes.Buffer
+	if _, err := testRunner(eng, &out).Run(context.Background(), testConfig()); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if got := eng.pulls[PostgresImage]; got != 3 {
+		t.Fatalf("%d pulls of %s, want 3 (two rate limited, then one that works)", got, PostgresImage)
+	}
+	if !strings.Contains(out.String(), "rate limited by its registry; retrying") {
+		t.Fatalf("the retries were not announced:\n%s", out.String())
+	}
+}
+
+// A pull the registry keeps refusing fails the lab naming a registry limit, so
+// a caller reports infrastructure and not a broken demo.
+func TestRunNamesARegistryLimitWhenPullRetriesRunOut(t *testing.T) {
+	fastBackoff(t)
+	srv := fakeServer(t)
+	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
+	delete(eng.images, PostgresImage)
+	for range 10 {
+		eng.pullErrs = append(eng.pullErrs, errTooMany)
+	}
+	var out bytes.Buffer
+	_, err := testRunner(eng, &out).Run(context.Background(), testConfig())
+	if !errors.Is(err, ErrRegistryLimit) {
+		t.Fatalf("err %v, want a registry limit\n%s", err, out.String())
 	}
 }
 
@@ -666,5 +740,73 @@ func TestReapRefusesALabWithNoRecordedStartTime(t *testing.T) {
 	}
 	if _, ok := eng.containers["c"]; !ok {
 		t.Fatal("the reaper removed a lab whose owner it could not judge")
+	}
+}
+
+// A pusher the server refuses its token is named in the console as the lab
+// comes up, and the lab still comes up: one pusher without a valid token does
+// not hold the rest hostage (#2194).
+func TestRunNamesAPusherTheServerRefuses(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, _ *http.Request) {})
+	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	mux.HandleFunc("GET /api/v1/outposts/edge-hq/simulation", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"connected":true,"devices":[{"component_id":"c-1","status":"running"}]}`)
+	})
+	mux.HandleFunc("GET /api/v1/components/c-1/reachability", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"endpoints":[{"reachability":{"value":"up"}}]}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
+	var out bytes.Buffer
+	cfg := testConfig()
+	cfg.Pushers = []Pusher{{Name: "sim-booking-service", Outpost: OutpostName, Token: "stale"}}
+	if _, err := testRunner(eng, &out).Run(context.Background(), cfg); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "sim-booking-service cannot authenticate") {
+		t.Fatalf("the console does not name the pusher:\n%s", out.String())
+	}
+}
+
+// When the collection wait runs out, the error names a pusher the server
+// refused, so the timeout does not hide what was wrong (#2194).
+func TestRunTimeoutNamesAPusherTheServerRefused(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, _ *http.Request) {})
+	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	mux.HandleFunc("GET /api/v1/outposts/edge-hq/simulation", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"connected":true,"devices":[{"component_id":"c-1","status":"running"},{"component_id":"c-2","status":"starting"}]}`)
+	})
+	mux.HandleFunc("GET /api/v1/components/c-1/reachability", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"endpoints":[{"reachability":{"value":"up"}}]}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
+	r := testRunner(eng, &bytes.Buffer{})
+	r.ReadyTimeout = 200 * time.Millisecond
+	cfg := testConfig()
+	cfg.Pushers = []Pusher{{Name: "sim-booking-service", Outpost: OutpostName, Token: "stale"}}
+	_, err := r.Run(context.Background(), cfg)
+	if err == nil || !strings.Contains(err.Error(), "sim-booking-service") || !errors.Is(err, errTimedOut) {
+		t.Fatalf("the timeout = %v, want it to name sim-booking-service and still be a timeout", err)
+	}
+}
+
+// The seed's notes are shown as the lab comes up.
+func TestRunShowsTheSeedsNotes(t *testing.T) {
+	srv := fakeServer(t)
+	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
+	eng.seedLog = "note: this lab's fleet lacks the pusher x\n" + eng.seedLog
+	var out bytes.Buffer
+	if _, err := testRunner(eng, &out).Run(context.Background(), testConfig()); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "note       this lab's fleet lacks the pusher x") {
+		t.Fatalf("the seed's note is not shown:\n%s", out.String())
 	}
 }

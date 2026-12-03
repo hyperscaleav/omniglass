@@ -27,9 +27,9 @@ type systemBody struct {
 	SystemType     string            `json:"system_type,omitempty" doc:"The system_type's name, for display: what this system is for (board, class, video-wall). Omitted for an unclassified system. Distinct from standard, which is the contract it is built to."`
 	SystemTypeID   string            `json:"system_type_id,omitempty" doc:"The system_type's uuid; the stable form of system_type"`
 	ParentID       *string           `json:"parent_id,omitempty" doc:"The parent system's id, the canonical handle"`
-	Parent         *string           `json:"parent,omitempty" doc:"The parent system's name, for display; absent for a root system"`
+	Parent         *string           `json:"parent,omitempty" doc:"The parent system's name, for display; absent for a root system, and (with parent_id) where the caller may not read the parent"`
 	LocationID     *string           `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
-	Location       *string           `json:"location,omitempty" doc:"The location's name, for display"`
+	Location       *string           `json:"location,omitempty" doc:"The location's name, for display; absent, with location_id, where the caller may not read it (location:read)"`
 	MemberCount    int               `json:"member_count" doc:"How many components are bound into this system"`
 	Path           string            `json:"path,omitempty" doc:"The dotted address (e.g. boi.17c.$sys.av). Set on a GET or LIST response; empty on a create/update/move/rename response (refetch the row to see it)."`
 	PathSegments   []string          `json:"path_segments,omitempty" doc:"path split on '.', accessors included, so the round trip through the resolver stays lossless."`
@@ -53,7 +53,16 @@ func toSystemBody(s *storage.System) systemBody {
 type listSystemsOutput struct {
 	Body struct {
 		Systems []systemBody `json:"systems"`
+		Total   int          `json:"total" doc:"How many systems matched the filter, before limit capped the page. With no filter, how many the caller may read."`
 	}
+}
+
+// listSystemsInput narrows the system list to the systems built to one standard
+// (#2430, the standard drawer's used-by read). standard is a name or uuid; one
+// that names nothing matches nothing. Scope is unchanged.
+type listSystemsInput struct {
+	Standard string `query:"standard" doc:"Only systems built to this standard (name or uuid)"`
+	Limit    int    `query:"limit" minimum:"0" doc:"Cap the page at this many rows; 0 or absent is no cap. total still counts every match."`
 }
 
 type systemOutput struct {
@@ -179,7 +188,8 @@ type moveSystemInput struct {
 type renameSystemInput struct {
 	Name string `path:"name" doc:"The system's current name, a dotted address, or its uuid"`
 	Body struct {
-		Name string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new name, unique within its placement (lowercase letters, digits, hyphens)"`
+		Name         string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new name, unique within its placement (lowercase letters, digits, hyphens)"`
+		ValidateOnly bool   `json:"validate_only,omitempty" doc:"Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves."`
 	}
 }
 
@@ -222,11 +232,25 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems",
 		Summary:     "List systems in scope",
-		Description: "Lists the systems the caller may read, each filtered to its scope subtree. Gated by system:read.",
-	}, "system", "read"), func(ctx context.Context, _ *struct{}) (*listSystemsOutput, error) {
+		Description: "Lists the systems the caller may read, each filtered to its scope subtree. An optional standard filter narrows to the systems built to one standard, and limit caps the page while total counts every match. Gated by system:read.",
+	}, "system", "read"), func(ctx context.Context, in *listSystemsInput) (*listSystemsOutput, error) {
 		systems, err := gw.ListSystems(ctx, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list systems")
+		}
+		if in.Standard != "" {
+			kept := systems[:0:0]
+			for i := range systems {
+				s := &systems[i]
+				if (s.StandardName != nil && *s.StandardName == in.Standard) || (s.StandardID != nil && *s.StandardID == in.Standard) {
+					kept = append(kept, *s)
+				}
+			}
+			systems = kept
+		}
+		total := len(systems)
+		if in.Limit > 0 && len(systems) > in.Limit {
+			systems = systems[:in.Limit]
 		}
 		ids := make([]string, len(systems))
 		for i := range systems {
@@ -240,10 +264,19 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list systems")
 		}
+		rows := make([]*storage.System, len(systems))
+		for i := range systems {
+			rows[i] = &systems[i]
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, systemRelated(rows...))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list systems")
+		}
 		out := &listSystemsOutput{}
+		out.Body.Total = total
 		out.Body.Systems = make([]systemBody, 0, len(systems))
 		for i := range systems {
-			b := toSystemBody(&systems[i])
+			b := rel.systemBody(&systems[i])
 			b.Actions = acts[systems[i].ID]
 			b.EffectiveTags = effTags[systems[i].ID]
 			out.Body.Systems = append(out.Body.Systems, b)
@@ -263,7 +296,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -272,7 +305,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system",
-		Description:   "Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant), at a location, conforming to a standard, and classified as a system_type. Gated by system:create; the location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
+		Description:   "Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
 	}, "system", "create"), func(ctx context.Context, in *createSystemInput) (*systemOutput, error) {
 		s, err := gw.CreateSystem(ctx, actorID(ctx), storage.SystemSpec{
 			Name:         in.Body.Name,
@@ -282,11 +315,11 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			ParentName:   in.Body.Parent,
 			LocationName: in.Body.Location,
 			ExpectedName: in.Body.ExpectedName,
-		}, a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
+		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -308,7 +341,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -316,7 +349,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodPost,
 		Path:        "/systems/{name}:move",
 		Summary:     "Move a system",
-		Description: "Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a system for read and create only). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
+		Description: "Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a system for read and create only). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
 	}, "system", "move"), func(ctx context.Context, in *moveSystemInput) (*systemOutput, error) {
 		if in.Body.Location == nil && in.Body.Parent == nil {
 			return nil, huma.Error422UnprocessableEntity("move requires at least one of location or parent")
@@ -336,7 +369,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			}
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -344,14 +377,14 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodPost,
 		Path:        "/systems/{name}:rename",
 		Summary:     "Rename a system",
-		Description: "Moves the system's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by system:rename; read and rename scopes drive the 404 versus 403 split.",
+		Description: "Moves the system's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by system:rename; read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.",
 	}, "system", "rename"), func(ctx context.Context, in *renameSystemInput) (*systemOutput, error) {
 		s, err := gw.RenameSystem(ctx, actorID(ctx), in.Name, in.Body.Name,
-			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "rename"))
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "rename"), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -366,7 +399,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -374,7 +407,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodPost,
 		Path:        "/systems:checkName",
 		Summary:     "Check a system name",
-		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update.",
+		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 	}, "system", "update"), func(ctx context.Context, in *checkNameInput) (*checkNameOutput, error) {
 		out := &checkNameOutput{}
 		if err := storage.ValidateName("system", in.Body.Name); err != nil {
@@ -389,7 +422,8 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			return out, nil
 		}
 		out.Body.Valid = true
-		taken, err := gw.SystemNameTaken(ctx, in.Body.Name, in.Body.Parent, in.Body.Location)
+		taken, err := gw.SystemNameTaken(ctx, in.Body.Name, in.Body.Parent, in.Body.Location,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
@@ -400,17 +434,17 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return out, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(withDeleteRefusal(api, removes(removalHard, huma.Operation{
 		OperationID:   "delete-system",
 		Method:        http.MethodDelete,
 		Path:          "/systems/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a system",
-		Description:   "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. Gated by system:delete; read and delete scopes drive the 404 versus 403 split.",
-	}, "system", "delete"), func(ctx context.Context, in *systemPathInput) (*struct{}, error) {
+		Description:   "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split.",
+	})), "system", "delete"), func(ctx context.Context, in *systemPathInput) (*struct{}, error) {
 		if err := gw.DeleteSystem(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "delete")); err != nil {
-			return nil, mapSystemErr(err)
+			return nil, a.deleteRefusal(ctx, gw, "system", in.Name, err, mapSystemErr(err))
 		}
 		return nil, nil
 	})
@@ -424,6 +458,17 @@ func systemMoverName(ctx context.Context, gw storage.Gateway, a *authenticator, 
 	}
 	return ref
 }
+
+// ErrSystemRootOutOfScope and ErrSystemParentOutOfScope are the system tier's
+// twins of ErrComponentRootOutOfScope and ErrComponentParentOutOfScope (#1499):
+// a root create no grant admits, and a parent the caller can read but not place
+// a system under. The parent refusal is reached only once the parent resolved
+// inside the caller's system:read; one outside it is the 404 a missing parent
+// gets (#1964).
+const (
+	ErrSystemRootOutOfScope   = "this create names no parent, so it would make a root system, and a root needs an all-scoped system:create grant or a location inside one of your location-scoped system:create grants. Name a parent inside your scope or a location your grants cover, or ask for a broader system:create grant."
+	ErrSystemParentOutOfScope = "you can read this parent system, but it is outside the scope your grants let you place a system under (system:create for a create, system:move for a move). Name a parent inside that scope, or ask for a grant covering this one."
+)
 
 // mapSystemErr translates the gateway's system sentinels into HTTP status,
 // mirroring locations.
@@ -445,6 +490,11 @@ func mapSystemErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrSystemNotFound):
 		return huma.Error404NotFound("system not found")
+	// Both wrap ErrSystemForbidden, so they are matched before it (#1499).
+	case errors.Is(err, storage.ErrSystemRootForbidden):
+		return huma.Error403Forbidden(ErrSystemRootOutOfScope)
+	case errors.Is(err, storage.ErrParentSystemForbidden):
+		return huma.Error403Forbidden(ErrSystemParentOutOfScope)
 	case errors.Is(err, storage.ErrSystemForbidden):
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrReferenced):
@@ -457,8 +507,10 @@ func mapSystemErr(err error) error {
 		return huma.Error422UnprocessableEntity("system name may not be a uuid: that form is reserved for an entity's id")
 	case errors.Is(err, storage.ErrInvalidEntityName):
 		return huma.Error422UnprocessableEntity("invalid name")
+	// A 404, and the one answer for a parent the caller cannot read too, so the
+	// two cannot be told apart (#1964, ADR-1343).
 	case errors.Is(err, storage.ErrParentSystemNotFound):
-		return huma.Error422UnprocessableEntity("parent system not found")
+		return huma.Error404NotFound("parent system not found")
 	case errors.Is(err, storage.ErrSystemCycle):
 		return huma.Error422UnprocessableEntity("cannot move a system under itself or a descendant")
 	case errors.Is(err, storage.ErrUnknownStandard):
@@ -571,14 +623,14 @@ func registerStandardRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return &standardOutput{Body: toStandardBody(st)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-standard",
 		Method:        http.MethodDelete,
 		Path:          "/standards/{namespace}/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a standard",
 		Description:   "Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete.",
-	}, "standard", "delete"), func(ctx context.Context, in *standardPathInput) (*struct{}, error) {
+	}), "standard", "delete"), func(ctx context.Context, in *standardPathInput) (*struct{}, error) {
 		if err := gw.DeleteStandard(ctx, actorID(ctx), in.ID); err != nil {
 			return nil, mapStandardErr(err)
 		}

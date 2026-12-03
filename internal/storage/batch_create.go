@@ -66,19 +66,19 @@ func batchCreate[S, R any](ctx context.Context, p *PG, what string, specs []S, v
 
 // BatchCreateLocations is CreateLocation for each spec, in order, in one
 // transaction: a parent created earlier in the batch resolves by name.
-func (p *PG) BatchCreateLocations(ctx context.Context, actorID string, specs []LocationSpec, create scope.Set, validateOnly bool) ([]*Location, error) {
+func (p *PG) BatchCreateLocations(ctx context.Context, actorID string, specs []LocationSpec, read, create scope.Set, validateOnly bool) ([]*Location, error) {
 	return batchCreate(ctx, p, "locations", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s LocationSpec) (*Location, error) {
-		return p.createLocationTx(ctx, tx, actorID, s, create)
+		return p.createLocationTx(ctx, tx, actorID, s, read, create)
 	}, nil)
 }
 
 // BatchCreateSystems is CreateSystem for each spec, in order, in one
 // transaction. Health is recomputed once, after the last row, over every
 // system the batch created (#915): see healthDeferral.
-func (p *PG) BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, create, locationRead scope.Set, validateOnly bool) ([]*System, error) {
+func (p *PG) BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, read, create, locationRead scope.Set, validateOnly bool) ([]*System, error) {
 	deferred := newHealthDeferral()
 	return batchCreate(ctx, p, "systems", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s SystemSpec) (*System, error) {
-		return p.createSystemTx(ctx, tx, actorID, s, create, locationRead, deferred)
+		return p.createSystemTx(ctx, tx, actorID, s, read, create, locationRead, deferred)
 	}, func(ctx context.Context, tx pgx.Tx) error {
 		if err := deferred.flush(ctx, p, tx); err != nil {
 			return fmt.Errorf("storage: batch create systems health: %w", err)
@@ -89,8 +89,8 @@ func (p *PG) BatchCreateSystems(ctx context.Context, actorID string, specs []Sys
 
 // BatchCreateComponents is CreateComponent for each spec, in order, in one
 // transaction.
-func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error) {
+func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error) {
 	return batchCreate(ctx, p, "components", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s ComponentSpec) (*Component, error) {
-		return p.createComponentTx(ctx, tx, actorID, s, create, locationRead, systemRead, systemUpdate)
+		return p.createComponentTx(ctx, tx, actorID, s, read, create, locationRead, systemRead, systemUpdate)
 	}, nil)
 }

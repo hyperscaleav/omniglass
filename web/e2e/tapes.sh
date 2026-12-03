@@ -10,7 +10,9 @@
 #                            (failed-commands.txt) and the hold the pacing rule
 #                            gave each line (pace.txt); the ids that failed are listed
 #                            in out/failed.txt, out/stack-up marks that the lab
-#                            came up (the run:demo workflow reads both), and
+#                            came up, out/infra that it did not because the registry
+#                            refused an image pull for its rate limit (the run:demo
+#                            workflow reads all three, #2020), and
 #                            out/stack-logs/ keeps the lab's container logs
 #   tapes.sh selftest        the recorder's own test: a tape whose command fails, one
 #                            whose command fails inside an && list, one whose unseen
@@ -49,9 +51,9 @@ command -v docker >/dev/null 2>&1 || {
   echo "tapes: docker is required (the lab and the recorder run in containers)" >&2
   exit 2
 }
-# The demos need the example fleet; a fresh install (STACK_SCENARIO=empty) has none.
-if [ "${STACK_SCENARIO:-dev}" = empty ]; then
-  echo "$(basename "$0"): STACK_SCENARIO=empty has no example fleet to demo against" >&2
+# The demos need the world; a fresh install (STACK_SCENARIO=empty) has none.
+if [ "${STACK_SCENARIO:-}" = empty ]; then
+  echo "$(basename "$0"): STACK_SCENARIO=empty has no world to demo against" >&2
   exit 2
 fi
 
@@ -167,7 +169,7 @@ reap_demo_images() {
 
 # The lab's container logs, followed into out/stack-logs/ for a tape to read
 # (mounted at /stack/logs/) and for the artifact to keep: the server's, and
-# the outpost's, which carries its in-process simulator's too.
+# the first site's outpost's (the headquarters', LAB_OUTPOST), which carries its in-process simulator's too.
 LOG_PIDS=()
 follow_logs() {
   local name
@@ -280,6 +282,7 @@ if [ "$mode" = record ]; then
   mkdir -p "$OUT"
   : >"$OUT/failed.txt"
   [ ! -e "$OUT/stack-up" ] || rm -- "$OUT/stack-up"
+  [ ! -e "$OUT/infra" ] || rm -- "$OUT/infra"
 fi
 
 lab_init ogdemo
@@ -288,7 +291,11 @@ lab_init ogdemo
 trap 'rc=$?; stop_logs; stop_prefetch; (exit "$rc"); lab__exit' EXIT
 reap_demo_images
 prefetch_images
-lab_up
+if [ "$mode" = record ]; then LAB_UP_LOG="$OUT/lab-up.log"; fi
+lab_up || {
+  [ "$mode" != record ] || lab_note_infra "$OUT/infra" "$OUT/lab-up.log"
+  exit 1
+}
 demo_image
 follow_logs
 [ "$mode" != record ] || : >"$OUT/stack-up"

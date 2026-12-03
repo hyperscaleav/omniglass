@@ -41,6 +41,18 @@ type Manifest struct {
 	// a webhook face (a signed-webhook sender, #1747), how many a site, and
 	// how many of the site's systems each is scoped to.
 	Pushers []Pusher `yaml:"pushers"`
+	// Services are the polled cloud services the scenario has (#2765): one
+	// account for the whole fleet, not a box in each room or a service a
+	// site. Each is a component of a product the simulator serves, placed
+	// once at the headquarters and covering every system of the plan, so the
+	// simulator knows which rooms it speaks for.
+	Services []Service `yaml:"services"`
+	// HealthHistory is the past a lab seeded with --health-history carries
+	// (#2728); nil when the scenario declares none.
+	HealthHistory *HealthHistory `yaml:"health_history"`
+	// Calendar is what every simulated room acts out on the simulator's
+	// clock (#2757); nil when the scenario declares none.
+	Calendar *Calendar `yaml:"calendar"`
 }
 
 // Pusher is one outside actor a scenario places at every site, PerSite of
@@ -69,6 +81,28 @@ func (p *Pusher) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+// Service is one polled cloud service a scenario places once: the name its
+// component is made from and the product it is, which the simulator serves.
+type Service struct {
+	Name    Ref `yaml:"name"`
+	Profile Ref `yaml:"profile"`
+	// Label is what the service's component reads as in a console (#2757),
+	// "Meeting Platform" rather than its component type's "Generic Service".
+	// Empty leaves the platform's own label.
+	Label string `yaml:"label"`
+	Line  int    `yaml:"-"`
+}
+
+// UnmarshalYAML decodes a service and keeps its line.
+func (s *Service) UnmarshalYAML(n *yaml.Node) error {
+	type plain Service
+	if err := decodeKnown(n, (*plain)(s), "name", "profile", "label"); err != nil {
+		return err
+	}
+	s.Line = n.Line
+	return nil
+}
+
 // SiteBounds are the fewest and the most sites the scenario resolves to,
 // whatever the size: the site count grows with the size and is clamped here.
 type SiteBounds struct {
@@ -84,7 +118,55 @@ type Standard struct {
 	Name       Ref            `yaml:"name"`
 	SystemType Ref            `yaml:"system_type"`
 	Products   map[string]Ref `yaml:"products"`
-	Line       int            `yaml:"-"`
+	// Control names the slots whose devices also take commands (#2649): each
+	// is wired with its product's control face beside the driver that reads
+	// it, so a demo can fix a fault from the console. Few, by design: a
+	// control face is one more endpoint polling every such device.
+	Control []Ref `yaml:"control"`
+	// RoomName is what a room of this standard is called when it is known by
+	// what it is ("Huddle", "Auditorium"): numbered within its site, a lone one
+	// unnumbered. Empty leaves its rooms to the site's naming theme (#2757).
+	RoomName string `yaml:"room_name"`
+	// Feeds are what the room's power source powers (#2915): each outlet of
+	// the slot it names and the slots plugged into it. It is the one
+	// declaration of the room's wiring: the seed records each as the fed
+	// components' power dependency, and the simulator is handed those, so
+	// the platform and the simulator read one fact.
+	Feeds []Feed `yaml:"feeds"`
+	// Members are components a system of the standard holds in its room
+	// that fill no slot (#2932): each named for what it is, the product it
+	// is. The dev fleet's unclassified generic device sat in its auditorium
+	// this way, and joins the corporate world so.
+	Members map[string]Ref `yaml:"members"`
+	// SharesRoomWith names the standard whose room a system of this one is
+	// bound in (#2934): the k-th system of it at a site sits in the room of
+	// that site's k-th system of the named standard, and takes a room of its
+	// own when the site has fewer. A room booking sign at a conference room's
+	// door is the case: two systems, one room. The named standard is placed
+	// before this one wherever both are, so no other system's room moves.
+	SharesRoomWith Ref `yaml:"shares_room_with"`
+	Line           int `yaml:"-"`
+}
+
+// Feed is one outlet of a standard's power source and what is plugged into
+// it: From names the slot the power source fills (its first component when
+// the slot holds several), Outlet the outlet as the source numbers it from 1,
+// and Slots the slots whose every component the outlet powers.
+type Feed struct {
+	From   Ref   `yaml:"from"`
+	Outlet int   `yaml:"outlet"`
+	Slots  []Ref `yaml:"slots"`
+	Line   int   `yaml:"-"`
+}
+
+// UnmarshalYAML decodes a feed and keeps its line.
+func (f *Feed) UnmarshalYAML(n *yaml.Node) error {
+	type plain Feed
+	if err := decodeKnown(n, (*plain)(f), "from", "outlet", "slots"); err != nil {
+		return err
+	}
+	f.Line = n.Line
+	return nil
 }
 
 // Archetype is one kind of site, each site a campus with its own outpost (one
@@ -101,7 +183,17 @@ type Archetype struct {
 	TypicalSystems int        `yaml:"typical_systems"`
 	Buildings      []Building `yaml:"buildings"`
 	Systems        Ratios     `yaml:"systems"`
-	Line           int        `yaml:"-"`
+	// RoomNames are the naming themes (RoomThemes) its sites take, a headquarters
+	// its first and the repeated sites each the next, in turn: a company names
+	// its rooms after something, one theme a site (#2757).
+	RoomNames []Ref `yaml:"room_names"`
+	// OneEach are standards a site of this archetype holds exactly one room
+	// of, whatever its size (#2932): placed first in the site's order, each
+	// taking its system from the largest of the ratios' shares that holds
+	// more than one, so the ratios' standards keep their rooms and their
+	// order. A site too small to spare one places none of it.
+	OneEach []Ref `yaml:"one_each"`
+	Line    int   `yaml:"-"`
 }
 
 // Building is one building of a site and how many floors it has.
@@ -156,7 +248,7 @@ func (rs *Ratios) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML decodes a standard and keeps its line.
 func (s *Standard) UnmarshalYAML(n *yaml.Node) error {
 	type plain Standard
-	if err := decodeKnown(n, (*plain)(s), "name", "system_type", "products"); err != nil {
+	if err := decodeKnown(n, (*plain)(s), "name", "system_type", "products", "control", "room_name", "feeds", "members", "shares_room_with"); err != nil {
 		return err
 	}
 	s.Line = n.Line
@@ -166,7 +258,7 @@ func (s *Standard) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML decodes an archetype and keeps its line.
 func (a *Archetype) UnmarshalYAML(n *yaml.Node) error {
 	type plain Archetype
-	if err := decodeKnown(n, (*plain)(a), "name", "label", "headquarters", "weight", "typical_systems", "buildings", "systems"); err != nil {
+	if err := decodeKnown(n, (*plain)(a), "name", "label", "headquarters", "weight", "typical_systems", "buildings", "systems", "room_names", "one_each"); err != nil {
 		return err
 	}
 	a.Line = n.Line
@@ -227,7 +319,7 @@ func Parse(file string, data []byte) (*Manifest, error) {
 	}
 	m := &Manifest{}
 	type plain Manifest
-	if err := decodeKnown(root.Content[0], (*plain)(m), "name", "label", "description", "sites", "standards", "archetypes", "pushers"); err != nil {
+	if err := decodeKnown(root.Content[0], (*plain)(m), "name", "label", "description", "sites", "standards", "archetypes", "pushers", "services", "health_history", "calendar"); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	m.File = file

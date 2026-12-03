@@ -36,8 +36,8 @@ type resolvedTagBody struct {
 	Key       string  `json:"key"`
 	Value     string  `json:"value"`
 	OwnerKind string  `json:"owner_kind"`
-	OwnerID   *string `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a global owner"`
-	OwnerName string  `json:"owner_name,omitempty"`
+	OwnerID   *string `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a global owner, and for an owner the caller may not read (its tier's read scope): the value still cascades"`
+	OwnerName string  `json:"owner_name,omitempty" doc:"The owning entity's name; absent where owner_id is"`
 	Band      int     `json:"band" doc:"Cascade tier: 0 platform, 1 location, 2 system, 3 component"`
 	Depth     int     `json:"depth" doc:"Distance up the tier's tree from the component (0 nearest)"`
 	Winner    bool    `json:"winner" doc:"True for the resolved value; false for a shadowed candidate"`
@@ -113,7 +113,7 @@ type entityTagsOutput struct {
 
 type effectiveTagsInput struct {
 	Name   string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
-	System string `query:"system" doc:"Resolve against this system, name or uuid (ADR-0062), which the component must be a member of. Omit to resolve against its primary membership, the default for a caller with no system in hand."`
+	System string `query:"system" doc:"Resolve against this system, name or uuid (ADR-0062), which the component must be a member of and the caller must be able to read (system:read); one it cannot read resolves the empty band a missing one does. Omit to resolve against its primary membership, the default for a caller with no system in hand."`
 }
 
 type effectiveTagsOutput struct {
@@ -203,14 +203,14 @@ func registerTagRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &tagOutput{Body: toTagBody(t)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-tag",
 		Method:        http.MethodDelete,
 		Path:          "/tags/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a tag key",
 		Description:   "Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope).",
-	}, "tag", "delete"), func(ctx context.Context, in *tagNameInput) (*struct{}, error) {
+	}), "tag", "delete"), func(ctx context.Context, in *tagNameInput) (*struct{}, error) {
 		if err := gw.DeleteTag(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "tag", "delete")); err != nil {
 			return nil, mapTagErr(err)
 		}
@@ -270,24 +270,34 @@ func registerTagRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/effective-tags",
 		Summary:     "Effective tags for a component",
-		Description: "Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.",
+		Description: "Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.",
 	}, "component", "read"), func(ctx context.Context, in *effectiveTagsInput) (*effectiveTagsOutput, error) {
 		comp, err := gw.GetComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		resolved, err := gw.ResolveTags(ctx, comp.ID, in.System, a.scopeFor(ctx, "component", "read"))
+		resolved, err := gw.ResolveTags(ctx, comp.ID, in.System, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"))
+		if err != nil {
+			return nil, mapTagErr(err)
+		}
+		kinds, ids := make([]string, len(resolved)), make([]*string, len(resolved))
+		for i := range resolved {
+			kinds[i], ids[i] = resolved[i].OwnerKind, resolved[i].OwnerID
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, ownerRefs(kinds, ids))
 		if err != nil {
 			return nil, mapTagErr(err)
 		}
 		out := &effectiveTagsOutput{}
 		out.Body.Tags = make([]resolvedTagBody, 0, len(resolved))
 		for _, r := range resolved {
-			out.Body.Tags = append(out.Body.Tags, resolvedTagBody{
+			b := resolvedTagBody{
 				Key: r.Key, Value: r.Value,
 				OwnerKind: r.OwnerKind, OwnerID: r.OwnerID, OwnerName: r.OwnerName,
 				Band: r.Band, Depth: r.Depth, Winner: r.Winner,
-			})
+			}
+			rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName)
+			out.Body.Tags = append(out.Body.Tags, b)
 		}
 		return out, nil
 	})

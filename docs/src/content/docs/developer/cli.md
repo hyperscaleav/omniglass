@@ -21,20 +21,20 @@ command, its flags, and an example, see the **[CLI reference](/reference/cli/)**
 
 `omniglass lab run` (or `make lab`, the short form from a checkout) brings up the whole stack
 for a browser session on Docker: Postgres, the server with the operator console at
-`http://127.0.0.1:8080/web`, and the edge outpost `edge-hq` running the simulator in its own
-process, serving and collecting from the seeded dev fleet. The login is `dev` / `dev`. Ctrl-C
+`http://127.0.0.1:8080/web`, and an edge outpost per site running the simulator in its own
+process, serving and collecting from the corporate world at 20 systems with its training scene. The login is `dev` / `dev`. Ctrl-C
 removes the containers and keeps the data for the next run; `--fresh` starts over from the seed.
 The [lab guide](/developer/lab/) covers what runs, its safety rails and its flags. `make` itself
 only builds (`make lab` is `make`, then `./bin/omniglass lab run`). Tests never touch the lab: they spin their own
 ephemeral Postgres via testcontainers.
 
-The example fleet deliberately types almost none of its own names: its devices and its
-systems all ask the platform to name them, so what you sign in to is the name generator's
-own output (`display-1` in three different rooms, `board-meeting` and `board-meeting-2` for the
-two halves of one) rather than a list somebody wrote out. The rows that do carry a typed
-name are the ones no rule could produce: every LOCATION, since no shipped location type
-carries a name rule (a campus, a building, a floor and a room each have a name you hold
-and the platform does not).
+The world's names come from its plan, so they are the same on every lab of a size: a system is
+named for its site, standard and count (`hq-huddle-room-1`), a component for its system, slot and
+count (`hq-huddle-room-1-main-display-1`), so every component name is unique across the fleet, and a
+location is named for where it sits (the campus `hq`, the building `hq-tower`, the floor
+`hq-tower-5`, the room `hq-tower-5-01`). Labels are what a person reads: a system's is the room's
+name a company would give it (**Huddle 1**, **Wilkins**), and a component's its kind (**Video Bar**),
+which repeats.
 
 ### A server on ports it picks
 
@@ -92,8 +92,24 @@ omniglass location get hq
 omniglass location rename hq --name hq-west          # needs location:rename, not location:update
 ```
 
-Output is JSON. A non-2xx response prints the server's error body and exits non-zero, so
-the CLI is safe in scripts.
+Output is JSON. A non-2xx response prints the server's error body to **stderr**, followed by an
+`error:` summary, and exits non-zero. Stdout carries only a successful response, so
+`omniglass system get x | jq .id` on a missing system reads nothing instead of an error document
+as data. To read the error body in a script, capture stderr and cut from the `error:` line to the
+end (an ambiguous name's candidates are listed on lines under it):
+
+```sh
+omniglass system get nosuch 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail
+```
+
+A collection lists and an item gets, so a health read follows the same two verbs: `omniglass system
+health list` reads every system's health in one call (no argument), and `omniglass system health get
+<name>` explains one system, with `location health get` and `component health get` beside it. To list
+the systems that are not healthy:
+
+```sh
+omniglass system health list | jq -r '.systems[] | select(.health != "healthy") | .system'
+```
 
 ### A flag carries the schema's own type
 
@@ -155,11 +171,13 @@ omniglass user grant create alice --role viewer --scope-kind location --scope-id
 ```
 
 A name only you can see resolves for you even where someone else's out-of-scope row shares it, and
-a name more than one row you can see answers to is a 404 listing each one in the spelling that
-resolves, so the error tells you what to type next:
+a name more than one row you can see answers to is a 409 listing each one in the spelling that
+resolves (a name nothing answers to stays a 404), and the CLI prints it as "the name matches N rows you can see; address one by its id or dotted address" followed by the matches, so the error tells you what to type next:
 
 ```text
-secret "demo-panel-login" not found: 2 you can see answer to it; address one as $platform/demo-panel-login or boi.17c/demo-panel-login
+the name matches 2 rows you can see; address one by its id or dotted address instead:
+  $platform/demo-panel-login
+  boi.17c/demo-panel-login
 ```
 
 A name is a lookup, so it lands on whatever the one row you can see by that name is now: a write
@@ -296,7 +314,8 @@ page here restating them would.
   The resource and verb come from the AIP-style path (`POST /locations` is `location
   create`, `GET /locations/{name}` is `location get <name>`, a `:verb` custom method is
   `<resource> <verb> <id>`, so the user lifecycle is `user disable <id>`,
-  `user archive <id>`, `user restore <id>`, and `user purge <id>`); path
+  `user delete <id>`, `user undelete <id>`, and `user purge <id>`; `user archive` and
+  `user restore` are their deprecated aliases); path
   parameters are positional args, the request body is
   `--flags`, and OpenAPI query parameters become optional `--flags` (a set flag is
   appended to the request query string, an unset one keeps the server default), so
@@ -307,7 +326,7 @@ page here restating them would.
 - **Hand-written** (`internal/cli/api_hooks.go` and the run-mode files): the client
   runtime the generated tree calls, plus commands that are not API operations, the
   `server`, `outpost run`, and `migrate` run modes, the trusted direct-DB owner lane
-  (`bootstrap`, `token`, `set-password`), the idempotent dev-fleet seeder
+  (`bootstrap`, `token`, `set-password`), the idempotent lab seeder
   (`seed-dev`, the same trusted lane, never for production), and `mcp`, which serves the
   [MCP tools](/reference/mcp/) over stdio for a local agent, with `mcp tools` and `mcp call`
   as a small client of it ([connect an agent](/developer/agents/)), and `omnibot`, the assistant

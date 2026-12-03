@@ -14,8 +14,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
-	"github.com/hyperscaleav/omniglass/internal/simhub"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/simhub"
 )
 
 // GET /outposts/{name}/simulation/observation (#1639): the three bracketed
@@ -44,7 +44,7 @@ func TestOutpostSimulationObservationAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "obs-loc", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "obs-loc", LocationType: "campus"}, all, all); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)

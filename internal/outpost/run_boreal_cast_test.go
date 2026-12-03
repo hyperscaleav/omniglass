@@ -7,8 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
+	"github.com/hyperscaleav/omniglass/sim"
 )
 
 // TestOutpostBorealCastReadsItsPlayback (#893): the shipped boreal-cast-api
@@ -22,7 +21,7 @@ func TestOutpostBorealCastReadsItsPlayback(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var cast string
-	s := newHTTPStack(t, "edge-cast", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-cast", nil, func(store *fleetShape) []string {
 		cast = driverProfile(t, store, "boreal-cast-api")
 		return []string{cast}
 	})
@@ -39,7 +38,7 @@ func TestOutpostBorealCastReadsItsPlayback(t *testing.T) {
 	s.waitFor("player-1", ep.Name, "firmware-version", is(fmt.Sprint(dev.ReadPath("configuration.firmware.version"))), "the firmware")
 	s.waitFor("player-1", ep.Name, "playback-state", is("playing"), "playing at rest")
 	s.waitFor("player-1", ep.Name, "content-name", func(v string) bool { return v != "" }, "the item playing")
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(patience(20 * time.Second))
 	for {
 		if u, ok := s.metric("player-1", ep.Name, "storage-utilization"); ok && u > 0 && u < 1 {
 			break

@@ -65,13 +65,24 @@ type Alarm struct {
 	// of who set it, resolved as AcknowledgedBy is.
 	SnoozedUntil *time.Time
 	SnoozedBy    string
+	// InstanceMissingSince is the hold on a rule's alarm whose instance, a
+	// table row, has gone missing (#2888, ADR-2877 point 5): since when, while
+	// the alarm is open and no table of its component's endpoints sees the
+	// row, nil otherwise. A held alarm is never resolved by the absence; it
+	// clears when the instance ends, with that reason.
+	InstanceMissingSince *time.Time
 	// LocationName, LocationPath and Systems are the fleet queue's context
 	// (#2333), read by ListFleetAlarms alone and zero on every other read: the
 	// room the component's plane root sits in (its name and its ancestor chain,
 	// root first), and the names of the systems the component is a member of.
 	LocationName string
+	// LocationID is that location's uuid, so a console link addresses it.
+	LocationID   string
 	LocationPath []string
 	Systems      []string
+	// SystemIDs are those systems' uuids, parallel to Systems, so a console link
+	// addresses the one system rather than a name two locations may share.
+	SystemIDs []string
 }
 
 // Active reports whether the alarm is still raised.
@@ -84,6 +95,19 @@ func (a Alarm) Acknowledged() bool { return a.AcknowledgedAt != nil }
 // Snoozed reports whether the alarm is snoozed.
 func (a Alarm) Snoozed() bool { return a.SnoozedUntil != nil }
 
+// Instance is what a rule's alarm is about within its component: the instance
+// of the sample its rule judged, read from the rule key (ruleDedupKey), such as
+// the endpoint a reachability-lost alarm names. Two alarms of one rule on one
+// component differ only here, so a surface that lists both names it. Empty for
+// a hand-raised alarm (its key may not sit in the rule namespace) and for a
+// rule that judges one series per component.
+func (a Alarm) Instance() string {
+	if !strings.HasPrefix(a.DedupKey, "rule:") {
+		return ""
+	}
+	return ruleKeyInstance(a.DedupKey)
+}
+
 // AlarmFilter narrows a component's alarm list. The zero value is what is wrong
 // now: active alarms, acknowledged or not.
 type AlarmFilter struct {
@@ -94,18 +118,41 @@ type AlarmFilter struct {
 	// operator actually works; with IncludeCleared it also returns the alarms
 	// that came and went unattended.
 	Unacknowledged bool
+	// Since and Until bound the overlap of an alarm's raised-to-cleared interval
+	// with a range (#2425, #2426): kept when raised at or before Until and still
+	// active or cleared at or after Since, so an alarm raised before the range
+	// and open in it is kept. A zero value is no bound on that side.
+	Since time.Time
+	Until time.Time
+	// Limit caps the list, newest first; zero is no cap.
+	Limit int
 
 	// The fleet queue's filters (#2333), read by ListFleetAlarms alone.
 	// Severities keeps the named levels; Location keeps the alarms whose
 	// component sits in the named location or any below it; Acknowledged and
 	// Snoozed keep one side of the fact (nil keeps both). PageToken resumes
 	// after the page that returned it.
-	Severities   []string
-	Location     string
+	// State picks the fleet list's set: the active alarms (the default), the
+	// cleared ones, or all of them (#2426).
+	State      string
+	Severities []string
+	Location   string
+	// LocationRead is the caller's location:read set, required with Location:
+	// the name resolves only among the locations it admits (#3040), so naming
+	// one the caller cannot read matches nothing, as a missing name does,
+	// rather than telling it which readable components sit beneath it.
+	LocationRead scope.Set
 	Acknowledged *bool
 	Snoozed      *bool
 	PageToken    string
 }
+
+// The fleet list's states (#2426). The empty state is AlarmStateActive.
+const (
+	AlarmStateActive  = "active"
+	AlarmStateCleared = "cleared"
+	AlarmStateAll     = "all"
+)
 
 // ErrPageToken is a page_token this server did not issue, or one cut off: the
 // caller's fault (a 422), never a silently restarted list.
@@ -146,11 +193,15 @@ var (
 // The component's name comes the same way, as a scalar subquery rather than a
 // join, so every read path carries the component's uuid AND its name (#557: the
 // winning raise used to echo the caller's ref while the others scanned a uuid).
+// The hold on a rule's alarm whose instance is missing (#2888) is read the same
+// way, derived from the instance's rows rather than stored, so it lifts the
+// moment the row returns.
 var alarmCols = `a.id, a.component_id, (select c.name from component c where c.id = a.component_id),
 	a.severity, a.message, a.dedup_key, a.raised_at, a.cleared_at, a.raised_by_rule_id::text,
 	(select r.name from event_rule r where r.id = a.raised_by_rule_id),
 	a.acknowledged_at, ` + userIdentCols("a.acknowledged_by") + `,
-	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by"))
+	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
+	` + alarmHeldSinceSQL()
 
 // snoozeOf reads one column of the snooze in force on the alarm's dedup key
 // (#1318): a scalar subquery on the primary key, so it rides the UPDATE ...
@@ -171,7 +222,7 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	var snzUsername, snzServiceName, snzOutpostName *string
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
-		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName}, extra...)
+		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
@@ -443,7 +494,10 @@ func (p *PG) ListAlarms(ctx context.Context, componentName string, filter AlarmF
 		from alarm a
 		where a.component_id = $1::uuid and ($2 or a.cleared_at is null)
 		  and (not $3 or a.acknowledged_at is null)
-		order by a.raised_at desc, a.id desc`, component.ID, filter.IncludeCleared, filter.Unacknowledged)
+		  and ($4::timestamptz is null or a.cleared_at is null or a.cleared_at >= $4)
+		  and ($5::timestamptz is null or a.raised_at <= $5)
+		order by a.raised_at desc, a.id desc
+		limit $6::int`, component.ID, filter.IncludeCleared, filter.Unacknowledged, optTime(filter.Since), optTime(filter.Until), optLimit(filter.Limit))
 	if err != nil {
 		return nil, fmt.Errorf("storage: list alarms %q: %w", componentName, err)
 	}
@@ -460,19 +514,63 @@ func (p *PG) ListAlarms(ctx context.Context, componentName string, filter AlarmF
 	return out, rows.Err()
 }
 
+// AlarmRange bounds a system's alarms read. With Since zero it is the trailing
+// Window (#940): every active alarm whatever its age, and every alarm cleared
+// inside Window (zero keeps every cleared one). With Since set it is the
+// alarms raised during Since..Until (#2425): raised at or before Until (zero is
+// now) and not cleared before Since, active or cleared alike.
+type AlarmRange struct {
+	Window time.Duration
+	Since  time.Time
+	Until  time.Time
+}
+
+// optLimit is a cap as a nullable query argument: zero is SQL null, no limit.
+func optLimit(n int) any {
+	if n <= 0 {
+		return nil
+	}
+	return n
+}
+
+// optTime is a time as a nullable query argument: zero is SQL null.
+func optTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
+}
+
 // ListSystemAlarms returns a system's members' alarms in one query, newest
-// first (#940): every active alarm whatever its age, and every alarm cleared
-// inside window (a zero window keeps every cleared one), capped at limit. It
+// first (#940), over rng (AlarmRange), capped at limit. It
 // is what a system's Activity polls to explain its alarms, so the poll is
 // one request however many members the system has. The system is resolved
-// (and scope-checked) by the caller and passed by id.
-func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, window time.Duration, limit int) ([]Alarm, error) {
-	bound, args := tsSince("a.cleared_at", window, systemID, limit)
-	rows, err := p.pool.Query(ctx, `
+// (and scope-checked) by the caller and passed by id. compRead, the caller's
+// component:read set, decides which members' alarms it names (#3040, the rule
+// the system's members and health reads follow, #3032 and #3021): it is
+// injected into the query, so an alarm on a member the caller cannot read is
+// never fetched.
+func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
+	var bound string
+	args := []any{systemID, limit}
+	if rng.Since.IsZero() {
+		bound, args = tsSince("a.cleared_at", rng.Window, args...)
+		bound = "(a.cleared_at is null or " + bound + ")"
+	} else {
+		args = append(args, rng.Since, optTime(rng.Until))
+		bound = "(a.cleared_at is null or a.cleared_at >= $3) and ($4::timestamptz is null or a.raised_at <= $4)"
+	}
+	f := newReadFilter(componentTable, compRead, len(args)+1)
+	args = append(args, f.Args...)
+	rows, err := p.pool.Query(ctx, f.With+`
 		select `+alarmCols+`
 		from alarm a
 		where a.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
-		  and (a.cleared_at is null or `+bound+`)
+		  and `+f.Pred("a.component_id")+`
+		  and `+bound+`
 		order by a.raised_at desc, a.id desc
 		limit $2`, args...)
 	if err != nil {
@@ -529,7 +627,20 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 		args = append(args, v)
 		return "$" + strconv.Itoa(len(args))
 	}
-	where := []string{"a.cleared_at is null", "a.component_id in (select id from comp)"}
+	where := []string{"a.component_id in (select id from comp)"}
+	switch filter.State {
+	case AlarmStateCleared:
+		where = append(where, "a.cleared_at is not null")
+	case AlarmStateAll:
+	default:
+		where = append(where, "a.cleared_at is null")
+	}
+	if !filter.Since.IsZero() {
+		where = append(where, "(a.cleared_at is null or a.cleared_at >= "+bind(filter.Since)+"::timestamptz)")
+	}
+	if !filter.Until.IsZero() {
+		where = append(where, "a.raised_at <= "+bind(filter.Until)+"::timestamptz")
+	}
 	if filter.Unacknowledged {
 		where = append(where, "a.acknowledged_at is null")
 	}
@@ -543,10 +654,19 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 		where = append(where, "a.severity = any("+bind(filter.Severities)+"::text[])")
 	}
 	if filter.Location != "" {
+		if err := checkScopeWiring(filter.LocationRead, "location"); err != nil {
+			return nil, "", err
+		}
+		lf := newNamedReadFilter(locationTable, filter.LocationRead, len(args)+1, "vis_loc")
+		args = append(args, lf.Args...)
+		if lf.cte != "" {
+			ctes += ", " + lf.cte
+		}
 		// The components under the named location: its plane roots, then their
-		// descendants (a nested component sits where its plane root sits).
+		// descendants (a nested component sits where its plane root sits). The
+		// name resolves among the locations the caller may read (#3040).
 		ctes += `, loc_t as (
-				select id from location where name = ` + bind(filter.Location) + `
+				select id from location where name = ` + bind(filter.Location) + ` and ` + lf.Pred("id") + `
 				union all select l.id from location l join loc_t on l.parent_id = loc_t.id
 			), comp_t as (
 				select id from component where parent_id is null and location_id in (select id from loc_t)
@@ -562,7 +682,9 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	rows, err := p.pool.Query(ctx, `
 		with recursive comp as (`+scopedListSQL(componentTable, "id", read)+`)`+ctes+`
 		select `+alarmCols+`, coalesce(l.rank, 0),
-			coalesce((select array_agg(s.name order by s.name) from system_member m join system s on s.id = m.system_id
+			coalesce((select array_agg(s.name order by s.name, s.id) from system_member m join system s on s.id = m.system_id
+				where m.component_id = a.component_id and `+sf.Pred("s.id")+`), '{}'),
+			coalesce((select array_agg(s.id::text order by s.name, s.id) from system_member m join system s on s.id = m.system_id
 				where m.component_id = a.component_id and `+sf.Pred("s.id")+`), '{}')
 		from alarm a
 		left join severity_level l on l.name = a.severity
@@ -578,12 +700,13 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	ranks := []int{}
 	for rows.Next() {
 		var rank int
-		var systems []string
-		a, err := scanAlarmWith(rows, &rank, &systems)
+		var systems, systemIDs []string
+		a, err := scanAlarmWith(rows, &rank, &systems, &systemIDs)
 		if err != nil {
 			return nil, "", fmt.Errorf("storage: scan fleet alarm: %w", err)
 		}
 		a.Systems = systems
+		a.SystemIDs = systemIDs
 		out = append(out, *a)
 		ranks = append(ranks, rank)
 	}
@@ -618,7 +741,14 @@ func (p *PG) attachAlarmLocations(ctx context.Context, alarms []Alarm) error {
 	if err != nil {
 		return err
 	}
+	locIDs, err := planeRootLocationIDs(ctx, p.pool, componentTable, ids)
+	if err != nil {
+		return err
+	}
 	for i := range alarms {
+		if id := locIDs[alarms[i].ComponentID]; id != nil {
+			alarms[i].LocationID = *id
+		}
 		segs := paths[alarms[i].ComponentID]
 		var loc []string
 		for _, s := range segs {
@@ -630,6 +760,57 @@ func (p *PG) attachAlarmLocations(ctx context.Context, alarms []Alarm) error {
 		if len(loc) > 0 {
 			alarms[i].LocationPath = loc
 			alarms[i].LocationName = loc[len(loc)-1]
+		}
+	}
+	return p.attachSystemLocations(ctx, alarms)
+}
+
+// attachSystemLocations names a location for the alarms whose component has
+// none of its own (#2426): a component placed only through its system sits
+// where that system does. It reads only each alarm's own SystemIDs, the
+// systems the caller may read, so a hidden system, even one sharing a visible
+// system's name, never names a location; the first by name with a location
+// wins. One batched walk for the page.
+func (p *PG) attachSystemLocations(ctx context.Context, alarms []Alarm) error {
+	var sysIDs []string
+	for _, a := range alarms {
+		if a.LocationName == "" {
+			sysIDs = append(sysIDs, a.SystemIDs...)
+		}
+	}
+	if len(sysIDs) == 0 {
+		return nil
+	}
+	sysIDs = distinctIDs(sysIDs)
+	paths, err := PathsOf(ctx, p.pool, systemTable, sysIDs)
+	if err != nil {
+		return err
+	}
+	locIDs, err := planeRootLocationIDs(ctx, p.pool, systemTable, sysIDs)
+	if err != nil {
+		return err
+	}
+	for i := range alarms {
+		if alarms[i].LocationName != "" {
+			continue
+		}
+		for _, id := range alarms[i].SystemIDs {
+			var loc []string
+			for _, seg := range paths[id] {
+				if seg == accessorSys {
+					break
+				}
+				loc = append(loc, seg)
+			}
+			if len(loc) == 0 {
+				continue
+			}
+			alarms[i].LocationPath = loc
+			alarms[i].LocationName = loc[len(loc)-1]
+			if lid := locIDs[id]; lid != nil {
+				alarms[i].LocationID = *lid
+			}
+			break
 		}
 	}
 	return nil
@@ -702,13 +883,40 @@ func (p *PG) activeAlarms(ctx context.Context, q txQuerier, componentID string) 
 	return out, rows.Err()
 }
 
+// activeAlarmsFor is activeAlarms for a set of components in one read, grouped
+// by component id, each list newest first.
+func (p *PG) activeAlarmsFor(ctx context.Context, q txQuerier, componentIDs []string) (map[string][]Alarm, error) {
+	rows, err := q.Query(ctx, `
+		select `+alarmCols+`
+		from alarm a
+		where a.component_id = any($1::uuid[]) and a.cleared_at is null
+		order by a.raised_at desc, a.id desc`, componentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("storage: active alarms: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]Alarm{}
+	for rows.Next() {
+		a, err := scanAlarm(rows)
+		if err != nil {
+			return nil, fmt.Errorf("storage: scan active alarm: %w", err)
+		}
+		out[a.ComponentID] = append(out[a.ComponentID], *a)
+	}
+	return out, rows.Err()
+}
+
 // clearAlarmByDedupTx clears the open alarm of one dedup key on a component
 // raised by ruleID (the rule evaluator's clear, #919; a rule clears only its
 // own alarms), audited and with health recomputed in
 // the caller's transaction. It returns the cleared alarm's id, which the
 // rule's clear event carries (#949). No open alarm of that dedup key is not
 // an error: there is nothing to clear, nothing is written, and the id is "".
-func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, dedupKey string, ruleID *string) (string, error) {
+//
+// A clear with a cause (an instance that ended, #2888) carries its reason
+// and the sentence the alarm's timeline reads (the image's Message) in its
+// audit row, as the re-key's closes do (RekeyedReason).
+func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, dedupKey string, ruleID *string, cause clearCause) (string, error) {
 	var alarmID string
 	var cleared time.Time
 	err := tx.QueryRow(ctx, `
@@ -722,8 +930,11 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	if err != nil {
 		return "", fmt.Errorf("storage: clear alarm %s on %q: %w", dedupKey, component.Name, err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil},
-		map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared, "raised_by_rule_id": ruleID}); err != nil {
+	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared, "raised_by_rule_id": ruleID}
+	if cause.reason != "" {
+		image["reason"], image["Message"] = cause.reason, cause.message
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return "", err
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {

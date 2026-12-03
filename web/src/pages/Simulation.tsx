@@ -11,17 +11,22 @@ import InfoTip from "../components/InfoTip";
 import ListShell from "../components/ListShell";
 import { IdentityCell } from "../components/IdentityCell";
 import { NAME_MIN_W } from "../components/TreeList";
-import SimComponentDrawer from "../components/SimComponentDrawer";
+import SimComponentDrawer, { chooseDrawerTab, isDrawerTab } from "../components/SimComponentDrawer";
+import SimFaultChip from "../components/SimFaultChip";
+import SimFaultMenu from "../components/SimFaultMenu";
 import AddSimSystemForm from "../components/AddSimSystemForm";
+import AddComponentLink from "../components/AddComponentLink";
 import { ChevronRight, FlaskConical, MapPin, Plus, RotateCcw, X } from "../components/icons";
 import SimStatusBadge from "../components/SimStatusBadge";
+import { activeFaults } from "../lib/simfaults";
 import { useFormActions } from "../lib/formactions";
 import { can, useMe } from "../lib/auth";
-import { describeError, rel } from "../lib/format";
+import { describeError, fmtCount, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
-import type { FilterKey } from "../lib/predicate";
+import { parseChips, type Chip, type FilterKey } from "../lib/predicate";
 import { COMPONENTS_KEY, listComponents, type Component as FleetComponent } from "../lib/components";
 import LocationSelect from "../components/LocationSelect";
+import Picker, { PICKER_CLASS } from "../components/ui/Picker";
 import {
   BLINK_MS,
   PAGE_POLL_MS,
@@ -42,6 +47,7 @@ import {
   type SimComponent,
   type SimOutpost,
 } from "../lib/simulation";
+import Truncate from "../components/ui/Truncate";
 
 // Simulation (#890): the simulated fleet, live. Per outpost a card that answers
 // "is monitoring working": the simulator's link and what it may do (ports below
@@ -94,6 +100,23 @@ export default function Simulation(): JSX.Element {
   const [params, setParams] = useSearchParams();
   const open = () => (Array.isArray(params.c) ? params.c[0] : params.c) || null;
   const setOpen = (id: string | null) => setParams({ c: id ?? undefined });
+  // A link may also name the drawer's tab (?tab=impairments): Platform health's
+  // device link is there to impair the device, so it lands on that tab. It is a
+  // one-shot hint: once applied it leaves the address, so a device opened later
+  // follows the user's own tab and not the link's.
+  const tabParam = () => {
+    const t = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+    return isDrawerTab(t) ? t : null;
+  };
+  createEffect(on([open, tabParam], ([id, t]) => {
+    if (!id || !t) return;
+    chooseDrawerTab(t);
+    setParams({ tab: undefined }, { replace: true });
+  }));
+  // The filter is the address's ?chips= too (#2462), beside ?c=, so a link
+  // carries the view it was copied from: the same filter, the same open device.
+  const chips = createMemo<Chip[]>(() => parseChips(Array.isArray(params.chips) ? params.chips[0] : params.chips));
+  const setChips = (next: Chip[]) => setParams({ chips: next.length ? JSON.stringify(next) : undefined }, { replace: true });
 
   // The highlight: each poll's risen components get a token; a timer clears the
   // token it set, so a component hit again before its highlight ends keeps the
@@ -137,6 +160,7 @@ export default function Simulation(): JSX.Element {
   const canAddSystemNow = () => canAddSystem() && connectedOutposts(sim.data).length > 0;
   const AddButton = () => (
     <>
+      <AddComponentLink simulated label="Add and monitor a device" />
       <Show when={canAddSystem()}>
         <Button icon={Plus} disabled={!canAddSystemNow()} title={canAddSystemNow() ? undefined : "No simulator is connected"} onClick={() => setAddingSystem(true)}>
           Add simulated system
@@ -209,7 +233,7 @@ export default function Simulation(): JSX.Element {
               />
             }
           >
-            <SimTable rowBy={rowBy()} byId={byId()} blink={blink()} showOutpost={outpostNames().length > 1} onOpen={setOpen} trailing={<AddButton />} />
+            <SimTable rowBy={rowBy()} byId={byId()} blink={blink()} showOutpost={outpostNames().length > 1} onOpen={setOpen} chips={chips} onChips={setChips} trailing={<AddButton />} />
           </Show>
         </div>
       </Show>
@@ -257,7 +281,7 @@ function EmptyState(props: { title: string; hint: string; command?: string; acti
   return (
     <section class="card border border-base-300 bg-base-200" data-testid="sim-empty">
       <div class="card-body items-center gap-3 p-10 text-center">
-        <span class="text-base-content/30"><FlaskConical size={32} /></span>
+        <span class="text-faint"><FlaskConical size={32} /></span>
         <div class="flex items-center gap-1.5">
           <h2 class="text-base font-semibold">{props.title}</h2>
           <InfoTip text={props.hint} label={props.title} />
@@ -284,10 +308,10 @@ function OutpostCard(props: { outpost: SimOutpost }) {
         <Eyebrow label="Outpost" hint="The outpost a simulator runs beside. It serves every simulated component whose endpoints sit on this outpost, and collection on the outpost polls them as it would real hardware." />
         <span class="font-data font-medium">{n().outpost}</span>
         <span class={n().connected ? PILL_NEUTRAL : PILL_WARN}>{n().connected ? "connected" : "disconnected"}</span>
-        <span class="text-xs text-base-content/50">last seen <span class="tnum">{rel(n().last_seen)}</span></span>
+        <span class="text-xs text-faint">last seen <span class="tnum">{rel(n().last_seen)}</span></span>
       </div>
       <div class="grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
-        <KVStacked label="Hits" value={<span class="font-data tnum font-semibold" data-testid="outpost-hits">{totalHits(n()).toLocaleString()}</span>} />
+        <KVStacked label="Hits" value={<span class="font-data tnum font-semibold" data-testid="outpost-hits">{fmtCount(totalHits(n()))}</span>} />
         <KVStacked label="Components" value={<span class="font-data tnum">{(n().components ?? []).length}</span>} />
         <Fact label="Low ports" hint="Whether the simulator may bind ports below 1024. When it may not, every port is lifted by the offset, and the seeded endpoints aim at the lifted ports.">
           {yesNo(n().capabilities.low_ports)}
@@ -325,7 +349,8 @@ const COLS: { key: string; label: string; width: number; right?: boolean }[] = [
   { key: "outpost", label: "Outpost", width: 130 },
   { key: "product", label: "Product", width: 160 },
   { key: "address", label: "Address", width: 112 },
-  { key: "status", label: "Status", width: 264 },
+  { key: "status", label: "Status", width: 120 },
+  { key: "faults", label: "Faults", width: 270 },
   { key: "hits", label: "Hits", width: 80, right: true },
   { key: "last", label: "Last hit", width: 132 },
 ];
@@ -341,6 +366,8 @@ function SimTable(props: {
   blink: ReadonlyMap<string, number>;
   showOutpost: boolean;
   onOpen: (id: string) => void;
+  chips: () => Chip[];
+  onChips: (chips: Chip[]) => void;
   trailing: JSX.Element;
 }) {
   const label = (id: string) => {
@@ -356,16 +383,20 @@ function SimTable(props: {
   const cols = () => COLS.filter((c) => c.key !== "outpost" || props.showOutpost);
   const minWidth = () => cols().reduce((s, c) => s + c.width, NAME_MIN_W + OPEN_W);
   const distinct = (rows: string[], get: (id: string) => string | undefined) => [...new Set(rows.map(get).filter((v): v is string => !!v))].sort();
+  // The key bare typed text searches: everything an operator reads off a row.
+  const everything = (id: string) => `${label(id)} ${props.rowBy.get(id)?.sim.component ?? ""} ${location(id)} ${props.rowBy.get(id)?.sim.product ?? ""} ${props.rowBy.get(id)?.sim.address ?? ""}`;
   const filterKeys = (): FilterKey<string>[] => [
+    { key: "search", type: "string", hint: "substring", get: everything, values: () => [] },
     { key: "name", type: "string", hint: "substring", get: (id) => `${label(id)} ${props.rowBy.get(id)?.sim.component ?? ""}`, values: () => [] },
     { key: "location", type: "string", hint: "substring", get: location, values: (rows) => distinct(rows, location) },
     { key: "product", type: "string", hint: "exact", get: (id) => props.rowBy.get(id)?.sim.product, values: (rows) => distinct(rows, (id) => props.rowBy.get(id)?.sim.product) },
     ...(props.showOutpost ? [{ key: "outpost", type: "string" as const, hint: "exact", get: (id: string) => props.rowBy.get(id)?.outpost, values: (rows: string[]) => distinct(rows, (id) => props.rowBy.get(id)?.outpost) }] : []),
     { key: "status", type: "string", hint: "exact", get: (id) => props.rowBy.get(id)?.sim.status, values: () => [...SIM_STATES] },
     { key: "impairment", type: "string", hint: "substring", get: (id) => impairmentText(props.rowBy.get(id)?.sim), values: () => ["unplugged", "not applied", "none"] },
+    { key: "fault", type: "string", hint: "substring", get: (id) => faultText(props.rowBy.get(id)?.sim), values: () => ["none", "unplugged", "powered off"] },
   ];
   return (
-    <ListShell filterKeys={filterKeys()} rows={ids()} placeholder="filter by name, location, product..." trailing={props.trailing}>
+    <ListShell filterKeys={filterKeys()} rows={ids()} chips={props.chips} onChips={props.onChips} live pageSize={PAGE_SIZE} placeholder="filter by name, location, product..." trailing={props.trailing}>
       {(filtered) => (
         <div class="overflow-x-auto">
           <table class="og-rows table table-fixed table-sm" style={{ "min-width": `${minWidth()}px` }} data-testid="sim-table">
@@ -386,7 +417,7 @@ function SimTable(props: {
                 each={filtered()}
                 fallback={
                   <tr>
-                    <td colspan={cols().length + 2} class="py-8 text-center text-base-content/50">No simulated components match the filter.</td>
+                    <td colspan={cols().length + 2} class="py-8 text-center text-faint">No simulated components match the filter.</td>
                   </tr>
                 }
               >
@@ -403,6 +434,16 @@ function SimTable(props: {
     </ListShell>
   );
 }
+
+// Rows shown a page at a time: two hundred rows is a scroll nobody reads, and
+// the filter narrows it as it is typed (#2462).
+const PAGE_SIZE = 50;
+
+// What is wrong with a device, as the filter matches it: the chip's words, or "none".
+const faultText = (d: SimComponent | undefined) => {
+  const f = d ? activeFaults(d).map((x) => x.label).join(", ") : "";
+  return f || "none";
+};
 
 // The impairment as the filter matches it: the chip's words and its
 // not-applied note, or "none".
@@ -449,7 +490,7 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
         <span class="flex min-w-0 flex-col">
           <IdentityCell entity={props.component ?? { name: d().component }} />
           <Show when={props.component?.location}>
-            <span class="flex min-w-0 items-center gap-1 pb-0.5 text-[11px] text-base-content/50">
+            <span class="flex min-w-0 items-center gap-1 pb-0.5 text-[11px] text-faint">
               <MapPin size={11} />
               <span class="truncate">{props.component!.location}</span>
             </span>
@@ -459,21 +500,28 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
       <Show when={props.showOutpost}>
         <td class="truncate font-data text-xs">{props.row.outpost}</td>
       </Show>
-      <td class="truncate font-data text-xs text-base-content/70" title={d().product}>{d().product}</td>
+      <td class="font-data text-xs text-base-content/70"><Truncate text={d().product} /></td>
       <td class="font-data text-xs">{d().address}</td>
       <td class="py-1.5">
-        <SimStatusBadge sim={d()} />
+        <SimStatusBadge sim={d()} chip={false} />
       </td>
-      <td class="text-right font-data tnum text-sm font-semibold" data-testid="row-hits">{d().hits.toLocaleString()}</td>
+      {/* The fault chip and its menu: clicks here are not a click on the row. */}
+      <td class="py-1.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <span class="flex min-w-0 items-center gap-1.5">
+          <SimFaultChip componentId={props.id} sim={d()} name={props.component?.name ?? d().component} />
+          <span class="ml-auto flex-none"><SimFaultMenu componentId={props.id} sim={d()} name={props.component?.name ?? d().component} /></span>
+        </span>
+      </td>
+      <td class="text-right font-data tnum text-sm font-semibold" data-testid="row-hits">{fmtCount(d().hits)}</td>
       <td class="text-xs">
-        <Show when={d().last_hit_at} fallback={<span class="text-base-content/40">none yet</span>}>
+        <Show when={d().last_hit_at} fallback={<span class="text-faint">none yet</span>}>
           <span class="tnum text-base-content/70">{rel(d().last_hit_at!)}</span>
           <Show when={d().last_protocol}>
-            <span class="ml-1.5 font-data text-base-content/50">{d().last_protocol}</span>
+            <span class="ml-1.5 font-data text-faint">{d().last_protocol}</span>
           </Show>
         </Show>
       </td>
-      <td class="text-base-content/30"><ChevronRight size={15} /></td>
+      <td class="text-faint"><ChevronRight size={15} /></td>
     </tr>
   );
 }
@@ -545,16 +593,15 @@ function AddComponentForm(props: { outposts: string[]; close: () => void }) {
         </select>
       </FieldRow>
       <FieldRow label="Product" info="What the component is. Each simulator profile answers for its own product and its variants, grouped here by profile; the product's driver decides how collection reads it." hint={shown("product")}>
-        <select class="select select-bordered w-full font-data" aria-required="true" value={draft().product} onChange={(e) => set("product", e.currentTarget.value)} disabled={busy() || profiles.isPending}>
-          <option value="" disabled>{profiles.isPending ? "Loading profiles..." : "Choose a product..."}</option>
-          <For each={groups()}>
-            {(g) => (
-              <optgroup label={g.label}>
-                <For each={g.products}>{(p) => <option value={p}>{p}</option>}</For>
-              </optgroup>
-            )}
-          </For>
-        </select>
+        <Picker
+          class={`${PICKER_CLASS} font-data`}
+          aria-required="true"
+          options={groups().flatMap((g) => g.products.map((p) => ({ value: p, label: p, detail: g.label })))}
+          value={draft().product || null}
+          onChange={(v) => set("product", v ?? "")}
+          disabled={busy() || profiles.isPending}
+          placeholder={profiles.isPending ? "Loading profiles..." : "Choose a product..."}
+        />
       </FieldRow>
       <FieldRow bind="name" info="The new component's name: lowercase letters, digits and hyphens. The address is chosen for you, the lowest free one in the simulated block." hint={shown("name")}>
         <input

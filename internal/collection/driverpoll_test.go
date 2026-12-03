@@ -21,6 +21,15 @@ type fakeSNMPGetter struct {
 	community string
 	oids      []string
 	target    string
+	// walked and walkErr answer a walk (#2853); walk is the one it was asked.
+	walked  *driver.Walked
+	walkErr error
+	walk    *driver.Walk
+}
+
+func (f *fakeSNMPGetter) Walk(_ context.Context, target, community string, w driver.Walk, _ time.Duration) (*driver.Walked, error) {
+	f.target, f.community, f.walk = target, community, &w
+	return f.walked, f.walkErr
 }
 
 func (f *fakeSNMPGetter) Get(_ context.Context, target, community string, oids []string, _ time.Duration) (map[string]string, error) {

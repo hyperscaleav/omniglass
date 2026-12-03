@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,19 +12,20 @@ import (
 )
 
 type componentBody struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Label         string  `json:"label,omitempty"`
-	ParentID      *string `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle"`
-	Parent        *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component"`
-	SystemID      *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle"`
-	System        *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for all of them."`
-	SystemCount   int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
-	LocationID    *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
-	Location      *string `json:"location,omitempty" doc:"The location's name, for display"`
-	ProductID     *string `json:"product_id,omitempty" doc:"The product (catalog SKU) this component is an instance of, if any; the stable handle that survives a rename."`
-	Product       *string `json:"product,omitempty" doc:"The product's name, for display; the form a body round-trips."`
-	NameGenerated bool    `json:"name_generated" doc:"Whether the platform picked this name (a server-side generator) rather than an operator typing it."`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Label            string  `json:"label,omitempty"`
+	ParentID         *string `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle"`
+	Parent           *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent"`
+	SystemID         *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle"`
+	System           *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it."`
+	SystemCount      int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
+	LocationID       *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
+	Location         *string `json:"location,omitempty" doc:"The location's name, for display; absent, with location_id, where the caller may not read it (location:read)"`
+	LocationWithheld bool    `json:"location_withheld,omitempty" doc:"True when the component is placed at a location the caller may not read, so location and location_id are absent: it has a location of its own, and none is to be inferred from its system"`
+	ProductID        *string `json:"product_id,omitempty" doc:"The product (catalog SKU) this component is an instance of, if any; the stable handle that survives a rename."`
+	Product          *string `json:"product,omitempty" doc:"The product's name, for display; the form a body round-trips."`
+	NameGenerated    bool    `json:"name_generated" doc:"Whether the platform picked this name (a server-side generator) rather than an operator typing it."`
 	// The LABEL's pen (#682), read-only for the same reason name_generated is:
 	// an operator claims it by writing label and returns it by clearing
 	// label, so there is exactly one way to say who owns the label.
@@ -46,8 +48,52 @@ func toComponentBody(c *storage.Component) componentBody {
 
 type listComponentsOutput struct {
 	Body struct {
-		Components []componentBody `json:"components"`
+		Components    []componentBody `json:"components"`
+		Total         int             `json:"total" doc:"How many components matched the filters, before limit capped the page. With no filter, how many the caller may read."`
+		NextPageToken string          `json:"next_page_token,omitempty" doc:"Pass as page_token for the next page; absent on the last page"`
 	}
+}
+
+// listComponentsInput is the optional narrowing of the component list (#2430):
+// the catalog "used by" reads. Each filter names a catalog row by name or uuid
+// and they combine as AND; a reference that names nothing matches nothing. The
+// filters run over what the caller may already read, so scope is unchanged.
+type listComponentsInput struct {
+	Product       string `query:"product" doc:"Only components of this product (name or uuid)"`
+	Driver        string `query:"driver" doc:"Only components of a product this driver serves (name or uuid)"`
+	ComponentType string `query:"component_type" doc:"Only components of a product classified under exactly this component type (name or uuid)"`
+	Limit         int    `query:"limit" minimum:"1" maximum:"1000" default:"1000" doc:"The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back."`
+	PageToken     string `query:"page_token" doc:"The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between"`
+}
+
+// productIDsMatching resolves the catalog filters of a fleet list to the set of
+// product ids they admit, over the whole product catalog. ok is false when no
+// filter was given (nothing to narrow by). A filter that names no row admits no
+// product, so the list comes back empty rather than as an error.
+func productIDsMatching(ctx context.Context, gw storage.Gateway, product, driver, componentType string) (set map[string]bool, ok bool, err error) {
+	if product == "" && driver == "" && componentType == "" {
+		return nil, false, nil
+	}
+	prods, err := gw.ListProducts(ctx)
+	if err != nil {
+		return nil, true, err
+	}
+	is := func(ref, name, id string) bool { return ref == "" || ref == name || ref == id }
+	set = map[string]bool{}
+	for i := range prods {
+		p := &prods[i]
+		if !is(product, p.Name, p.ID) {
+			continue
+		}
+		if driver != "" && (p.DriverName == nil || p.DriverID == nil || !is(driver, *p.DriverName, *p.DriverID)) {
+			continue
+		}
+		if !is(componentType, p.ComponentType, p.ComponentTypeID) {
+			continue
+		}
+		set[p.ID] = true
+	}
+	return set, true, nil
 }
 
 type componentOutput struct {
@@ -128,7 +174,8 @@ type moveComponentInput struct {
 type renameComponentInput struct {
 	Name string `path:"name" doc:"The component's current name, a dotted address, or its uuid"`
 	Body struct {
-		Name string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new name, unique within its placement (lowercase letters, digits, hyphens)"`
+		Name         string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new name, unique within its placement (lowercase letters, digits, hyphens)"`
+		ValidateOnly bool   `json:"validate_only,omitempty" doc:"Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves."`
 	}
 }
 
@@ -175,6 +222,23 @@ const ErrSystemBindNeedsUpdate = "creating a component into a system writes that
 // caller that cannot see the row still gets the not-found.
 const ErrSystemBindOutOfScope = "creating a component into a system writes that system's membership, and this system is outside the system:update scope your grants resolve to (the same scope PUT /systems/{name}/members/{component} resolves in). It is not missing: you can read it, but not write its membership. Create the component without a system, or ask for a system:update grant covering it."
 
+// ErrComponentRootOutOfScope and ErrComponentParentOutOfScope are the two
+// causes the component create's 403 used to fold into a bare "forbidden"
+// (#1499), so a scoped technician refused on POST /components learns what to
+// do next instead of retrying names against an identical body. Exported for
+// the same reason ErrSystemBindNeedsUpdate is: the CLI's test asserts each
+// reaches an operator's stdout.
+//
+// The root refusal names no row at all. The parent refusal names one, and is
+// only ever returned once that parent resolved inside the caller's own
+// component:read: a parent the caller cannot read is the 404 a parent that does
+// not exist gets, word for word (#1964, ADR-1343). It covers a move as well as
+// a create, since both place a component under the parent they name.
+const (
+	ErrComponentRootOutOfScope   = "this create names no parent, so it would make a root component, and a root needs an all-scoped component:create grant or a location inside one of your location-scoped component:create grants. Name a parent inside your scope or a location your grants cover, or ask for a broader component:create grant."
+	ErrComponentParentOutOfScope = "you can read this parent component, but it is outside the scope your grants let you place a component under (component:create for a create, component:move for a move). Name a parent inside that scope, or ask for a grant covering this one."
+)
+
 // registerComponentRoutes wires the component CRUD surface, on the same pattern
 // as locations and systems.
 func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
@@ -186,11 +250,27 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/components",
 		Summary:     "List components in scope",
-		Description: "Lists the components the caller may read, each filtered to its scope subtree. Gated by component:read.",
-	}, "component", "read"), func(ctx context.Context, _ *struct{}) (*listComponentsOutput, error) {
+		Description: "Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.",
+	}, "component", "read"), func(ctx context.Context, in *listComponentsInput) (*listComponentsOutput, error) {
 		comps, err := gw.ListComponents(ctx, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list components")
+		}
+		if want, narrowed, err := productIDsMatching(ctx, gw, in.Product, in.Driver, in.ComponentType); err != nil {
+			return nil, huma.Error500InternalServerError("list components")
+		} else if narrowed {
+			kept := comps[:0:0]
+			for i := range comps {
+				if comps[i].ProductID != nil && want[*comps[i].ProductID] {
+					kept = append(kept, comps[i])
+				}
+			}
+			comps = kept
+		}
+		total := len(comps)
+		comps, nextToken, err := pageAfter(comps, func(c storage.Component) string { return c.ID }, in.PageToken, in.Limit)
+		if err != nil {
+			return nil, huma.Error400BadRequest("page_token names no component in this list any more; start again without it")
 		}
 		ids := make([]string, len(comps))
 		for i := range comps {
@@ -204,10 +284,20 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list components")
 		}
+		rows := make([]*storage.Component, len(comps))
+		for i := range comps {
+			rows[i] = &comps[i]
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, componentRelated(rows...))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list components")
+		}
 		out := &listComponentsOutput{}
+		out.Body.Total = total
+		out.Body.NextPageToken = nextToken
 		out.Body.Components = make([]componentBody, 0, len(comps))
 		for i := range comps {
-			b := toComponentBody(&comps[i])
+			b := rel.componentBody(&comps[i])
 			b.Actions = acts[comps[i].ID]
 			b.EffectiveTags = effTags[comps[i].ID]
 			out.Body.Components = append(out.Body.Components, b)
@@ -227,7 +317,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
@@ -237,7 +327,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/components",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a component",
-		Description:   "Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.",
+		Description:   "Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The parent resolves within the caller's component:read scope before its component:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.",
 	}, "component", "create"), "system", "update"), func(ctx context.Context, in *createComponentInput) (*componentOutput, error) {
 		if in.Body.Product == nil || *in.Body.Product == "" {
 			return nil, huma.Error422UnprocessableEntity(errProductRequired)
@@ -256,12 +346,12 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			LocationName: in.Body.Location,
 			ProductName:  in.Body.Product,
 			ExpectedName: in.Body.ExpectedName,
-		}, a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
+		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -282,7 +372,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -290,7 +380,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPost,
 		Path:        "/components/{name}:move",
 		Summary:     "Move a component",
-		Description: "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
+		Description: "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
 	}, "component", "move"), func(ctx context.Context, in *moveComponentInput) (*componentOutput, error) {
 		if in.Body.Location == nil && in.Body.Parent == nil {
 			return nil, huma.Error422UnprocessableEntity("move requires at least one of location or parent")
@@ -310,7 +400,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			}
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -318,14 +408,14 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPost,
 		Path:        "/components/{name}:rename",
 		Summary:     "Rename a component",
-		Description: "Moves the component's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by component:rename; read and rename scopes drive the 404 versus 403 split.",
+		Description: "Moves the component's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by component:rename; read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.",
 	}, "component", "rename"), func(ctx context.Context, in *renameComponentInput) (*componentOutput, error) {
 		c, err := gw.RenameComponent(ctx, actorID(ctx), in.Name, in.Body.Name,
-			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "rename"))
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "rename"), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -340,7 +430,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -348,7 +438,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPost,
 		Path:        "/components:checkName",
 		Summary:     "Check a component name",
-		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update.",
+		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's component:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 	}, "component", "update"), func(ctx context.Context, in *checkNameInput) (*checkNameOutput, error) {
 		out := &checkNameOutput{}
 		if err := storage.ValidateName("component", in.Body.Name); err != nil {
@@ -363,7 +453,8 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			return out, nil
 		}
 		out.Body.Valid = true
-		taken, err := gw.ComponentNameTaken(ctx, in.Body.Name, in.Body.Parent, in.Body.Location)
+		taken, err := gw.ComponentNameTaken(ctx, in.Body.Name, in.Body.Parent, in.Body.Location,
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
@@ -374,17 +465,17 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		return out, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(withDeleteRefusal(api, removes(removalHard, huma.Operation{
 		OperationID:   "delete-component",
 		Method:        http.MethodDelete,
 		Path:          "/components/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a component",
-		Description:   "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
-	}, "component", "delete"), func(ctx context.Context, in *componentPathInput) (*struct{}, error) {
+		Description:   "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.",
+	})), "component", "delete"), func(ctx context.Context, in *componentPathInput) (*struct{}, error) {
 		if err := gw.DeleteComponent(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete")); err != nil {
-			return nil, mapComponentErr(err)
+			return nil, a.deleteRefusal(ctx, gw, "component", in.Name, err, mapComponentErr(err))
 		}
 		return nil, nil
 	})
@@ -434,6 +525,11 @@ func mapComponentErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrComponentNotFound):
 		return huma.Error404NotFound("component not found")
+	// Both wrap ErrComponentForbidden, so they are matched before it (#1499).
+	case errors.Is(err, storage.ErrComponentRootForbidden):
+		return huma.Error403Forbidden(ErrComponentRootOutOfScope)
+	case errors.Is(err, storage.ErrParentComponentForbidden):
+		return huma.Error403Forbidden(ErrComponentParentOutOfScope)
 	case errors.Is(err, storage.ErrComponentForbidden):
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrComponentOccupied):
@@ -448,8 +544,10 @@ func mapComponentErr(err error) error {
 		return huma.Error422UnprocessableEntity("component name may not be a uuid: that form is reserved for an entity's id")
 	case errors.Is(err, storage.ErrInvalidEntityName):
 		return huma.Error422UnprocessableEntity("invalid name")
+	// A 404, and the one answer for a parent the caller cannot read too, so the
+	// two cannot be told apart (#1964, ADR-1343).
 	case errors.Is(err, storage.ErrParentComponentNotFound):
-		return huma.Error422UnprocessableEntity("parent component not found")
+		return huma.Error404NotFound("parent component not found")
 	case errors.Is(err, storage.ErrComponentCycle):
 		return huma.Error422UnprocessableEntity("cannot move a component under itself or a descendant")
 	// Before ErrSystemNotFound, and a 403 rather than a 422: the reference is
@@ -468,4 +566,44 @@ func mapComponentErr(err error) error {
 	default:
 		return huma.Error500InternalServerError("component operation failed")
 	}
+}
+
+// componentsDefaultPage is the page GET /components returns when the caller
+// names no limit (#2942), and its ceiling: a fleet-wide list is read a page at
+// a time, with total saying how many pages there are.
+const componentsDefaultPage = 1000
+
+// errStalePageToken is a page_token that names a row the list no longer holds
+// (it was deleted, or the token is not one this list handed out).
+var errStalePageToken = errors.New("page token names no row of this list")
+
+// pageAfter is the page of at most limit rows that follows the row the token
+// names (the first page when the token is empty), and the token for the page
+// after it ("" on the last). A token is the id of the last row of the page
+// before it, so a row created or removed between two reads neither repeats nor
+// skips a row the way an offset would.
+func pageAfter[T any](rows []T, id func(T) string, token string, limit int) (page []T, next string, err error) {
+	from := 0
+	if token != "" {
+		raw, derr := base64.RawURLEncoding.DecodeString(token)
+		if derr != nil {
+			return nil, "", errStalePageToken
+		}
+		from = -1
+		for i := range rows {
+			if id(rows[i]) == string(raw) {
+				from = i + 1
+				break
+			}
+		}
+		if from < 0 {
+			return nil, "", errStalePageToken
+		}
+	}
+	to := min(from+max(limit, 0), len(rows))
+	page = rows[from:to]
+	if to < len(rows) && len(page) > 0 {
+		next = base64.RawURLEncoding.EncodeToString([]byte(id(page[len(page)-1])))
+	}
+	return page, next, nil
 }

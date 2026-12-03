@@ -228,14 +228,14 @@ func registerSystemTypeRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		return &systemTypeOutput{Body: toSystemTypeBody(st, parentName)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-system-type",
 		Method:        http.MethodDelete,
 		Path:          "/system-types/{namespace}/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a system type",
 		Description:   "Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete.",
-	}, "system_type", "delete"), func(ctx context.Context, in *systemTypePathInput) (*struct{}, error) {
+	}), "system_type", "delete"), func(ctx context.Context, in *systemTypePathInput) (*struct{}, error) {
 		if err := gw.DeleteSystemType(ctx, actorID(ctx), in.ID); err != nil {
 			return nil, mapSystemTypeErr(err)
 		}

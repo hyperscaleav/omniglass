@@ -218,8 +218,8 @@ type LocationPatch struct {
 // direct-gateway caller would pass one; the API requires it, since a location's
 // :move carries no other field). A named parent re-parents the location (a tree
 // move), cycle-guarded and placement-validated exactly like create. An explicit
-// empty string is refused (ErrParentNotFound, 422): MoveLocation does NOT gain a
-// clear-to-root capability locations have never had. UpdateLocation's old
+// empty string is refused (ErrParentNotFound, a 404 since #1343): MoveLocation
+// does NOT gain a clear-to-root capability locations have never had. UpdateLocation's old
 // ParentName patch never had a "" branch either (it always resolved the parent
 // unconditionally, so an empty string already 422'd before this split), so this
 // is a straight carry of existing behavior into its own act, not a new
@@ -970,17 +970,19 @@ func (p *PG) GetLocation(ctx context.Context, name string, read scope.Set) (*Loc
 
 // CreateLocation inserts a location under an optional parent and writes the audit
 // row in the same transaction. A root location (no parent) requires an all create
-// scope; a child requires the parent to be within the create scope. The new
+// scope; a child requires the parent to be within the create scope, and a parent
+// outside the read scope is the same ErrParentNotFound as one that does not
+// exist (resolveCreateParent). The new
 // row's owner is itself, so create scope is evaluated on the parent's placement.
 // The child type's allowed_parent_types is enforced against the resolved parent
 // (or root) before the insert.
-func (p *PG) CreateLocation(ctx context.Context, actorID string, spec LocationSpec, create scope.Set) (*Location, error) {
+func (p *PG) CreateLocation(ctx context.Context, actorID string, spec LocationSpec, read, create scope.Set) (*Location, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin create location: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	l, err := p.createLocationTx(ctx, tx, actorID, spec, create)
+	l, err := p.createLocationTx(ctx, tx, actorID, spec, read, create)
 	if err != nil {
 		return nil, err
 	}
@@ -990,9 +992,24 @@ func (p *PG) CreateLocation(ctx context.Context, actorID string, spec LocationSp
 	return l, nil
 }
 
+// resolveCreateParent resolves a location create's or move's parent reference
+// by the three-way split (#1343, resolveCreateParentRef): inside write, the
+// parent; readable but outside write, ErrLocationForbidden (403); unreadable or
+// nowhere at all, ErrParentNotFound (404), one answer for both, so a
+// location:create or location:move holder cannot probe location names it
+// cannot read. This is what POST /locations:instantiate answers for its target
+// location, and what the :renderLabel draft answers for the same parent.
+func resolveCreateParent(ctx context.Context, q querier, ref string, read, write scope.Set) (*Location, error) {
+	parent, err := resolveCreateParentRef(ctx, q, locationConfig, ref, "location", read, write)
+	if errors.Is(err, ErrLocationNotFound) {
+		return nil, ErrParentNotFound
+	}
+	return parent, err
+}
+
 // createLocationTx is CreateLocation inside the caller's transaction: the
 // one create a location route and a planned subtree (CreatePlan) share.
-func (p *PG) createLocationTx(ctx context.Context, tx pgx.Tx, actorID string, spec LocationSpec, create scope.Set) (*Location, error) {
+func (p *PG) createLocationTx(ctx context.Context, tx pgx.Tx, actorID string, spec LocationSpec, read, create scope.Set) (*Location, error) {
 	// An operator-typed name is validated now, before any other resolve, so a
 	// bad slug fails fast (the existing behavior). A generated one is validated
 	// too, but later, inside generateName, the one place every generation site
@@ -1012,14 +1029,8 @@ func (p *PG) createLocationTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, ErrLocationForbidden
 		}
 	} else {
-		// resolveScopedRef, not locationByName-then-inScope: ruling 2 (#627)
-		// requires ambiguity judged inside create, not fleet-wide. A parent
-		// that exists only outside create scope stays ErrLocationForbidden
-		// (preserved, not collapsed into not-found).
-		parent, err := resolveScopedRef(ctx, tx, locationConfig, *spec.ParentName, "location", create)
-		if errors.Is(err, ErrLocationNotFound) {
-			return nil, ErrParentNotFound
-		} else if err != nil {
+		parent, err := resolveCreateParent(ctx, tx, *spec.ParentName, read, create)
+		if err != nil {
 			return nil, err
 		}
 		parentID = &parent.ID
@@ -1299,8 +1310,8 @@ func resolveLocationTypeID(ctx context.Context, q querier, ref *string) (*string
 // reason.
 //
 // MoveLocation does NOT gain a clear-to-root capability: an explicit empty
-// ParentName resolves nothing (ErrParentNotFound, 422), the same 422 an empty
-// string already produced under the old UpdateLocation patch. Component and
+// ParentName resolves nothing (ErrParentNotFound, a 404 since #1343, the same
+// answer as any parent that does not exist). Component and
 // system DO gain a guarded clear-to-root under their own :move (see
 // MoveComponent); this is the one deliberate asymmetry the ADR documents rather
 // than closes, because adding clear-to-root to locations is a product capability
@@ -1319,12 +1330,11 @@ func (p *PG) MoveLocation(ctx context.Context, actorID, name string, move Locati
 
 	parentID := before.ParentID
 	if move.ParentName != nil {
-		// resolveScopedRef, not locationByName-then-inScope: ruling 2
-		// (#627), ambiguity judged inside action rather than fleet-wide.
-		newParent, err := resolveScopedRef(ctx, tx, locationConfig, *move.ParentName, "location", action)
-		if errors.Is(err, ErrLocationNotFound) {
-			return nil, ErrParentNotFound
-		} else if err != nil {
+		// The create's own resolver (#1964): ambiguity judged inside action
+		// (ruling 2, #627), and a parent outside read answers what a parent
+		// that does not exist answers, so a move cannot probe names either.
+		newParent, err := resolveCreateParent(ctx, tx, *move.ParentName, read, action)
+		if err != nil {
 			return nil, err
 		}
 		if err := p.validatePlacement(ctx, tx, before.LocationType, &newParent.LocationType); err != nil {
@@ -1444,7 +1454,7 @@ func (p *PG) MoveLocation(ctx context.Context, actorID, name string, move Locati
 //
 // Placement is not revalidated: a name is not part of the placement rule, which
 // reads location_type against the parent's.
-func (p *PG) RenameLocation(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Location, error) {
+func (p *PG) RenameLocation(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Location, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename location: %w", err)
@@ -1484,6 +1494,12 @@ func (p *PG) RenameLocation(ctx context.Context, actorID, name, newName string, 
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "location", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	// validateOnly is the dry run (:rename validate_only): every check above,
+	// the unique index included, has run against the real rows, and the
+	// deferred rollback writes nothing, audit row and outpost notice included.
+	if validateOnly {
+		return after, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename location: %w", err)
@@ -1576,17 +1592,15 @@ func (p *PG) resolveForAction(ctx context.Context, q querier, name string, read,
 // placement, not global). A parentRef makes it a child location
 // (location_parent_name_key); no parentRef (nil or "") is the root bucket
 // (location_root_name_key), the only bucket a location has since it carries no
-// located-at column of its own. Gated at the API by location:update.
-func (p *PG) LocationNameTaken(ctx context.Context, name string, parentRef *string) (bool, error) {
+// located-at column of its own. Gated at the API by location:update. The
+// parent resolves within read (location:read), while availability stays
+// bucket-wide; see ComponentNameTaken (#3008).
+func (p *PG) LocationNameTaken(ctx context.Context, name string, parentRef *string, read scope.Set) (bool, error) {
 	var exists bool
 	if parentRef != nil && *parentRef != "" {
-		parent, err := scopedByName(ctx, p.pool, locationConfig, *parentRef)
+		parent, err := resolvePlacementRef(ctx, p.pool, locationConfig, *parentRef, read)
 		if err != nil {
-			// withoutCandidates: this advisory has no caller scope to filter
-			// an ambiguous parentRef by (intentionally scope-blind, see
-			// ComponentNameTaken's comment), so a refusal here must never
-			// name a row the caller might not be able to read.
-			return false, withoutCandidates(err)
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from location where parent_id = $1 and name = $2)`, parent.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: location name taken: %w", err)

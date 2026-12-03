@@ -49,7 +49,7 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 		{Name: "bldg-b", LocationType: "building", ParentName: strptr("site-b")},
 		{Name: "room-b", LocationType: "room", ParentName: strptr("bldg-b")},
 	} {
-		if _, err := gw.CreateLocation(ctx, "", l, all); err != nil {
+		if _, err := gw.CreateLocation(ctx, "", l, all, all); err != nil {
 			t.Fatalf("create location %s: %v", l.Name, err)
 		}
 	}
@@ -64,7 +64,7 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 		{Name: "cmp-fleet"}, // a platform secret by another name
 		{Name: "cmp-gone"},  // references a secret since deleted
 	} {
-		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c.Name, err)
 		}
 	}

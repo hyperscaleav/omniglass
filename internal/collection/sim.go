@@ -71,10 +71,10 @@ type SimlistRequest struct {
 	Capabilities SimCapabilities `json:"capabilities"`
 }
 
-// SimDevice is one component the simulator may serve: a component with an
+// SimComponent is one component the simulator may serve: a component with an
 // endpoint placed on the outpost, its product (whose name selects the
 // simulator profile), and the host its endpoints target.
-type SimDevice struct {
+type SimComponent struct {
 	ComponentID string `json:"component_id"`
 	Name        string `json:"name"`
 	Product     string `json:"product"`
@@ -88,6 +88,17 @@ type SimDevice struct {
 	// Handed out only by a lab-marked database, only for a component in the
 	// simulated block, and only on this list; never an outpost's worklist.
 	Webhook *SimWebhook `json:"webhook,omitempty"`
+	// PoweredBy are the outlets the component's power dependencies name
+	// (#2915): the simulator darkens it while every one is off and for its
+	// boot delay after one comes back on.
+	PoweredBy []SimPowerFeed `json:"powered_by,omitempty"`
+}
+
+// SimPowerFeed is one outlet that powers a simulated component: the component
+// id of the power source and the outlet as the source numbers it.
+type SimPowerFeed struct {
+	Source string `json:"source"`
+	Outlet string `json:"outlet"`
 }
 
 // SimWebhook is a simulated device's webhook subscription: the path on the
@@ -107,7 +118,7 @@ type SimWebhook struct {
 }
 
 // SimImpairment is what is wrong with a simulated device: unplugged (dark
-// on every protocol), or a degraded link. internal/sim/impair applies it.
+// on every protocol), or a degraded link. sim/impair applies it.
 type SimImpairment struct {
 	Unplugged bool    `json:"unplugged"`
 	LatencyMs int     `json:"latency_ms"`
@@ -129,7 +140,7 @@ type SimImpairmentStatus struct {
 // SimlistReply is the server's answer: every candidate device on the outpost.
 // The simulator serves those it has a profile and a local address for.
 type SimlistReply struct {
-	Devices []SimDevice `json:"devices"`
+	Components []SimComponent `json:"devices"`
 }
 
 // simProtocols are the protocols a simulated device reports a hit by: the
@@ -188,4 +199,16 @@ type SimHitBatch struct {
 	Serving     []string             `json:"serving"`
 	Hits        []SimHit             `json:"hits"`
 	Impairments *SimImpairmentStatus `json:"impairments,omitempty"`
+	// Faults is each device's settable state paths held off their defaults
+	// (a display powered off), by component id: the whole account every
+	// batch, so a device missing from it holds none (#2462).
+	Faults map[string][]SimFault `json:"faults,omitempty"`
+}
+
+// SimFault is one state path a simulated device holds off its profile's
+// default, values as text.
+type SimFault struct {
+	Path    string `json:"path"`
+	Value   string `json:"value"`
+	Default string `json:"default"`
 }

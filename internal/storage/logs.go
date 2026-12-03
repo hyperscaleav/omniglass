@@ -1,15 +1,14 @@
 package storage
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/logline"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/tail"
 	"github.com/jackc/pgx/v5"
 )
@@ -93,6 +92,8 @@ const logArrival = "coalesce(log_line.received_at, log_line.ts)"
 type LogFilter struct {
 	Severity string
 	Source   string
+	// Text is a case-insensitive substring of the message (#2437).
+	Text string
 }
 
 // ErrUnknownSeverity is a filter naming a severity outside the canonical set.
@@ -113,6 +114,10 @@ func (f LogFilter) where(args []any) (string, []any, error) {
 	if f.Source != "" {
 		args = append(args, f.Source)
 		cond += fmt.Sprintf(" and log_line.source = $%d", len(args))
+	}
+	if f.Text != "" {
+		args = append(args, f.Text)
+		cond += fmt.Sprintf(" and strpos(lower(log_line.message), lower($%d)) > 0", len(args))
 	}
 	return cond, args, nil
 }
@@ -169,12 +174,23 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 		sevs[i], facs[i], corrs[i], attrs[i], labels[i] = textOrNull(sev), textOrNull(fac), textOrNull(corr), textOrNull(attr), textOrNull(label)
 		instances[i], sources[i], messages[i] = logline.Clean(l.Instance), logline.Clean(l.Source), message
 	}
-	rows, err := tx.Query(ctx, `insert into log_line (ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id)
-		select u.ts, u.arc::uuid, u.instance, u.source, u.severity, u.facility, u.message, u.attributes::jsonb, u.labels::jsonb, u.correlation_id
-		from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[])
-			with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, ord)
-		order by u.ord
-		returning id, received_at`,
+	// Each row's id is drawn in its own CTE row beside its ordinal and the
+	// insert writes that id, so the ids come back paired with the batch's
+	// order by construction, not by trusting the sequence to follow the
+	// insert's row order (the pattern InsertEvents uses).
+	rows, err := tx.Query(ctx, `with u as (
+			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[])
+				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, ord)
+		), a as (
+			select u.ord, nextval(pg_get_serial_sequence('log_line', 'id')) as id from u
+		), ins as (
+			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id)
+			overriding system value
+			select a.id, u.ts, u.arc::uuid, u.instance, u.source, u.severity, u.facility, u.message, u.attributes::jsonb, u.labels::jsonb, u.correlation_id
+			from u join a on a.ord = u.ord
+			returning id, received_at
+		)
+		select a.id, ins.received_at from a join ins on ins.id = a.id order by a.ord`,
 		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs)
 	type landedLine struct {
 		id       int64
@@ -190,9 +206,9 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	if err != nil {
 		return fmt.Errorf("storage: insert log lines %s: %w", logOwners(lines), err)
 	}
-	// The rows took ids in the lines' order (order by u.ord); returning
-	// carries no order of its own, so the ids are sorted back onto it.
-	slices.SortFunc(landed, func(a, b landedLine) int { return cmp.Compare(a.id, b.id) })
+	if len(landed) != n {
+		return fmt.Errorf("storage: insert log lines: %d rows landed for a batch of %d", len(landed), n)
+	}
 	for i, l := range landed {
 		landedRows(ctx, tail.Row{Lane: tail.LaneLog, OwnerKind: "component", OwnerID: arcs[i], Instance: instances[i], TS: ts[i],
 			ID: l.id, ReceivedAt: l.received, Message: messages[i], Severity: nullText(sevs[i]), Facility: nullText(facs[i]), Channel: sources[i],
@@ -428,22 +444,30 @@ func (p *PG) ListOutpostLogs(ctx context.Context, outpostName string, window tim
 // (#793), each naming the component that wrote it: the workspace's Logs tab,
 // narrowed by filter (#1145). Mirrors ListSystemEvents; log lines are
 // component-owned (#589), so the system's own arc contributes nothing here.
-func (p *PG) ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter) ([]LogLine, error) {
+// compRead, the caller's component:read set, decides which members' lines it
+// names (#3040), injected into the query as ListSystemEvents does.
+func (p *PG) ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	bound, args := tsSince(logArrival, window, systemID, limit)
 	cond, args, err := filter.where(args)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
+	f := newReadFilter(componentTable, compRead, len(args)+1)
+	args = append(args, f.Args...)
+	rows, err := p.pool.Query(ctx, f.With+fmt.Sprintf(`
 		select log_line.id, ts,
 			coalesce((select c.name from component c where c.id = log_line.component_id), ''),
 			instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at
 		from log_line
 		where log_line.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		  and %s
 		  and %s%s
 		order by %s desc, log_line.id desc
-		limit $2`, bound, cond, logArrival), args...)
+		limit $2`, f.Pred("log_line.component_id"), bound, cond, logArrival), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list system logs %s: %w", systemID, err)
 	}

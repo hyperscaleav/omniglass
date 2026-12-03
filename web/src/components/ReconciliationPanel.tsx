@@ -6,6 +6,8 @@ import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { ownerOf } from "./PropertiesPanel";
 import InfoTip from "./InfoTip";
+import ValueOrigin from "./ValueOrigin";
+import type { ValueOriginBody } from "../api/api.gen";
 
 // The Reconciliation panel on a component or system detail: per property the
 // owner has, the want (declared, resolved live from the cascade), the told
@@ -24,12 +26,15 @@ const isReconciled = (p: EffectiveProperty): p is Reconciled => !!p.reconciliati
 
 // Cell renders one want/told/is value, or a muted placeholder when that side has
 // no value (nothing declared, no command yet, nothing observed).
-function Cell(p: { value: unknown; via?: string }) {
+function Cell(p: { value: unknown; instance?: string; origin?: ValueOriginBody | null }) {
   return (
-    <Show when={p.value !== null && p.value !== undefined} fallback={<span class="text-base-content/30">not set</span>}>
+    <Show when={p.value !== null && p.value !== undefined} fallback={<span class="text-faint">not set</span>}>
       <span class="font-data">{displayValue(p.value)}</span>
-      <Show when={p.via}>
-        <span class="ml-1.5 text-[10.5px] text-base-content/40">via {p.via}</span>
+      <Show when={p.instance}>
+        <span class="ml-1.5 text-[10.5px] text-faint">on {p.instance}</span>
+      </Show>
+      <Show when={p.origin}>
+        <div><ValueOrigin origin={p.origin} /></div>
       </Show>
     </Show>
   );
@@ -55,7 +60,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
           text="Where each property stands: want is what was declared (the value set here, else the contract default), told is what a command last asked for, and is is what the device reports, worst case across every endpoint that observes it. Drift is an observation disagreeing with want, computed on every read; with nothing declared there is nothing to drift from."
         />
         <Show when={rows().length}>
-          <span class="text-[11px] text-base-content/40">
+          <span class="text-[11px] text-faint">
             {rows().length} propert{rows().length === 1 ? "y" : "ies"}
             <Show when={driftCount()}>, {driftCount()} drifting</Show>
           </span>
@@ -68,7 +73,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
         when={rows().length}
         fallback={
           <Show when={!q.error}>
-            <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-base-content/45">
+            <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
               <Show when={q.isLoading} fallback="Nothing declared, observed or told yet.">Loading reconciliation…</Show>
             </div>
           </Show>
@@ -77,7 +82,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
         <div class="overflow-x-auto rounded-box border border-base-300">
           <table class="table table-sm">
             <thead>
-              <tr class="text-[10px] uppercase tracking-wide text-base-content/45">
+              <tr class="text-[10px] uppercase tracking-wide text-faint">
                 <th>Property</th>
                 <th>Want</th>
                 <th>Told</th>
@@ -92,9 +97,9 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
                     <td>{entityLabel({ name: r.property_type_name, label: r.label })}</td>
                     <td><Cell value={r.reconciliation.want} /></td>
                     <td><Cell value={r.reconciliation.told} /></td>
-                    <td><Cell value={r.reconciliation.is} via={r.reconciliation.is_instance || undefined} /></td>
+                    <td><Cell value={r.reconciliation.is} instance={r.reconciliation.is_instance || undefined} origin={r.reconciliation.is_origin} /></td>
                     <td>
-                      <Show when={r.reconciliation.drift} fallback={<span class="text-base-content/25">·</span>}>
+                      <Show when={r.reconciliation.drift} fallback={<span class="text-faint">·</span>}>
                         <span class="badge badge-soft badge-warning badge-sm">drift</span>
                       </Show>
                     </td>

@@ -27,11 +27,11 @@ stored credential to a destination, the most sensitive class, whatever else it d
 `tools/list`, each tool's `_meta` carries `omniglass/agent_policy`, its class and the policy the install resolves
 for it: the strictest of the class, the caller's roles and an override on the tool itself.
 
-103 tools.
+104 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
-| [`list-alarms`](#list-alarms) | List the fleet's active alarms | `component:read` | read-only, idempotent |
+| [`list-alarms`](#list-alarms) | List the fleet's alarms | `component:read` | read-only, idempotent |
 | [`list-audit-log`](#list-audit-log) | List audit-trail events | `audit:read:admin` | read-only, idempotent |
 | [`get-auth-me`](#get-auth-me) | The authenticated user, its permissions, and grants | authn only | read-only, idempotent |
 | [`get-auth-me-agent-policy`](#get-auth-me-agent-policy) | What the install lets an agent do | authn only | read-only, idempotent |
@@ -58,6 +58,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`delete-component-dependency`](#delete-component-dependency) | Remove a component's dependency on another | `component:update` | destructive, idempotent |
 | [`effective-tags`](#effective-tags) | Effective tags for a component | `component:read` | read-only, idempotent |
 | [`list-component-events`](#list-component-events) | List a component's recent events | `component:read` | read-only, idempotent |
+| [`get-component-health`](#get-component-health) | Read a component's health | `component:read` | read-only, idempotent |
 | [`list-identity-bindings`](#list-identity-bindings) | List the identities a conduit component fans out | `component:read` | read-only, idempotent |
 | [`put-identity-binding`](#put-identity-binding) | Bind an identity a conduit reports to its owner | `component:update` | destructive, idempotent |
 | [`delete-identity-binding`](#delete-identity-binding) | Unbind an identity a conduit reports | `component:update` | destructive, idempotent |
@@ -137,9 +138,9 @@ for it: the strictest of the class, the caller's roles and an override on the to
 
 ## `list-alarms`
 
-List the fleet's active alarms
+List the fleet's alarms
 
-What is wrong now across every component the caller may read, in one read: the active alarms, worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to that the caller may read. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
+What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
 
 - Route: `GET /api/v1/alarms`
 - Gate: `component:read`
@@ -150,11 +151,14 @@ What is wrong now across every component the caller may read, in one read: the a
 |---|---|---|---|
 | `acknowledged` | string | no | true keeps the acknowledged alarms, false the unacknowledged ones; absent keeps both |
 | `limit` | integer | no | At most this many, the worst first; 0 or absent means 200 |
-| `location` | string | no | Only alarms whose component sits in this location or any location below it, by name |
+| `location` | string | no | Only alarms whose component sits in this location or any location below it, by name; a location the caller may not read (location:read) matches nothing, as one that does not exist does |
 | `page_token` | string | no | The next_page_token of the previous page: resumes the same worst-first order after it, however many alarms there are |
 | `severity` | array | no | Only alarms at these severity levels, by name (see /severity-levels); repeat the parameter for several |
+| `since` | string | no | Only the alarms still raised at or after this RFC 3339 time: active, or cleared at or after it |
 | `snoozed` | string | no | true keeps the snoozed alarms, false the ones not snoozed; absent keeps both |
+| `state` | string | no | Which alarms: active (still raised, the default), cleared (a cleared alarm is history, with when it cleared), or all |
 | `unacknowledged` | boolean | no | Only the alarms nobody has looked at: the queue an operator, or an agent, works |
+| `until` | string | no | Only the alarms raised at or before this RFC 3339 time; must not be earlier than since |
 
 ## `list-audit-log`
 
@@ -298,19 +302,26 @@ Lists the component_type catalog (the taxonomy a product is classified under: mi
 
 List components in scope
 
-Lists the components the caller may read, each filtered to its scope subtree. Gated by component:read.
+Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
 
 - Route: `GET /api/v1/components`
 - Gate: `component:read`
 - Assume: read-only, idempotent
 - Agent class: read
-- Arguments: none
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `component_type` | string | no | Only components of a product classified under exactly this component type (name or uuid) |
+| `driver` | string | no | Only components of a product this driver serves (name or uuid) |
+| `limit` | integer | no | The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back. |
+| `page_token` | string | no | The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between |
+| `product` | string | no | Only components of this product (name or uuid) |
 
 ## `create-component`
 
 Create a component
 
-Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.
+Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The parent resolves within the caller's component:read scope before its component:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.
 
 - Route: `POST /api/v1/components`
 - Gate: `component:create`
@@ -363,7 +374,7 @@ Patches a component's label or product. The name is not patchable: renaming is t
 
 List a component's alarms
 
-What is currently wrong with this component, newest first, with the component's own health those alarms make. Pass include_cleared for the history rather than the active set. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+What is currently wrong with this component, newest first, with the component's own health those alarms make. Pass include_cleared for the history rather than the active set, and since/until to keep only the alarms raised during a range (still raised at since or later, raised by until), newest first and capped at 500. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/alarms`
 - Gate: `component:read`
@@ -374,7 +385,9 @@ What is currently wrong with this component, newest first, with the component's 
 |---|---|---|---|
 | `include_cleared` | boolean | no | Include cleared alarms, so the list is the history rather than what is wrong now |
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `since` | string | no | Only the alarms still raised at or after this RFC 3339 time: active, or cleared at or after it. With include_cleared, a timeline's read of what was raised during a range |
 | `unacknowledged` | boolean | no | Only the alarms nobody has looked at. On its own this is the queue an operator works (raised and unacknowledged); with include_cleared it also returns the alarms that came and went unattended |
+| `until` | string | no | Only the alarms raised at or before this RFC 3339 time; must not be earlier than since |
 
 ## `acknowledge-component-alarm`
 
@@ -413,7 +426,7 @@ Snoozes the alarm, by its component and dedup_key, for a duration from now (1m t
 
 Read an alarm's timeline
 
-The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/alarms/{id}:timeline`
 - Gate: `alarm:read`
@@ -490,7 +503,7 @@ Records a command invocation, writes a caused event, and (for a settleable comma
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `command_type` | string | yes | The command_type to invoke |
-| `instance` | string | no | The series discriminator (e.g. an endpoint), when the target is instanced |
+| `instance` | string | no | Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here |
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `params` | any | no | The invocation params, stored on the command and the caused event |
 | `value` | any | no | The intended value for the target property (a settleable command) |
@@ -534,7 +547,7 @@ Records that this component depends on the upstream: power (fed from the named o
 
 Remove a component's dependency on another
 
-Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either.
+Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
 
 - Route: `DELETE /api/v1/components/{name}/dependencies/{kind}/{upstream}`
 - Gate: `component:update`
@@ -551,7 +564,7 @@ Removes this component's edge of the kind to the upstream. Gated by component:up
 
 Effective tags for a component
 
-Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
+Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
 
 - Route: `GET /api/v1/components/{name}/effective-tags`
 - Gate: `component:read`
@@ -561,13 +574,13 @@ Resolves the tags that cascade onto a component (platform -> location -> system 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `system` | string | no | Resolve against this system, name or uuid (ADR-0062), which the component must be a member of. Omit to resolve against its primary membership, the default for a caller with no system in hand. |
+| `system` | string | no | Resolve against this system, name or uuid (ADR-0062), which the component must be a member of and the caller must be able to read (system:read); one it cannot read resolves the empty band a missing one does. Omit to resolve against its primary membership, the default for a caller with no system in hand. |
 
 ## `list-component-events`
 
 List a component's recent events
 
-Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/events`
 - Gate: `component:read`
@@ -576,7 +589,27 @@ Returns the component's recent log occurrences (the log-kind sink), newest first
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
+| `key` | string | no | Only occurrences of this event type, by name |
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `q` | string | no | Only occurrences whose message contains this text, case-insensitively |
+| `source` | string | no | Only occurrences from this transport |
+
+## `get-component-health`
+
+Read a component's health
+
+The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+
+- Route: `GET /api/v1/components/{name}/health`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `since` | string | no | Only the transitions recorded at or after this RFC 3339 time. Defaults to 30 days before until, or before now when until is absent |
+| `until` | string | no | Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `list-identity-bindings`
 
@@ -616,7 +649,7 @@ Ties this value, reported by the conduit component under this match key, to one 
 
 Unbind an identity a conduit reports
 
-Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either.
+Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
 
 - Route: `DELETE /api/v1/components/{name}/identity-bindings/{key}/{value}`
 - Gate: `component:update`
@@ -643,6 +676,7 @@ Returns the component's recent raw log lines (the ingest lane of ADR-0066, disti
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `q` | string | no | Only lines whose message contains this text, case-insensitively |
 | `severity` | string | no | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
 | `source` | string | no | Only lines that arrived on this channel |
 
@@ -685,7 +719,7 @@ The samples behind the effective read's latest value for one series, newest firs
 
 List a component's properties and where each stands
 
-Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/properties`
 - Gate: `component:read`
@@ -947,7 +981,7 @@ Lists the endpoints whose owning component the caller may read (the component ca
 
 Create an endpoint
 
-Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component. Gated by endpoint:create.
+Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create.
 
 - Route: `POST /api/v1/endpoints`
 - Gate: `endpoint:create`
@@ -969,7 +1003,7 @@ Creates an endpoint owned by a component (or a server-hosted one, which needs an
 
 Get an endpoint
 
-Fetches an endpoint by its address (<component>/<endpoint name>) or uuid. An endpoint whose component is out of the caller's read scope is a non-disclosing 404, and a name no endpoint the caller can see answers to is a 404 naming what was looked up (listing each match when more than one does). Gated by endpoint:read.
+Fetches an endpoint by its address (<component>/<endpoint name>) or uuid. An endpoint whose component is out of the caller's read scope is a non-disclosing 404, and a name no endpoint the caller can see answers to is a 404 naming what was looked up, and a name more than one answers to is a 409 listing each match. Gated by endpoint:read.
 
 - Route: `GET /api/v1/endpoints/{endpoint}`
 - Gate: `endpoint:read`
@@ -984,7 +1018,7 @@ Fetches an endpoint by its address (<component>/<endpoint name>) or uuid. An end
 
 Update an endpoint
 
-Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.
+Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.
 
 - Route: `PATCH /api/v1/endpoints/{endpoint}`
 - Gate: `endpoint:update`
@@ -1005,7 +1039,7 @@ Patches an endpoint's outpost placement, params, label, out-of-band mark, or (dr
 
 Delete an endpoint
 
-Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split.
+Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split. Hard delete: the row is removed.
 
 - Route: `DELETE /api/v1/endpoints/{endpoint}`
 - Gate: `endpoint:delete`
@@ -1176,7 +1210,7 @@ Lists the locations the caller may read, each filtered to its scope subtree. Gat
 
 Create a location
 
-Creates a location, optionally under a parent (a root needs an all-scoped grant). Omit name and the platform generates one from the location_type's name rule, taking the lowest free ordinal among the siblings in that placement; a type carrying no name rule refuses (422), since a building's real name is not something the platform can know. Gated by location:create.
+Creates a location, optionally under a parent (a root needs an all-scoped grant). Omit name and the platform generates one from the location_type's name rule, taking the lowest free ordinal among the siblings in that placement; a type carrying no name rule refuses (422), since a building's real name is not something the platform can know. The parent resolves within the caller's location:read scope before its location:create scope: a parent the caller cannot read is the same 404 as one that does not exist, so the answer never discloses a location outside the caller's read, and a parent the caller can read but not create under is a 403. Gated by location:create.
 
 - Route: `POST /api/v1/locations`
 - Gate: `location:create`
@@ -1227,7 +1261,7 @@ Patches a location's label or location_type. The name is not patchable: renaming
 
 Read a location's health
 
-The location's current health, worst-wins over every system placed anywhere beneath it, with those systems and their health as the drill-down (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges over the last 30 days. Gated by location:read; an out-of-scope location is a non-disclosing 404.
+The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
 
 - Route: `GET /api/v1/locations/{name}/health`
 - Gate: `location:read`
@@ -1237,6 +1271,8 @@ The location's current health, worst-wins over every system placed anywhere bene
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The location's name, or a dotted address (e.g. boi.17c.415a) |
+| `since` | string | no | Only the transitions recorded at or after this RFC 3339 time. Defaults to 30 days before until, or before now when until is absent |
+| `until` | string | no | Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `list-location-metrics`
 
@@ -1387,13 +1423,17 @@ Returns the outpost's own recent operational log lines (the raw ingest lane of A
 
 List products
 
-Lists the product catalog, ordered alphabetically by label. Each product carries its vendor, driver, kind, and component_type. Gated by product:read.
+Lists the product catalog, ordered alphabetically by label. Each product carries its vendor, driver, kind, and component_type. declares_metric and declares_property narrow it to the products whose contract declares that key. Gated by product:read.
 
 - Route: `GET /api/v1/products`
 - Gate: `product:read`
 - Assume: read-only, idempotent
 - Agent class: read
-- Arguments: none
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `declares_metric` | string | no | Only products whose contract declares this metric (name or uuid) |
+| `declares_property` | string | no | Only products whose contract declares this property (name or uuid) |
 
 ## `get-product`
 
@@ -1457,13 +1497,17 @@ Writes one standard of your own (official false) from a standard template in the
 
 List systems in scope
 
-Lists the systems the caller may read, each filtered to its scope subtree. Gated by system:read.
+Lists the systems the caller may read, each filtered to its scope subtree. An optional standard filter narrows to the systems built to one standard, and limit caps the page while total counts every match. Gated by system:read.
 
 - Route: `GET /api/v1/systems`
 - Gate: `system:read`
 - Assume: read-only, idempotent
 - Agent class: read
-- Arguments: none
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `limit` | integer | no | Cap the page at this many rows; 0 or absent is no cap. total still counts every match. |
+| `standard` | string | no | Only systems built to this standard (name or uuid) |
 
 ## `get-system`
 
@@ -1502,7 +1546,7 @@ Patches a system's label, standard, or system_type. The name is not patchable: r
 
 List a system's members' alarms
 
-Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. It is what a system's Activity reads to explain its alarms, one request however many members the system has. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/alarms`
 - Gate: `system:read`
@@ -1512,12 +1556,14 @@ Every member's alarms in one read, newest first, each naming its component: the 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
+| `since` | string | no | Read the alarms raised during since..until instead of the default (active ones, and those cleared in the last 30 days): active, or cleared at or after since, and raised at or before until |
+| `until` | string | no | The range's end, with since; defaults to now and must not be earlier than since |
 
 ## `list-system-events`
 
 List a system's recent events, members included
 
-Returns the system's own events and its members', newest first, bounded to the last 24 hours, each row labeled by the owner that raised it. A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/events`
 - Gate: `system:read`
@@ -1526,13 +1572,16 @@ Returns the system's own events and its members', newest first, bounded to the l
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
+| `key` | string | no | Only occurrences of this event type, by name |
 | `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
+| `q` | string | no | Only occurrences whose message contains this text, case-insensitively |
+| `source` | string | no | Only occurrences from this transport |
 
 ## `get-system-health`
 
 Read a system's health
 
-The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Transitions are the recorded edges over the last 30 days, one entry per change. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/health`
 - Gate: `system:read`
@@ -1542,12 +1591,14 @@ The system's current health and why: every slot it needs filled, whether it is i
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
+| `since` | string | no | Only the transitions recorded at or after this RFC 3339 time. Defaults to 30 days before until, or before now when until is absent |
+| `until` | string | no | Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `list-system-logs`
 
 List a system's members' recent log lines
 
-Returns the members' raw log lines merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/logs`
 - Gate: `system:read`
@@ -1557,6 +1608,7 @@ Returns the members' raw log lines merged newest first, bounded to the last 24 h
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
+| `q` | string | no | Only lines whose message contains this text, case-insensitively |
 | `severity` | string | no | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
 | `source` | string | no | Only lines that arrived on this channel |
 
@@ -1564,7 +1616,7 @@ Returns the members' raw log lines merged newest first, bounded to the last 24 h
 
 List the components in a system
 
-The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/members`
 - Gate: `system:read`
@@ -1630,7 +1682,7 @@ The samples behind the effective read's latest value for one series, newest firs
 
 List a system's properties and where each stands
 
-Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/properties`
 - Gate: `system:read`

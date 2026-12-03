@@ -46,7 +46,7 @@ func testReport() Report {
 		}
 	}
 	return Summarize(Run{
-		Build: "abc1234", Scenario: "dev", Cadence: "lab", Started: t0,
+		Build: "abc1234", Scenario: "empty", Cadence: "lab", Started: t0,
 		Warmup: 2 * time.Minute, Window: time.Minute,
 		Tasks: 609, Systems: 41, Components: 213,
 		Windows: []Window{w(2700, 50), w(2800, 70), w(2750, 60)},
@@ -93,7 +93,7 @@ func TestSummarize(t *testing.T) {
 func TestTable(t *testing.T) {
 	out := testReport().Table()
 	for _, want := range []string{
-		"build abc1234", "scenario dev", "cadence lab", "609 tasks", "3 windows of 1m0s",
+		"build abc1234", "scenario empty", "cadence lab", "609 tasks", "3 windows of 1m0s",
 		"metric rows a minute", "2,750", "(2,700 to 2,800)",
 		"metric table a day", "900 MiB",
 		"server cpu", "60 m", "(50 m to 70 m)",

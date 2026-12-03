@@ -14,19 +14,19 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/bus"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
 // TestFanOutEndToEnd drives the fan-out over the real wire (#1282): the
 // simulated UCC platform, served in process, posts its signed room events
 // over HTTP to the real webhook route, the real bus carries each batch, and
-// the shipped ucc-webhook driver's room-naming listeners land each room's
-// call state on the system its room id is bound to (through the binding
-// route). A batched report lands every bound room in one post; a room nobody
+// the shipped ucc-webhook driver's listeners land each room's call state on
+// the system its room id is bound to (through the binding route): a meeting
+// post in the reference's envelope by its host, the room's own account
+// (#2865), and a meeting no binding places on no system. A batched report lands every bound room in one post; a room nobody
 // bound lands on no system and reads in the conduit's unbound inbox, the
 // post's raw line still on the conduit; binding it over the API makes its
 // next value land on its system.
@@ -50,11 +50,11 @@ func TestFanOutEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "meetings-cloud"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "meetings-cloud"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"boardroom-a", "huddle-north", "annex"} {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,25 +90,21 @@ func TestFanOutEndToEnd(t *testing.T) {
 	bind("zr-boardroom-a", "boardroom-a")
 	bind("zr-huddle-north", "huddle-north")
 
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
 	// The account-wide platform's profile, found by its model so the test
 	// borrows no catalog name.
 	platProfile := ""
-	for name, p := range store.Devices {
-		if p.Model == "UCC Platform (account)" {
-			platProfile = name
+	for _, def := range shipped.Catalog(t).Definitions() {
+		if def.Identity().Model == "UCC Platform (account)" {
+			platProfile = def.ID()
 		}
 	}
-	engine := sim.NewEngine(store, profiles.Templates())
+	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "ucc-plat", Hostname: "ucc-plat", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: platProfile, Version: 1}}); err != nil {
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "ucc-plat", Hostname: "ucc-plat", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: platProfile, Version: 1}}); err != nil {
 		t.Fatalf("serve the ucc platform: %v", err)
 	}
-	plat := engine.Devices()[0]
+	plat := engine.Components()[0]
 	operate := func(path string, body any) {
 		t.Helper()
 		b, _ := json.Marshal(body)
@@ -138,9 +134,49 @@ func TestFanOutEndToEnd(t *testing.T) {
 		return ""
 	}
 
-	// One room's meeting starts: its system reads in a call.
+	// One room's meeting starts: the post is the reference's envelope, which
+	// names no room (#2865); the room is the meeting's host, its own account,
+	// and the driver lands the call on the system that host's binding names.
 	operate("/api/rooms/meetings/start", map[string]any{"room": "zr-boardroom-a", "id": "m-7"})
 	waitFor(t, "boardroom-a in a call", func() bool { return callState("boardroom-a") == "active" })
+
+	// A meeting whose host no binding places (no room the installer bound)
+	// lands on no system: it is counted in the conduit's unbound inbox and
+	// raises no collection fault.
+	operate("/api/rooms/meetings/start", map[string]any{"room": "host-unmapped", "id": "m-8"})
+	var heard struct {
+		Identities []struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+			Count int64  `json:"count"`
+		} `json:"identities"`
+	}
+	waitFor(t, "the unmapped host counted in the inbox", func() bool {
+		mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/unbound-identities", nil, http.StatusOK), &heard)
+		for _, u := range heard.Identities {
+			if u.Key == "ucc-room-id" && u.Value == "host-unmapped" && u.Count >= 1 {
+				return true
+			}
+		}
+		return false
+	})
+	for _, s := range []string{"huddle-north", "annex"} {
+		if got := callState(s); got != "" {
+			t.Errorf("the unmapped meeting landed on %s: call-state %q", s, got)
+		}
+	}
+	var faults struct {
+		Events []struct {
+			Key string `json:"key"`
+		} `json:"events"`
+	}
+	mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/events?limit=200", nil, http.StatusOK), &faults)
+	for _, e := range faults.Events {
+		if e.Key == "collection-failed" {
+			t.Errorf("a meeting post raised a collection fault on the conduit: %+v", faults.Events)
+			break
+		}
+	}
 
 	// The batched report: every bound room lands from one post; the annex
 	// room (bound to nothing) lands on no system and waits in the inbox.

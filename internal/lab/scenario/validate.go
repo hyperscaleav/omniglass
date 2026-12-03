@@ -51,8 +51,12 @@ type compiled struct {
 type compiledStandard struct {
 	name       string
 	systemType string
-	components []Count
-	slots      []SlotFill
+	roomName   string
+	// sharesRoomWith is the standard whose rooms this one's systems share
+	// (Standard.SharesRoomWith), "" for a room of their own.
+	sharesRoomWith string
+	components     []Count
+	slots          []SlotFill
 }
 
 // Validate checks a manifest against the catalog: every standard a template
@@ -98,8 +102,13 @@ func compile(m *Manifest, cat Catalog) (*compiled, error) {
 	for _, a := range m.Archetypes {
 		probs = append(probs, checkArchetype(a, declared, archetypes)...)
 	}
+	probs = append(probs, checkRoomNames(m)...)
+	probs = append(probs, checkSharedRooms(m, declared)...)
 	probs = append(probs, checkSiteBounds(m)...)
 	probs = append(probs, checkPushers(m, cat)...)
+	probs = append(probs, checkServices(m, cat)...)
+	probs = append(probs, checkHealthHistory(m)...)
+	probs = append(probs, checkCalendar(m)...)
 
 	if len(probs) > 0 {
 		sort.SliceStable(probs, func(i, j int) bool { return probs[i].Line < probs[j].Line })
@@ -118,7 +127,7 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 		probs = append(probs, Problem{Line: line, Message: fmt.Sprintf(format, args...)})
 	}
 	name := s.Name.Name
-	cs := compiledStandard{name: name, systemType: s.SystemType.Name}
+	cs := compiledStandard{name: name, systemType: s.SystemType.Name, roomName: strings.TrimSpace(s.RoomName), sharesRoomWith: s.SharesRoomWith.Name}
 
 	st, known := cat.Standard(name)
 	if !known {
@@ -147,7 +156,7 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 			add(ref.Line, "unknown product %q: the catalog has no product of that name", ref.Name)
 			productsOK = false
 			continue
-		case !cat.Simulated(ref.Name):
+		case !cat.Simulated(ref.Name) && !cat.passive(ref.Name):
 			add(ref.Line, "product %q has no simulator profile, so the lab cannot simulate it", ref.Name)
 			productsOK = false
 		}
@@ -199,6 +208,17 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 		Within:    cat.Within,
 		Noun:      "named",
 	})
+	control := map[string]bool{}
+	for _, c := range s.Control {
+		switch {
+		case control[c.Name]:
+			add(c.Line, "standard %q names slot %q under control twice", name, c.Name)
+		case s.Products[c.Name].Name == "":
+			add(c.Line, "standard %q controls slot %q, which it fills with no product", name, c.Name)
+		}
+		control[c.Name] = true
+	}
+	powered := compileFeeds(s, cat, add)
 	for _, f := range plan.Slots {
 		if f.Missing > 0 {
 			ref := s.Products[f.Slot]
@@ -206,9 +226,82 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 			continue
 		}
 		cs.components = append(cs.components, Count{Name: f.Product, Count: f.Count})
-		cs.slots = append(cs.slots, SlotFill{Slot: f.Slot, Product: f.Product, Count: f.Count})
+		cs.slots = append(cs.slots, SlotFill{Slot: f.Slot, Product: f.Product, Count: f.Count, Control: control[f.Slot],
+			Platform: PlatformDeviceType(cat, f.Product), PoweredBy: powered[f.Slot], Passive: cat.passive(f.Product)})
+	}
+	// The members (#2932): one component each, in the room, filling no slot.
+	for _, member := range sortedSlots(s.Members) {
+		ref := s.Members[member]
+		_, ok := cat.Product(ref.Name)
+		switch {
+		case slotDeclared[member]:
+			add(ref.Line, "member %q of standard %q is named like its slot: a member fills no slot, so name it for what it is", member, name)
+			continue
+		case !legalName(member):
+			add(ref.Line, "member name %q of standard %q is not a name (lowercase letters, digits and dashes, at most %d)", member, name, maxNameLen)
+			continue
+		case !ok:
+			add(ref.Line, "unknown product %q: the catalog has no product of that name", ref.Name)
+			continue
+		case !cat.Simulated(ref.Name) && !cat.passive(ref.Name):
+			add(ref.Line, "product %q has no simulator profile, so the lab cannot simulate it", ref.Name)
+			continue
+		}
+		cs.components = append(cs.components, Count{Name: ref.Name, Count: 1})
+		cs.slots = append(cs.slots, SlotFill{Slot: member, Product: ref.Name, Count: 1, Member: true, Platform: PlatformDeviceType(cat, ref.Name), Passive: cat.passive(ref.Name)})
 	}
 	return cs, probs
+}
+
+// passive says whether the catalog calls the product passive (Catalog.Passive).
+func (c Catalog) passive(product string) bool { return c.Passive != nil && c.Passive(product) }
+
+// compileFeeds checks a standard's feeds (#2915) and returns the outlets
+// powering each slot: a feed's source is a slot the standard fills with a
+// power source, its outlet numbered from 1, and each slot it powers one the
+// standard fills, not the source's own, powered by that outlet once.
+func compileFeeds(s Standard, cat Catalog, add func(line int, format string, args ...any)) map[string][]PowerFeed {
+	name := s.Name.Name
+	out := map[string][]PowerFeed{}
+	seen := map[PowerFeed]map[string]bool{}
+	for _, f := range s.Feeds {
+		src := s.Products[f.From.Name].Name
+		switch {
+		case f.From.Name == "":
+			add(f.Line, "standard %q has a feed with no from: name the slot its power source fills", name)
+			continue
+		case src == "":
+			add(f.From.Line, "standard %q feeds from slot %q, which it fills with no product", name, f.From.Name)
+			continue
+		case cat.PowerSource != nil && !cat.PowerSource(src):
+			add(f.From.Line, "standard %q feeds from slot %q, but %s powers nothing: its simulated component has no outlets", name, f.From.Name, src)
+			continue
+		case f.Outlet < 1:
+			add(f.Line, "standard %q feeds from outlet %d of %q: outlets number from 1", name, f.Outlet, f.From.Name)
+			continue
+		case len(f.Slots) == 0:
+			add(f.Line, "standard %q feeds nothing from outlet %d of %q: name the slots it powers", name, f.Outlet, f.From.Name)
+			continue
+		}
+		feed := PowerFeed{Slot: f.From.Name, Outlet: fmt.Sprint(f.Outlet)}
+		if seen[feed] == nil {
+			seen[feed] = map[string]bool{}
+		}
+		for _, slot := range f.Slots {
+			switch {
+			case s.Products[slot.Name].Name == "":
+				add(slot.Line, "standard %q powers slot %q, which it fills with no product", name, slot.Name)
+			case slot.Name == f.From.Name:
+				add(slot.Line, "standard %q powers slot %q from its own outlet", name, slot.Name)
+			case seen[feed][slot.Name]:
+				add(slot.Line, "standard %q powers slot %q from outlet %d of %q twice", name, slot.Name, f.Outlet, f.From.Name)
+			default:
+				seen[feed][slot.Name] = true
+				out[slot.Name] = append(out[slot.Name], feed)
+			}
+		}
+	}
+	return out
 }
 
 // checkSiteBounds checks the archetypes against the site bounds: exactly one
@@ -314,6 +407,22 @@ func checkArchetype(a Archetype, standards, seen map[string]int) []Problem {
 	}
 	ratios := map[string]bool{}
 	for _, r := range a.Systems {
+		ratios[r.Standard.Name] = true
+	}
+	once := map[string]bool{}
+	for _, st := range a.OneEach {
+		switch {
+		case standards[st.Name] == 0:
+			add(st.Line, "archetype %q's one_each names unknown standard %q", name, st.Name)
+		case ratios[st.Name]:
+			add(st.Line, "archetype %q places standard %q both by ratio and one_each", name, st.Name)
+		case once[st.Name]:
+			add(st.Line, "archetype %q names standard %q under one_each twice", name, st.Name)
+		}
+		once[st.Name] = true
+	}
+	ratios = map[string]bool{}
+	for _, r := range a.Systems {
 		st := r.Standard
 		switch {
 		case standards[st.Name] == 0:
@@ -324,6 +433,55 @@ func checkArchetype(a Archetype, standards, seen map[string]int) []Problem {
 		ratios[st.Name] = true
 		if r.Weight < 1 {
 			add(st.Line, "standard %q has ratio %d at archetype %q; a ratio is a whole number above zero", st.Name, r.Weight, name)
+		}
+	}
+	return probs
+}
+
+// checkSharedRooms checks each standard that shares its room (#2934): the
+// standard it names is declared, is not itself, and keeps a room of its own,
+// and every archetype placing both places the named one first (one_each
+// before the ratios, each in its order), so a sharer always finds the room it
+// is bound in already placed.
+func checkSharedRooms(m *Manifest, declared map[string]int) []Problem {
+	var probs []Problem
+	add := func(line int, format string, args ...any) {
+		probs = append(probs, Problem{Line: line, Message: fmt.Sprintf(format, args...)})
+	}
+	shares := map[string]string{}
+	for _, s := range m.Standards {
+		if s.SharesRoomWith.Name != "" {
+			shares[s.Name.Name] = s.SharesRoomWith.Name
+		}
+	}
+	for _, s := range m.Standards {
+		name, with := s.Name.Name, s.SharesRoomWith
+		switch {
+		case with.Name == "":
+		case with.Name == name:
+			add(with.Line, "standard %q shares its room with itself", name)
+		case declared[with.Name] == 0:
+			add(with.Line, "standard %q shares its room with unknown standard %q", name, with.Name)
+		case shares[with.Name] != "":
+			add(with.Line, "standard %q shares its room with %q, which shares its own; a shared room is one system's", name, with.Name)
+		}
+	}
+	for _, a := range m.Archetypes {
+		at := map[string]int{}
+		var lines []int
+		for _, r := range a.OneEach {
+			at[r.Name] = len(lines) + 1
+			lines = append(lines, r.Line)
+		}
+		for _, r := range a.Systems {
+			at[r.Standard.Name] = len(lines) + 1
+			lines = append(lines, r.Standard.Line)
+		}
+		for sharer, with := range shares {
+			i, j := at[sharer], at[with]
+			if i != 0 && j != 0 && i < j {
+				add(lines[i-1], "archetype %q places standard %q before %q, whose room it shares; place %q first", a.Name.Name, sharer, with, with)
+			}
 		}
 	}
 	return probs
@@ -365,6 +523,35 @@ func checkPushers(m *Manifest, cat Catalog) []Problem {
 	return probs
 }
 
+// checkServices checks each polled service declaration (#2765): a name unique
+// among the pushers and services and a product the simulator serves (the lab
+// seeds it as a component, polled like any).
+func checkServices(m *Manifest, cat Catalog) []Problem {
+	var probs []Problem
+	add := func(line int, format string, args ...any) {
+		probs = append(probs, Problem{Line: line, Message: fmt.Sprintf(format, args...)})
+	}
+	seen := map[string]int{}
+	for _, p := range m.Pushers {
+		seen[p.Name.Name] = lineOr(p.Name.Line, p.Line)
+	}
+	for _, s := range m.Services {
+		name := s.Name.Name
+		switch {
+		case !legalName(name):
+			add(lineOr(s.Name.Line, s.Line), "service name %q is not a name (lowercase letters, digits and dashes, at most %d)", name, maxNameLen)
+		case seen[name] != 0:
+			add(lineOr(s.Name.Line, s.Line), "service %q has the name of a pusher or service on line %d", name, seen[name])
+		default:
+			seen[name] = lineOr(s.Name.Line, s.Line)
+		}
+		if _, ok := cat.Product(s.Profile.Name); !ok || cat.Simulated == nil || !cat.Simulated(s.Profile.Name) {
+			add(lineOr(s.Profile.Line, s.Line), "product %q of service %q is not one the simulator serves", s.Profile.Name, name)
+		}
+	}
+	return probs
+}
+
 func legalName(s string) bool { return len(s) <= maxNameLen && nameRule.MatchString(s) }
 
 func lineOr(line, fallback int) int {
@@ -381,4 +568,18 @@ func sortedSlots(m map[string]Ref) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// checkRoomNames holds each archetype's naming themes to the ones the scenario
+// package knows (#2757). An archetype naming none takes the default theme.
+func checkRoomNames(m *Manifest) []Problem {
+	var probs []Problem
+	for _, a := range m.Archetypes {
+		for _, t := range a.RoomNames {
+			if _, ok := roomThemes[t.Name]; !ok {
+				probs = append(probs, Problem{Line: lineOr(t.Line, a.Line), Message: fmt.Sprintf("archetype %q names the room theme %q, which is not one of %s", a.Name.Name, t.Name, strings.Join(RoomThemes(), ", "))})
+			}
+		}
+	}
+	return probs
 }

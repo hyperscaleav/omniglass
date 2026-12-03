@@ -104,7 +104,7 @@ func plantWideMetrics(t *testing.T, conn *pgx.Conn) {
 	}{
 		{`insert into metric (ts, owner_kind, component_id, metric_type_id, instance, value, source)
 			select timestamptz '2026-08-20T00:00:00Z' + g * interval '7 hours', 'component', $1, $2,
-				case when g % 3 = 0 then 'icmp' else '' end, g * 1.5, case when g % 5 = 0 then 'push' else 'snmp' end
+				case when g % 3 = 0 then 'port-1' else '' end, g * 1.5, case when g % 5 = 0 then 'push' else 'snmp' end
 			from generate_series(1, 300) g`, []any{f.compID, f.mtID}},
 		{`insert into metric (ts, owner_kind, component_id, metric_type_id, instance, value, source)
 			values ('2026-09-01T00:00:00Z', 'component', $1, $2, '', 7, 'snmp'),

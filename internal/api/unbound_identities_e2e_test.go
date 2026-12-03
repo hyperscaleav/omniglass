@@ -40,7 +40,7 @@ func TestUnboundIdentitiesAPI(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	for _, name := range []string{"meetings-cloud", "other-1"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}

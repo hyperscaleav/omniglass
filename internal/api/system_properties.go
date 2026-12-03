@@ -69,11 +69,14 @@ func registerSystemPropertyRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/properties",
 		Summary:     "List a system's properties and where each stands",
-		Description: "Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemPathInput) (*systemPropertiesOutput, error) {
 		eff, err := gw.EffectiveProperties(ctx, "system", in.Name, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapSystemPropertyErr(err)
+		}
+		if err := a.redactOrigins(ctx, gw, propertyOriginPtrs(eff)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
 		}
 		out := &systemPropertiesOutput{}
 		out.Body.System = in.Name
@@ -110,14 +113,14 @@ func registerSystemPropertyRoutes(api huma.API, a *authenticator, gw storage.Gat
 		}}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalSoft, huma.Operation{
 		OperationID:   "clear-system-property",
 		Method:        http.MethodDelete,
 		Path:          "/systems/{name}/properties/{property}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Clear a property on a system",
 		Description:   "Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
-	}, "system", "update"), func(ctx context.Context, in *systemPropertyPathInput) (*struct{}, error) {
+	}), "system", "update"), func(ctx context.Context, in *systemPropertyPathInput) (*struct{}, error) {
 		if err := gw.ClearProperty(ctx, actorID(ctx), "system", in.Name, in.Property,
 			systemPropertyInstance,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -24,17 +25,17 @@ func TestRenameComponent(t *testing.T) {
 	}
 
 	// A component with a child, so we can prove the UUID FK survives the rename.
-	root, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-root"}, all, all, all, all)
+	root, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-root"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-child", ParentName: strptr("disp-root")}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-child", ParentName: strptr("disp-root")}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 
 	// Rename the parent.
 	newName := "disp-root-renamed"
-	up, err := gw.RenameComponent(ctx, "", "disp-root", newName, all, all)
+	up, err := gw.RenameComponent(ctx, "", "disp-root", newName, all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -68,7 +69,7 @@ func TestRenameComponent(t *testing.T) {
 	}
 
 	// The old name is free; a create can reuse it.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-root"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-root"}, all, all, all, all, all); err != nil {
 		t.Fatalf("old name should be free after rename: %v", err)
 	}
 
@@ -78,40 +79,40 @@ func TestRenameComponent(t *testing.T) {
 	// disp-root-renamed (component_parent_name_key), so newName itself (the
 	// root/orphan bucket) can no longer collide with it; a sibling under the
 	// same parent can.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-sibling", ParentName: strptr(newName)}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-sibling", ParentName: strptr(newName)}, all, all, all, all, all); err != nil {
 		t.Fatalf("sibling for dup-rename case: %v", err)
 	}
-	if _, err := gw.RenameComponent(ctx, "", "disp-child", "disp-sibling", all, all); !errors.Is(err, storage.ErrComponentExistsUnderParent) {
+	if _, err := gw.RenameComponent(ctx, "", "disp-child", "disp-sibling", all, all, false); !errors.Is(err, storage.ErrComponentExistsUnderParent) {
 		t.Fatalf("dup rename err = %v, want ErrComponentExistsUnderParent", err)
 	}
 
 	// Bad slug -> ErrInvalidEntityName (before touching the DB).
-	if _, err := gw.RenameComponent(ctx, "", "disp-child", "Bad Name", all, all); !errors.Is(err, storage.ErrInvalidEntityName) {
+	if _, err := gw.RenameComponent(ctx, "", "disp-child", "Bad Name", all, all, false); !errors.Is(err, storage.ErrInvalidEntityName) {
 		t.Fatalf("bad-format rename err = %v, want ErrInvalidEntityName", err)
 	}
 
 	// A uuid-shaped name is its own refusal: it satisfies the slug rule completely,
 	// and admitting it would make a name indistinguishable from an id.
-	if _, err := gw.RenameComponent(ctx, "", "disp-child", "019f8754-461f-7b82-b5f2-fc4bbe1c3765", all, all); !errors.Is(err, storage.ErrEntityNameIsUUID) {
+	if _, err := gw.RenameComponent(ctx, "", "disp-child", "019f8754-461f-7b82-b5f2-fc4bbe1c3765", all, all, false); !errors.Is(err, storage.ErrEntityNameIsUUID) {
 		t.Fatalf("uuid-shaped rename err = %v, want ErrEntityNameIsUUID", err)
 	}
 
 	// A missing entity is the ordinary not-found, so the API answers 404.
-	if _, err := gw.RenameComponent(ctx, "", "no-such-component", "whatever", all, all); !errors.Is(err, storage.ErrComponentNotFound) {
+	if _, err := gw.RenameComponent(ctx, "", "no-such-component", "whatever", all, all, false); !errors.Is(err, storage.ErrComponentNotFound) {
 		t.Fatalf("rename of a missing component = %v, want ErrComponentNotFound", err)
 	}
 
 	// Create-tightening: the shared validator gates create too, not just rename.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "Bad Name"}, all, all, all, all); !errors.Is(err, storage.ErrInvalidEntityName) {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "Bad Name"}, all, all, all, all, all); !errors.Is(err, storage.ErrInvalidEntityName) {
 		t.Fatalf("bad-format create err = %v, want ErrInvalidEntityName", err)
 	}
 
 	// ComponentNameTaken checks the unplaced/root bucket here: disp-root has
 	// neither a parent nor a location.
-	if taken, err := gw.ComponentNameTaken(ctx, newName, nil, nil); err != nil || !taken {
+	if taken, err := gw.ComponentNameTaken(ctx, newName, nil, nil, scope.Set{All: true}, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("ComponentNameTaken(%q) = %v,%v want true,nil", newName, taken, err)
 	}
-	if taken, err := gw.ComponentNameTaken(ctx, "nope-not-here", nil, nil); err != nil || taken {
+	if taken, err := gw.ComponentNameTaken(ctx, "nope-not-here", nil, nil, scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("ComponentNameTaken(free) = %v,%v want false,nil", taken, err)
 	}
 

@@ -27,7 +27,7 @@ type locationBody struct {
 	LocationType   string            `json:"location_type" doc:"The location_type name"`
 	LocationTypeID string            `json:"location_type_id" doc:"The location_type's uuid, the stable form of location_type"`
 	ParentID       *string           `json:"parent_id,omitempty" doc:"The parent location's id, the canonical handle"`
-	Parent         *string           `json:"parent,omitempty" doc:"The parent location's name, for display; absent for a site root"`
+	Parent         *string           `json:"parent,omitempty" doc:"The parent location's name, for display; absent for a site root, and (with parent_id) where the caller may not read the parent"`
 	Path           string            `json:"path,omitempty" doc:"The dotted address (e.g. boi.17c.415a); no accessor, since a location's own address IS its location-tree ancestor chain. Set on a GET or LIST response; empty on a create/update/move/rename response (refetch the row to see it)."`
 	PathSegments   []string          `json:"path_segments,omitempty" doc:"path split on '.'."`
 	Renders        *renderBody       `json:"renders,omitempty" doc:"Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."`
@@ -232,7 +232,8 @@ type moveLocationInput struct {
 type renameLocationInput struct {
 	Name string `path:"name" doc:"The location's current name, a dotted address, or its uuid"`
 	Body struct {
-		Name string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new name, unique within its placement (lowercase letters, digits, hyphens)"`
+		Name         string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new name, unique within its placement (lowercase letters, digits, hyphens)"`
+		ValidateOnly bool   `json:"validate_only,omitempty" doc:"Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves."`
 	}
 }
 
@@ -267,10 +268,18 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list locations")
 		}
+		rows := make([]*storage.Location, len(locs))
+		for i := range locs {
+			rows[i] = &locs[i]
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, locationRelated(rows...))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list locations")
+		}
 		out := &listLocationsOutput{}
 		out.Body.Locations = make([]locationBody, 0, len(locs))
 		for i := range locs {
-			b := toLocationBody(&locs[i])
+			b := rel.locationBody(&locs[i])
 			b.Actions = acts[locs[i].ID]
 			b.EffectiveTags = effTags[locs[i].ID]
 			out.Body.Locations = append(out.Body.Locations, b)
@@ -321,7 +330,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPatch,
 		Path:        "/location-types/{namespace}/{id}",
 		Summary:     "Update a location type",
-		Description: "Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by location_type:update.",
+		Description: "Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.",
 	}, "location_type", "update"), func(ctx context.Context, in *updateLocationTypeInput) (*locationTypeOutput, error) {
 		patch := storage.LocationTypePatch{
 			Label: in.Body.Label, Icon: in.Body.Icon,
@@ -344,28 +353,42 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return &locationTypeOutput{Body: toLocationTypeBody(lt)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "restore-location-type",
-		Method:      http.MethodPost,
-		Path:        "/location-types/{namespace}/{id}:restore",
-		Summary:     "Restore a location type's shipped values",
-		Description: "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.",
-	}, "location_type", "update"), func(ctx context.Context, in *locationTypePathInput) (*locationTypeOutput, error) {
+	// :restoreDefaults discards the operator's fork, as on component types and
+	// /settings; it is not :undelete, nothing was deleted (ADR-2916). The
+	// released :restore stays as its deprecated alias.
+	restoreDefaults := func(ctx context.Context, in *locationTypePathInput) (*locationTypeOutput, error) {
 		lt, err := gw.RestoreLocationType(ctx, actorID(ctx), in.ID)
 		if err != nil {
 			return nil, mapTypeErr(err, "location_type")
 		}
 		return &locationTypeOutput{Body: toLocationTypeBody(lt)}, nil
-	})
+	}
+	const restoreDefaultsDesc = "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row."
 
 	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "restore-location-type-defaults",
+		Method:      http.MethodPost,
+		Path:        "/location-types/{namespace}/{id}:restoreDefaults",
+		Summary:     "Restore a location type's shipped values",
+		Description: restoreDefaultsDesc,
+	}, "location_type", "update"), restoreDefaults)
+
+	huma.Register(api, a.gated(deprecatedFor("POST /location-types/{namespace}/{id}:restoreDefaults", huma.Operation{
+		OperationID: "restore-location-type",
+		Method:      http.MethodPost,
+		Path:        "/location-types/{namespace}/{id}:restore",
+		Summary:     "Restore a location type's shipped values",
+		Description: restoreDefaultsDesc,
+	}), "location_type", "update"), restoreDefaults)
+
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-location-type",
 		Method:        http.MethodDelete,
 		Path:          "/location-types/{namespace}/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a location type",
 		Description:   "Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete.",
-	}, "location_type", "delete"), func(ctx context.Context, in *locationTypePathInput) (*struct{}, error) {
+	}), "location_type", "delete"), func(ctx context.Context, in *locationTypePathInput) (*struct{}, error) {
 		if err := gw.DeleteLocationType(ctx, actorID(ctx), in.ID); err != nil {
 			return nil, mapTypeErr(err, "location_type")
 		}
@@ -384,7 +407,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -394,7 +417,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Path:          "/locations",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a location",
-		Description:   "Creates a location, optionally under a parent (a root needs an all-scoped grant). Omit name and the platform generates one from the location_type's name rule, taking the lowest free ordinal among the siblings in that placement; a type carrying no name rule refuses (422), since a building's real name is not something the platform can know. Gated by location:create.",
+		Description:   "Creates a location, optionally under a parent (a root needs an all-scoped grant). Omit name and the platform generates one from the location_type's name rule, taking the lowest free ordinal among the siblings in that placement; a type carrying no name rule refuses (422), since a building's real name is not something the platform can know. The parent resolves within the caller's location:read scope before its location:create scope: a parent the caller cannot read is the same 404 as one that does not exist, so the answer never discloses a location outside the caller's read, and a parent the caller can read but not create under is a 403. Gated by location:create.",
 	}, "location", "create"), func(ctx context.Context, in *createLocationInput) (*locationOutput, error) {
 		l, err := gw.CreateLocation(ctx, actorID(ctx), storage.LocationSpec{
 			Name:         in.Body.Name,
@@ -402,11 +425,11 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			LocationType: in.Body.LocationType,
 			ParentName:   in.Body.Parent,
 			ExpectedName: in.Body.ExpectedName,
-		}, a.scopeFor(ctx, "location", "create"))
+		}, a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "create"))
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -424,7 +447,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -432,7 +455,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/locations/{name}:move",
 		Summary:     "Move a location",
-		Description: "Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported (422): MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Does not recompute health. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split.",
+		Description: "Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported: an empty parent resolves nothing, the 404 of a parent that does not exist, since MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Does not recompute health. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split, for the location moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist).",
 	}, "location", "move"), func(ctx context.Context, in *moveLocationInput) (*locationOutput, error) {
 		if in.Body.Parent == nil {
 			return nil, huma.Error422UnprocessableEntity("move requires parent")
@@ -449,7 +472,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			}
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -457,14 +480,14 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/locations/{name}:rename",
 		Summary:     "Rename a location",
-		Description: "Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split.",
+		Description: "Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.",
 	}, "location", "rename"), func(ctx context.Context, in *renameLocationInput) (*locationOutput, error) {
 		l, err := gw.RenameLocation(ctx, actorID(ctx), in.Name, in.Body.Name,
-			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "rename"))
+			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "rename"), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -479,7 +502,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return &locationOutput{Body: toLocationBody(l)}, nil
+		return a.locationOut(ctx, gw, l)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -487,7 +510,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/locations:checkName",
 		Summary:     "Check a location name",
-		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update.",
+		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's location:read scope, so a parent outside read answers exactly what a parent that does not exist answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 	}, "location", "update"), func(ctx context.Context, in *checkNameInput) (*checkNameOutput, error) {
 		out := &checkNameOutput{}
 		if err := storage.ValidateName("location", in.Body.Name); err != nil {
@@ -502,7 +525,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return out, nil
 		}
 		out.Body.Valid = true
-		taken, err := gw.LocationNameTaken(ctx, in.Body.Name, in.Body.Parent)
+		taken, err := gw.LocationNameTaken(ctx, in.Body.Name, in.Body.Parent, a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
@@ -513,17 +536,17 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return out, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(withDeleteRefusal(api, removes(removalHard, huma.Operation{
 		OperationID:   "delete-location",
 		Method:        http.MethodDelete,
 		Path:          "/locations/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a location",
-		Description:   "Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. Gated by location:delete; read and delete scopes drive the 404 versus 403 split.",
-	}, "location", "delete"), func(ctx context.Context, in *locationPathInput) (*struct{}, error) {
+		Description:   "Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split.",
+	})), "location", "delete"), func(ctx context.Context, in *locationPathInput) (*struct{}, error) {
 		if err := gw.DeleteLocation(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "delete")); err != nil {
-			return nil, mapLocationErr(err)
+			return nil, a.deleteRefusal(ctx, gw, "location", in.Name, err, mapLocationErr(err))
 		}
 		return nil, nil
 	})
@@ -578,7 +601,9 @@ func mapLocationErr(err error) error {
 	case errors.Is(err, storage.ErrInvalidEntityName):
 		return huma.Error422UnprocessableEntity("invalid name")
 	case errors.Is(err, storage.ErrParentNotFound):
-		return huma.Error422UnprocessableEntity("parent location not found")
+		// 404, not 422 (#1343): a create resolves its parent under read, so an
+		// unreadable parent and an absent one are this one answer.
+		return huma.Error404NotFound("parent location not found")
 	case errors.Is(err, storage.ErrUnknownType):
 		return huma.Error422UnprocessableEntity("unknown location_type")
 	case errors.Is(err, storage.ErrLocationCycle):

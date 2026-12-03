@@ -1,20 +1,22 @@
 # Omniglass receives webhooks and maps them to any lane
 #
 # A meeting platform's account-wide service, new to the fleet, posts to a URL omniglass does not
-# know: the listener answers 404 and keeps the sender in the unclaimed-source inbox. Claiming it is
-# creating its webhook endpoint through the shipped ucc-webhook driver, which mints the URL, and
-# binding each room it names to the system it is; given the URL and its signing key, the service's
-# signed post lands as call-started on that system's timeline, its call-state property and a log
-# line, and the inbox lets the sender go. A post signed with the
-# wrong key answers 401, is counted on the endpoint, and lands nothing (#1024).
+# know: the listener answers 404 and keeps the sender in the unclaimed-source inbox. The inbox keys
+# a sender by its address, which is its outpost's, so the service joins a branch's outpost: the
+# world's own webhook sender posts from headquarters' and its signed posts would let that row go.
+# Claiming it is creating its webhook endpoint through the shipped ucc-webhook driver, which mints
+# the URL, and binding each room it names to the system it is; given the URL and its signing key,
+# the service's signed post lands as call-started on that system's timeline, its call-state property
+# and a log line, and the inbox lets the sender go. A post signed with the wrong key answers 401,
+# is counted on the endpoint, and lands nothing (#1024).
 
-Type "# A meeting platform's account-wide service, added to the simulated fleet at headquarters"
+Type "# A meeting platform's account-wide service, added to the simulated fleet at a branch"
 Enter
 Wait
-Type `ucc='hq.$comp.meetings-cloud'; huddle='hq.west.level-2.huddle.$sys.huddle'`
+Type `ucc='branch-01.$comp.meetings-cloud'; huddle='hq-huddle-room-1'`
 Enter
 Wait
-Type `omniglass simulation add-component edge-hq --name meetings-cloud --location hq --product ucc-platform | jq -c '{outpost, endpoints}'`
+Type `omniglass simulation add-component edge-branch-01 --name meetings-cloud --location branch-01 --product ucc-platform | jq -c '{outpost, endpoints}'`
 Enter
 Wait
 Hide
@@ -36,7 +38,7 @@ Type `omniglass component simulation fire "$ucc" --surface http-api --method POS
 Enter
 Wait
 Hide
-Type `demo_until 20 'omniglass unclaimed-source list | jq -e "[.sources[] | select(.last_message | contains(\"m-1001\"))] | length > 0"'`
+Type `demo_until 20 'omniglass component simulation fire "$ucc" --surface http-api --method POST --path /api/rooms/meetings/start --body "{\"id\":\"m-1001\",\"room\":\"zr-huddle-north\"}" >/dev/null 2>&1; omniglass unclaimed-source list | jq -e "[.sources[] | select(.last_message | contains(\"m-1001\"))] | length > 0"'`
 Enter
 Wait@30s
 Show

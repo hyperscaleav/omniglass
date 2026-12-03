@@ -171,8 +171,8 @@ func (s *Spec) validateLadder() error {
 // line or a path names another transport's request, and an OID must be a
 // dotted numeric one (the agent answers nothing else).
 func validateSNMPGet(req Request) error {
-	if req.Line != "" || req.Path != "" {
-		return fmt.Errorf("driver: an snmp request rung is a get (ladder.transport.request.get), not a line or a path")
+	if req.Line != "" || req.Path != "" || req.Walk != nil {
+		return fmt.Errorf("driver: an snmp request rung is a get (ladder.transport.request.get), not a line, a path or a walk")
 	}
 	if len(req.Get) == 0 {
 		return fmt.Errorf("driver: an snmp request rung names the OIDs it gets (ladder.transport.request.get)")

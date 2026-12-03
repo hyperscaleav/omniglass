@@ -7,7 +7,10 @@
 # names quiet_seconds and hold_seconds, neither of them the settle window. A
 # power command (#1648) also names power_outlet_param, the param that carries
 # the outlet it switches: its hold set is what that outlet feeds, never the
-# PDU it is issued on.
+# PDU it is issued on. A command that acts on one instance of its component
+# (ADR-2877 point 9) names instance_param, the required param that carries it:
+# an issue lands at that instance and settles on that instance's observed
+# series, whichever endpoint reads it.
 command_types:
   - name: set-input
     label: Set Input
@@ -32,51 +35,58 @@ command_types:
     disruptive: true
     quiet_seconds: 15
     hold_seconds: 300
-  # A PDU's outlet switching (#1653), issued on the PDU with the outlet as a
-  # param. Settling against the per-outlet state waits on one outlet-state
-  # property with the outlet as its instance (#1252); the next status poll
-  # reads the new state.
-  - name: outlet-off
-    label: Outlet Off
+  # A PDU's outlet switching as one command (#2891, the architect's rulings of
+  # 2026-11-29): outlet is the instance it acts on (outlet 3 is
+  # outlet-state[3]) and state the value it intends there, so it settles when
+  # the PDU's next walk reads the outlet in that state. Cutting an outlet off
+  # holds what the outlet feeds; switching it on holds nothing. A reboot is the
+  # PDU's one-shot cycle: it intends on through off, holds like off, and
+  # settles only once the walk has seen the outlet off and then a complete
+  # walk confirms it on 10 s or more after issue, past the PDU's 5 s reboot
+  # delay, never on the reading from before the cycle. It replaced
+  # outlet-off and outlet-on (#1653), whose issued commands the migration
+  # 20261129164424 rewrote to it.
+  - name: set-outlet
+    label: Set Outlet
     description: >-
-      Switch one outlet of a PDU off. A fire-and-forget command and a power
-      command: its delivery closes the gates of what that outlet feeds on the
-      outpost (every endpoint of a component with a power dependency on the
-      outlet, its out-of-band ones included, and the in-band endpoints of what
-      those host), never the PDU's own, so the outpost sends nothing to a
-      component while its power is cut. Each reopens on its own first up
-      reading after the quiet period, with the hold as the backstop for one
-      that stays dark.
+      Switch one outlet of a PDU on or off, or reboot it (off, then on again
+      after the PDU's reboot delay). A settleable command: it intends the state
+      at the outlet's instance of outlet-state (on, for a reboot) and settles
+      when the PDU reports that outlet in that state within the settle window;
+      a reboot settles only once the outlet was seen off and then confirmed on
+      after its delay. A power command when it cuts the outlet: state off or
+      reboot closes the gates of what that
+      outlet feeds on the outpost (every endpoint of a component with a power
+      dependency on the outlet, its out-of-band ones included, and the in-band
+      endpoints of what those host), never the PDU's own, each reopening on its
+      own first up reading after the quiet period with the hold as the
+      backstop; state on holds nothing.
     params_schema:
       type: object
-      required: [outlet]
+      required: [outlet, state]
       properties:
         outlet:
           type: integer
           minimum: 1
-          maximum: 4
-          description: The outlet to switch, numbered from 1 as the PDU numbers it.
-    settle_window_seconds: 0
+          description: >-
+            The outlet to switch, numbered from 1 as the PDU numbers it. No fixed
+            upper bound: the issue is checked against the rows the PDU's outlet
+            table read holds (#2910), so a PDU of any size takes its own outlets.
+        state:
+          type: string
+          enum: ["on", "off", reboot]
+          description: The state to switch the outlet to, or reboot to cycle it off and on.
+    target_property_type: outlet-state
+    settle_window_seconds: 90
     disruptive: true
     quiet_seconds: 15
     hold_seconds: 300
     power_outlet_param: outlet
-  - name: outlet-on
-    label: Outlet On
-    description: >-
-      Switch one outlet of a PDU on. A fire-and-forget command that disrupts
-      nothing: restoring power holds no gate, and what the outlet feeds reads
-      up again on its own probes as it boots.
-    params_schema:
-      type: object
-      required: [outlet]
-      properties:
-        outlet:
-          type: integer
-          minimum: 1
-          maximum: 4
-          description: The outlet to switch, numbered from 1 as the PDU numbers it.
-    settle_window_seconds: 0
+    disruptive_when: { param: state, in: ["off", reboot] }
+    instance_param: outlet
+    value_param: state
+    value_map:
+      reboot: { intended: "on", through: "off", settle_after_seconds: 10 }
   # The http drivers' actuations (#902).
   - name: set-volume
     label: Set Volume

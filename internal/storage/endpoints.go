@@ -27,12 +27,23 @@ import (
 // through that component (see componentInScope). NotFound doubles as the
 // non-disclosing "out of read scope"; Forbidden is readable-but-not-actionable.
 var (
-	ErrEndpointNotFound          = errors.New("storage: endpoint not found")
-	ErrEndpointForbidden         = errors.New("storage: action not permitted on this endpoint")
-	ErrEndpointExists            = errors.New("storage: endpoint name already exists on this component")
-	ErrUnknownTransport          = errors.New("storage: unknown transport")
+	ErrEndpointNotFound  = errors.New("storage: endpoint not found")
+	ErrEndpointForbidden = errors.New("storage: action not permitted on this endpoint")
+	ErrEndpointExists    = errors.New("storage: endpoint name already exists on this component")
+	ErrUnknownTransport  = errors.New("storage: unknown transport")
+	// ErrSimAddressTaken refuses a driver attach aimed at a simulated address
+	// another component's endpoint on the same outpost already targets (#2557).
+	// A refusal is a *SimAddressTakenError wrapping it.
+	ErrSimAddressTaken           = errors.New("storage: simulated address already taken")
 	ErrEndpointComponentNotFound = errors.New("storage: endpoint component not found")
-	ErrEndpointOutpostNotFound   = errors.New("storage: endpoint outpost not found")
+	// ErrEndpointComponentOutOfScope refuses a create naming a component the
+	// caller may read but not attach an endpoint to (outside endpoint:create).
+	// It is only ever returned once the component resolved inside the caller's
+	// own component:read; one outside it is ErrEndpointComponentNotFound, the
+	// answer a component that does not exist gets (#3022, ADR-1964). It wraps
+	// ErrEndpointForbidden, so a check for the generic refusal still holds.
+	ErrEndpointComponentOutOfScope = fmt.Errorf("%w: the component is outside the endpoint:create scope", ErrEndpointForbidden)
+	ErrEndpointOutpostNotFound     = errors.New("storage: endpoint outpost not found")
 	// ErrEndpointPatchInvalid refuses an edit naming the field: a value the
 	// driver's declared inputs refuse, an undeclared input, a transport the
 	// driver does not speak, or a raw target on a driver-attached endpoint.
@@ -54,7 +65,6 @@ var (
 // handshake (tls #1035, https #902), which a driver-attached one has checked
 // as an input instead.
 func checkBareParams(transportName string, params []byte) error {
-	// TODO(#2228): a create with no params at all is not yet held to this check.
 	if transport.IsDialed(transportName) && len(params) > 0 {
 		if err := checkTarget(transportName, params); err != nil {
 			return err
@@ -149,8 +159,8 @@ var portOptional = map[string]bool{"icmp": true, "snmp": true}
 // checkTarget refuses a dialed endpoint's params that carry no target the
 // outpost can dial (#1187): the outpost reads the one `target` key as host[:port]
 // and skips a task whose target is empty, forever, so the endpoint's
-// reachability would never read. Params left out are not this check's (an
-// unchanged edit carries none); a host or port key is the likely mistake, and
+// reachability would never read. A create with params left out is held to it
+// as {}, and an edit that carries none is held to the stored params; a host or port key is the likely mistake, and
 // the message names the key to use instead. The target needs a port on every
 // transport the outpost dials by host:port with no default: icmp dials no port,
 // and snmp falls back to 161 (collection/snmp.go), so those two take a bare host.
@@ -179,6 +189,17 @@ func checkTarget(transportName string, params []byte) error {
 		}
 	}
 	return nil
+}
+
+// namesTarget reports whether params carry a non-blank string target, the
+// least a dialed endpoint's probe needs to be dialed at all.
+func namesTarget(params []byte) bool {
+	var p map[string]any
+	if err := json.Unmarshal(params, &p); err != nil {
+		return false
+	}
+	target, ok := p[targetParam].(string)
+	return ok && strings.TrimSpace(target) != ""
 }
 
 // targetParam is the params key the outpost reads a dialed endpoint's address
@@ -266,6 +287,11 @@ type EndpointSpec struct {
 	// them from secret:read and secret:bind (#2047).
 	SecretRead, SecretBind scope.Set
 	CanAdmin               bool
+	// ComponentRead is the caller's component:read. It grants nothing: it only
+	// picks the refusal for a Component outside the create scope, a named 403
+	// when the caller may read it and the not-found a missing one gets when it
+	// may not (#3022). The zero value reads nothing, so it discloses nothing.
+	ComponentRead scope.Set
 }
 
 // EndpointPatch is the update input: nil fields unchanged. Type and component
@@ -349,26 +375,25 @@ func componentInScope(ctx context.Context, q querier, componentID *string, set s
 	return inScopeTree(ctx, q, componentTable, *componentID, set)
 }
 
-// endpointComponentID resolves an optional component reference (a name or a
-// uuid) to the component id the arc stores, within the caller's create scope
-// (resolveScopedRef, ruling 2, #627: ambiguity is judged inside create, not
-// fleet-wide, so its one caller no longer needs a separate inScopeTree check
-// afterward, and never learns an out-of-scope component's uuid from a
-// collision). A nil reference stays nil (a server-hosted endpoint owns no
-// component); an absent one is the 422 not-found sentinel, one that exists
-// only outside create scope is the 403 forbidden sentinel (preserved from the
-// pre-#627 two-step resolve, not collapsed into not-found: the caller supplied
-// this reference itself in the same request).
-func endpointComponentID(ctx context.Context, q querier, ref *string, create scope.Set) (*string, error) {
+// endpointComponentID resolves an endpoint create's component reference
+// (uuid-or-name, ADR-0062) through resolveCreateParentRef, the three-way split
+// every parent a write names takes (ADR-1964), applied to the component the
+// endpoint hangs off (#3022): under the create scope first, with ambiguity
+// judged there (ruling 2, #627), and only on refusal under the caller's
+// component:read to pick the refusal. A component that does not exist and one
+// outside read are the one ErrEndpointComponentNotFound; one the caller may
+// read but not attach to is ErrEndpointComponentOutOfScope. A nil reference
+// stays nil (a server-hosted endpoint owns no component).
+func endpointComponentID(ctx context.Context, q querier, ref *string, read, create scope.Set) (*string, error) {
 	if ref == nil {
 		return nil, nil
 	}
-	c, err := resolveScopedRef(ctx, q, componentConfig, *ref, "endpoint", create)
+	c, err := resolveCreateParentRef(ctx, q, componentConfig, *ref, "endpoint", read, create)
 	switch {
 	case errors.Is(err, ErrComponentNotFound):
 		return nil, ErrEndpointComponentNotFound
 	case errors.Is(err, ErrComponentForbidden):
-		return nil, ErrEndpointForbidden
+		return nil, ErrEndpointComponentOutOfScope
 	case err != nil:
 		return nil, err
 	}
@@ -424,24 +449,20 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 	if read.All {
 		rows, err = p.pool.Query(ctx, `select `+endpointCols+` from endpoint order by label nulls last, name`)
 	} else {
-		roots := uuidRoots(read.IDs)
-		selfIDs := uuidRoots(read.SelfIDs)
-		if len(roots) == 0 && len(selfIDs) == 0 {
-			return nil, nil
+		// The component tier's read filter (read never excludes a root), so the
+		// component subtree, the self roots, and the components placed under a
+		// location grant's root (#2687) match as they do on the component list,
+		// joined onto endpoint by its owning component; a component-less
+		// endpoint has no join match and stays hidden outside an all scope.
+		f := newReadFilter(componentTable, read, 1)
+		if f.With == "" {
+			return nil, nil // every scope root is malformed: nothing is in scope
 		}
-		// The component subtree walk (read never excludes a root, so no exclude arm),
-		// joined onto endpoint by its owning component; a component-less endpoint has
-		// no join match and stays hidden outside an all scope.
-		rows, err = p.pool.Query(ctx, `
-			with recursive sub(id) as (
-				select id from component where id = any($1::uuid[])
-				union all
-				select c.id from component c join sub on c.parent_id = sub.id
-			) cycle id set is_cycle using path
+		rows, err = p.pool.Query(ctx, f.With+`
 			select `+endpointColsJoin+` from endpoint i
 			join component c on c.id = i.component
-			where c.id in (select id from sub) or c.id = any($2::uuid[])
-			order by i.label nulls last, i.name`, roots, selfIDs)
+			where `+f.Pred("c.id")+`
+			order by i.label nulls last, i.name`, f.Args...)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: list endpoints: %w", err)
@@ -484,8 +505,10 @@ func (p *PG) GetEndpoint(ctx context.Context, ref string, read scope.Set) (*Endp
 // an optional outpost, writing the audit row in the same transaction. The create
 // scope is checked against the owning component (the cascade): a component-less
 // endpoint requires an all create scope; a component-bound one requires that
-// component in the create scope. A missing component is a 422, an out-of-scope
-// one a 403, mirroring the component tier's parent-placement split.
+// component in the create scope. A component that is missing or outside
+// spec.ComponentRead is ErrEndpointComponentNotFound (one 422 for both), and a
+// readable one outside create is ErrEndpointComponentOutOfScope (a 403), the
+// three-way split of endpointComponentID (#3022, ADR-1964).
 func (p *PG) CreateEndpoint(ctx context.Context, actorID string, spec EndpointSpec, create scope.Set) (*Endpoint, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -516,7 +539,7 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 	// (as the component's own not-found sentinel, never surfacing an
 	// out-of-scope uuid), so a resolved non-nil componentID is always
 	// in-scope by construction.
-	componentID, err := endpointComponentID(ctx, tx, spec.Component, create)
+	componentID, err := endpointComponentID(ctx, tx, spec.Component, spec.ComponentRead, create)
 	if err != nil {
 		return nil, err
 	}
@@ -557,8 +580,13 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 		return nil, ErrUnknownTransport
 	}
 	if plan == nil {
-		// The params as given, not the {} left out ones are stored as.
-		if err := checkBareParams(spec.Transport, spec.Params); err != nil {
+		// The params as given, not the {} left out ones are stored as; left out,
+		// a dialed endpoint is held to the check as {}, which names no target (#1886).
+		checked := spec.Params
+		if len(checked) == 0 && transport.IsDialed(spec.Transport) {
+			checked = []byte("{}")
+		}
+		if err := checkBareParams(spec.Transport, checked); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrEndpointParamsInvalid, err)
 		}
 	}
@@ -574,6 +602,11 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, fmt.Errorf("%w: component: a %s endpoint lands what it is sent on one component; name it", ErrEndpointParamsInvalid, spec.Transport)
 		case plan == nil && string(params) != "{}" && string(params) != "null":
 			return nil, fmt.Errorf("%w: params: a %s endpoint dials nothing, so it takes no params", ErrEndpointParamsInvalid, spec.Transport)
+		}
+	}
+	if plan != nil && outpostID != nil {
+		if err := claimSimAddress(ctx, tx, *outpostID, componentID, params); err != nil {
+			return nil, err
 		}
 	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
@@ -656,6 +689,25 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	if outpostID != nil && transport.IsPush(before.Transport) {
 		return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost", ErrEndpointPatchInvalid, before.Transport)
 	}
+	// An edit that moves a driver attach onto a simulated address another
+	// component's attach holds on the landing outpost is refused as a create
+	// would be (#2557): the address it lands on is the edited params' target,
+	// or the stored one when only the outpost moves.
+	if before.DriverID != nil && (params != nil || outpostID != nil) {
+		landing := outpostID
+		if landing == nil {
+			landing = before.OutpostID
+		}
+		claim := params
+		if claim == nil {
+			claim = before.Params
+		}
+		if landing != nil {
+			if err := claimSimAddress(ctx, tx, *landing, before.ComponentID, claim); err != nil {
+				return nil, err
+			}
+		}
+	}
 	// Both outposts hear an edit that moves the endpoint: the one it leaves
 	// (announced as placed now) and the one it lands on (after the update).
 	if outpostID != nil {
@@ -714,6 +766,13 @@ func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint,
 		}
 		if err := checkBareParams(before.Transport, patch.Params); err != nil {
 			return nil, nil, fmt.Errorf("%w: %v", ErrEndpointPatchInvalid, err)
+		}
+		// An edit that brings no params leaves the stored ones, so it is held to
+		// them: it may not leave a dialed endpoint with no target (#1886).
+		if len(patch.Params) == 0 && transport.IsDialed(before.Transport) && !namesTarget(before.Params) {
+			if err := checkTarget(before.Transport, before.Params); err != nil {
+				return nil, nil, fmt.Errorf("%w: %v", ErrEndpointPatchInvalid, err)
+			}
 		}
 		return patch.Params, nil, nil
 	}
@@ -1156,7 +1215,9 @@ var hostKeyFingerprint = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 
 // DeleteEndpoint removes an endpoint by id with the read/action split (through
 // the owning component) and in-transaction audit. Its derived tasks cascade-delete
-// with it (task.interface_id ON DELETE CASCADE).
+// with it (task.interface_id ON DELETE CASCADE), and so do its tables' rows; a
+// rule's firing and alarm on a series it alone observed end with it, the alarm
+// clearing with the endpoint gone (#2888).
 func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, action scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -1168,10 +1229,29 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 	if err != nil {
 		return err
 	}
+	// The rules held on the component's series this endpoint observes, locked
+	// before the delete (heldOn says why), so the series it alone observed
+	// let go of their firings and alarms after it (#2888, ADR-2877 point 5),
+	// rather than staying open with nothing left to clear them.
+	var (
+		rs    []EventRule
+		insts [][]string
+	)
+	if before.ComponentID != nil {
+		if rs, insts, err = p.heldOn(ctx, tx, *before.ComponentID); err != nil {
+			return err
+		}
+		if rs, insts, err = p.observedBy(ctx, tx, *before.ComponentID, before.ID, before.Name, rs, insts); err != nil {
+			return err
+		}
+	}
 	if err := deleteWebhookToken(ctx, tx, actorID, before.ID); err != nil {
 		return err
 	}
 	if err := notifyWorklistChanged(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	if err := recordDeletedEndpointInstances(ctx, tx, before.ID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from endpoint where id = $1`, before.ID); err != nil {
@@ -1179,6 +1259,11 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "endpoint", before.ID, before, nil); err != nil {
 		return err
+	}
+	if before.ComponentID != nil {
+		if err := p.releaseDeletedObserver(ctx, tx, actorID, *before.ComponentID, before.Name, rs, insts); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete endpoint: %w", err)

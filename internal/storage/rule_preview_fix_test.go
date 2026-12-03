@@ -33,7 +33,7 @@ func mkComponents(t *testing.T, f *healthFixture, names ...string) {
 	t.Helper()
 	product := f.bar.Name
 	for _, n := range names {
-		if _, err := f.gw.CreateComponent(context.Background(), "", storage.ComponentSpec{Name: n, ProductName: &product}, f.all, f.all, f.all, f.all); err != nil {
+		if _, err := f.gw.CreateComponent(context.Background(), "", storage.ComponentSpec{Name: n, ProductName: &product}, f.all, f.all, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
 		}
 	}

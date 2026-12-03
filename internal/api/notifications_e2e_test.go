@@ -64,7 +64,7 @@ func TestAnAlarmTransitionIsDeliveredEndToEnd(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	for _, n := range []string{"display-1", "display-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

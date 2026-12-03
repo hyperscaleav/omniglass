@@ -4,19 +4,21 @@ description: "Point Claude Code, or any MCP client, at omniglass: the MCP server
 screenshots:
   - id: omnibot-panel
     path: /web/variables
-    alt: "The omnibot panel open over the console before the first prompt: what omnibot may do, how the agent policy decides each write, and the composer with Add a credential."
+    alt: "The omnibot panel open over the console before the first prompt: the Recorded demo note, one line of what omnibot does, the questions the recording answers as chips, the page it will read, and the composer with Add a credential."
     steps:
       - { action: click, selector: 'button[aria-label="Ask omnibot"]' }
       - { action: wait, selector: '[data-testid="omnibot-empty"]' }
   - id: omnibot-page
-    path: /web/systems/auditorium
-    alt: "Omnibot open over the auditorium's page: above the prompt, a Looking at chip names the page it will be handed, the system by its name."
+    path: /web/systems/hq-auditorium-1
+    alt: "Omnibot open over the Hall's page, the headquarters' auditorium: above the prompt, a Looking at chip names the page it will be handed, the system by its name."
     steps:
       - { action: click, selector: 'button[aria-label="Ask omnibot"]' }
       - { action: wait, selector: "[data-testid=omnibot-page]" }
-    # The system's since line behind the drawer ages with the clock.
+    # The system's since line behind the drawer ages with the clock, and so
+    # does its Why strip's alarm, raised by its rule after the seed (#2434).
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+      - "[data-testid=alarm-strip]"
 sidebar:
   order: 3
   badge:
@@ -80,7 +82,7 @@ with credentials only through the routes that use them server-side (polling an e
 command), so it knows a credential is present and never what it is. Otherwise it may do what you
 may: with `secret:bind` it can attach an endpoint with a secret input, edit the address, outpost or
 secret of an endpoint that has one, create a system from a template that binds a secret, or add a
-simulated device that needs one, exactly as you could. Binding chooses where a credential goes, so
+simulated component that needs one, exactly as you could. Binding chooses where a credential goes, so
 decide in your MCP client whether such a tool runs always, asks first, or never (an admin can also
 refuse it to every agent: [what an agent may do](#what-an-agent-may-do)); every write the
 agent makes is audited as the agent's. An agent also never enrolls an outpost, since the enrollment
@@ -225,7 +227,7 @@ the prompt as the run's last user message:
 
 ```bash
 omniglass assistant conversation create --name lobby
-omniglass assistant conversation run lobby --messages '[{"role":"user","content":"tag the meeting 405 video bar with its asset id"}]'
+omniglass assistant conversation run lobby --messages '[{"role":"user","content":"tag the Hubble video bar with its asset id"}]'
 ```
 
 The answer is the event stream: `RUN_STARTED`, the model's text, each tool call and its result, and
@@ -244,24 +246,40 @@ run while another still holds the conversation is a 409, so a call the server ru
 many clients answer it; while a run holds the conversation, an append is a 409 too. A run lasts 30 minutes at most. Only you run your conversations, as yourself: an agent token or an impersonation session is
 refused. The server runs omnibot only with a model: the one [configured](#pointing-omnibot-at-a-model),
 else the recording `OMNIGLASS_OMNIBOT_REPLAY` names, and with neither a run is a 503. The lab's
-server plays one that tags the meeting 405 video bar, so the commands above run there as written.
+server plays one that tags the Hubble room's video bar, so the commands above run there as written.
 
-A recording for the server can hold `conversations` beside its turns, each a `match` and turns of its
-own. A run plays the first conversation whose match its message contains, else the top-level turns,
-and counts its turns from that message, so each prompt in a conversation starts a script of its own.
-The lab's recording triages the video bar's alarm for a [triage-alarm](#skills) skill run, matching
+A recording for the server can hold `conversations` beside its turns, each a `match` (text its message
+must contain) or a `prompt` (the question it answers) and turns of its own. A run plays the first
+conversation whose match its message contains, else the top-level turns, and counts its turns from that
+message, so each prompt in a conversation starts a script of its own.
+
+A recording that names a top-level `prompt` answers only the prompts it names (#2443): its top-level
+turns answer that prompt, each conversation with a `prompt` answers its own, and a conversation with
+only a `match` (the skill runs) answers what it matches. A prompt matches however it is cased or
+punctuated. Any other message is a 422 of type `urn:omniglass:omnibot-replay-unmatched`, "This lab
+plays a recording; connect a model to ask your own question", before the conversation is claimed or
+touched, so a recording never plays an unrelated run. `GET /assistant/conversations` says which
+applies: its `omnibot` object has a `mode` (`live`, `replay` or `none`) and, for a replay, the
+`prompts`, and nothing of a configured model. A recording with no top-level `prompt` plays its turns
+for any message, as before.
+The training scene's recording (`training`) triages the video bar's alarm for a [triage-alarm](#skills) skill run, matching
 the skill's heading:
 
 ```yaml
 turns:
-  - tool_calls: [{name: get-component, arguments: {name: 'hq.west.level-4.meeting-405.$comp.videobar-1'}}]
+  - tool_calls: [{name: get-component, arguments: {name: hq-mr86-1-video-bar-1}}]
   # ...
 conversations:
   - match: "# Triage an alarm"
     turns:
-      - tool_calls: [{name: list-component-alarms, arguments: {name: 'hq.west.level-4.meeting-405.$comp.videobar-1'}}]
-      - text: The meeting 405 video bar's alarm is still active ...
+      - tool_calls: [{name: list-component-alarms, arguments: {name: hq-mr86-1-video-bar-1}}]
+      - text: The Hubble video bar's alarm is still active ...
 ```
+
+A recorded turn can also carry `think`, how long the model works before the turn arrives (a duration
+such as `1.8s`, at most 30s), and `reasoning`, the thinking the console shows above it. Without them a
+recording answers at once; the lab's corporate recording uses both, so a capture of the console paces
+like a live model.
 
 A run can carry what you are looking at as AG-UI `context`: references, a kind and a name or address,
 never a value (#2122). omnibot reads them as data ahead of your message and looks each up with its
@@ -326,8 +344,9 @@ directory you run it from, so a lab with those five runs omnibot on Bedrock with
 shortcut for OpenRouter: it declares that variable's value as the lab server's env secret
 `lab-omnibot-key` and sets `provider` and `key_secret` to it, under any you set yourself; a scale lab
 (`--scenario corporate`) takes it too. Without either, the lab plays a recording, the one
-`--omnibot-replay` names, or else the one written for the lab's scenario (`corporate-outage` on a
-corporate lab, `default` on the seeded fleets).
+`--omnibot-replay` names, or else the one written for the lab: a lab carrying a scene plays that
+scene's recording (`training` on the default learner's lab), a bare corporate lab plays
+`corporate-outage`, and the empty install plays `default`.
 
 ### Giving omnibot a credential
 
@@ -369,6 +388,14 @@ which. A destructive call says it cannot be undone. A run that reaches its step 
 asking again carries on from there; one the server refuses (an agent or impersonation session cannot
 run omnibot) or that fails names the reason. A run whose connection closes before it finished says
 that it ended early, rather than looking busy for good; ask again to carry on.
+
+**A lab without a live model says so.** The lab plays a recording, so the panel shows a **Recorded
+demo** note, and the questions the recording answers as chips: choosing one plays it to its answer. A
+question of your own gets the server's reply, "This lab plays a recording; connect a model to ask your
+own question", with the chips again, and no run. The recording's write still waits on a confirm card,
+marked as part of the recording; Confirm runs it for real. With a model
+[configured](#pointing-omnibot-at-a-model), none of this appears and any question is asked (#2443).
+The empty panel is a line on what omnibot does, those chips, and the page it will read.
 
 **Omnibot reads the page you are on.** Every prompt carries the page as context, shown as a
 **Looking at** chip above the composer: its route and filters, and a system, location or component

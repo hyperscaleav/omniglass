@@ -47,7 +47,7 @@ func TestSimRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []string{"dsp-1", "dsp-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,10 +92,10 @@ func TestSimRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(msg.Data, &reply); err != nil {
 		t.Fatal(err)
 	}
-	if len(reply.Devices) != 1 || reply.Devices[0].Name != "dsp-1" || reply.Devices[0].Address != "127.21.0.5" {
-		t.Fatalf("simlist = %+v, want dsp-1 at 127.21.0.5", reply.Devices)
+	if len(reply.Components) != 1 || reply.Components[0].Name != "dsp-1" || reply.Components[0].Address != "127.21.0.5" {
+		t.Fatalf("simlist = %+v, want dsp-1 at 127.21.0.5", reply.Components)
 	}
-	dsp1 := reply.Devices[0].ComponentID
+	dsp1 := reply.Components[0].ComponentID
 
 	batch, _ := json.Marshal(collection.SimHitBatch{
 		Serving: []string{dsp1},
@@ -113,15 +113,15 @@ func TestSimRoundTrip(t *testing.T) {
 	var st bus.SimStatus
 	for time.Now().Before(deadline) {
 		var ok bool
-		if st, ok = srv.SimStatus("outpost-a"); ok && st.Devices[dsp1].Count > 0 {
+		if st, ok = srv.SimStatus("outpost-a"); ok && st.Components[dsp1].Count > 0 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if st.Devices[dsp1].Count != 1 || st.Devices[dsp1].ByProtocol["http"] != 1 {
-		t.Fatalf("dsp-1 hits = %+v, want one http hit", st.Devices[dsp1])
+	if st.Components[dsp1].Count != 1 || st.Components[dsp1].ByProtocol["http"] != 1 {
+		t.Fatalf("dsp-1 hits = %+v, want one http hit", st.Components[dsp1])
 	}
-	if _, ok := st.Devices[dsp2]; ok {
+	if _, ok := st.Components[dsp2]; ok {
 		t.Fatal("a hit on another outpost's component was recorded")
 	}
 	if !st.Capabilities.NetAdmin || st.Capabilities.PortOffset != 20000 || !st.Serving[dsp1] {

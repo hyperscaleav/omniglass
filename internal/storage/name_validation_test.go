@@ -75,15 +75,15 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 			return err
 		},
 		"component": func(s string) error {
-			_, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: s}, all, all, all, all)
+			_, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: s}, all, all, all, all, all)
 			return err
 		},
 		"system": func(s string) error {
-			_, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all)
+			_, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all, all)
 			return err
 		},
 		"location": func(s string) error {
-			_, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: s, LocationType: "room"}, all)
+			_, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: s, LocationType: "room"}, all, all)
 			return err
 		},
 		"outpost": func(s string) error {

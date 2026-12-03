@@ -216,6 +216,11 @@ export type RuleDraft = {
   enabled: boolean;
   componentTypes: string[];
   components: string[];
+  // instance names the one value of the key the rule watches (an outlet, a
+  // port; #2889, ADR-2877), "" for every instance. Its criteria are then
+  // stored wrapped, `instance == "3" && (...)`, and the form holds the
+  // comparison inside.
+  instance: string;
 };
 
 // defaultSeverity is the most severe level that does NOT take its component
@@ -240,8 +245,43 @@ export function emptyDraft(severity = ""): RuleDraft {
     fireBroken: false, clearBroken: false, fireKept: null, clearKept: null,
     fireSustain: "", clearSustain: "", severity, fireEventType: GENERIC_FIRE_EVENT_TYPE,
     clearEventType: GENERIC_CLEAR_EVENT_TYPE, message: "", enabled: true,
-    componentTypes: [], components: [],
+    componentTypes: [], components: [], instance: "",
   };
+}
+
+// A criterion on one instance is stored as `instance == "N" && (<criterion>)`
+// (the spelling the outlet migration, 20261129154749, writes). splitInstance
+// reads that shape back into its instance and the criterion inside, null for
+// any other expression; wrapInstance writes it.
+const INSTANCE_WRAP = /^instance == ("(?:[^"\\]|\\.)*") && \((.*)\)$/s;
+
+export function splitInstance(expr: string): { instance: string; inner: string } | null {
+  const m = INSTANCE_WRAP.exec(expr);
+  if (!m || !balanced(m[2])) return null;
+  try {
+    const instance: unknown = JSON.parse(m[1]);
+    return typeof instance === "string" && instance !== "" ? { instance, inner: m[2] } : null;
+  } catch {
+    return null;
+  }
+}
+
+// balanced is whether an expression's parentheses close as they open outside
+// its string literals, so `(a) || (b)` is not read as one wrapped `a) || (b`.
+function balanced(expr: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i];
+    if (c === '"') {
+      for (i++; i < expr.length && expr[i] !== '"'; i++) if (expr[i] === "\\") i++;
+    } else if (c === "(") depth++;
+    else if (c === ")" && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+export function wrapInstance(instance: string, expr: string): string {
+  return `instance == ${JSON.stringify(instance)} && (${expr})`;
 }
 
 export function draftFromRule(r: EventRule): RuleDraft {
@@ -249,8 +289,15 @@ export function draftFromRule(r: EventRule): RuleDraft {
   const clearBroken = r.criteria_error?.field === "clear_criteria";
   // A broken side opens as the expression it is stored as, whether or not
   // the builder could parse it: the builder would hide what is wrong.
-  const fire = fireBroken ? null : shortForm(r.fire_criteria);
-  const clear = r.clear_criteria && !clearBroken ? shortForm(r.clear_criteria) : null;
+  // A criterion on one instance opens as the instance and the criterion
+  // inside it; the clear's wrapper comes off only when it names the same one.
+  const fireSplit = fireBroken ? null : splitInstance(r.fire_criteria.expr);
+  const instance = fireSplit?.instance ?? "";
+  const fireInner = fireSplit ? fireSplit.inner : r.fire_criteria.expr;
+  const clearSplit = r.clear_criteria && !clearBroken && instance ? splitInstance(r.clear_criteria.expr) : null;
+  const clearInner = clearSplit && clearSplit.instance === instance ? clearSplit.inner : r.clear_criteria?.expr ?? "";
+  const fire = fireBroken ? null : shortForm({ ...r.fire_criteria, expr: fireInner });
+  const clear = r.clear_criteria && !clearBroken ? shortForm({ ...r.clear_criteria, expr: clearInner }) : null;
   return {
     name: r.name,
     label: r.label ?? "",
@@ -260,11 +307,11 @@ export function draftFromRule(r: EventRule): RuleDraft {
     fireOp: fire?.op ?? "eq",
     fireValue: fire ? valueText(fire.value) : "",
     // An empty expression is no expression: the builder owns it.
-    fireExpr: fire ? null : r.fire_criteria.expr || null,
+    fireExpr: fire ? null : fireInner || null,
     clearMode: r.clear_criteria ? "custom" : "opposite",
     clearOp: clear?.op ?? "eq",
     clearValue: clear ? valueText(clear.value) : "",
-    clearExpr: r.clear_criteria && !clear ? r.clear_criteria.expr || null : null,
+    clearExpr: r.clear_criteria && !clear ? clearInner || null : null,
     fireBroken,
     clearBroken,
     fireKept: null,
@@ -278,6 +325,7 @@ export function draftFromRule(r: EventRule): RuleDraft {
     enabled: r.enabled,
     componentTypes: [...(r.selector?.component_types ?? [])],
     components: [...(r.selector?.components ?? [])],
+    instance,
   };
 }
 
@@ -336,17 +384,17 @@ export function validateDraft(d: RuleDraft, editing?: string): DraftErrors {
   if (!name) e.name = "A name for the rule.";
   else if (name !== editing && entityNameError(name)) e.name = entityNameError(name)!;
   if (!d.sampleKey) e.sampleKey = "The property or metric the rule reads.";
-  else {
-    const f = readValue(d.fireValue, d.lane);
-    if (d.fireExpr !== null) {
-      if (!d.fireExpr.trim()) e.fireExpr = "An expression that is true when the rule fires.";
-    } else if (f.error) e.fireValue = f.error;
-    if (d.clearMode === "custom" && d.clearExpr !== null) {
-      if (!d.clearExpr.trim()) e.clearExpr = "An expression that is true when it clears.";
-    } else if (d.clearMode === "custom") {
-      const c = readValue(d.clearValue, d.lane);
-      if (c.error) e.clearValue = c.error;
-    }
+  // The criteria are judged whether or not the key is chosen yet, so a submit
+  // names every gap at once instead of one after another (#2432).
+  const f = readValue(d.fireValue, d.lane);
+  if (d.fireExpr !== null) {
+    if (!d.fireExpr.trim()) e.fireExpr = "An expression that is true when the rule fires.";
+  } else if (f.error) e.fireValue = f.error;
+  if (d.clearMode === "custom" && d.clearExpr !== null) {
+    if (!d.clearExpr.trim()) e.clearExpr = "An expression that is true when it clears.";
+  } else if (d.clearMode === "custom") {
+    const c = readValue(d.clearValue, d.lane);
+    if (c.error) e.clearValue = c.error;
   }
   const fs = readDuration(d.fireSustain);
   if (fs) e.fireSustain = fs;
@@ -362,17 +410,25 @@ function criteria(op: RuleOp, raw: string, lane: RuleLane): RuleCriteriaInput {
   return { op, value: readValue(raw, lane).value };
 }
 
-const fireOut = (d: RuleDraft): RuleCriteriaInput => (d.fireExpr !== null ? { expr: d.fireExpr } : criteria(d.fireOp, d.fireValue, d.lane));
-const clearOut = (d: RuleDraft): RuleCriteriaInput => (d.clearExpr !== null ? { expr: d.clearExpr } : criteria(d.clearOp, d.clearValue, d.lane));
+// A side's criterion as sent: an expression as written, else the builder's
+// short form, the server lowering it; on one instance, the expression or the
+// comparison's lowering (dataType types a property's value, as the builder
+// shows it) wrapped in the instance.
+function sideOut(d: RuleDraft, expr: string | null, op: RuleOp, raw: string, dataType?: string): RuleCriteriaInput {
+  if (!d.instance) return expr !== null ? { expr } : criteria(op, raw, d.lane);
+  return { expr: wrapInstance(d.instance, expr ?? lowerShort(op, readValue(raw, d.lane).value, d.lane, dataType) ?? "") };
+}
+const fireOut = (d: RuleDraft, dataType?: string) => sideOut(d, d.fireExpr, d.fireOp, d.fireValue, dataType);
+const clearOut = (d: RuleDraft, dataType?: string) => sideOut(d, d.clearExpr, d.clearOp, d.clearValue, dataType);
 
 // createBody: the POST a valid draft sends. Optional text is left off when blank;
 // a clear criterion rides only when the author chose one (absent clears on the
 // opposite).
-export function createBody(d: RuleDraft): CreateEventRule {
+export function createBody(d: RuleDraft, dataType?: string): CreateEventRule {
   const body: CreateEventRule = {
     name: d.name.trim(),
     sample_key: d.sampleKey,
-    fire_criteria: fireOut(d),
+    fire_criteria: fireOut(d, dataType),
     fire_sustain: sustainOut(d.fireSustain),
     clear_sustain: sustainOut(d.clearSustain),
     fire_event_type: d.fireEventType,
@@ -385,7 +441,7 @@ export function createBody(d: RuleDraft): CreateEventRule {
   if (d.label.trim()) body.label = d.label.trim();
   if (d.description.trim()) body.description = d.description.trim();
   if (d.message.trim()) body.message = d.message.trim();
-  if (d.clearMode === "custom") body.clear_criteria = clearOut(d);
+  if (d.clearMode === "custom") body.clear_criteria = clearOut(d, dataType);
   return body;
 }
 
@@ -405,7 +461,7 @@ const sameSustain = (draft: string, stored: string | undefined) => sustainWords(
 // along. The selector replaces wholesale, so it rides whole once any entry
 // moves; choosing "the opposite" over a rule that had a clear criterion says so
 // with clear_negates, since an absent clear_criteria changes nothing.
-export function updateBody(d: RuleDraft, was: EventRule): UpdateEventRule {
+export function updateBody(d: RuleDraft, was: EventRule, dataType?: string): UpdateEventRule {
   const body: UpdateEventRule = {};
   if (d.label.trim() !== (was.label ?? "")) body.label = d.label.trim();
   if (d.description.trim() !== (was.description ?? "")) body.description = d.description.trim();
@@ -414,7 +470,12 @@ export function updateBody(d: RuleDraft, was: EventRule): UpdateEventRule {
   // An expression rides when it differs from the stored one; the builder's
   // comparison when it differs from what the stored expression reads back as.
   // A side whose stored criteria do not compile always rides.
-  if (d.fireExpr !== null) {
+  // On one instance the side is always an expression, sent when it differs
+  // from the stored one.
+  if (d.instance) {
+    const fire = fireOut(d, dataType);
+    if (d.fireBroken || fire.expr !== was.fire_criteria.expr) body.fire_criteria = fire;
+  } else if (d.fireExpr !== null) {
     if (d.fireBroken || d.fireExpr !== was.fire_criteria.expr) body.fire_criteria = { expr: d.fireExpr };
   } else {
     const fire = criteria(d.fireOp, d.fireValue, d.lane);
@@ -429,7 +490,10 @@ export function updateBody(d: RuleDraft, was: EventRule): UpdateEventRule {
   if (!sameList(d.componentTypes, was.selector?.component_types) || !sameList(d.components, was.selector?.components)) {
     body.selector = { component_types: d.componentTypes, components: d.components };
   }
-  if (d.clearMode === "custom") {
+  if (d.clearMode === "custom" && d.instance) {
+    const clear = clearOut(d, dataType);
+    if (d.clearBroken || clear.expr !== was.clear_criteria?.expr) body.clear_criteria = clear;
+  } else if (d.clearMode === "custom") {
     if (d.clearExpr !== null) {
       if (d.clearBroken || d.clearExpr !== was.clear_criteria?.expr) body.clear_criteria = { expr: d.clearExpr };
     } else {
@@ -518,11 +582,23 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 
 // previewBody is the draft as a candidate rule for POST /event-rules:preview:
 // what it reads, what it watches and its criteria, as a save would send them.
-export function previewBody(d: RuleDraft): PreviewEventRule {
+export function previewBody(d: RuleDraft, dataType?: string): PreviewEventRule {
   return {
     sample_key: d.sampleKey,
     selector: { component_types: d.componentTypes, components: d.components },
-    fire_criteria: fireOut(d),
-    clear_criteria: d.clearMode === "custom" ? clearOut(d) : undefined,
+    fire_criteria: fireOut(d, dataType),
+    clear_criteria: d.clearMode === "custom" ? clearOut(d, dataType) : undefined,
   };
+}
+
+// conditionWords is the draft's fire condition as one phrase the preview and the
+// form read back: "Temperature above 40 °C", "Endpoint reachable is down". A
+// metric's unit rides after its number; an expression the builder cannot say is
+// quoted as written.
+export function conditionWords(d: Pick<RuleDraft, "lane" | "fireOp" | "fireValue" | "fireExpr"> & { instance?: string }, reads: string, unit?: string, noun = ""): string {
+  if (d.instance) reads = `${reads} on ${noun || "instance"} ${d.instance}`;
+  if (d.fireExpr !== null) return `${reads} where ${d.fireExpr}`;
+  if (d.lane === "property") return `${reads} ${d.fireOp === "ne" ? "is anything but" : "is"} ${d.fireValue}`;
+  const n = unit ? `${d.fireValue} ${unit}` : d.fireValue;
+  return `${reads} ${{ eq: "equals", ne: "does not equal", gt: "above", ge: "at or above", lt: "below", le: "at or below" }[d.fireOp]} ${n}`;
 }

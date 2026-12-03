@@ -1,0 +1,18 @@
+{
+  "event": "",
+  "event_ts": 1,
+  "payload": {
+    "account_id": "",
+    "object": {
+      "id": "",
+      "room_name": "",
+      "calendar_name": "",
+      "email": "",
+      "issue": "",
+      "alert_type": 1,
+      "component": 1,
+      "alert_time": 1,
+      "alert_kind": 1
+    }
+  }
+}

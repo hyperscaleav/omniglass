@@ -36,6 +36,7 @@ type effectivePropertyBody struct {
 	ValueID          string              `json:"value_id,omitempty" doc:"The stored value's id when set; omitted when the property is unset"`
 	SourceRule       string              `json:"source_rule,omitempty" required:"false" doc:"The calc rule whose calculated sample is the value, by the name it was written under; absent when the value is a declared one or a default"`
 	SourceRuleID     string              `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
+	ValueOrigin      *valueOriginBody    `json:"value_origin,omitempty" required:"false" doc:"Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here"`
 	Reconciliation   *reconciliationBody `json:"reconciliation,omitempty" required:"false" doc:"Where the property stands: what was declared (want), what a command told the owner (told) and what is observed (is), with drift computed on read. Absent on a property only a calc rule writes, since a calculated value is not what anyone asked for"`
 }
 
@@ -43,17 +44,20 @@ type effectivePropertyBody struct {
 // side of the provenance axis, resolved across every live instance of the key
 // (ADR-0456) and computed on read so it cannot go stale.
 type reconciliationBody struct {
-	Want       json.RawMessage `json:"want" doc:"The declared value, resolved live from the cascade (the owner's set value, else the contract default); null when nothing declares the property"`
-	Told       json.RawMessage `json:"told" doc:"The newest intended value a command set, on any instance; null until commanded"`
-	Is         json.RawMessage `json:"is" doc:"The observed value, resolved across every live instance of the property (a deleted endpoint's frozen reading left out): an instance that disagrees with want if any does (the newest such), else the newest observed; null when nothing observes it"`
-	IsInstance string          `json:"is_instance" doc:"The instance the observed value came from: the endpoint that observed it or the instance its sender named, empty for the owner-level series (and when is is null)"`
-	Drift      bool            `json:"drift" doc:"True when any live observed instance differs from want; false when nothing is declared, since there is nothing to drift from"`
+	Want       json.RawMessage  `json:"want" doc:"The declared value, resolved live from the cascade (the owner's set value, else the contract default); null when nothing declares the property"`
+	Told       json.RawMessage  `json:"told" doc:"The newest intended value a command set, on any instance; null until commanded"`
+	Is         json.RawMessage  `json:"is" doc:"The observed value, resolved across every live instance of the property (a deleted endpoint's frozen reading left out): an instance that disagrees with want if any does (the newest such), else the newest observed; null when nothing observes it"`
+	IsInstance string           `json:"is_instance" doc:"The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null)"`
+	IsSource   string           `json:"is_source" doc:"Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named"`
+	Drift      bool             `json:"drift" doc:"True when any live observed instance differs from want; false when nothing is declared, since there is nothing to drift from"`
+	IsOrigin   *valueOriginBody `json:"is_origin,omitempty" required:"false" doc:"Where the observed value (is) came from (#2864): the driver, poll or listener and the conduit that read it; absent when is is null"`
+	Observers  []observerBody   `json:"observers,omitempty" required:"false" doc:"Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer"`
 }
 
 func toEffectivePropertyBody(e *storage.EffectiveProperty) effectivePropertyBody {
 	var rec *reconciliationBody
 	if r := e.Reconciliation; r != nil {
-		rec = &reconciliationBody{Want: r.Want, Told: r.Told, Is: r.Is, IsInstance: r.IsInstance, Drift: r.Drift}
+		rec = &reconciliationBody{Want: r.Want, Told: r.Told, Is: r.Is, IsInstance: r.IsInstance, IsSource: r.IsSource, Drift: r.Drift, IsOrigin: toValueOriginBody(r.IsOrigin), Observers: toObserverBodies(r.Observers)}
 	}
 	return effectivePropertyBody{
 		Reconciliation:   rec,
@@ -70,6 +74,7 @@ func toEffectivePropertyBody(e *storage.EffectiveProperty) effectivePropertyBody
 		ValueID:          e.ValueID,
 		SourceRule:       e.SourceRule,
 		SourceRuleID:     e.SourceRuleID,
+		ValueOrigin:      toValueOriginBody(e.ValueOrigin),
 	}
 }
 
@@ -119,11 +124,14 @@ func registerComponentPropertyRoutes(api huma.API, a *authenticator, gw storage.
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/properties",
 		Summary:     "List a component's properties and where each stands",
-		Description: "Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentPathInput) (*componentPropertiesOutput, error) {
 		eff, err := gw.EffectiveProperties(ctx, "component", in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapComponentPropertyErr(err)
+		}
+		if err := a.redactOrigins(ctx, gw, propertyOriginPtrs(eff)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
 		}
 		out := &componentPropertiesOutput{}
 		out.Body.Component = in.Name
@@ -160,14 +168,14 @@ func registerComponentPropertyRoutes(api huma.API, a *authenticator, gw storage.
 		}}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalSoft, huma.Operation{
 		OperationID:   "clear-component-property",
 		Method:        http.MethodDelete,
 		Path:          "/components/{name}/properties/{property}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Clear a property on a component",
 		Description:   "Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
-	}, "component", "update"), func(ctx context.Context, in *componentPropertyPathInput) (*struct{}, error) {
+	}), "component", "update"), func(ctx context.Context, in *componentPropertyPathInput) (*struct{}, error) {
 		if err := gw.ClearProperty(ctx, actorID(ctx), "component", in.Name, in.Property,
 			componentPropertyInstance,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update")); err != nil {

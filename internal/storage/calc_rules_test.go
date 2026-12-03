@@ -266,7 +266,7 @@ func TestCalcRuleOutputCollected(t *testing.T) {
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !errors.As(err, &ce) || ce.Field != "output_key" || !strings.Contains(err.Error(), "probe") {
 		t.Fatalf("a native probe's key as output: %v, want refused on output_key naming the probe", err)
 	}
-	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "probe-target"}, r.all, r.all, r.all, r.all)
+	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "probe-target"}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}

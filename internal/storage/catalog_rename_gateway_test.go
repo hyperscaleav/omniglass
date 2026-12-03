@@ -81,7 +81,7 @@ func TestCatalogRenameThroughTheGateway(t *testing.T) {
 	if err != nil {
 		t.Fatalf("standard: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1", StandardID: strptr("huddle")}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1", StandardID: strptr("huddle")}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 
@@ -217,13 +217,13 @@ func TestLocationTypeRenameRewritesPlacementRules(t *testing.T) {
 	}
 
 	// Placement keeps working under the new name.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "west", LocationType: "east-wing"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "west", LocationType: "east-wing"}, all, all); err != nil {
 		t.Fatalf("a location of the renamed type: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "suite-100", LocationType: "suite", ParentName: strptr("west")}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "suite-100", LocationType: "suite", ParentName: strptr("west")}, all, all); err != nil {
 		t.Errorf("a suite under the renamed type was refused: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-100", LocationType: "room", ParentName: strptr("west")}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-100", LocationType: "room", ParentName: strptr("west")}, all, all); err != nil {
 		t.Errorf("a forked room under the renamed type was refused: %v", err)
 	}
 }
@@ -312,7 +312,7 @@ func TestADriverRenameRederivesItsTasks(t *testing.T) {
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "panel-proto", Label: "Panel", Version: "1.0.0", Spec: []byte(lineProtoSpec)}); err != nil {
 		t.Fatalf("driver: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-n"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-n"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-n"}, all, all); err != nil {

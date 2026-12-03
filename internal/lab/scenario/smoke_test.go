@@ -27,6 +27,9 @@ func missingProducts(m *scenario.Manifest, p *scenario.Plan) []string {
 		for _, ref := range st.Products {
 			named[ref.Name] = true
 		}
+		for _, ref := range st.Members {
+			named[ref.Name] = true
+		}
 	}
 	var missing []string
 	for name := range named {
@@ -42,8 +45,9 @@ func missingProducts(m *scenario.Manifest, p *scenario.Plan) []string {
 // lab.SmokeSystems: the smallest round size past the last one that drops a
 // product, so the smoke run exercises every simulator profile the scale
 // levels do. At 16 and 17 the headquarters is too small to place a divisible
-// conference room, and its microphone, DSP and amplifier are never seeded;
-// from 18 on, through every rung of the ladder, every product is.
+// conference room, and the products only it carries are never seeded (the lab
+// guide renders which, from lab.SmokeGapFacts); from 18 on, through every rung
+// of the ladder, every product is.
 func TestCorporateSmokeSizeSeedsEveryProduct(t *testing.T) {
 	m, err := scenario.Shipped("corporate")
 	if err != nil {
@@ -94,16 +98,16 @@ func TestManifestRefusesTheRetiredUCCServiceProfile(t *testing.T) {
 		t.Fatalf("corporate does not validate as shipped: %v", err)
 	}
 	swapped := 0
-	for i := range m.Pushers {
-		if strings.HasPrefix(m.Pushers[i].Profile.Name, "ucc-") {
-			m.Pushers[i].Profile.Name = "ucc-service"
+	for i := range m.Services {
+		if strings.HasPrefix(m.Services[i].Profile.Name, "ucc-") {
+			m.Services[i].Profile.Name = "ucc-service"
 			swapped++
 		}
 	}
 	if swapped == 0 {
-		t.Fatal("corporate declares no UCC pusher to swap")
+		t.Fatal("corporate declares no UCC service to swap")
 	}
 	if err := scenario.Validate(m, cat); err == nil {
-		t.Error("a pusher of the retired ucc-service profile validates, want it refused")
+		t.Error("a service of the retired ucc-service profile validates, want it refused")
 	}
 }

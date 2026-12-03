@@ -44,7 +44,7 @@ func TestClassRejection(t *testing.T) {
 	}
 }
 
-// TestEndpointListing: the push route's refusal of an unknown instance lists
+// TestEndpointListing: the push route's refusal of an unknown source lists
 // the owner's endpoints, bounded, so a component with many endpoints costs the
 // refusal a fixed size.
 func TestEndpointListing(t *testing.T) {

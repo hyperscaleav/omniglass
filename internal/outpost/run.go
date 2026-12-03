@@ -103,6 +103,10 @@ type Config struct {
 	// SNMP is the driver-poll v2c GET client (#814). Nil defaults to the
 	// real collection.NewTalliedSNMPGetter(Tally); tests inject a fake.
 	SNMP collection.SNMPGetter
+	// SNMPWalk walks an snmp poll's table (#2853). Nil defaults to the real
+	// client when SNMP is nil too, and otherwise to SNMP if it walks, so a
+	// test's fake getter never sends a real walk.
+	SNMPWalk collection.SNMPWalker
 	// Line is the driver-poll stateless line-protocol client (#814). Nil
 	// defaults to the real collection.NewLineExchanger(); tests inject a fake.
 	Line collection.LineExchanger
@@ -148,15 +152,14 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// It is installed as the PROCESS DEFAULT, which is what makes this an outpost-wide
 	// emitter: any outpost code emits a self-log with a plain `slog.Info(...)`, with no
 	// logger threaded down to it. The outpost run mode owns its process, so a global
-	// default is the right scope; the prior default is restored on return so a test
-	// binary (many Runs in one process) does not leak a dead sink. Emitting a new
+	// default is the right scope; the default in place before the first Run is restored
+	// when the last overlapping Run returns (installDefaultLogger), so a test binary
+	// (many Runs in one process) does not leak a dead sink. Emitting a new
 	// self-log is one slog call, conventionally carrying a `facility` attr (and
 	// optionally `source`), which the mapping lifts into the outpost_log columns.
 	sink := newLogSink(slog.NewTextHandler(os.Stderr, nil))
 	logger := slog.New(sink).With("outpost", cfg.Name)
-	prior := slog.Default()
-	defer slog.SetDefault(prior)
-	slog.SetDefault(logger)
+	defer installDefaultLogger(logger)()
 
 	// The lane pool is sized first, from the outpost's own limits, so the boot
 	// log states it even when the server is not there to claim from.
@@ -205,9 +208,15 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if sshProber == nil {
 		sshProber = collection.NewSSHProber()
 	}
-	snmpGetter := cfg.SNMP
+	snmpGetter, snmpWalker := cfg.SNMP, cfg.SNMPWalk
 	if snmpGetter == nil {
-		snmpGetter = collection.NewTalliedSNMPGetter(tally)
+		real := collection.NewTalliedSNMPGetter(tally)
+		snmpGetter = real
+		if snmpWalker == nil {
+			snmpWalker = real
+		}
+	} else if w, ok := snmpGetter.(collection.SNMPWalker); ok && snmpWalker == nil {
+		snmpWalker = w
 	}
 	lineExchanger := cfg.Line
 	if lineExchanger == nil {
@@ -225,7 +234,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if httpFetcher == nil {
 		httpFetcher = collection.NewTalliedHTTPFetcher(tally)
 	}
-	runner := &collection.Runner{TCP: dialer, Ping: pinger, HTTP: httpProber, SSH: sshProber, SNMP: snmpGetter, Line: lineExchanger, Telnet: telnetProber, TLS: tlsProber, HTTPFetch: httpFetcher}
+	runner := &collection.Runner{TCP: dialer, Ping: pinger, HTTP: httpProber, SSH: sshProber, SNMP: snmpGetter, SNMPWalk: snmpWalker, Line: lineExchanger, Telnet: telnetProber, TLS: tlsProber, HTTPFetch: httpFetcher}
 
 	// The held sessions (#816): one per endpoint whose worklist carries a
 	// standing listen task over a transport with a session dialer (or a
@@ -452,7 +461,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if cfg.Once {
 		d.settle()
 	}
-	runCommands(ctx, nc, cfg.Name, runner, sessions, d.pool, executedCommands, self)
+	runCommands(ctx, nc, cfg.Name, runner, sessions, d.pool, executedCommands, self, d.armWatch)
 	// A heartbeat the connection cannot take right now (a reconnect in
 	// flight, with no reconnect buffer) is retried next tick, as in the loop
 	// below; it never ends the outpost (#1577).
@@ -570,7 +579,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 			if commandsBusy.CompareAndSwap(false, true) {
 				commands.Go(func() {
 					defer commandsBusy.Store(false)
-					runCommands(ctx, nc, cfg.Name, runner, sessions, d.pool, executedCommands, self)
+					runCommands(ctx, nc, cfg.Name, runner, sessions, d.pool, executedCommands, self, d.armWatch)
 				})
 			}
 			// The dispatcher's account of the heartbeat window just ended

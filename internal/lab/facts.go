@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 )
 
 // Facts is what the lab guide renders (docs/src/generated/lab.json, via
@@ -23,6 +25,8 @@ type Facts struct {
 	Volumes      []FactVolume  `json:"volumes"`
 	Walkthroughs []Walkthrough `json:"walkthroughs"`
 	Cadences     []FactCadence `json:"cadences"`
+	// SmokeGap is why the smoke rung is the size it is (#2892).
+	SmokeGap SmokeGap `json:"smoke_gap"`
 }
 
 // FactService is one row of the topology table.
@@ -98,9 +102,21 @@ func SetupCommand(apiPath string, body map[string]any) (string, error) {
 		return "", refuse
 	}
 	for _, k := range SortedKeys(body) {
-		words = append(words, "--"+strings.ReplaceAll(k, "_", "-"), shellWord(fmt.Sprint(body[k])))
+		words = append(words, "--"+strings.ReplaceAll(k, "_", "-"), shellWord(setupValue(body[k])))
 	}
 	return strings.Join(words, " "), nil
+}
+
+// setupValue spells a body value as the flag takes it: an object or a list as
+// the JSON the CLI parses, anything else as its plain text.
+func setupValue(v any) string {
+	switch v.(type) {
+	case map[string]any, []any:
+		if b, err := json.Marshal(v); err == nil {
+			return string(b)
+		}
+	}
+	return fmt.Sprint(v)
 }
 
 // shellWord is v as one shell word that a copied command passes through
@@ -136,16 +152,75 @@ func collection(seg string) bool {
 	return seg != "" && strings.HasSuffix(seg, "s") && !strings.ContainsAny(seg, "/:{}")
 }
 
+// learnerOptions is a bare lab run's plan options, the learner's lab: the
+// default world resolved at its default size, one outpost per site, the
+// site's pushers on it, and the default scene. A token is minted per run, so
+// the table says so where one would be.
+func learnerOptions() (Options, error) {
+	const minted = "(minted per run)"
+	o := Options{Image: "omniglass", Port: DefaultPort, Scenario: DefaultScenario, Systems: DefaultSystems,
+		Scene: DefaultScene, Learner: true}
+	m, err := scenario.Shipped(DefaultScenario)
+	if err != nil {
+		return Options{}, err
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		return Options{}, err
+	}
+	p, err := scenario.Resolve(m, cat, DefaultSystems)
+	if err != nil {
+		return Options{}, err
+	}
+	o.Systems = p.Totals.Systems
+	for _, site := range p.Sites {
+		outpost := scenario.SiteOutpost(site.Name)
+		o.SiteOutposts = append(o.SiteOutposts, SiteOutpost{Name: outpost, Token: minted, TokenHash: minted, Components: site.Simulated()})
+		for _, ps := range site.Pushers {
+			if ps.IsComponent() {
+				continue
+			}
+			o.Pushers = append(o.Pushers, Pusher{Name: ps.Name, Profile: ps.Profile, Outpost: outpost, Token: minted, TokenHash: minted, TokenPrefix: minted})
+		}
+	}
+	return o, nil
+}
+
+// hostSized is how the topology table shows a setting the lab sizes to the
+// host it runs on, which a generated page cannot know.
+const hostSized = "(sized to this host)"
+
+// hostSizedCommand is a container's command as the topology table shows it:
+// Postgres's shared_buffers, which a run sizes to its host's memory (#1930),
+// reads hostSized rather than the size for a host not read. Pure.
+func hostSizedCommand(cmd []string) string {
+	out := make([]string, len(cmd))
+	for i, w := range cmd {
+		if strings.HasPrefix(w, "shared_buffers=") {
+			w = "shared_buffers=" + hostSized
+		}
+		out[i] = w
+	}
+	return strings.Join(out, " ")
+}
+
 // FactsJSON renders the facts for the default lab, reading the walkthrough
 // manifests from walkthroughs (the web/e2e/walkthroughs directory).
 func FactsJSON(walkthroughs fs.FS) ([]byte, error) {
-	spec, err := Plan(Options{Image: "omniglass", Port: DefaultPort, OutpostToken: "(minted per run)"})
+	// The topology the lab guide renders is the learner's lab's (ADR-2863):
+	// the default world at its default size with its scene, an outpost per
+	// site and the site's pushers, each token minted per run.
+	o, err := learnerOptions()
+	if err != nil {
+		return nil, err
+	}
+	spec, err := Plan(o)
 	if err != nil {
 		return nil, err
 	}
 	f := Facts{Published: fmt.Sprintf("%s:%d", DefaultListen, DefaultPort)}
 	for _, s := range spec.Services() {
-		row := FactService{Name: s.Name, Image: s.Image, Command: strings.Join(s.Cmd, " "),
+		row := FactService{Name: s.Name, Image: s.Image, Command: hostSizedCommand(s.Cmd),
 			User: s.User, Caps: append([]string{}, s.CapAdd...), RunsOnce: s.OneOff, Role: s.Role,
 			Limits: FormatLimits(s.CPUs, s.MemoryBytes)}
 		if row.User == "" {
@@ -178,6 +253,9 @@ func FactsJSON(walkthroughs fs.FS) ([]byte, error) {
 		}
 		f.Cadences = append(f.Cadences, FactCadence{Name: c.Name, Heartbeat: c.Heartbeat, ProbeEvery: c.ProbeEvery, WorklistEvery: c.WorklistEvery, ReportEvery: report, ClosedLoopBracket: c.ClosedLoopBracket, For: c.For})
 	}
+	if f.SmokeGap, err = SmokeGapFacts(); err != nil {
+		return nil, err
+	}
 	names, err := fs.Glob(walkthroughs, "*.yaml")
 	if err != nil {
 		return nil, err
@@ -202,6 +280,13 @@ func FactsJSON(walkthroughs fs.FS) ([]byte, error) {
 		}
 		w := Walkthrough{ID: strings.TrimSuffix(path.Base(n), ".yaml"), Title: m.Title, Description: m.Description, Lab: append([]string{}, m.Lab...), Setup: []string{}}
 		for _, it := range m.Setup {
+			// A fault, a custom verb (a command issued) and the waits between
+			// them (put, a :verb post, until, pause, #2425) stage a moment the
+			// recorder needs, not a thing a create makes: only the creates are
+			// listed.
+			if it.Post == "" || strings.Contains(path.Base(it.Post), ":") {
+				continue
+			}
 			c, err := SetupCommand(it.Post, it.Body)
 			if err != nil {
 				return nil, fmt.Errorf("walkthrough %s: %w", n, err)

@@ -80,7 +80,13 @@ type ScaleConfig struct {
 	// SettleTimeout bounds the delivery read's wait for the window's batches
 	// to land (#1641).
 	SettleTimeout time.Duration
-	Out, LabLog   io.Writer
+	// SimClock, when set with Binary, is the UTC time of day ("10:05") the
+	// brought-up lab's simulated clock reads at bring-up (#2874): the offset
+	// is computed from the real clock then, passed to `lab run`, and named on
+	// the report. SimClockOffset is that offset, set by MeasureScale.
+	SimClock       string
+	SimClockOffset time.Duration
+	Out, LabLog    io.Writer
 }
 
 // scaleLab is the running scale lab's containers, found by their compose
@@ -123,6 +129,9 @@ func MeasureScale(ctx context.Context, cfg ScaleConfig) (rep ScaleReport, err er
 		http: &http.Client{Timeout: 2 * time.Minute},
 	}
 	if cfg.Binary != "" {
+		if cfg.SimClockOffset, err = lab.PerfClockOffset(cfg.SimClock, time.Now()); err != nil {
+			return ScaleReport{}, err
+		}
 		stop, err := h.bringUpScale(ctx, cfg)
 		if err != nil {
 			return ScaleReport{}, err
@@ -133,7 +142,12 @@ func MeasureScale(ctx context.Context, cfg ScaleConfig) (rep ScaleReport, err er
 			}
 		}()
 	}
-	return h.measureScale(ctx, cfg)
+	rep, err = h.measureScale(ctx, cfg)
+	if cfg.Binary != "" {
+		// Only a lab this run brought up has a clock this run pinned.
+		rep.SimClock = cfg.SimClock
+	}
+	return rep, err
 }
 
 // scaleRunArgs is the `lab run` a scale bring-up execs: the scenario at its
@@ -148,6 +162,9 @@ func scaleRunArgs(cfg ScaleConfig, ready string, pid int) []string {
 	}
 	if cfg.InduceUnregistered {
 		args = append(args, "--induce-unregistered")
+	}
+	if cfg.SimClockOffset != 0 {
+		args = append(args, "--sim-clock-offset", cfg.SimClockOffset.String())
 	}
 	return args
 }
@@ -486,7 +503,15 @@ func (h *harness) measureWindow(ctx context.Context, cfg ScaleConfig, s scaleSes
 		run.EndpointsGap = endpointErr.Error()
 		h.say("endpoints not measured: %v", endpointErr)
 	}
+	landed, expected := h.estimateProbes(ctx, endpointErr, db0.At, db1.At)
+	run.Lag, run.LagGap, run.LagNote = RefuseBehindLag(run.Lag, run.LagGap, run.Endpoints, landed, expected)
+	if run.LagNote != "" {
+		h.say("%s", run.LagNote)
+	}
 	run.Delivery = h.readDelivery(ctx, delivery.Window{From: db0.At, To: db1.At}, cfg.SettleTimeout)
+	// Read after the delivery settle, so a short window still holds the
+	// reports the settle waited through.
+	run.Backlog = h.ingestBacklog(ctx, db0.At, time.Now(), BacklogSlack(run.Sites, run.Measured.BatchesPerSecond))
 	if run.Delivery.Read {
 		h.say("delivery: %d receipts read", len(run.Delivery.Receipts))
 	}
@@ -552,7 +577,17 @@ func (h *harness) loadPages(ctx context.Context, cfg ScaleConfig, system string)
 			return h.loadSystemPage(ctx, base, system)
 		})
 	}()
-	return func() PageRun { return <-done }
+	// The wait answers every time it is called: loadWindow takes the result and
+	// then waits again in its defer, so a bare channel read would block the
+	// second call forever and hang the whole measure (#2019).
+	var (
+		once   sync.Once
+		result PageRun
+	)
+	return func() PageRun {
+		once.Do(func() { result = <-done })
+		return result
+	}
 }
 
 // uptime is how long the server container had been running at t, so a
@@ -771,26 +806,61 @@ func (h *harness) readDelivery(ctx context.Context, w delivery.Window, bound tim
 	if w.To.Sub(w.From) > MaxDeliveryWindow {
 		return DeliveryRead{Reason: "the window is over 23 h, and receipts are pruned at a day"}
 	}
-	deadline := time.Now().Add(bound)
+	d, err := settleDelivery(ctx, w, bound, settlePoll, settleReads{
+		receipts: func(ctx context.Context) ([]delivery.Receipt, error) {
+			out, err := h.psql(ctx, ReceiptsQuery(w.From, w.To))
+			if err != nil {
+				return nil, fmt.Errorf("the receipts did not read (a lab from before this build's ledger has none: bring it up again): %w", err)
+			}
+			return ParseReceipts(out)
+		},
+		backlog: func(ctx context.Context) Backlog {
+			if out, err := h.psql(ctx, BacklogQuery(w.To)); err == nil {
+				return ParseBacklog(out)
+			}
+			return nil
+		},
+		now: time.Now, sleep: sleep,
+	})
+	if err != nil {
+		return DeliveryRead{Reason: err.Error()}
+	}
+	return h.readSchedule(ctx, d)
+}
+
+// settleReads is what the settle loop reads and waits on, so the loop is
+// testable without a database.
+type settleReads struct {
+	receipts func(context.Context) ([]delivery.Receipt, error)
+	backlog  func(context.Context) Backlog
+	now      func() time.Time
+	sleep    func(context.Context, time.Duration) error
+}
+
+// settleDelivery is the settle loop (#1947). Each poll reads the backlog, which
+// is cheap, and re-reads the receipts only when the ack floor has moved past
+// what the last receipts read saw: a batch lands only as the consumer acks it,
+// so with the floor where it was nothing can have settled. The receipts are
+// read once at the first poll whatever the floor.
+func settleDelivery(ctx context.Context, w delivery.Window, bound, poll time.Duration, r settleReads) (DeliveryRead, error) {
+	deadline := r.now().Add(bound)
+	var rs []delivery.Receipt
+	read, readFloor := false, 0.0
 	for {
-		out, err := h.psql(ctx, ReceiptsQuery(w.From, w.To))
-		if err != nil {
-			return DeliveryRead{Reason: fmt.Sprintf("the receipts did not read (a lab from before this build's ledger has none: bring it up again): %v", err)}
-		}
-		rs, err := ParseReceipts(out)
-		if err != nil {
-			return DeliveryRead{Reason: err.Error()}
-		}
-		var backlog Backlog
-		if out, err := h.psql(ctx, BacklogQuery(w.To)); err == nil {
-			backlog = ParseBacklog(out)
+		backlog := r.backlog(ctx)
+		if floor, seen := backlog.LatestFloor(); !read || seen && floor > readFloor {
+			var err error
+			if rs, err = r.receipts(ctx); err != nil {
+				return DeliveryRead{}, err
+			}
+			read, readFloor = true, floor
 		}
 		d := DeliveryReadOf(w, rs, backlog)
-		if d.StreamClear && len(delivery.Unsettled(w, rs)) == 0 || !time.Now().Before(deadline) {
-			return h.readSchedule(ctx, d)
+		if d.StreamClear && len(delivery.Unsettled(w, rs)) == 0 || !r.now().Before(deadline) {
+			return d, nil
 		}
-		if err := sleep(ctx, settlePoll); err != nil {
-			return DeliveryRead{Reason: err.Error()}
+		if err := r.sleep(ctx, poll); err != nil {
+			return DeliveryRead{}, err
 		}
 	}
 }
@@ -850,6 +920,41 @@ func (h *harness) ingestLag(ctx context.Context, from, to time.Time) ([]float64,
 	return nil, &gap, nil
 }
 
+// landedProbesQuery counts the probes the window landed: one per component and
+// probe time, however many metrics the probe emitted, so it shares a unit with
+// ExpectedProbes.
+func landedProbesQuery(from, to time.Time) string {
+	return fmt.Sprintf(`select count(*) from (select distinct component_id, ts from metric
+		where ts >= to_timestamp(%.3f) and ts < to_timestamp(%.3f) and source_rule is null) p`,
+		float64(from.UnixMilli())/1000, float64(to.UnixMilli())/1000)
+}
+
+// estimateProbes is the cadence estimate's two figures, read only when the
+// closed loop was not (endpointErr set): the probes that landed and the probes
+// the poll targets should have drawn over the window. Expected is 0, and
+// landed -1, when a read failed.
+func (h *harness) estimateProbes(ctx context.Context, endpointErr error, from, to time.Time) (landed, expected int64) {
+	if endpointErr == nil {
+		return 0, 0
+	}
+	out, err := h.psql(ctx, pollTargetsQuery)
+	if err != nil {
+		return -1, 0
+	}
+	targets, err := parsePollTargets(out, nil)
+	if err != nil {
+		return -1, 0
+	}
+	out, err = h.psql(ctx, landedProbesQuery(from, to))
+	if err != nil {
+		return -1, 0
+	}
+	if _, err = fmt.Sscan(strings.TrimSpace(out), &landed); err != nil {
+		return -1, 0
+	}
+	return landed, ExpectedProbes(targets, to.Sub(from))
+}
+
 // serverLog is what the server container logged since a time.
 func (h *harness) serverLog(ctx context.Context, server string, since time.Time) (string, error) {
 	r, err := h.dc.ContainerLogs(ctx, server, client.ContainerLogsOptions{
@@ -873,6 +978,19 @@ func (h *harness) redeliveries(ctx context.Context, server string, since time.Ti
 		return Redeliveries{}, err
 	}
 	return CountRedeliveries(strings.NewReader(log))
+}
+
+// ingestBacklog reads the telemetry stream's backlog at each report the
+// server gauged it in from the window's start through the delivery settle
+// that follows it (#1896), with slack the most a backlog in flight may rise
+// by (BacklogSlack). A read that fails leaves the
+// trend not measured, with why; the run's other figures still print.
+func (h *harness) ingestBacklog(ctx context.Context, from, to time.Time, slack float64) BacklogTrend {
+	out, err := h.psql(ctx, BacklogQuery(from))
+	if err != nil {
+		return BacklogTrend{Reason: "the stream's backlog did not read: " + err.Error()}
+	}
+	return BacklogTrendOf(ParseBacklog(out), from, to, slack)
 }
 
 // consumerLane reads the lane tallies the server logged since the window

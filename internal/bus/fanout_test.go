@@ -43,7 +43,8 @@ func TestSplitIdentified(t *testing.T) {
 }
 
 // TestPlanFanOut: each identified sample lands on the owner its identity's
-// binding names, observed at the empty instance whatever the wire said,
+// binding names, at the instance the wire names (an identified table's row,
+// ADR-2865; empty for the owner's own value),
 // naming its conduit and endpoint in source, admitted only for a collected
 // key; an identity no binding places lands on no owner and is aggregated for
 // the conduit's inbox, dated by the server's clock and naming only catalog
@@ -53,7 +54,7 @@ func TestPlanFanOut(t *testing.T) {
 	t0 := time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)
 	fanned := &ogv1.TelemetryBatch{
 		Metrics: []*ogv1.MetricSample{
-			{Name: "participant-count", Value: 3, Instance: "forged", Identity: room("zr-a")},
+			{Name: "participant-count", Value: 3, Instance: "cam-1", Identity: room("zr-a")},
 			{Name: "tcp-connect-time", Value: 1, Identity: room("zr-a")}, // an outpost-probe key: refused
 			{Name: "participant-count", Value: 2, Identity: room("zr-x"), Ts: timestamppb.New(t0)},
 			{Name: "bad\x00name", Value: 2, Identity: room("zr-x")}, // no catalog key: counted, never named
@@ -71,8 +72,8 @@ func TestPlanFanOut(t *testing.T) {
 		t.Fatalf("rows = %+v, want zr-a's metric and event only", p.rows)
 	}
 	m := p.rows.Metrics[0]
-	if m.OwnerKind != "system" || m.OwnerID != "sys-a" || m.Instance != "" || m.Source != "meetings-cloud/webhook" || m.Value != 3 {
-		t.Errorf("fanned metric = %+v, want on sys-a, empty instance, source meetings-cloud/webhook", m)
+	if m.OwnerKind != "system" || m.OwnerID != "sys-a" || m.Instance != "cam-1" || m.Source != "meetings-cloud/webhook" || m.Value != 3 {
+		t.Errorf("fanned metric = %+v, want on sys-a at instance cam-1, source meetings-cloud/webhook", m)
 	}
 	if e := p.rows.Events[0]; e.OwnerID != "sys-a" || e.Instance != "" || e.Source != "meetings-cloud/webhook" {
 		t.Errorf("fanned event = %+v", e)

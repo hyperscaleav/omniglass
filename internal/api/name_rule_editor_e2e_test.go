@@ -127,7 +127,7 @@ func TestANameRuleReadsBackWithTheNamesItMintsAPI(t *testing.T) {
 // TestSettingANameRuleOnAShippedTypeForksAndRestoresAPI is #703's fork through
 // the surface #710 adds. No shipped location type carries a rule, so opting one
 // IN is the ordinary way an operator reaches generated names, and it must fork
-// the platform's row rather than write it, with :restore taking the rule away
+// the platform's row rather than write it, with :restoreDefaults taking the rule away
 // again.
 func TestSettingANameRuleOnAShippedTypeForksAndRestoresAPI(t *testing.T) {
 	t.Parallel()
@@ -176,7 +176,7 @@ func TestSettingANameRuleOnAShippedTypeForksAndRestoresAPI(t *testing.T) {
 	}
 
 	var restored locationTypeWire
-	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/location-types/og/floor:restore", nil, http.StatusOK), &restored); err != nil {
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/location-types/og/floor:restoreDefaults", nil, http.StatusOK), &restored); err != nil {
 		t.Fatalf("decode restore: %v", err)
 	}
 	if restored.Forked || restored.NameRule != nil {

@@ -35,6 +35,14 @@ type people struct {
 
 func newPeople(t *testing.T, opts ...api.Option) *people {
 	t.Helper()
+	return newPeopleOver(t, func(gw *storage.PG) storage.Gateway { return gw }, opts...)
+}
+
+// newPeopleOver is newPeople with the server reading through wrap(gateway),
+// so a test can fail or count what the server asks of storage; the fixture's
+// own setup still uses the real gateway.
+func newPeopleOver(t *testing.T, wrap func(*storage.PG) storage.Gateway, opts ...api.Option) *people {
+	t.Helper()
 	ctx := context.Background()
 	dsn := seededDSN(t)
 	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
@@ -55,13 +63,13 @@ func newPeople(t *testing.T, opts ...api.Option) *people {
 		t.Fatal(err)
 	}
 	conn.Close(ctx)
-	srv := httptest.NewServer(api.NewHandler(gw, opts...))
+	srv := httptest.NewServer(api.NewHandler(wrap(gw), opts...))
 	t.Cleanup(srv.Close)
 	p := &people{t: t, ctx: ctx, dsn: dsn, gw: gw, c: &apiClient{t: t, ctx: ctx, base: srv.URL},
 		owner: bootstrapOwnerTok(t, ctx, gw), toks: map[string]string{}, ids: map[string]string{}, comps: map[string]string{}}
 	all := scope.Set{All: true}
 	for _, n := range []string{"display-1", "display-2"} {
-		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all)
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}

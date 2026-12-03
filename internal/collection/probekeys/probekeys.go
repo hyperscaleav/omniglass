@@ -28,6 +28,13 @@ const (
 	EndpointReachable     = "endpoint-reachable"
 	EndpointResponsive    = "endpoint-responsive"
 	EndpointAuthenticated = "endpoint-authenticated"
+	// EndpointResponsiveReason is why a datagram endpoint's transport rung reads
+	// as it does (#2567): the reason the rung's probe classified (responded,
+	// timeout, refused). The verdict carries up or down alone, so this is how
+	// the console tells a port that answered ICMP port-unreachable (refused,
+	// "port closed") from silence (timeout, "no answer"). Written beside
+	// endpoint-responsive by the udp and snmp request rungs, on change.
+	EndpointResponsiveReason = "endpoint-responsive-reason"
 	// SessionState is a held session's state per endpoint (#816), written
 	// by the outpost's session machine on each transition.
 	SessionState = "session-state"
@@ -103,7 +110,9 @@ const (
 	// unreachable, a disruptive command it was sent holds it (#1651), or a
 	// path upstream holds it (#1652, which holds its due probes too, counted
 	// here): never sent, so not a failure and no backoff, counted once in
-	// each interval it waits through. Landed only when nonzero.
+	// each interval it waits through. A poll whose held session is still
+	// making its first connection counts here too (#2755). Landed only when
+	// nonzero.
 	PollHeldCount = "poll-held-count"
 	// HoldExpiryCount is how many disruptions (#1651) of an endpoint the
 	// hold backstop released in a report window: a disruptive command (a
@@ -149,7 +158,7 @@ const (
 // a verdict or a timing, plant or lift a gate, or read a rejected session up.
 var outpostOnly = []string{
 	TCPOpen, TCPConnectTime, ICMPReachable, ICMPRTTAvg, HTTPResponseTime, SSHHandshakeTime, TelnetResponseTime,
-	EndpointReachable, EndpointResponsive, EndpointAuthenticated, SessionState, SessionReason, SSHHostKey, EndpointRejection, EndpointRejectionReason,
+	EndpointReachable, EndpointResponsive, EndpointResponsiveReason, EndpointAuthenticated, SessionState, SessionReason, SSHHostKey, EndpointRejection, EndpointRejectionReason,
 	TLSHandshakeTime, TLSCertificate, TLSCertificateExpiry, TLSCertificateDaysLeft, UDPResponseTime, SNMPResponseTime,
 	CollectionFailed, PollDuration, PollCPUTime, PollFailureCount, PollHeldCount, PollDueCount, PollSkippedCount, PushMessageCount, PushUnclaimedCount,
 	HoldExpiryCount,

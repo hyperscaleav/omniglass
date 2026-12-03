@@ -61,7 +61,7 @@ func TestEffectiveMetrics(t *testing.T) {
 		t.Fatalf("declare uptime: %v", err)
 	}
 	product := "acme-dsp"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp-1", ProductName: &product}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp-1", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -156,7 +156,7 @@ func TestEffectiveMetrics(t *testing.T) {
 		t.Fatalf("declare on standard: %v", err)
 	}
 	std := "huddle-room"
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	sys := metricsByName(mustEffectiveMetrics(t, gw, "system", "hq-huddle", all))
@@ -172,11 +172,11 @@ func TestEffectiveMetrics(t *testing.T) {
 		t.Fatalf("declare on location type: %v", err)
 	}
 	// A room is not allowed at root (allowed_parent_types), so it hangs off a campus.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-campus", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-campus", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create campus: %v", err)
 	}
 	campus := "hq-campus"
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-room-1", LocationType: "room", ParentName: &campus}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-room-1", LocationType: "room", ParentName: &campus}, all, all); err != nil {
 		t.Fatalf("create location: %v", err)
 	}
 	loc := metricsByName(mustEffectiveMetrics(t, gw, "location", "hq-room-1", all))

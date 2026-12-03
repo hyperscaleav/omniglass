@@ -1,12 +1,13 @@
 import { For, Index, Show, createContext, createEffect, createMemo, createSignal, createUniqueId, on, useContext, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
-import { A, useSearchParams } from "@solidjs/router";
+import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
 import KVStacked from "../components/KVStacked";
+import CatalogRef, { KeyRef } from "../components/CatalogRef";
 import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import ExpressionField from "../components/ExpressionField";
@@ -46,6 +47,7 @@ import {
   getCalcState,
   hasErrors,
   hiddenWords,
+  inputKeyLabel,
   listCalcRules,
   liveWords,
   previewCalcBody,
@@ -56,6 +58,9 @@ import {
   validateCalcDraft,
   withInputKey,
 } from "../lib/calc_rules";
+import { confirmDelete } from "../lib/confirm";
+import Tooltip from "../components/ui/Tooltip";
+import Truncate from "../components/ui/Truncate";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
@@ -79,6 +84,8 @@ export const CALC_HINTS = {
     "The owners the rule derives on: those whose type falls within a listed type (subtypes included), and those listed by name. Leave both empty for every owner of its kind.",
   inputs:
     "The keys the rule reads, each by an alias its expression uses: picking a key fills the alias from its name, and you may shorten it (t, call, people). A key is a property or a metric, held by its id, so renaming it changes nothing here; health is never an input.",
+  instance:
+    "Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias is that one value alone. Leave it empty to read every instance. One key may be read at two instances, each its own input.",
   reduce:
     "An expression over the inputs' aliases. Each alias is the list of the input's current values: one per instance on a component (one value when it has one), every member's on a system. Fold a list with max, min, avg, sum, len, majority, any or all; on a system, members is one record per member, each with value.<alias> and has.<alias>.",
   output:
@@ -111,18 +118,18 @@ function ownerBadge(kind: OwnerKind): JSX.Element {
 
 function inputsCell(r: CalcRule): JSX.Element {
   return (
-    <span class="flex min-w-0 flex-col leading-snug" title={r.inputs.map((i) => `${i.alias} = ${i.key}`).join(", ")}>
+    <Tooltip as="span" tabIndex={0} class="flex min-w-0 flex-col leading-snug" content={r.inputs.map((i) => `${i.alias} = ${inputKeyLabel(i)}`).join(", ")}>
       <For each={r.inputs.slice(0, 2)}>
         {(i) => (
           <span class="truncate text-[12px]">
-            <span class="font-data text-base-content/50">{i.alias}</span> <span class="font-data">{i.key}</span>
+            <span class="font-data text-faint">{i.alias}</span> <span class="font-data">{inputKeyLabel(i)}</span>
           </span>
         )}
       </For>
       <Show when={r.inputs.length > 2}>
-        <span class="text-[11px] text-base-content/40">and {r.inputs.length - 2} more</span>
+        <span class="text-[11px] text-faint">and {r.inputs.length - 2} more</span>
       </Show>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -131,12 +138,12 @@ function ReduceCell(p: { rule: CalcRule }): JSX.Element {
     <Show
       when={!p.rule.calc_error}
       fallback={
-        <span data-calc-error={p.rule.name} class="text-[12px] leading-snug text-error" title={p.rule.calc_error!.message}>
+        <Tooltip as="span" tabIndex={0} data-calc-error={p.rule.name} class="text-[12px] leading-snug text-error" content={p.rule.calc_error!.message}>
           reduce does not compile
-        </span>
+        </Tooltip>
       }
     >
-      <code class="truncate font-data text-[12px]" title={p.rule.reduce.expr}>{p.rule.reduce.expr}</code>
+      <Truncate as="code" class="font-data text-[12px]" text={p.rule.reduce.expr} />
     </Show>
   );
 }
@@ -147,7 +154,7 @@ function ReduceCell(p: { rule: CalcRule }): JSX.Element {
 function CalcLive(p: { rule: CalcRule }): JSX.Element {
   const r = () => p.rule;
   return (
-    <span class="inline-flex flex-wrap items-center gap-1" data-live={r().name} title={liveWords(r())}>
+    <Tooltip as="span" tabIndex={0} class="inline-flex flex-wrap items-center gap-1" data-live={r().name} content={liveWords(r())}>
       <Show when={!r().enabled}>
         <span class="badge badge-ghost badge-sm">disabled</span>
       </Show>
@@ -164,9 +171,9 @@ function CalcLive(p: { rule: CalcRule }): JSX.Element {
         <span class="badge badge-soft badge-error badge-sm whitespace-nowrap tabular-nums">{r().owners_failed} failing</span>
       </Show>
       <Show when={r().enabled && r().owners_computed + r().owners_pending + r().owners_unsupported + r().owners_failed === 0}>
-        <span class="text-[12px] text-base-content/40">nothing yet</span>
+        <span class="text-[12px] text-faint">nothing yet</span>
       </Show>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -186,28 +193,9 @@ export default function CalcRules(): JSX.Element {
     setEditing(null);
     blades.push({ kind: "calc-rule", id: name });
   };
-  // A link may name a rule (/calc-rules?rule=<name or uuid>): a calculated
-  // value on a component or a system points at the rule that derived it.
-  const [search, setSearch] = useSearchParams();
-  const linked = () => (typeof search.rule === "string" && search.rule ? search.rule : undefined);
-  createEffect(
-    on(linked, (ref) => {
-      if (!ref) return;
-      const top = blades.stack().at(-1);
-      if (top?.kind === "calc-rule" && top.id === ref) return;
-      blades.close();
-      blades.push({ kind: "calc-rule", id: ref });
-    }),
-  );
-  createEffect(
-    on(
-      () => blades.stack().length,
-      (n, prev) => {
-        if (n === 0 && (prev ?? 0) > 0 && linked()) setSearch({ rule: undefined });
-      },
-      { defer: true },
-    ),
-  );
+  // A link names a calc rule through the list's drawer address (/calc-rules?open=<name
+  // or uuid>, drawerHref): a calculated value on a component or a system points at the
+  // rule that derived it. The older ?rule= still opens.
 
   const columns: FlatColumn<CalcRule>[] = [
     identityColumn<CalcRule>(),
@@ -238,9 +226,11 @@ export default function CalcRules(): JSX.Element {
             columns,
             empty: "No calc rules yet. A calc rule derives a value from others: whether a component is busy from its call state and occupancy, a system's average temperature from its members.",
             rowId: (r) => r.name,
+            rowAlt: (r) => r.id,
+            legacyParam: "rule",
             blades: { registry: { "calc-rule": calcRuleBlade }, rootKind: "calc-rule", controller: blades },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-base-content/50">
+              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
                 What a calc rule does
                 <InfoTip
                   label="calc rules"
@@ -304,9 +294,9 @@ function SelectorFacts(p: { rule: CalcRule }): JSX.Element {
     return hit ? entityLabel(hit) : id;
   };
   return (
-    <Show when={types().length + ids().length > 0} fallback={<span class="text-sm text-base-content/60">{sys() ? "Every system" : "Every component"}</span>}>
+    <Show when={types().length + ids().length > 0} fallback={<span class="text-sm text-muted">{sys() ? "Every system" : "Every component"}</span>}>
       <div class="flex flex-wrap gap-1.5">
-        <For each={types()}>{(t) => <span class="badge badge-ghost badge-sm font-data" title={sys() ? "System type" : "Component type"}>{t}</span>}</For>
+        <For each={types()}>{(t) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content={sys() ? "System type" : "Component type"}><CatalogRef kind={sys() ? "system_type" : "component_type"} name={t} /></Tooltip>}</For>
         <For each={ids()}>
           {(id) => <A href={`/${sys() ? "systems" : "components"}/${id}`} class="badge badge-outline badge-sm hover:underline">{nameOf(id)}</A>}
         </For>
@@ -351,10 +341,10 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
         </Show>
         <span class="ml-auto flex flex-none items-center gap-2">
           <Show when={p.o.pending}>
-            <span class="badge badge-soft badge-info badge-sm" title={p.o.due_at ? `due ${fmtTime(p.o.due_at)}` : "computes on the next tick"}>pending</span>
+            <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-info badge-sm" content={p.o.due_at ? `due ${fmtTime(p.o.due_at)}` : "computes on the next tick"}>pending</Tooltip>
           </Show>
           <Show when={p.o.computed_at}>
-            {(at) => <span class="w-16 text-right text-[11px] text-base-content/50" title={`${fmtTime(at())}, version ${p.o.rule_version}`}>{rel(at())}</span>}
+            {(at) => <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] text-faint" content={`${fmtTime(at())}, version ${p.o.rule_version}`}>{rel(at())}</Tooltip>}
           </Show>
         </span>
       </span>
@@ -374,7 +364,7 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
       </Show>
       <For each={skippedByKey(p.o.skipped)}>
         {(g) => (
-          <span class="text-[11px] text-base-content/55">
+          <span class="text-[11px] text-muted">
             No <span class="font-data">{g.key}</span> on:{" "}
             <For each={g.members.slice(0, SKIPPED_NAMES)}>
               {(m, i) => (
@@ -389,10 +379,10 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
         )}
       </For>
       <Show when={p.o.skipped_hidden > 0}>
-        <span class="text-[11px] text-base-content/55">Skipped: {hiddenWords(p.o.skipped_hidden, "member")}</span>
+        <span class="text-[11px] text-muted">Skipped: {hiddenWords(p.o.skipped_hidden, "member")}</span>
       </Show>
       <Show when={p.o.stale.length + p.o.stale_hidden > 0}>
-        <span class="text-[11px] text-base-content/55">
+        <span class="text-[11px] text-muted">
           Stale, left out:{" "}
           {p.o.stale.map((s) => `${s.component} ${s.instance}`).join(", ")}
           <Show when={p.o.stale_hidden > 0}>{p.o.stale.length ? "; " : ""}{hiddenWords(p.o.stale_hidden, "instance")}</Show>
@@ -435,7 +425,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   }
 
   async function remove(r: CalcRule) {
-    if (!confirm(`Delete calc rule "${r.name}"? The values it wrote stay on their owners, as history naming it.`)) return;
+    if (!(await confirmDelete({ kind: "calc rule", name: r.name, consequence: "The values it wrote stay on their owners, as history naming it." }))) return;
     setErr(null);
     try {
       await deleteCalcRule(r);
@@ -475,8 +465,8 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     <Show
       when={row()}
       fallback={
-        <Show when={lookup.loaded()} fallback={<p class="text-sm text-base-content/40">Loading…</p>}>
-          <p class="text-sm text-base-content/50">Calc rule not found.</p>
+        <Show when={lookup.loaded()} fallback={<p class="text-sm text-faint">Loading…</p>}>
+          <p class="text-sm text-faint">Calc rule not found.</p>
         </Show>
       }
     >
@@ -510,7 +500,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               }
             />
             <KVStacked label="Version" value={<span class="tabular-nums">{r().version}</span>} />
-            <KVStacked label="Writes" value={<span class="inline-flex items-center gap-1.5"><span class="font-data">{r().output_key}</span><span class="text-[11px] text-base-content/40">{r().output_lane}</span><InfoTip label="output" text={CALC_HINTS.output} /></span>} />
+            <KVStacked label="Writes" value={<span class="inline-flex items-center gap-1.5"><CatalogRef kind={r().output_lane === "property" ? "property" : "metric"} name={r().output_key} /><span class="text-[11px] text-faint">{r().output_lane}</span><InfoTip label="output" text={CALC_HINTS.output} /></span>} />
           </div>
           <Show when={r().description}>
             <KVStacked label="Description" value={<span class="text-base-content/80">{r().description}</span>} />
@@ -524,8 +514,13 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               <For each={r().inputs}>
                 {(i) => (
                   <>
-                    <code class="font-data text-[12px] text-base-content/60">{i.alias}</code>
-                    <span class="font-data text-[12px]">{i.key}</span>
+                    <code class="font-data text-[12px] text-muted">{i.alias}</code>
+                    <span class="text-[12px]">
+                      <KeyRef name={i.key} />
+                      <Show when={i.instance}>
+                        {(n) => <span class="font-data text-muted">[{n()}]</span>}
+                      </Show>
+                    </span>
                   </>
                 )}
               </For>
@@ -544,8 +539,8 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               label={`State${state.data ? ` (${state.data.total} owners, ${state.data.pending_depth} pending)` : ""}`}
               hint={CALC_HINTS.state}
             />
-            <Show when={state.data} fallback={<span class="text-[12px] text-base-content/40">{state.isError ? describeError(state.error) : "Loading…"}</span>}>
-              <Show when={state.data!.owners.length > 0} fallback={<span class="text-[12px] text-base-content/40">Nothing computed yet on an owner you can read.</span>}>
+            <Show when={state.data} fallback={<span class="text-[12px] text-faint">{state.isError ? describeError(state.error) : "Loading…"}</span>}>
+              <Show when={state.data!.owners.length > 0} fallback={<span class="text-[12px] text-faint">Nothing computed yet on an owner you can read.</span>}>
                 {/* In the server's order: failing, pending, missing an input,
                     valued, each by name. */}
                 <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
@@ -639,14 +634,14 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
   // Each field's caption is visible, and contained in its accessible name.
   const field = (f: string, labelText: string, input: JSX.Element) => (
     <div class="flex flex-col gap-0.5">
-      <span class="text-[11px] text-base-content/60" aria-hidden="true">{labelText}</span>
+      <span class="text-[11px] text-muted" aria-hidden="true">{labelText}</span>
       {input}
       <Show when={err(f)}>{(m) => <p id={`${id}-${f}`} class="text-[11px] text-error">{labelText}: {m()}</p>}</Show>
     </div>
   );
   return (
     <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5" role="group" aria-label={`New ${noun}`}>
-      <span class="text-[11px] text-base-content/60">
+      <span class="text-[11px] text-muted">
         A new {noun} for the rule to write{p.lane === "metric" ? ": its values are numbers." : "."}
       </span>
       {field("name", "Name", (
@@ -833,6 +828,9 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       <Show when={formErr()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
+      <FieldRow bind="label">
+        <input class="input input-bordered w-full" value={d.label} placeholder="Busy" onInput={(e) => setD("label", e.currentTarget.value)} />
+      </FieldRow>
       <FieldRow bind="name" info={CALC_HINTS.name}>
         <input
           class="input input-bordered w-full font-data"
@@ -844,9 +842,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           onBlur={() => setNameTouched(true)}
         />
         <Show when={nameErr()}>{(m) => <p class="text-[11px] text-error">{m()}</p>}</Show>
-      </FieldRow>
-      <FieldRow bind="label">
-        <input class="input input-bordered w-full" value={d.label} placeholder="Busy" onInput={(e) => setD("label", e.currentTarget.value)} />
       </FieldRow>
 
       <FieldRow label="Derives on" info={CALC_HINTS.owner}>
@@ -898,7 +893,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         </select>
       </FieldRow>
       <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
-        <Show when={typeChoices().length + idChoices().length > 0} fallback={<span class="text-[12px] text-base-content/50">{sys() ? "Every system" : "Every component"}</span>}>
+        <Show when={typeChoices().length + idChoices().length > 0} fallback={<span class="text-[12px] text-faint">{sys() ? "Every system" : "Every component"}</span>}>
           <For each={typeChoices()}>
             {(t) => (
               <span class="badge badge-ghost badge-sm gap-1 font-data">
@@ -924,9 +919,10 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
 
       <section class="flex flex-col gap-2" aria-label="Inputs">
         <Eyebrow label="Reads" hint={CALC_HINTS.inputs} />
-        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_auto] items-center gap-x-2 gap-y-1">
-          <span class="text-[11px] text-base-content/50">Key</span>
-          <span class="text-[11px] text-base-content/50">Alias in the expression</span>
+        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,4rem)_minmax(0,8.5rem)_auto] items-center gap-x-2 gap-y-1">
+          <span class="text-[11px] text-faint">Key</span>
+          <span class="inline-flex items-center gap-1 text-[11px] text-faint">Instance <InfoTip label="instance" text={CALC_HINTS.instance} /></span>
+          <span class="text-[11px] text-faint">Alias in the expression</span>
           <span />
           <Index each={d.inputs}>
             {(x, i) => {
@@ -934,6 +930,15 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
               return (
                 <>
                   <KeySelect label={`Input ${i + 1} key`} value={x().key} onChange={(v) => setD("inputs", withInputKey(d.inputs, i, v))} invalid={!!inputErr(i) && !x().key} />
+                  <input
+                    aria-label={`Input ${i + 1} instance`}
+                    class="input input-bordered w-full font-data text-[13px]"
+                    placeholder="all"
+                    spellcheck={false}
+                    autocomplete="off"
+                    value={x().instance ?? ""}
+                    onInput={(e) => setD("inputs", i, { instance: e.currentTarget.value })}
+                  />
                   <input
                     aria-label={`Input ${i + 1} alias`}
                     aria-invalid={inputErr(i) ? "true" : undefined}
@@ -952,7 +957,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     </Show>
                   </span>
                   <Show when={inputErr(i)}>
-                    {(m) => <p id={errId} class="col-span-3 -mt-0.5 text-[11px] text-error">{m()}</p>}
+                    {(m) => <p id={errId} class="col-span-4 -mt-0.5 text-[11px] text-error">{m()}</p>}
                   </Show>
                 </>
               );
@@ -1064,7 +1069,7 @@ function CalcPreviewPanel(p: { draft: CalcDraft; editing?: string; ready: boolea
                 <span>Computed {r().owners_judged} of {r().owners_total} owners: a preview stops at {r().owner_cap}.</span>
               </div>
             </Show>
-            <Show when={r().owners.length > 0} fallback={<span class="text-[12px] text-base-content/50">It selects no owner you can read.</span>}>
+            <Show when={r().owners.length > 0} fallback={<span class="text-[12px] text-faint">It selects no owner you can read.</span>}>
               <ul class="flex max-h-60 flex-col gap-1 overflow-y-auto">
                 {/* In the server's order: owners holding a value or that the
                     rule would write one on first, then by name. */}
@@ -1081,11 +1086,11 @@ function CalcPreviewPanel(p: { draft: CalcDraft; editing?: string; ready: boolea
                           <span class={`badge badge-sm ${o.differs ? "badge-soft badge-info" : "badge-ghost"}`}>{o.differs ? "would write" : "unchanged"}</span>
                         </Show>
                         <Show when={o.current !== undefined && o.current !== null && o.differs}>
-                          <span class="ml-auto text-[11px] text-base-content/50">now <span class="font-data">{stateValue(o.current)}</span></span>
+                          <span class="ml-auto text-[11px] text-faint">now <span class="font-data">{stateValue(o.current)}</span></span>
                         </Show>
                       </span>
                       <Show when={o.skipped.length + o.skipped_hidden > 0}>
-                        <span class="text-[11px] text-base-content/50">
+                        <span class="text-[11px] text-faint">
                           skipped {o.skipped.map((m) => m.component).join(", ")}
                           <Show when={o.skipped_hidden > 0}>{o.skipped.length ? "; " : ""}{hiddenWords(o.skipped_hidden, "member")}</Show>
                         </span>

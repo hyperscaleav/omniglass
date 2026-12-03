@@ -83,7 +83,7 @@ func TestADriverSpecEmitsEventsAndLogLines(t *testing.T) {
 		t.Fatalf("an attribute the schema forbids = %v, want a refusal naming it", err)
 	}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-7"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-7"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp, drv := "panel-7", "lane-proto"

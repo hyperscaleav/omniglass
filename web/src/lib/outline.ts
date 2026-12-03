@@ -1,6 +1,7 @@
 import { type FleetView } from "./fleet";
 import { healthOf, type HealthState } from "./health";
 import { entityLabel } from "./entities";
+import { systemAddress } from "./system_name";
 
 // The outline's model (#866): every location in the fleet as one tree, each
 // location wearing the system that sits there.
@@ -19,7 +20,10 @@ import { entityLabel } from "./entities";
 
 export type Lights = { healthy: number; incomplete: number; degraded: number; outage: number };
 
-export type SystemRef = { id: string; name: string; label: string; standard: string; health: HealthState | null };
+// address is the label of the location the system sits at when it says more
+// than the system's own label does (lib/system_name.ts, #2757); the location's
+// row reads it, so the system it wears brings its name beside it.
+export type SystemRef = { id: string; name: string; label: string; address?: string; standard: string; health: HealthState | null };
 
 export type ComponentRow = {
   id: string;
@@ -67,7 +71,7 @@ type TypeInfo = { name: string; label: string; icon: string };
 export type OutlineInput = {
   view: FleetView;
   components: Array<{ id: string; name: string; label?: string; product?: string; system_id?: string; system_count?: number; location_id?: string }>;
-  systems: Array<{ id: string; standard?: string }>;
+  systems: Array<{ id: string; standard?: string; system_type?: string }>;
   types: TypeInfo[];
   standardLabel: (handle: string) => string;
   productLabel: (handle: string) => string;
@@ -99,18 +103,30 @@ export function countWord(label: string, n: number): string {
   return `${n} ${word}s`;
 }
 
+// What a system with nothing in its slots reads as: it is a place, not an
+// empty one (#2464).
+export const NO_COMPONENTS = "no components yet";
+
+// PLATFORM_SYSTEM_TYPE is the reserved system type of the one system that holds
+// Omniglass's own parts (its servers' and outposts' components). It is placed
+// nowhere by design and the platform refuses to move it, so it is not a place
+// for Explore to ask an operator to fill (#2989); its own page is Platform.
+const PLATFORM_SYSTEM_TYPE = "platform";
+
 export function buildOutline(input: OutlineInput): Outline {
   const locations = input.view.locations ?? [];
-  const fleetSystems = input.view.systems ?? [];
+  const platformIds = new Set(input.systems.filter((s) => s.system_type === PLATFORM_SYSTEM_TYPE).map((s) => s.id));
+  const fleetSystems = (input.view.systems ?? []).filter((s) => !platformIds.has(s.id));
   const typeOf = new Map(input.types.map((t) => [t.name, t] as const));
   const standardOf = new Map(input.systems.map((s) => [s.id, s.standard ?? ""] as const));
   const componentOf = new Map(input.components.map((c) => [c.id, c] as const));
   const locationIds = new Set(locations.map((l) => l.id));
+  const locationById = new Map(locations.map((l) => [l.id, l] as const));
   const iconFor = (product: string | undefined) => (product && input.componentIcon ? input.componentIcon(product) : "box");
 
   const systemRef = (s: (typeof fleetSystems)[number]): SystemRef => {
     const std = standardOf.get(s.id);
-    return { id: s.id, name: s.name, label: entityLabel(s), standard: std ? input.standardLabel(std) : "", health: healthOf(s.health) };
+    return { id: s.id, name: s.name, label: entityLabel(s), address: systemAddress(s, s.location ? locationById.get(s.location) : undefined), standard: std ? input.standardLabel(std) : "", health: healthOf(s.health) };
   };
 
   // Which systems each component serves, so a shared one can name the others.
@@ -222,7 +238,11 @@ export function buildOutline(input: OutlineInput): Outline {
     // and its parent holds the first place in it.
     for (const c of children) counts.set(c.chain[0].typeName, (counts.get(c.chain[0].typeName) ?? 0) + 1);
     const parts = [...counts.entries()].map(([t, n]) => countWord(entityLabel(typeOf.get(t) ?? { name: t }), n));
+    // Several systems here is what a place holds, so Detail says so; one is
+    // worn by the row (its standard and health) and needs no count.
+    if (systems.length > 1) parts.push(countWord("system", systems.length));
     if (componentCount > 0) parts.push(countWord("component", componentCount));
+    else if (systems.length > 0) parts.push(NO_COMPONENTS);
 
     const info = typeOf.get(loc.location_type);
     return {
@@ -252,7 +272,7 @@ export function buildOutline(input: OutlineInput): Outline {
     const groups = groupsFor(unplacedSystems, looseNowhere);
     const parts = [
       ...(systems.length > 0 ? [countWord("system", systems.length)] : []),
-      ...(looseNowhere.length > 0 ? [countWord("component", looseNowhere.length)] : []),
+      ...(looseNowhere.length > 0 ? [countWord("component", looseNowhere.length)] : systems.length > 0 ? [NO_COMPONENTS] : []),
     ];
     unplaced = {
       id: "unplaced",
@@ -275,9 +295,15 @@ export function buildOutline(input: OutlineInput): Outline {
 // One filterable row: a location or a component, with its path (the locations above
 // it, top first) and the facts the filter bar matches on.
 export type OutlineEntry = {
-  kind: "location" | "component";
+  // A "system" entry exists only for a system in a place holding several (or in
+  // the node of things out of sight): a place holding exactly one wears it, and
+  // is its row.
+  kind: "location" | "system" | "component";
   id: string;
   label: string;
+  // The name of the system a location wears, when its label is not the
+  // location's own (#2757): the location is the address, this the name.
+  name?: string;
   path: string[];
   type: string;
   standard: string;
@@ -287,47 +313,63 @@ export type OutlineEntry = {
   search: string;
 };
 
-const worst = (vs: (HealthState | null)[]): HealthState | null => {
-  const rank: Record<HealthState, number> = { healthy: 0, incomplete: 1, degraded: 2, outage: 3 };
-  let w: HealthState | null = null;
-  for (const v of vs) if (v && (!w || rank[v] > rank[w])) w = v;
-  return w;
-};
-
 export function entriesOf(outline: Outline, roots?: LocationNode[]): OutlineEntry[] {
   const out: OutlineEntry[] = [];
+  // A component serving several systems is listed under each in the tree, but
+  // is one row to filter and to count.
+  const seen = new Set<string>();
   const visit = (n: LocationNode, above: string[]) => {
     const own = n.chain[n.chain.length - 1].label;
     const path = [...above, ...n.chain.slice(0, -1).map((c) => c.label)];
+    // One system wears the location; several (or the out-of-sight node) are
+    // rows of their own, each with its own verdict.
+    const wears = n.id !== "unplaced" && n.systems.length === 1;
     out.push({
       kind: "location",
       id: n.id,
       label: own,
+      name: wears && n.systems[0].address ? n.systems[0].label : undefined,
       path,
       type: n.type,
-      standard: n.systems.map((s) => s.standard).filter(Boolean).join(" "),
+      standard: wears ? n.systems[0].standard : "",
       product: "",
-      // A location's own health is its systems'; a location holding none has none of
-      // its own to match on.
-      health: worst(n.systems.map((s) => s.health)),
+      health: wears ? n.systems[0].health : null,
       // A location's tags are its own, merged over the ones its systems carry.
       tags: Object.assign({}, ...n.systems.map((s) => outline.tags.get(s.id) ?? {}), outline.tags.get(n.id) ?? {}),
-      search: [own, ...n.systems.flatMap((s) => [s.label, s.name, s.standard])].join(" "),
+      search: [own, ...(wears ? n.systems.flatMap((s) => [s.label, s.name, s.standard]) : [])].join(" "),
     });
     const below = [...path, own];
-    for (const g of n.groups) for (const c of g.components) {
-      out.push({
-        kind: "component",
-        id: c.id,
-        label: c.label,
-        path: below,
-        type: "",
-        standard: g.system?.standard ?? "",
-        product: c.product,
-        health: c.health,
-        tags: outline.tags.get(c.id) ?? {},
-        search: [c.label, c.name, c.product].join(" "),
-      });
+    for (const g of n.groups) {
+      if (!wears && g.system) {
+        out.push({
+          kind: "system",
+          id: g.system.id,
+          label: g.system.label,
+          path: below,
+          type: "",
+          standard: g.system.standard,
+          product: "",
+          health: g.system.health,
+          tags: outline.tags.get(g.system.id) ?? {},
+          search: [g.system.label, g.system.name, g.system.standard].join(" "),
+        });
+      }
+      for (const c of g.components) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        out.push({
+          kind: "component",
+          id: c.id,
+          label: c.label,
+          path: below,
+          type: "",
+          standard: g.system?.standard ?? "",
+          product: c.product,
+          health: c.health,
+          tags: outline.tags.get(c.id) ?? {},
+          search: [c.label, c.name, c.product].join(" "),
+        });
+      }
     }
     for (const k of n.children) visit(k, below);
   };

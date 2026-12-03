@@ -10,16 +10,16 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
-// TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet (#1653): ferrite-pdu-api
-// validates, and each outlet binding renders POST /api/outlets/state with the
-// command's outlet as a number and its fixed state. Sent to the simulated
-// PDU's http-api face behind its login, the rendered outlet-off switches that
-// outlet and no other, and outlet-on switches it back.
+// TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet (#1653, #2891):
+// ferrite-pdu-api validates, and its set-outlet binding renders POST
+// /api/outlets/state with the command's outlet as a number and its state as
+// the param names it. Sent to the simulated PDU's http-api face behind its
+// login, set-outlet off switches that outlet and no other, and set-outlet on
+// switches it back.
 func TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet(t *testing.T) {
 	sp := shippedSpec(t, "ferrite-pdu-api")
 	if err := sp.Validate(nil); err != nil {
@@ -38,38 +38,41 @@ func TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet(t *testing.T) {
 		t.Fatalf("ferrite-pdu-api binds no %s", ct)
 		return driver.CommandBinding{}
 	}
-	render := func(ct string) driver.Request {
+	for _, gone := range []string{"outlet-off", "outlet-on"} {
+		for _, c := range sp.Commands {
+			if c.CommandType == gone {
+				t.Errorf("ferrite-pdu-api still binds %s, retired for set-outlet", gone)
+			}
+		}
+	}
+	render := func(state string) driver.Request {
 		t.Helper()
-		req, err := driver.RenderRequest(binding(ct).Request, "", map[string]any{"outlet": json.Number("2")})
+		req, err := driver.RenderRequest(binding("set-outlet").Request, "", map[string]any{"outlet": json.Number("2"), "state": state})
 		if err != nil {
-			t.Fatalf("render %s: %v", ct, err)
+			t.Fatalf("render set-outlet %s: %v", state, err)
 		}
 		if req.Method != http.MethodPost || req.Path != "/api/outlets/state" {
-			t.Fatalf("%s renders %s %s, want POST /api/outlets/state", ct, req.Method, req.Path)
+			t.Fatalf("set-outlet %s renders %s %s, want POST /api/outlets/state", state, req.Method, req.Path)
 		}
 		return req
 	}
-	off := render("outlet-off")
+	off := render("off")
 	var body map[string]any
 	if err := json.Unmarshal(off.Body, &body); err != nil {
-		t.Fatalf("outlet-off body %s: %v", off.Body, err)
+		t.Fatalf("set-outlet off body %s: %v", off.Body, err)
 	}
 	if body["outlet"] != float64(2) || body["state"] != "off" || len(body) != 2 {
-		t.Fatalf("outlet-off body = %s, want {\"outlet\": 2, \"state\": \"off\"}", off.Body)
+		t.Fatalf("set-outlet off body = %s, want {\"outlet\": 2, \"state\": \"off\"}", off.Body)
 	}
-	if _, err := driver.RenderRequest(binding("outlet-off").Request, "", nil); err == nil {
-		t.Fatal("outlet-off rendered with no outlet param, want a refusal")
+	if _, err := driver.RenderRequest(binding("set-outlet").Request, "", nil); err == nil {
+		t.Fatal("set-outlet rendered with no params, want a refusal")
 	}
 
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
+	e := shipped.Engine(t)
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "pdu", Hostname: "pdu", LoopbackIP: "127.0.0.1", ProfileName: "ferrite-pdu-4c", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	e := sim.NewEngine(store, profiles.Templates())
-	if err := e.LoadDevices([]sim.DeviceSnapshot{{DeviceID: "pdu", Hostname: "pdu", LoopbackIP: "127.0.0.1", ProfileName: "ferrite-pdu-4c", Version: 1}}); err != nil {
-		t.Fatal(err)
-	}
-	dev := e.Devices()[0]
+	dev := e.Components()[0]
 	send := func(req driver.Request) {
 		t.Helper()
 		rec := httptest.NewRecorder()
@@ -87,11 +90,11 @@ func TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet(t *testing.T) {
 
 	send(off)
 	if got := []string{state(1), state(2), state(3)}; got[0] != "on" || got[1] != "off" || got[2] != "on" {
-		t.Fatalf("outlets 1 to 3 after outlet-off on 2 = %v, want [on off on]", got)
+		t.Fatalf("outlets 1 to 3 after set-outlet off on 2 = %v, want [on off on]", got)
 	}
-	send(render("outlet-on"))
+	send(render("on"))
 	if got := state(2); got != "on" {
-		t.Fatalf("outlet 2 after outlet-on = %q, want on", got)
+		t.Fatalf("outlet 2 after set-outlet on = %q, want on", got)
 	}
 
 	// Its one poll, the login's carrier to the outpost, reads the document's

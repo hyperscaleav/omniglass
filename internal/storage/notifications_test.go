@@ -41,7 +41,7 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 	}
 	f := &notifyFixture{gw: gw, dsn: dsn, ctx: ctx, all: scope.Set{All: true}}
 	for _, name := range []string{"display-1", "display-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, f.all, f.all, f.all, f.all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, f.all, f.all, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
 		}
 	}

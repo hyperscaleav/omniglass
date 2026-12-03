@@ -19,14 +19,16 @@ user-facing behavior. Bug fixes start with a failing regression test that stays 
 suite. `make test` is the gate: green before commit and before merge. Validate locally;
 do not lean on CI to find what a local run would.
 
-## npm version requirement
+## The console's package manager
 
-`make test`, `make gen`, and other build targets use `npm ci` (clean install) to keep
-`web/package-lock.json` stable across npm versions. `npm ci` respects the pinned versions
-in the lockfile and never rewrites it. The web console's `package.json` declares a minimum
-npm version (`engines.npm`); if your environment's npm does not meet it, `npm ci` will
-fail with a clear error. Upgrade npm to the version `package.json` specifies (or newer),
-and the lockfile will remain untouched across runs, so `git status` stays clean.
+`make test`, `make gen`, and the other build targets install the console's dependencies with
+`pnpm install --frozen-lockfile`, which installs exactly what `web/pnpm-lock.yaml` records and
+fails rather than rewrite it, so `git status` stays clean. `web/package.json`'s `packageManager`
+names the pnpm version, and pnpm 10 switches to it on its own. A dependency's install script runs
+only when `web/pnpm-workspace.yaml` allows the package under `allowBuilds`, and `strictDepBuilds`
+makes the install fail (`ERR_PNPM_IGNORED_BUILDS`) on any install script the file does not decide, so a
+new dependency that has one stops the install until it is listed there as `true` or `false`.
+`scripts/web_pnpm_test.go` fails on any entry that does not also record its answer and the reason.
 
 ## The spike carve-out
 
@@ -170,9 +172,9 @@ packages share a machine.
 
 The same idea one layer up is `storagetest.NewDSNFrom(t, key, build)`: a
 **derived template** is the base template plus a build step (a boot seed, a
-seeded fleet), run once per test binary, sealed, and cloned per test. A test
+seeded world), run once per test binary, sealed, and cloned per test. A test
 that only reads seeded state takes a clone; a test that verifies the seeding
-itself (idempotence, an option's effect, the large scenario) still runs the seed.
+itself (idempotence, an option's effect) still runs the seed.
 Like the base template it caches success and never failure. `internal/devseed`
 spent most of its time seeding the same fleet into every test before this, and
 `internal/api` now clones one booted seed (`seededDSN`) instead of running it in
@@ -221,7 +223,7 @@ thing. Knowing which answers a given question is most of the value:
 | Blind to | Anything a single statement does | Everything except one relation's access path | Reads, and time | A regression smaller than its tolerance or the runs' spread; times and usage on a host other than the baseline's | Anything smaller than the host's neighbours move it by | Anything smaller than the host's own noise |
 | Determinism | Exact. Same number every run | Exact. Independent of the fixture's size | Exact, except index bytes, which are bounded | Exact for the loss figures; the rest a median of N runs against a spread | Noisy. A median of N windows, with the range beside it | Noisy. Interpreted by comparison, never by threshold |
 | Gates a merge | **Yes.** Ordinary tests in `make test` | **Yes.** Ordinary tests in `make test` | **Yes.** An ordinary test in `make test` | **Opt in.** Fails the change it runs on; never a required check | **No.** A diagnostic | **No.** Inert without `-bench` |
-| Fleet it reads | The test's own fixture | The test's own fixture | The dev scenario's fleet, one standard workload | The corporate scenario at a named rung (`300` or `1000` systems), stated in the baseline it compares with | The corporate scenario at 20 systems by default, read from the lab's labels | The benchmark's own fixture |
+| Fleet it reads | The test's own fixture | The test's own fixture | The corporate scenario at 20 systems, one standard workload | The corporate scenario at a named rung (`300` or `1000` systems), stated in the baseline it compares with | The corporate scenario at 20 systems by default, read from the lab's labels | The benchmark's own fixture |
 | How you run it | `make test` | `make test` | `make test`; `make footprint` prints it | `make perf-check SIZE=300`, by hand on a test VM | `make lab-footprint` | `make bench`, deliberately, before and after |
 
 They are complements, not alternatives. A dropped index issues exactly as many statements
@@ -265,7 +267,7 @@ Three rules, and an assertion that breaks one of them is worse than none:
 
 `TestIngestFootprint` (`internal/bus/footprint_test.go`) holds what one outpost batch costs the
 database ([ADR-1272](/architecture/decisions/#adr-1272-the-ingest-footprint-is-counted-and-a-stored-rows-heap-bytes-are-a-count)).
-It seeds the dev scenario's fleet for real and delivers a **standard workload** through the
+It seeds the corporate scenario at 20 systems for real and delivers a **standard workload** through the
 telemetry handler exactly as JetStream would: the owner binding, `LandBatch` with its receipt,
 locks, transition guard, rule evaluation and the endpoint's seen stamp. The catalog fingerprint is
 read on the warm-up and the catalog's clock is frozen, so the window's batches reuse it as a
@@ -311,8 +313,8 @@ It builds the image, brings up a throwaway lab of its own project, the `corporat
 [cadence profile](/developer/lab/#what-runs-with-which-privilege), warms it up, and measures N
 back-to-back windows. Every lab level that measures runs the corporate scenario at a stated size, so
 a figure from here compares with the same size on the
-[scale ladder](/developer/lab/#which-fleet-each-level-measures); the dev lab is the showcase,
-never a lab measurement's basis, and the report names the scenario and size it read from the lab's
+[scale ladder](/developer/lab/#which-fleet-each-level-measures); the learner's lab (its training scene planting faults) is the
+showcase, never a lab measurement's basis, and the report names the scenario and size it read from the lab's
 labels ([ADR-1719](/architecture/decisions/#adr-1719-every-measuring-lab-runs-the-corporate-fleet-at-a-stated-size)).
 
 - **CPU per container** (server, the outposts summed into one row, Postgres), in millicores, from
@@ -437,6 +439,30 @@ Three rules make a benchmark here mean anything:
    call that issues dozens of statements is mostly transport, so a plan regression inside
    it moves the total by very little. That is a real limit on what this instrument can see,
    and a path measured to sit past it should be counted rather than timed.
+
+## Waiting on the event, not on a window
+
+An end-to-end test that waits for something to land waits **on the event**, with a
+ceiling generous enough that only a real absence reaches it. A wait that is a window
+(a pushed change lands "within a second", a rejection clears "within five") is a claim
+about the speed of the machine, and the shared runner that carries three shards at once
+cannot keep it: one run saw a change land 4.8 s after it happened where a quiet machine
+needs 100 ms, and sixteen outpost tests failed together with no code cause (#1717). A red
+shard has to mean a regression.
+
+In `internal/outpost` the ceilings are two helpers (`patience_test.go`), not numbers
+typed at each wait:
+
+- **`patience(base)`** is the ceiling for an event the test is not timing: a property
+  landing, a session coming up, a command settling. It is a multiple of the base a quiet
+  machine needs, with a floor, and costs nothing when the event arrives.
+- **`pushWindow`** is for a change that must have been pushed rather than polled. The
+  cadence it has to beat is a minute or an hour (the test removes the polls where it
+  can), so the window bounds the push from the poll and is not a latency budget.
+
+Where latency is itself the behavior, a window cannot be asserted on a shared runner;
+bound the work instead (the count of pulls a burst of changes may cost), as the next
+section does for reads.
 
 ## Counting round trips, not timing them
 

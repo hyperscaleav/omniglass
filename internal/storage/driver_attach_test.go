@@ -140,7 +140,7 @@ func TestAttachDriverAuthorsTheEndpointAndDerivesTasks(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
@@ -257,7 +257,7 @@ func TestAttachDriverListenerDerivesAStandingTask(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "line-proto", Label: "Line Proto", Version: "1.0.0", Spec: []byte(lineProtoSpec)}); err != nil {
@@ -312,7 +312,7 @@ func TestAttachDriverRefusals(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-2"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-2"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
@@ -423,7 +423,7 @@ func TestOutpostWorklistDeliversSecretInputs(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-3"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-3"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-3"}, all, all); err != nil {
@@ -499,7 +499,7 @@ func TestOutpostWorklistPropagatesUnsealFailure(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-3"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-3"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-3"}, all, all); err != nil {
@@ -559,7 +559,7 @@ func TestCommandWireDelivery(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-9"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-9"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	for _, n := range []string{"edge-9", "edge-idle"} {
@@ -689,7 +689,7 @@ func TestCommandWireDelivery(t *testing.T) {
 
 	// #1630: a terminal command is not delivered, and a fire-and-forget
 	// command whose binding cannot render fails at the pull that found it.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-ff"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher-ff"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "ff-proto", Label: "FF Proto", Version: "1.0.0", Spec: []byte(`{
@@ -767,7 +767,7 @@ func TestCommandWireDelivery(t *testing.T) {
 		return ep.ID
 	}
 	for _, c := range []string{"switcher-b", "switcher-dual"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c, err)
 		}
 	}
@@ -853,7 +853,7 @@ func TestAttachScopesSecretReference(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "west-amp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "west-amp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create west-amp: %v", err)
 	}
 	// A platform community secret (in reach only under an all secret-read scope)
@@ -931,7 +931,7 @@ func TestUpdateEndpointRefusesDriverParams(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-8"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp-8"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{

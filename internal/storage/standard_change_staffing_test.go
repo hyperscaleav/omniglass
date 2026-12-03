@@ -35,7 +35,7 @@ func (f *healthFixture) declareSlot(t *testing.T, ctx context.Context, standard 
 func (f *healthFixture) mustBar(t *testing.T, ctx context.Context, name string) {
 	t.Helper()
 	product := f.bar.Name
-	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &product}, f.all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name, ProductName: &product}, f.all, f.all, all, all, all); err != nil {
 		t.Fatalf("component %s: %v", name, err)
 	}
 }
@@ -49,7 +49,7 @@ func (f *healthFixture) moveStandard(t *testing.T, ctx context.Context, system, 
 
 func (f *healthFixture) effectiveSlot(t *testing.T, ctx context.Context, system, slot string) storage.EffectiveSlot {
 	t.Helper()
-	slots, err := f.gw.EffectiveSlots(ctx, system, f.all)
+	slots, err := f.gw.EffectiveSlots(ctx, system, f.all, all)
 	if err != nil {
 		t.Fatalf("effective slots %s: %v", system, err)
 	}
@@ -156,7 +156,7 @@ func TestStandardChangeKeepsPositionsWithinTheNewCapacity(t *testing.T) {
 	f.declareSlot(t, ctx, "pair-open", storage.SystemSlotSpec{Name: "pair", Label: "Pair", Quorum: 1, Impact: "degraded"})
 	f.declareSlot(t, ctx, "pair-narrow", storage.SystemSlotSpec{Name: "pair", Label: "Pair", Quorum: 1, Capacity: &one, Impact: "degraded"})
 	std, room := "pair-wide", "hq-r1"
-	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cap-room", StandardID: &std, LocationName: &room}, f.all, all); err != nil {
+	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cap-room", StandardID: &std, LocationName: &room}, f.all, f.all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	for _, c := range []string{"cap-1", "cap-2", "cap-3"} {
@@ -298,7 +298,7 @@ func TestStrandedAssignmentBackfillReleasesOnlyTheStrands(t *testing.T) {
 
 	// A second room still on health-huddle keeps its staffing.
 	std, room := "health-huddle", "hq-r1"
-	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "kept-room", StandardID: &std, LocationName: &room}, f.all, all); err != nil {
+	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "kept-room", StandardID: &std, LocationName: &room}, f.all, f.all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	f.mustBar(t, ctx, "bar-kept")

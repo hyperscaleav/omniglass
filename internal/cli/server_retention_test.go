@@ -123,7 +123,7 @@ func plantOldLogLine(t *testing.T, ctx context.Context, dsn string, conn *pgx.Co
 	}
 	defer gw.Close()
 	all := scope.Set{All: true}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "retention-c1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "retention-c1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component: %v", err)
 	}

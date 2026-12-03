@@ -1,14 +1,14 @@
 # The Polaris amplifier is simulated and collected
 #
-# The dev fleet's Polaris Amp 4-100s now have a simulator profile: an SNMP agent answering the
+# The lab's Polaris Amp 4-100s now have a simulator profile: an SNMP agent answering the
 # amplifier's power, protect, heatsink temperature, fan and a channel table, and an HTTP API for
 # standby and the protect reset. Their own driver, polaris-amp-snmp, reads the operating state, so
 # every amplifier carries a signal of its class beside its identity and uptime (#898).
 
-Type "# The auditorium's first amplifier, collected by its own driver"
+Type "# The headquarters hall's first amplifier, collected by its own driver"
 Enter
 Wait
-Type `amp='east.hall.level-1.auditorium.$comp.amp-1'`
+Type `amp='hq-auditorium-1-amplifier-1'`
 Enter
 Wait
 Hide

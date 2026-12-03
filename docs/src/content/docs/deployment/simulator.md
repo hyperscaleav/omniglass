@@ -1,6 +1,6 @@
 ---
 title: Running a simulator
-description: "Run the simulator beside an outpost: the flags, the privileges each one buys, and the seeded fleets to collect from."
+description: "Run the simulator beside an outpost: the flags, the privileges each one buys, and the simulated world to collect from."
 sidebar:
   order: 5
   badge:
@@ -46,7 +46,7 @@ Either way the simulator runs unprivileged, and each privilege it is given buys 
   them; in Kubernetes, set the safe sysctl `net.ipv4.ip_unprivileged_port_start=0` on the pod. A bare
   binary needs `sudo setcap cap_net_bind_service=+ep ./omniglass`. Without any of these, lift the ports
   with `--port-offset 10000` and aim the endpoints at the lifted ports
-  (`omniglass seed-dev --sim-port-offset 10000` seeds the dev fleet that way).
+  (`omniglass seed-dev --sim-port-offset 10000` seeds the world that way).
 - **Ping.** The outpost's pinger is unprivileged: the kernel must let its group send ICMP echo through
   `net.ipv4.ping_group_range` (with Docker, `--sysctl net.ipv4.ping_group_range="0 65535"`). Keep the
   range inside the groups the container's user namespace maps: rootless Docker maps 65537 of them, and
@@ -59,42 +59,45 @@ Either way the simulator runs unprivileged, and each privilege it is given buys 
   reported unavailable; collection still works.
 
 On **macOS**, loopback answers only `127.0.0.1` until an address is aliased, so a bare binary needs an
-alias for each simulated address it serves (the dev fleet uses `127.60.0.0/16`), for example
+alias for each simulated address it serves (the lab's fleet uses `127.60.0.0/16`), for example
 `for i in $(seq 1 20); do sudo ifconfig lo0 alias 127.60.0.$i up; done`. Impairments are Linux only.
 
 :::design[Target design, tracked in #892]
 A sidecar in the outpost's pod, offered by the Helm chart.
 :::
 
-## Seed a different fleet
+## Seed a different world
 
-The lab seeds the example fleet, but `omniglass seed-dev --scenario
-<name>` can stand up other fleets: a fresh install with nothing in it, the example fleet having a bad
-day, or the example fleet at enterprise size. The list, with what each one holds, is the command's own help, rendered in the
-[CLI reference](/reference/cli/#omniglass-seed-dev).
-Every scenario except the fresh install is the example fleet plus a generated expansion of it, so a
-scenario never drifts from the fleet it grows from, and like the example fleet every one is
-idempotent. The degraded fleet's alarms fit the device class: each event rule names the component
-types it applies to (the lamp-hours warning is for projectors and displays), so a microphone or a
-scheduler never reads "Lamp hours approaching end of life". Pick one with `--scenario` for the lab
-(on its first run, or with `--fresh`), or
-`STACK_SCENARIO` for the probe's lab (on a fresh install either is the server and its owner alone,
-and no outpost runs, since the outpost's simulated components come from the example fleet):
+The lab and `omniglass seed-dev` both seed the one simulated world by default
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+the `corporate` scenario at 20 systems with the training scene, its simulated endpoints on an outpost
+per site (`seed-dev` makes `edge-hq`, `edge-regional-01` and `edge-branch-01` when they are missing).
+`--systems` sizes the world and `--scene` names the scene (empty for none). `--scenario <name>` stands
+up another scale lab scenario, or `empty`, a fresh install with nothing in it beyond the boot seed. The
+list is the command's own help, rendered in the [CLI reference](/reference/cli/#omniglass-seed-dev).
+The world is idempotent: a re-run creates only what is missing. Pick a scenario with `--scenario` for
+the lab (on its first run, or with `--fresh`), or `STACK_SCENARIO` for the probe's lab (on a fresh
+install either is the server and its owner alone, and no outpost runs, since the outpost's simulated
+components come from the world), and size a probe's lab with `STACK_SYSTEMS`:
 
 ```bash
-omniglass lab run --fresh --scenario degraded
-STACK_SCENARIO=large make probe
+omniglass lab run --fresh --scenario empty
+STACK_SYSTEMS=300 make probe
 ```
 
-The large fleet copies the example fleet's self-contained rooms (a room whose devices serve only the
-systems in it) under replica sites, and simulates only the example fleet's own devices, so the
-collector is not load-tested by accident (a device the example fleet does not declare is never
-wired by the seed, whatever the scenario). It takes a couple of minutes to seed.
+:::caution[Breaking: the hand-seeded dev fleet and its scenario names are gone]
+The CLI no longer accepts `--scenario dev`, `large`, `degraded` or `storm` (on `lab run`, `lab seed`
+or `seed-dev`): each fails naming the scenarios that exist. They were the hand-written fleet in
+`seed-dev`, and its copies and its alarm storm, retired with it (#2935). Use `corporate` sized by
+`--systems`, and `empty` for a fresh install. A database seeded with the dev fleet is not laid over by
+the world: start the lab again with `--fresh`.
+:::
 
-Whatever the scenario, the example fleet plants one secret cascade to read. The simulated panel login
-(`sim-panel-login`) exists at the platform, on Boardroom A, and on the touch panel inside it, so the
+The training scene plants one secret cascade to read. The simulated panel login (`sim-panel-login`) exists at the platform, on the
+headquarters' divisible conference room (the location `hq-tower-12-01`), and on the touch panel
+inside it (`hq-divisible-conference-1-touch-control-1`), so the
 panel's [effective secrets](/reference/cli/#omniglass-component-effective-secret) (the secrets resolution on the component's page in the
 console, or `omniglass component effective-secret list <panel id>`) show the panel's own copy as the winner with
-the room's and the platform's shadowed beneath it. Another component in Boardroom A resolves the room's
+the room's and the platform's shadowed beneath it. Another component in that room resolves the room's
 copy, and every component elsewhere the platform's. Secrets carry no system band, so there are three
 tiers, not four. Re-seeding creates none of them twice.

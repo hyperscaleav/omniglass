@@ -8,18 +8,156 @@ sidebar:
     variant: success
 ---
 
+import CollectionMethods from '../../../components/CollectionMethods.astro';
+import LabSmokeGap from '../../../components/LabSmokeGap.astro';
 import LabTopology from '../../../components/LabTopology.astro';
 import PerfGateFigures from '../../../components/PerfGateFigures.astro';
+import SceneItems from '../../../components/SceneItems.astro';
 
 A **lab** is a working omniglass on your own machine, brought up by one command, to learn on. It
-runs the real server and console, its own Postgres, and an edge outpost that runs the simulator in its
-own process, serving a fleet of simulated components and collecting from them for real. Break a
+runs the real server and console, its own Postgres, and an edge outpost per site, each running the
+simulator in its own process, serving a world of simulated components and collecting from them for
+real. A bare `omniglass lab run` seeds the one simulated world
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+the `corporate` scenario at 20 systems, three sites, with the [training scene](#scenes-the-training-scene)
+layered on, so it holds the people, rules and faults to find that a learner's lab carries. Break a
 component on purpose and watch the platform notice. The only thing it needs is Docker, on Linux,
 macOS or Windows.
 
-Your first session in a lab (bringing it up, signing in, the walkthroughs and the planted
-faults) is [your first ten minutes](/start/first-ten-minutes/). This page is the rest: what a lab
-runs and with which privilege, its flags, the scale lab, and what to do when it will not start.
+Your first session in a lab (bringing it up and breaking a device in the console) is
+[your first ten minutes](/start/first-ten-minutes/). This page is the rest: what bringing it up
+does and what "ready" checks, what the learner's lab holds, the faults planted in it, how to stop it,
+what a lab runs and with which privilege, its flags, the scale lab, and what to do when it will not
+start.
+
+## When the lab is ready
+
+`make` builds two things from one Dockerfile, with nothing but Docker: the image, tagged `omniglass:dev-<build id>`
+(and `omniglass:dev`, see [which image runs](/developer/lab/#flags)), and this machine's own binary,
+`bin/omniglass`, both stamped with one build id. It builds and runs nothing else. `make lab` is the short form of the last two commands (`make`, then
+`./bin/omniglass lab run`; `LAB_ARGS` passes flags, as in `make lab LAB_ARGS=--fresh`).
+
+The lab says what it is doing while it comes up, one line per stage, then where to go:
+
+```text
+Starting your omniglass lab. The first run takes a few minutes; later ones, under one.
+The corporate world at 20 systems, 3 sites (an outpost each), with the training scene.
+
+  docker     running (Engine API 1.57, unix:///var/run/docker.sock, from the default socket)
+  capacity   20 systems: 3 sites, 106 components; about 4.3 GiB (Postgres's 3.9 GiB of shared buffers in it) and 0.2 cores of the 12.5 GiB and 6.4 cores this host can spare
+  image      omniglass:dev-4a34346d (built by make beside this binary)
+  network    omniglass-lab_default (a private bridge; only the console is published)
+  database   Postgres is ready
+  seed       scenario corporate at 20 systems: 3 sites, 113 components, 3 pushers, 1 webhook senders, seeded in 6s, with the training scene
+  server     answering at http://127.0.0.1:8080/web
+  sign in    the login dev / dev works
+  outposts   3, one per site
+  sites      1 of 3 sites up; 103 of 106 simulated components up
+  sites      3 of 3 sites up; 106 of 106 simulated components up
+
+Your omniglass lab is ready (it took 47s).
+
+  Console    http://127.0.0.1:8080/web
+  Sign in    user dev, password dev
+
+  Stop it    press Ctrl-C here. Your lab's data is kept for next time;
+             omniglass lab run --fresh starts over from the seed.
+
+Where to go next: the guided walkthroughs, each recorded on this same lab,
+so every screen matches yours:
+  https://docs.omniglass.hyperscaleav.com/start/walkthroughs/
+
+The lab is one Docker project; see it with: docker compose -p omniglass-lab ps
+```
+
+Ready means four things, each checked before the lab says so: the console answers at the printed
+address, the printed login signs in, every site's simulator reports each of its simulated components
+`running`, and every simulated endpoint reads up except the ones the seed breaks on purpose. Two kinds of endpoint
+are left out of that count: an endpoint that receives pushes (a webhook carries no reachability
+health to wait for), and the ones broken on purpose: the planted faults below, which the seed marks
+itself rather than a list kept here, and every endpoint of a device impaired in the simulator (the
+three faults the lab starts with, or one you break yourself), which counts as broken on purpose for as
+long as its impairment holds. The lab is one compose project, so `docker compose ls`, `docker compose -p omniglass-lab
+ps` and `docker compose -p omniglass-lab logs server` all see it, and Docker Desktop groups it.
+
+## What the learner's lab holds
+
+Open the printed console address and sign in as user `dev`, password `dev`: an owner, so every
+screen is open to you. The login is the same well-known one every walkthrough is recorded with, so
+the steps you follow match the screen you have. Every screen, the sign-in page included, carries a
+**Lab instance** banner, so a lab is never mistaken for a real deployment.
+
+The fleet is the corporate world at 20 systems, the same one every walkthrough is recorded on: a
+headquarters campus (`hq`), a regional office (`regional-01`) and a branch office (`branch-01`),
+each room holding one system built to a standard, components of several products from several
+vendors, and one outpost per site (`edge-hq`, `edge-regional-01`, `edge-branch-01`) collecting from
+its own. The [training scene](#scenes-the-training-scene) layers the rest on: the people and their
+scoped grants (all sharing the password `dev`), rules, subscriptions, the faults below and the
+worked telemetry.
+
+Every way omniglass collects runs here, healthy on at least one component, so you can watch each
+one work (and a regression in any of them shows in a lab, not only in a unit test). The
+headquarters' divisible conference room (the system `hq-divisible-conference-1`, labelled
+Auditorium, in the room `hq-tower-12-01`) holds the ones the rest of the fleet does not use, beside
+the healthy twins of two of the planted faults below and a plain ping:
+
+<CollectionMethods location="hq-tower-12-01" />
+
+Beside them:
+
+- **Webhooks arrive from the start.** The simulated meeting platform is subscribed to its webhook
+  endpoint when the lab comes up, as its admin would subscribe it, and posts what its rooms do, each
+  room bound to its system, so the endpoint's page reads last heard soon after the lab is up.
+- **An integration pushes.** A simulated booking service at each site pushes bookings for up to four
+  of that site's systems through `POST /telemetry:push`, with a token the lab mints on every run for a
+  machine user that may push to those systems and do nothing else. It is an outside actor, not a
+  device on the network: the scenario declares it as a pusher, and the simulator beside the site's
+  outpost runs it as an emulator device with a
+  [push face](/architecture/simulation/#a-pusher-pushes-on-its-own-cadence). A push carries no
+  endpoint, so there is no reachability to read, only the values.
+
+[Simulation](/architecture/simulation/#the-learners-world) lists every method and where it runs.
+
+## Planted faults
+
+The seed breaks a few things on purpose, so there is something real to diagnose the moment the lab
+is up: the readiness line counts them, with the three impaired devices below, as "broken on purpose". Each is marked as a planted fault in
+the training scene, with a sentence saying what went wrong, and the lab reads them from
+there, so the count never drifts from the seed. They are the kind of thing that happens in the field:
+a credential rotated under an endpoint, a component reimaged so its key no longer matches the pin, an
+agent that refuses what the endpoint presents. The [walkthroughs](/start/walkthroughs/) that fix a rejected session, trust a
+changed host key and fix a refused probe each start from one; try finding them on your own first.
+
+Three devices are broken in the simulator itself, so the fleet's first alarms are true ones: the DSP
+in the Hall (the headquarters' auditorium, `hq-auditorium-1-dsp-1`) is unplugged, and the signage
+display's panel (`hq-ds55-1-panel-1`) and the Hall's amplifier (`hq-auditorium-1-amplifier-1`) answer slowly. A rule raised each alarm, the
+device's own page agrees with it, and repairing the device on the Simulation page clears it
+([three faults the lab starts with](/operator/simulation/#three-faults-the-lab-starts-with)). You and
+`operator` are subscribed to the fleet's alarms in the console inbox, so the bell in the top bar
+lights as they raise and your **Inbox** lists each raise and clear (edit or remove the subscription
+under **Profile, Subscriptions**).
+
+Breaking a component yourself works too, from its page or the CLI
+([break it on purpose](/operator/simulation/#break-it-on-purpose)):
+
+```bash
+./bin/omniglass component impairment set <component> --unplugged   # dark on every protocol
+./bin/omniglass component impairment set <component>                # plug it back in
+```
+
+## Stopping it, and your data
+
+Press **Ctrl-C** in the lab's terminal (or send it SIGTERM). The lab stops and removes every
+container and the network it created, and keeps its two volumes, so the next `omniglass lab run`
+picks up where you left off: a component you added is still there, and your secrets still decrypt,
+because the server's encryption key lives in the data volume too. Press Ctrl-C a second time to
+leave without cleaning up; a lab stopped that hard, or killed outright (SIGKILL, a closed laptop
+lid), is cleaned up by the next run before it starts.
+
+`omniglass lab run --fresh` removes both volumes first and starts over from the seed. Use it after
+pulling a change whose seed or schema an old lab cannot carry forward: lab data is disposable.
+
+Each outpost is enrolled afresh on every run (its token re-minted), so the lab stores no outpost secret.
 
 ## Checking that the lab is whole
 
@@ -45,12 +183,19 @@ from the seed and owe no built-in key, since their ladder stops where the fault 
 exist. A finding names the component with its product and location, because a component's name is
 unique only within its room.
 
-What the lab does not carry yet is listed per tier in the dev fleet's gap ledger, each entry with the
+What the lab does not carry yet is listed per tier in the lab's gap ledger (`devseed.TierGaps`), each entry with the
 issue that closes it. The ledger is empty when the fleet is whole, and an entry fails the test as
 stale the moment every owner it covers carries the tier, so a closed issue cannot leave a line behind.
 `make test` does not run any of this: the warm-up needs Docker and minutes, so the check runs in
 `make test-lab`, which CI may run on lab-touching changes only. The check is a function of a base URL and a client, so
 the scale lab runs the same judgment against a lab of any size.
+
+One device is also held to a **showcase floor**, the most a single device says: on a 20-system
+corporate lab (the smallest with a divisible conference room), `make test-lab` holds the headquarters
+conference room's video bar to 20 metrics, 8 properties, an event it caught itself and a log line
+within five minutes of the lab coming up (`labcheck.VideoBarFloor`, #2754). The room's calendar may
+put no meeting in that window, so the test first dials a call on the bar through
+`POST /components/{name}/simulation:fire`, as a demo would.
 
 `make test-lab` builds the image first and runs the lab's integration tests against the
 `omniglass:dev-<build id>` tag its own build made, so another checkout rebuilding `omniglass:dev` on
@@ -83,10 +228,10 @@ The data lives in two named volumes, kept across runs and removed by `--fresh`:
 <LabTopology part="volumes" />
 
 Only the console is published, on `127.0.0.1` (`127.0.0.1:8080` by default). The database, the
-server's bus and the outpost publish nothing; the outpost reaches the server across the lab network.
-`NET_ADMIN`, root and the ping sysctl are held by the `outpost` container alone, for the simulator's
-impairments and truthful ping, and they reach only that container's own network namespace, never
-your machine's. The `server` and `db` containers carry no added capability.
+server's bus and the outposts publish nothing; each outpost reaches the server across the lab network.
+`NET_ADMIN`, root and the ping sysctl are held by the outpost containers alone (one per site,
+`edge-<site>`), for the simulator's impairments and truthful ping, and each reaches only its own
+container's network namespace, never your machine's. The `server` and `db` containers carry no added capability.
 
 How often the outpost checks in, pulls its worklist and probes is its **cadence profile**. Your lab
 runs at `lab`: it checks in often and pulls its worklist every few seconds (`--worklist-every`),
@@ -122,7 +267,8 @@ A lab's login is well known and its data is disposable, so it is kept apart from
   can reach that address can sign in with the well-known login.
 - **It says it is a lab.** The server runs in lab mode, a setting only `omniglass lab run` passes,
   and reports it on `GET /auth/status`; the console shows the **Lab instance** banner on the sign-in
-  page and in the shell.
+  page and in the shell, as a thin strip across the very top that never scrolls away (the long
+  explanation is in its tooltip).
 - **Lab and real databases refuse each other.** The lab writes a mark into the database it creates.
   A server outside lab mode refuses a database that carries the mark, and a lab refuses a database
   that holds data and no mark (a real deployment's). Each refusal says why and what to do. The mark
@@ -144,9 +290,12 @@ command itself; here is when you would reach for each:
 - `--listen` publishes the console on another address of this machine, to show a lab to someone on
   your network. It exposes the well-known login with it, and the lab says so.
 - `--fresh` starts over from the seed, removing the lab's data first.
-- `--scenario` picks another fleet for the lab's first run (the [seed-dev reference](/reference/cli/#omniglass-seed-dev) lists them:
-  an empty install, the dev fleet having a bad day, the dev fleet at enterprise size). On a lab that
-  already has data, pair it with `--fresh`.
+- `--scenario` picks another world for the lab's first run: a scale lab scenario
+  (`corporate`, the default) or `empty`, a fresh install with nothing beyond the boot seed (the
+  [seed-dev reference](/reference/cli/#omniglass-seed-dev) lists them). **Breaking:** the names the
+  hand-seeded dev fleet carried, `dev`, `large`, `degraded` and `storm`, were removed (#2935): each is
+  refused, naming the scenarios that exist. On a lab that already has data, pair it with `--fresh`.
+- `--scene` layers another scene onto the world (the learner's lab layers `training`).
 - `--image` runs an omniglass image of your choosing (env `OMNIGLASS_LAB_IMAGE`), with a warning: a lab
   whose server and binary disagree is yours to debug. A build-keyed `make` image needs no flag; reach
   for it for an image that is not the one this binary's `make` built, such as a private build.
@@ -160,10 +309,12 @@ command itself; here is when you would reach for each:
   an older lab sealed is removed. A scale lab takes the flag too, so omnibot answers against a
   corporate-size fleet.
 - `--omnibot-replay <name>` picks the recording omnibot plays when no live model is configured, on a
-  seeded or a scale lab: `default` (the dev fleet's meeting 405) or `corporate-outage` (triages the
-  corporate fleet's `hq-mr86-1` room after its main display is unplugged, the scene the marketing
-  captures stage). Without the flag a lab plays the one written for its scenario's fleet, so its calls
-  resolve: `corporate-outage` on a corporate lab, `default` on the seeded fleets. A recording scripts only omnibot's words; its tool calls run for real
+  lab: `training` (reads and tags the world's Hubble room video bar,
+  `hq-mr86-1-video-bar-1`), `default` (the empty install's: it calls no tool, since there is nothing to read) or `corporate-outage` (triages the
+  corporate world's `hq-mr86-1` room after its main display is unplugged, the scene the marketing
+  captures stage). Without the flag a lab plays the one written for its world, so its calls resolve:
+  a lab with a scene plays the scene's own (`training` on the learner's), the bare corporate world
+  `corporate-outage`, and the empty install `default`. A recording scripts only omnibot's words; its tool calls run for real
   against the lab, so a demo shows real data and costs no model.
 - Every `OMNIGLASS_SETTING__<NAMESPACE>__<KEY>` and `OMNIGLASS_SECRET__<NAME>` variable in your shell
   reaches the lab's server as its [environment settings](/admin/settings/) and
@@ -175,10 +326,12 @@ command itself; here is when you would reach for each:
 - The `omniglass` binary loads `.env`, then `.env.local` over it, from the directory it runs in, under
   whatever your shell already set, so a variable you export wins over the same one in either file.
 
-- `--systems` and `--plan` size a [scale lab scenario](#scale-lab-scenarios) instead of a seeded
-  fleet, and preview it with its preflight.
+- `--systems` makes a [scale lab](#scale-lab-scenarios) of the scenario at that size: bare (no scene
+  unless `--scene`), throwaway unless `--keep`, and its own project, so it runs beside your learning
+  lab. Without it the lab is the learner's: 20 systems with the training scene, kept between runs.
+  `--plan` previews either with its preflight.
 - `--keep` keeps a scale lab's data when it stops, for a run that lasts days ([a soak
-  run](#a-soak-run)). A seeded fleet's lab keeps its data already, so it refuses the flag.
+  run](#a-soak-run)). The learner's lab and the empty install's lab keep their data already.
 
 A few more flags are hidden from the help because they are for scripts, not for you: the repo's
 own browser tests, docs screenshots, demo recorders and probe each bring up a throwaway lab of their
@@ -189,12 +342,24 @@ a minute for each server key platform health draws except the stream positions a
 push, bus request, telemetry ack and slow query windows (a capture's lab writes none of those live, so they are left to the
 server), so a screenshot of the page shows full sparklines rather than the few minutes a fresh lab
 has measured. Sizes end the hour on what the
-database measures, so the live line carries on from the seeded one. It needs `--ephemeral`, and a scale lab
-refuses it, so a lab you learn from or measure only ever shows what its own server measured.
+database measures, so the live line carries on from the seeded one. It needs `--ephemeral`, so a lab you learn from or measure only ever shows what its own server
+measured; a throwaway scale lab takes it too (#2932).
+`--health-history` is its scale lab counterpart, for the marketing captures: it seeds the scenario's
+health storyline (the `health_history` block of its manifest), so every system reads healthy for
+the 30 days before the lab started and the showcase rooms carry the stretches the storyline names,
+each with the alarm that explained it, raised and cleared at the time. Every row it lands is labelled
+`devseed`, and the seeded past ends before the lab's own record begins, which follows it
+([ADR-2726](/architecture/decisions/#adr-2726-a-throwaway-labs-seed-lands-past-health-and-alarms-labelled-as-seeded)).
+It needs a throwaway scale lab (a kept one refuses it, as the empty install's lab does), so the perf
+labs, which never pass it, measure a fleet with no made-up past. The seed checks the storyline against
+the fleet before it lands anything: a room, component or endpoint the lab does not have is refused.
+A stretch on a room only a larger lab has carries the size it is told from (`from_systems`), so the
+storyline holds at every size: `--plan --health-history` says how many of its stretches a size tells,
+and from which size each other one is.
 `--sso` runs an identity provider (Dex) beside the lab and configures single sign-on against it,
 with a demo person linked to their identity there, for the walkthrough that signs in through it.
 The provider's address is on the lab network, which a script's browser joins and yours does not,
-so it too needs `--ephemeral`, and a scale lab refuses it. The
+so it too needs `--ephemeral`; a throwaway scale lab takes it too (#2932). The
 [demos guide](/contributing/demos/) says how the repo uses them.
 
 **Which image runs.** A binary built by `make` runs the image the same `make` built, by the tag keyed
@@ -217,7 +382,7 @@ to name an image with `--image`, which runs it with the usual warning.
 
 ## Scale lab scenarios
 
-The dev fleet is one fixed size. The [scale lab](https://github.com/hyperscaleav/omniglass/issues/1357) asks how the platform behaves at 300, 1,000
+The learner's lab is one size, 20 systems. The [scale lab](https://github.com/hyperscaleav/omniglass/issues/1357) asks how the platform behaves at 300, 1,000
 and 3,000 systems, so it describes an environment once and sizes it with a knob: a **scenario
 manifest** names its kinds of site (one headquarters and the offices repeated around it), the
 buildings each kind's rooms sit in, the standards placed at each kind as ratios, and the product
@@ -240,16 +405,28 @@ outpost runs them:
 - **A token pusher.** `corporate` places one booking service a site, pushing four of its systems'
   bookings every 30 seconds through `POST /telemetry:push`. The lab mints its bearer token on every
   run, for a machine user that may push to those systems and do nothing else.
-- **A webhook sender.** `corporate` also places one meeting platform account a site (`ucc-platform`),
-  which speaks for every one of the site's systems. The lab seeds the account as a component with a
-  `ucc-webhook` endpoint and a signing key minted on every run (beside the product's polled
-  `ucc-rooms` endpoint on the site's outpost), and binds each system's room to its system;
-  the simulator subscribes the account to the endpoint, adds each bound room, and the account posts a
-  signed report naming every room's meeting state every 30 seconds. Its key is sealed in the server
-  and handed to the simulator alone: neither the plan, the seed's output nor a log shows it.
+- **A webhook sender.** `corporate` also places one meeting platform account for the whole fleet
+  (`ucc-platform`, a `services:` entry), at the headquarters, which speaks for every system of every
+  site. The lab seeds the account as a component with a `ucc-webhook` endpoint and a signing key minted
+  on every run (beside the product's polled `ucc-rooms` endpoint on the headquarters' outpost), and
+  binds each system's room id to its system and each device the account lists to its component, as an
+  installer would; the simulator subscribes the account to the endpoint, and the account posts a
+  signed report naming every room's meeting state every 30 seconds, besides the meeting boundaries the
+  calendar sets. Its key is sealed in the server and handed to the simulator alone: neither the plan,
+  the seed's output nor a log shows it.
 
 Both arrive on the server's [push lane](#reading-the-delivery-table), so `lab measure` reads their
 loss beside the outposts'.
+
+A standard's `control` list names the slots whose devices are wired with a **second face** as well,
+another endpoint on the same device: the boardroom displays (`mr86`) get their web admin beside their
+SNMP agent, so a demo can switch an input from the console, and the divisible conference rooms' video
+bars get their websocket control socket (`kestrel-ws`, wss on 9443) beside their https API, so one bar
+talks over two protocols (#2754). A conference room's people counter takes its raw-TCP control band (`tessellate-census-feed`, 5000) beside its http API: the band answers the live head-count the API does not carry, as `people-count` on the component, and the plan's `room-occupancy` calc rule carries the most any counter in a room reports up to the room's `occupancy-count`, so the room follows the calendar's attendees through the census (#2757). A room's temperature is its control processor's: the processor reads it as `room-sensor-temperature` (`GET ROOMTEMP`, following the room's meetings), and the plan's `room-temperature` calc rule carries it up to the room's own `room-temperature`. Every video bar in the lab acts out its room's meetings off the lab calendar, drifts
+its call stats in a call and logs on its own
+([a device talks on its own](/architecture/simulation/#a-device-talks-on-its-own)): about 1.7 events and
+6.7 log lines a bar an hour, beside its polls, or under half an event and two log lines a second across
+the 920 or so bars of a 1,000-system lab.
 
 ```sh
 omniglass lab run --scenario corporate --systems 300
@@ -259,23 +436,80 @@ A scale lab is its own Docker project, `omniglass-scale`, so it runs beside your
 it is throwaway: Ctrl-C removes every container, network and volume it started. With `--keep` it
 keeps its two volumes instead, the way the learning lab does, and the stop line names the command
 that picks it up again: the same scenario, size and `--keep` (and its `--project`, when not
-`omniglass-scale`). The next run re-attaches the volumes, keeps the fleet it seeded rather than
-seeding again, and enrolls each site's outpost afresh; a kept lab started at another scenario or size,
-or without `--keep`, is refused, naming `--fresh` to start over. Add `--plan` to
+`omniglass-scale`). The next run re-attaches the volumes, keeps the fleet it seeded and reconciles it with the plan
+(the seed looks each row up by its world name before it creates it, so a run stopped part way
+finishes and a re-run of a lab you have not touched changes nothing; a property value, contract line
+or identity binding the seed writes is set back to the seed's if you changed it, while what you added
+stays), and enrolls each site's outpost afresh; a kept lab started
+at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. The lab
+remembers the scenario, size and scene it was seeded with, and the next run compares that record, not
+where your systems sit, so a system you moved to another room stays where you put it. A lab kept
+before the record existed is judged by where its systems sit, as it was. Add `--plan` to
 print what a size would build without starting anything: three tables (each archetype's sites,
 floors per site, systems of each standard and totals; each site's systems and components; the
 components of each product) and the [preflight](#how-big-a-lab-your-machine-can-run). Without
-`--systems`, a scenario asks for a size (one system per site at the fewest sites, up to 10,000).
+`--systems`, a scenario runs at the learner's 20 systems with the training scene, as the learner's
+lab (above); a size runs from one system per site at the fewest sites up to 10,000.
+
+A scale lab's server serves the calendar its simulators act out: `omniglass lab calendar list --start <rfc3339> --end <rfc3339>`
+(`GET /lab/calendar`, at most 31 days, `--system`, `--room`, `--building` and `--site` narrow it) lists every
+meeting of the window by room, to lay beside what the console detected. The server reads the world file the seed
+wrote into the data volume it shares, so no setting carries it; a lab without a plan has an empty calendar. See
+[reading the calendar back](/architecture/simulation/#reading-the-calendar-back).
+
+### Scenes: the training scene
+
+A scenario is the world: its sites, rooms and what fills them. A **scene** is content layered onto
+that world, and `--scene <name>` layers one on as the lab seeds its plan
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)).
+Scenes are one set, a file each under
+[`internal/lab/scenario/scenes/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/scenes),
+each naming the scenario it layers onto. One ships, `training`, on `corporate`: what the dev fleet
+carried besides its rooms, moved onto the one world. It is written in the dev fleet's own vocabulary, and every place it names is a **room role**, never a component
+name somebody typed: `<archetype>[/<standard>[#k][/<slot>[#n]]]`, so `hq` is the headquarters' site,
+`hq/auditorium/dsp` the auditorium's DSP and `regional/mr65#2` the second mr65 room of the first
+regional office. A role is resolved against the plan at the size asked for, so the scene holds at any
+size whose plan has what it names; an item whose room a smaller size lacks is skipped, and the seed's
+line says how many. At the learner's 20 systems the plan has all of it:
+
+<SceneItems name="training" />
+
+The learner's lab (`omniglass lab run` with no `--systems`) carries the training scene; a perf or
+scale lab names none, so it measures the fleet and not a planted fault. With a scene the lab waits on neither the planted faults nor the impaired components,
+and with `--no-outpost` (a throwaway scale lab with nothing collecting, for a capture) each fault
+lands as the reading an outpost would have, so its rule still judges it. So do the training room's
+members' worked series (`member_series`, #2934): the people counter's head-count and the control
+processor's sensor temperature over a morning, landed as their outpost would have, so each member's
+metrics chart a series and the plan's room rules carry the newest up to the room on the server's
+first calc tick. The room's own temperature and occupancy are never written by the scene: a rule's
+output takes no other writer, so the room holds the one value its rules computed from its members,
+and only a lab whose outposts collect charts the room's own series over time. A no-outpost scale lab
+also enrolls and claims the first site's outpost (`edge-hq`) with no process behind it, so the
+server's check-in timer ages it and the outpost-silent rule raises on it once it has missed three
+heartbeats, about 90 seconds after the seed claimed it. A kept lab with its scene re-runs cleanly: the people, rules
+and telemetry it holds are found, not created again.
+
+```sh
+omniglass lab run                                                   # the learner's lab: this, kept in omniglass-lab
+omniglass lab run --scenario corporate --systems 20 --scene training --keep   # the same world as a kept scale lab
+```
+
+To place every product the dev fleet placed, the headquarters holds **one room of each** of the
+auditorium, the training room, the classroom and the 55-inch meeting room (`one_each` in the manifest),
+first on its floors, each taken from its largest share so the other rooms keep their floors and rooms. A passive
+product (the auditorium's loudspeakers and gooseneck microphone) staffs its slot and is simulated by
+nothing, and the unclassified generic device sits in the auditorium as a **member** of its system,
+filling no slot (`members`), as it did in the dev fleet.
 
 ### Which fleet each level measures
 
 A figure from one lab level compares with a figure from the next only when both read the same fleet
 shape, so **every lab level that measures runs the `corporate` scenario at a stated size**, and a size's
 figures are compared only with the same size
-([ADR-1719](/architecture/decisions/#adr-1719-every-measuring-lab-runs-the-corporate-fleet-at-a-stated-size)). The `dev` fleet is the showcase:
-the `make lab` default, the docs screenshots, the demos and the console end-to-end tests. It carries
-broken devices and unassigned identities on purpose, so its rows, its cost and its loss share no shape
-with a corporate fleet, and it is never a measurement basis.
+([ADR-1719](/architecture/decisions/#adr-1719-every-measuring-lab-runs-the-corporate-fleet-at-a-stated-size)). The learner's lab, the
+corporate world at 20 systems with the training scene, is the showcase: the `make lab` default, the
+docs screenshots, the demos and the console end-to-end tests. The scene carries broken devices on
+purpose, so a lab with it is never a measurement basis: a measuring lab seeds the plan bare.
 
 | level | scenario and size | what it is for |
 |---|---|---|
@@ -286,11 +520,7 @@ with a corporate fleet, and it is never a measurement basis.
 | `make perf-check` ([checking against the baseline](#checking-against-the-baseline)) | corporate, at the rung (`300` or `1000` systems) its baseline states | refuses a run of another scenario, size or device set as invalid |
 | the soak ([a soak run](#a-soak-run)) | corporate, 3,000 systems | the goal size, held for days, then judged by the platform's own alarms |
 
-20 is the smallest round size past the last one that drops a product the corporate manifest names:
-16 and 17 drop the headquarters' divisible conference room and its three products, and every size from
-18 up, through each rung of the ladder, seeds them all. A unit test
-(`TestCorporateSmokeSizeSeedsEveryProduct`) pins it, so a manifest edit that breaks the coverage fails
-there rather than in a lab.
+<LabSmokeGap />
 
 A scale lab stamps its scenario and size on its containers as labels (`omniglass.lab.scenario`,
 `omniglass.lab.systems`), and every measure reads them from the lab rather than from its own flags, so
@@ -309,14 +539,14 @@ measured with `docker stats` at 20 and 100 systems and kept in `lab.MeasuredCost
 - **a simulated component**, its simulator's share and the collection from it: about 0.9 MiB and a
   thousandth of a core.
 
-So `corporate` at 1,000 systems (18 sites, 3,016 components) needs about 3.4 GiB and 3.2 cores, and at
-3,000 (30 sites, 8,950 components) about 9.1 GiB and 9.3 cores, before Postgres's shared buffers (below).
+So `corporate` at 1,000 systems (18 sites, 3,164 simulated components) needs about 3.6 GiB and 3.4 cores, and at
+3,000 (30 sites, 9,218 simulated components) about 9.3 GiB and 9.6 cores, before Postgres's shared buffers (below).
 CPU, not memory, is what runs out first on most machines: the reference WSL setup of 12 GB on a
 12-core host fits 3,000 systems with little to spare. `--plan` ends with the decision for this machine:
 
 ```text
-Preflight: about 9.1 GiB of memory and 9.3 cores (the server and Postgres, an outpost for each of 30 sites, 8950 simulated components).
-Postgres's shared buffers, sized to this host and fleet, add 525 MiB: about 9.6 GiB in all.
+Preflight: about 9.3 GiB of memory and 9.6 cores (the server and Postgres, an outpost for each of 30 sites, 9218 simulated components).
+Postgres's shared buffers, sized to this host and fleet, come to 284 MiB: about 9.6 GiB in all.
 This Docker host can spare 9.6 GiB and 9.6 cores (80% of its 12.0 GiB and 12 cores).
 Decision: fits.
 ```
@@ -324,8 +554,8 @@ Decision: fits.
 A size that does not fit exits non-zero before it creates a container, saying why and what does:
 
 ```text
-error: A scale lab of 1000 systems (18 sites, 3016 simulated components) needs about 3.6 GiB of memory and 3.2 cores; this Docker host has 2.0 GiB and 12 cores, of which the lab plans to use at most 80%.
-  To fix it: run --systems 410, the largest that fits, or give Docker more memory or CPUs.
+error: A scale lab of 1000 systems (18 sites, 3164 simulated components) needs about 3.6 GiB of memory and 3.4 cores; this Docker host has 2.0 GiB and 12 cores, of which the lab plans to use at most 80%.
+  To fix it: run --systems 406, the largest that fits, or give Docker more memory or CPUs.
 ```
 
 Both were forced with the hidden `--host-memory`, which plans against a memory limit of your
@@ -340,10 +570,10 @@ spare, so the buffers grow into spare memory and never refuse a fleet that fits.
 below Postgres's stock 128 MB, the size the estimate was measured with. A forced `--host-memory`
 sizes them only when it is less than the host has. The preflight counts buffers above the stock size
 on top of the estimate, since they fill as the lab reads. Checkpoints spread to 15 minutes and 8 GB
-of WAL, compressed, so leave that much disk free for the lab's volume beside its data. A `dev` lab runs the image's stock Postgres, which is plenty for
+of WAL, compressed, so leave that much disk free for the lab's volume beside its data. The learner's lab runs the image's stock Postgres, which is plenty for
 the fleet it simulates.
 
-**Each outpost runs capped** (#1892), like the dev lab's single outpost in the [topology table](#what-runs-with-which-privilege):
+**Each outpost runs capped** (#1892), like each site outpost in the [topology table](#what-runs-with-which-privilege):
 one CPU, an edge box's share, so on a cgroup v2 host (Docker's default) every outpost sizes its
 [lane pool](/architecture/outposts/#sizing-the-pool) to the same 23 lanes, and a run on a large machine
 measures the same parallelism as one on a laptop. Its memory cap is twice the model's figure for its
@@ -456,6 +686,19 @@ How to read each row:
   probed before the window began, `ingest lag exceeds the window` with how long before the window's end
   it was probed. That is an ingest finding, not a blank; the JSON carries the same under
   `ingest_lag_not_measured`, and every other figure is still reported.
+  The lag also reads `not measured` when the lane is behind, because it times only the samples that
+  landed, and a lane far behind lands only the ones that skipped the queue, which read fast (#1897). The
+  lab's closed loop reads each outpost's tally outside the ingest stream: when its `published-not-landed`
+  count over the window is above 0, the lag is refused with the share as the reason (`N % of the
+  window's published batches had not landed`). The closed loop's window is the endpoint marks, taken a
+  read or two around the database window the lag is read over, so the share is a window-edge
+  approximation, so a share up to 5 % (a batch still in flight at the end mark) stands and a share past
+  it refuses. When the closed loop was not read, the lab estimates the share from the poll cadence in
+  one unit, probes (the distinct component and probe times that landed against the probes the targets
+  should have drawn), refuses past the same 5 %, and says in the reason that it is a floor estimate. When
+  that estimate cannot be computed the lag stands, with a note under the table (`ingest_lag_note` in the
+  JSON) that it was not checked. The JSON carries `unlanded_share` and `unlanded_estimated` beside the
+  reason.
 - **consumer redeliveries**: batches the ingest consumer could not confirm and the bus handed it again
   (`unconfirmed acks`), and messages it dropped after repeated failures (`abandoned`), counted from
   the server's log since the window began. A redelivery that succeeds the second time logs nothing, so
@@ -480,6 +723,20 @@ How to read each row:
   (the server restarted inside the window). Together with the lag this answers whether more lanes
   would help: a lag at the spool wait with the busiest lane mostly idle means the lanes are not the
   bottleneck.
+- **ingest backlog**: the telemetry stream's backlog from the window's start through the delivery
+  read's settle after it, read from the gauges the server publishes on its own platform component
+  every report window: at each report, the stream's
+  last sequence less its ack floor, the batches published and not yet landed. The row gives the
+  first and last reading, how many reports it read and the largest, then `in flight` or `growing`.
+  A lane that keeps up holds the backlog to what is in flight, rising and falling: the reading counts
+  every batch published since the oldest unlanded one, so a lane holding a batch for a few seconds
+  reads all that arrived meanwhile. It reads `growing` when it rose at every report and ended more than
+  ten seconds of the fleet's batches (and at least one batch an outpost) above where it began: the lanes land fewer batches than arrive, or one batch is held
+  unlanded (the reading is the stream's last sequence less the sequence below its oldest unlanded
+  batch), so every lag and alarm behind it falls further behind for as long as it runs (#1896). This is the reading that moves
+  first: a saturated lane's lag reads only the samples that landed, which skipped the queue. It needs
+  three reports; the settle waits through at least two after the window, so even a one-minute window
+  holds them, and fewer reads `not measured` with the reason under the table.
 - **fleet view p50, p95**: the time of `GET /api/v1/views/fleet`, the whole-fleet view the console
   opens on, read through the API with a token the harness mints, spread evenly over the window so it
   is read while the lab collects, not while it idles. The reads are sequential, so these are one
@@ -527,8 +784,11 @@ that clock bounds fall inside the reads. Per protocol it prints:
   **poll targets** the window should have drawn on that protocol at least twice (each enabled poll
   task's endpoint, at the interval its outpost actually runs it: a driver poll at its function's
   schedule, a reachability probe at the outpost's probe interval), the connections accepted, and each
-  outcome. Many http requests read `refused`, which is not a loss: a digest-authenticated device
-  answers each first request 401 before the one that carries the credentials, as real gear does.
+  outcome. Many http requests read `challenged`, which is not a loss: a gated device answers the
+  outpost's credential-free reachability probe, and each digest exchange's first request, 401, as real
+  gear does. `refused` is the other 401 or 403: the request carried the credential the face reads
+  (an `Authorization` header, the named header or the query key) and the device turned it down, so
+  a credential regression moves `refused` and leaves `challenged` alone.
 - **service time**: the simulators' own time to answer, p50, p95 and p99, merged over the outposts.
 - **overlap-ratio**: the share of requests that found their face already serving one. An outpost sends a
   face one request at a time, so anything above zero is a finding; the five worst faces since each
@@ -571,8 +831,8 @@ Below the endpoints block, the delivery table says how much telemetry the lab lo
 `outpost` is what the outposts collected and shipped, `push` what was pushed to the server (`POST
 /telemetry:push` and the webhook receivers). The scale lab's push lane comes from the outside actors
 its scenario declares ([the manifest format](#the-manifest-format)): `corporate` places one booking
-service a site, each pushing its four systems' bookings, and one meeting platform account a site,
-each posting a signed report of its rooms' meeting state, both every 30 seconds from the simulator
+service a site, each pushing its four systems' bookings, and one meeting platform account for the
+fleet, posting a signed report of its rooms' meeting state, both every 30 seconds from the simulator
 beside the site's outpost. So every corporate lab reads push rows: metrics and properties from the
 bookings, properties and log lines from the reports. A report names the account's own demo rooms
 too, which no system binds, so the push lane's properties read some `unbound`, which is not loss.
@@ -673,7 +933,7 @@ carried one (the sample's push lane has pushed no log line).
   groups), `refused-batch` (the gateway refused it whole), `refused-metadata` (its delivery metadata
   was unreadable) or `abandoned` (its fifth delivery failed); a later copy of it that lands replaces
   that reading with its own. An `unbound` identity is not loss: the operator has not assigned it,
-  and the inbox already shows it, so the dev seed's deliberately unbound `zr-boardroom-b` reads 0. A refusal is loss on purpose: the sims emit
+  and the inbox already shows it, so a room id nobody bound (one a demo adds through the simulated meeting platform's own route) reads 0. A refusal is loss on purpose: the sims emit
   only valid keys, so any refusal in a lab is a bug worth chasing. The JSON (`delivery`) carries every
   outcome's count on every row, with the same keys for every kind.
 - **missing** is a batch that was shipped and never landed and left no receipt: a hole in a boot's
@@ -708,6 +968,9 @@ carried one (the sample's push lane has pushed no log line).
   consumer never empty. A note under the table gives the floor and the last sequence it had not
   reached, or which gauge was never read, when the stream was the cause. At the platform's 60s report
   window the settle can take four windows, so `--settle-timeout` defaults to 5 minutes.
+  The settle polls the stream's gauges every 5 s but re-reads the receipts only when the ack floor has
+  moved, and the receipts read is bounded to the window by indexes, so a lab that cannot settle does
+  not load its database for the whole bound.
 
 - **unshipped** names an outpost boot that will never settle because its outpost started again while its spool
   still held batches: the spool is memory, so they went with the process. The boot is read as far as
@@ -721,7 +984,7 @@ carried one (the sample's push lane has pushed no log line).
   line names the tail without counting it; #1733 counts it on the outpost row.
 
 A refusal can be shown on purpose. The hidden `--induce-unregistered` brings a scale lab up with one
-simulated device answering a property key no driver registers: the seed registers the key, writes a
+simulated component answering a property key no driver registers: the seed registers the key, writes a
 copy of that device's driver whose extra poll emits it, attaches the copy, and unregisters the key
 again, so the device's tasks keep collecting a name the catalog no longer has. The property row then
 reads a loss above 0 with cause `refused-unregistered`, the metric rows still read 0, and the seed's
@@ -816,8 +1079,23 @@ run counts the same whole rounds:
 
 <PerfGateFigures part="sizes" />
 
-Each figure is in one of three classes. **Exact** figures must be 0 whatever the baseline holds: a lost
-request, a redelivery, a dropped sample or a lost telemetry item is a bug, not a cost. **Host-independent** figures are counts
+The gate also pins the simulated clock: every lab it brings up reads 10:05 UTC at bring-up
+(`lab run --sim-clock-offset`, computed from the real clock then), inside the corporate rooms' office
+hours (08:00 to 18:00 UTC) and clear of a half-hour boundary. Properties are written only on change,
+so without the pin a run's property rows moved with the hour it ran in: a run after 18:00 UTC wrote
+almost none. A baseline records its pin in its inputs, and a check brings its labs up on the
+baseline's. `omniglass lab measure --systems` pins the same way (`--sim-clock`, empty for real time);
+a lab already running keeps the clock it started with.
+
+Each figure is in one of four classes. **Exact** figures must be 0 whatever the baseline holds: a lost
+request, a redelivery, a dropped sample, a lost telemetry item or a stream backlog that grows across
+the window is a bug, not a cost. **Ceiling** figures must stay at or under a stated ceiling on every
+run, on any host and whatever the baseline holds: the busiest ingest lane may spend at most 70 % of
+the window landing batches, so it lands at least 1.4 times what arrives, and a batch that grows
+costlier cannot tip it into saturation unseen the way it tipped the 3,000 soak's one lane from 85 %
+busy (#1896). The 1,000 rung's busiest lane reads about 0.41 on the gate's host class, and a 3,000
+lab's 0.27 to 0.54 window to window, so the ceiling sits clear of that spread. A run whose lane was
+not measured fails it too. **Host-independent** figures are counts
 (rows, bytes, samples), which gate on any host. **Host-dependent** figures are times and container
 usage, which gate only on the host the baseline was generated on:
 
@@ -872,7 +1150,7 @@ it for a sample, and the run reaches this gate and names it rather than failing 
 Before any figure, the runs themselves must be clean, or the soak verdict is **invalid** and the check exits
 nonzero with the reason: the runs measured another size, window or warm-up than the baseline's, this
 build places a different device set than the baseline's (the plan digest moved, so regenerate the
-baseline) or a run recorded no device set at all (a series from before the gate), an outpost restarted or its simulator's served fleet changed inside the window, or a device carried an impairment. A gated lab is never
+baseline) or a run recorded no device set at all (a series from before the gate), the runs' simulated clock was pinned to another instant than the baseline's (a run of a lab the gate did not bring up, such as a sampling series or one from before the pin, reads unpinned and a pinned baseline refuses it), an outpost restarted or its simulator's served fleet changed inside the window, or a device carried an impairment. A gated lab is never
 impaired, so an impaired gap can only mean a fault left on.
 
 **Regenerating a baseline** is a reviewed act. `make perf-baseline SIZE=...` writes each figure's median,
@@ -883,7 +1161,9 @@ a test VM of 8 cores and 16 GiB. A check anywhere else gates only the host-indep
 figures. A PR that
 changes a baseline file says why in its body. `--append FILE` keeps each
 run's report as a line, so runs a baseline refused can be read again with `--samples FILE` instead of
-measured again; `--samples` also reads the last `--runs` (or `--last`) lines of a sampling run's series.
+measured again. `--samples` also reads the last `--runs` (or `--last`) lines of a sampling run's series, but
+a series of `lab measure --every` samples a lab the sampler did not start, so it carries no pin and a
+pinned baseline refuses it; sample a lab to watch it, and check against a baseline with fresh labs.
 
 The gate never runs in CI and is never a required check: a run takes a scale lab for the better part of
 an hour, and its times and usage gate only on the baseline's host class, which a GitHub runner is not
@@ -904,7 +1184,7 @@ It brings up a throwaway lab with no fleet and no outpost of its own, then measu
 in turn on an outpost that runs only the outpost:
 
 - **An outpost of its own.** The driver's outpost runs in one container and the simulator beside it in
-  another, sharing the outpost's network namespace, so the outpost polls the simulated devices on its own
+  another, sharing the outpost's network namespace, so the outpost polls the simulated components on its own
   loopback while the simulator's work lands in a different cgroup. The outpost runs the product's own
   cadence (the heartbeat, probe and worklist pull a deployed outpost runs, not the lab's quicker clock),
   so its background work weighs on the figures as it would in the field.
@@ -935,7 +1215,7 @@ in turn on an outpost that runs only the outpost:
   step's tasks, so the sweep instead halves the step, down to just above the last step it measured,
   and caps any later growth there.
 - **The cross-check.** CPU per run is the CPU slope over the driver's run rate. Beside it sits the
-  outpost's own [`poll-cpu-time`](/architecture/outposts/#self-monitoring-the-outpost-reports-itself), the
+  outpost's own [`poll-cpu-time`](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself), the
   polling thread's kernel clock, averaged over the reports wholly inside each step's window and read
   once the last has landed, after two of the lab's live report windows. Thread share is the one over
   the other: the part of a run's cost the thread clock sees. A low share is work the run hands
@@ -946,7 +1226,7 @@ The run writes its table to `internal/labfootprint/drivercost/shipped.json`, rel
 directory, so run it from the repository's root. The table is stamped with the date and the build, and
 with the host's cores and memory when the lab's Docker daemon is local. A sweep stopped part way (an
 interrupt, a lab that failed) still writes the drivers it had measured. Commit it after `make gen`, which renders it on the
-[scaling page](/architecture/scaling/#what-a-driver-costs-a-outpost), each driver on its own and rolled
+[scaling page](/architecture/scaling/#what-a-driver-costs-an-outpost), each driver on its own and rolled
 up by its kind and poll interval; a shipped driver the table lacks reads there as not yet measured, so the table cannot quietly fall behind the drivers. `--only`
 measures named drivers. A full sweep takes several hours, most of it in the windows of drivers that
 poll every five minutes; run it on the host class the figures should describe. Every flag is in the
@@ -994,8 +1274,8 @@ keep up. It runs on a host of its own, so nothing else competes for the machine 
 **Pin the build.** A soak measures one build. Build its image once and give it a tag of its own,
 named for the commit (`omniglass:soak-<shortsha>`), and run the binary built from the same commit:
 `--image` runs a server the binary does not check against itself, and a shared tag rebuilt mid-soak
-would measure two builds in one series. A release candidate is already pinned: run its published
-binary, which pulls the `v<version>-rc.<n>` image by the digest stamped into it at release, and leave
+would measure two builds in one series. A release is already pinned: run its published
+binary, which pulls the `v<version>` image by the digest stamped into it at release, and leave
 `--image` off ([cutting a release](/contributing/release-ci/#cutting-a-release-manual)).
 
 **The lab unit.** The service manager starts the lab, restarts it if it fails, and stops it with
@@ -1113,9 +1393,10 @@ which the lab's token has), or an alarm history cut at the API's 500-alarm cap. 
 reaches back 30 days, so `--since` may be no older than that. The thresholds are named in
 `internal/lab/soak.go` (`SoakMinWindow`, `SoakAlarmTolerance`, `SoakLossCeiling`).
 
-`--record-dir` writes the release's record, `<build>.md`, whichever way it went. A release needs a
-passing record for its build: [the soak gate](/contributing/release-ci/#the-soak-gate) holds the
-record format and the rule.
+`--record-dir` writes the release's record, `<build>.md`, whichever way it went. A final release
+from 1.0 on needs a passing record for its build; a 0.x release does not, though a 0.x candidate may
+be soaked by choice: [the soak gate](/contributing/release-ci/#the-soak-gate) holds the record format
+and the rule.
 
 ### The manifest format
 
@@ -1131,11 +1412,18 @@ standards:
       main-display: boreal-edge-65
       touch-control: newtron-panel-7
       scheduling-panel: newtron-slate-5
+    control: [main-display]     # optional: slots whose devices also get their second face
+    room_name: Huddle           # optional: its rooms are named for what they are, "Huddle 3" (#2757)
+    members:                    # optional: components in the room filling no slot, name -> product (#2932)
+      unclassified: generic-device
+    shares_room_with: divisible-conference   # optional: its k-th system at a site sits in the k-th room of this standard (#2934)
 archetypes:
   - name: hq
     label: Headquarters
     headquarters: true          # placed exactly once, under its own name
     typical_systems: 250        # how many systems a site of this kind typically has
+    room_names: [scientists]    # the naming theme a site's rooms take, one theme a site (#2757)
+    one_each: [auditorium]      # optional: one room of each, first, from the largest share (#2932)
     buildings:
       - { name: tower, floors: 30 }
     systems:                    # standard -> ratio, in tie-break order
@@ -1155,9 +1443,42 @@ pushers:                        # outside actors that report by pushing, placed 
     profile: booking-service    # a simulator profile with a push face
     per_site: 1                 # how many each site has
     systems: 4                  # how many of the site's systems each one pushes for
-  - name: ucc                   # each placed one is <site>-ucc-<k>
-    profile: ucc-platform       # a simulator profile with a webhook face: a signed-webhook sender
-    per_site: 1                 # systems omitted: it speaks for every one of the site's systems
+services:                       # polled cloud services: one account for the whole scenario (#2765)
+  - name: scheduling            # placed once, at the headquarters, as <hq>-scheduling-1
+    profile: scheduling-service # a product the simulator serves; it covers every room of every site, a shared room once
+    label: Scheduling Platform  # optional: what its component reads as in a console (#2757)
+  - name: meeting               # <hq>-meeting-1
+    profile: ucc-platform       # a profile with a webhook face is a signed-webhook sender as well (#2790)
+  - name: recording             # <hq>-recording-1, the one recording service for every room (#2757)
+    profile: recording-service  # its list is paged, one record per room; no standard carries a recorder slot
+calendar:                       # what every room acts out on the simulator's clock (#2757)
+  meetings:
+    mr65:                       # a standard of this scenario; knobs per standard
+      booking_rate: 0.40        # the chance a free slot boundary starts a booking
+      slot_mix: { 15: 1, 30: 5, 60: 3 }   # slot lengths in minutes, by weight
+      no_show_rate: 0.12        # the share of bookings nobody attends
+      ended_early_rate: 0.18    # of attended bookings; the rest end on time or late
+      ended_late_rate: 0.10
+      attendance: { min: 3, max: 8 }
+      walk_in_rate: 0.08        # the chance a free 15-minute cell holds a walk-in
+      hours: { start: 8, end: 18 }   # UTC hours meetings fall in; omit for the whole day
+      recording_rate: 0.15      # the share of meetings that took place that are recorded
+      # How the room around its meetings behaves, read by every device in it through the room
+      # phase. All optional; omitted, they read the values shown.
+      wake_lead_seconds: 120    # a room wakes this long before a booked meeting someone attends
+      cooldown_seconds: 300     # and stays in use this long after a meeting that took place
+      recording_tail_seconds: 600   # a recorded meeting's recording is processed this long after
+      sharing: { min_minutes: 30, parts: 3, from_part: 1, to_part: 2 }   # a meeting this long shares from part 1 to part 2 of 3
+  problems:                     # what goes wrong on a schedule (#2769), scripted and not drawn
+    - name: tuesday-display-dark
+      cadence: weekly           # daily; weekly (with weekday); monthly (with day, or nth and weekday)
+      weekday: tuesday
+      at: "14:00"               # UTC time of day it starts
+      for: 2h                   # how long it lasts, up to a day
+      spread: 30m               # optional: each room starts a seeded whole number of minutes later, up to this
+      scope: { standard: mr86, role: main-display }   # standard, site (or its archetype) and rooms (system names); role is a slot
+      impairment:               # exactly one of: unplugged, loss_pct, pin
+        pin: { path: status.device.power, value: "off" }
 ```
 
 The vocabulary is the platform's own, so a scenario never invents a device. Each standard is a
@@ -1176,7 +1497,50 @@ simulator that runs it, never the plan or a log. A webhook face (one naming the 
 endpoint and the route that adds a room, [simulation](/architecture/simulation/#a-simulated-service-posts-from-the-start))
 makes a webhook sender: a component with an endpoint of that driver, a signing secret minted on
 every run and sealed in the server, and an identity binding per system on the driver's room
-identity, named for the system. The validator collects every problem at once and names
+identity, named for the system. A standard's `control` names the slots whose devices also take
+commands: each is wired with its product's control face beside the driver that reads it (the Boreal
+displays' web admin beside their SNMP agent, behind the simulated login), so a demo can fix a fault
+from the console. Name few: each is one more endpoint polling every such device across every site.
+A slot under `control` must be one the standard fills. A standard's `shares_room_with` (#2934) binds
+its systems in another standard's rooms: the k-th system of it at a site sits in the room of that
+site's k-th system of the named standard, and takes a room of its own once the site has no more of
+them. The named standard must be declared, must not be the standard itself and must keep its own
+rooms, and an archetype placing both must place it first, so a system that shares a room never moves
+another's. The corporate signage shares the divisible conference rooms: a site's first signs are the
+room booking signs at their doors, so at the learner's 20 systems the headquarters' sign (`hq-ds55-1`,
+Signage) sits with the conference room (`hq-divisible-conference-1`) in `hq-tower-12-01`, a room
+holding two systems. Each system keeps its own entry in the simulator's world, and the room's calendar
+is the room's, so the sign reads the conference room's meetings, and a problem scoped to the conference
+standard lands on the conference system's slots alone. A standard's `feeds` (#2915) say what its
+power source powers, one line an outlet: `{ from: power, outlet: 1, slots: [main-display, codec] }`
+names the slot the PDU fills (its first component when the slot holds several), the outlet as the PDU
+numbers it from 1, and the slots whose every component that outlet powers. It is the room's one
+wiring declaration: the seed records each line as a `power`
+[dependency](/architecture/commands/#the-hold-set-follows-dependency-edges) of the fed components, and each site's simulator is handed
+those dependencies, so the outlet a console command switches is the outlet the simulator darkens. A
+feed's source must be a product whose simulated component has outlets, and each slot it powers one the
+standard fills, not the source's own, once per outlet. The corporate conference room's PDU powers
+its rack as its outlets' load reads it: outlet 1 the display, the bar and the codec, outlet 2 the
+DSP and the control processor, outlet 3 the amplifier, and the PDU is under `control`, so its
+switching API (`ferrite-pdu-api`) is wired beside its SNMP agent. Rebooting outlet 1 from the PDU's
+**Send command** (`set-outlet`, state `reboot`) darkens the display, the bar and the codec for the
+PDU's 5 s cycle and each one's boot delay after (20 s, 30 s and 40 s), and the command holds their
+endpoints until each reads up again. None of them raises **Reachability lost**: the bar and the codec,
+dark past `set-outlet`'s 15 s quiet, are read down once it ends, but the rule does not fire while the
+command's hold stands, and each one's own up reading ends it
+([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)). The `calendar` block is optional: each of its
+`meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
+slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
+refusal names the field, as `calendar.meetings.mr65.booking_rate`. What the knobs produce is the
+[lab calendar](/architecture/simulation/#the-lab-calendar). Each of its `problems` is a name, a
+cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on the `nth` weekday), a UTC `at`
+and a `for` of up to a day, and a scope: any of a `standard`, a `site` (a site's name or its archetype's) and
+`rooms` (system names), which must all match, plus the `role`, the slot of the room the problem lands on
+(never a product). A problem sets exactly one impairment: `unplugged` (dark on every protocol), `loss_pct`
+(packets lost) or a `pin` (a state path held at a value). A scope that names no standard, site or room, a
+role no standard in scope fills, a name used twice or a named room the plan lacks is refused, naming the
+problem and the field, as `calendar.problems.tuesday-display-dark.scope.role`. A scale lab hands each
+outpost's simulator the world its plan resolves to (below), problems included. The validator collects every problem at once and names
 each with the manifest line to fix:
 
 ```text
@@ -1184,6 +1548,39 @@ corporate.yaml:21: sites max 3 is below min 5
 corporate.yaml:57: product "polaris-sky-c6" has no simulator profile, so the lab cannot simulate it
 corporate.yaml:65: unknown product "boreal-cast-m9": the catalog has no product of that name
 ```
+
+### The world file
+
+A scale lab's simulators hold the world they simulate: the lab resolves the plan to a **world file** per
+site outpost and the simulator loads it, so the rooms and the [lab calendar](/architecture/simulation/#the-lab-calendar)
+reach a running simulator without the server saying anything about them
+([the world it holds](/architecture/simulation/#the-world-it-holds)). One pure function turns the plan
+into each site's world (`scenario.SiteWorlds`): the site's rooms with their standard, system and capacity
+(the largest attendance their standard's meeting knobs declare), each room's planned devices by the
+name the world gives them (`<system>-<slot>-<n>`, unique across the plan) and the simulator profile that serves them, the services (a pusher
+or a webhook sender) with the systems each speaks for, the `calendar.meetings` knobs per standard, and a
+calendar seed taken from the scenario's name, so a room's meetings do not move when the lab is resized.
+The file is versioned (`version: 1`) and sized to the site, not the fleet.
+
+The seed one-off writes the files into the lab's data volume (`world/<outpost>.json`), and each outpost
+mounts that volume read-only and finds its own file at the path in `OMNIGLASS_SIM_WORLD`, a variable the
+lab sets as it sets each outpost's pushers. The volume is the one place the seed and the outposts
+already share, so nothing new carries it. A lab without a plan (the default lab) writes none and its
+simulator holds no calendar and no rooms. The world owns the names: the seed onboards each
+component under the name its world gives it (a scale lab's components are `hq-mr86-1-main-display-1`,
+not a `display-1` in every room), and a test seeds a plan and holds every seeded name and room to the world's.
+
+### Setting the simulator's clock
+
+A lab test that must see a room in a meeting does not wait for the corporate hours: `omniglass lab run
+--sim-clock-offset 36h` (a hidden flag of a scale lab, a Go duration, negative to run behind) sets
+`OMNIGLASS_SIM_CLOCK_OFFSET` on each site outpost, and its simulator runs the simulated world's clock that far
+ahead of real time. A test picks a meeting from the plan's own calendar (the same scenario resolved at the
+same size, the world of the site and the calendar it implies), sets the offset to land a minute into it and
+reads each device of the room over the console's fire API. The offset moves what the world reads and
+stamps in its own time, never the outpost's cadence or a timestamp the lab stamps
+([the simulator's clock](/architecture/simulation/#the-lab-calendar)). A speed factor, a simulated day in
+an hour, is #1362, and joins the same clock.
 
 ### How many sites
 
@@ -1234,9 +1631,21 @@ within 60). A small N can round a rare standard at a small site to zero; that is
 Each site's systems are then placed in its archetype's standard order, round-robin over its floors
 (buildings in order, floors bottom up), so system `j` of a site with `F` floors sits in room
 `j ÷ F + 1` of floor `j mod F`: every floor fills evenly. A system is named `<site>-<standard>-<k>`,
-its room `<site>-<building>-<floor>-<room>`, and it takes a friendly label from the same name
-generator the simulator's fleets use, seeded from the scenario, site, standard and index, so the same
-manifest at the same size always resolves to the same plan.
+its room `<site>-<building>-<floor>-<room>`, and it takes the name a company would give the room as
+its label (#2757). Every location takes the label the site calls it by, generated from the plan (#2934),
+while its name stays the address: a building its manifest name in words ("Tower", "Annex", "Main"),
+a floor its number ("Floor 12"), and a room the label of the system it holds ("Curie"; the first the
+plan puts there when a room holds two), so the room `hq-tower-12-01` reads "Auditorium", and the
+console shows the system's label alone where the room's would repeat it. A site names its rooms after one theme, a word list the
+scenario package holds in one place (`scientists`, `peaks`, `rivers`, `parks`, `lakes`, `bridges`), the
+archetype's `room_names` giving the theme (a repeated archetype's sites take its themes in turn: the
+headquarters after scientists, the regional offices after peaks, rivers and parks), each word taken
+once in a site and a site that runs a theme dry taking its words again numbered 2, 3 and so on. A
+standard with a `room_name` is named for what it is instead (a huddle room, an auditorium, signage),
+numbered in the order the site has them and a lone one unnumbered. The word is picked by a hash of the
+scenario, site, standard and index, so the same manifest at the same size always resolves to the same
+plan, and a name is unique within its site, never across the plan (two sites may each have a
+"Huddle 1").
 
 ## Why Docker is required
 
@@ -1298,7 +1707,7 @@ Working on the console itself, run the lab in one terminal and the console from 
 
 ```bash
 ./bin/omniglass lab run       # terminal 1
-cd web && npm run dev         # terminal 2: the console on http://localhost:5173/web, hot reload
+cd web && pnpm run dev        # terminal 2: the console on http://localhost:5173/web, hot reload
 ```
 
 The Vite dev server serves the console from source and proxies `/api` to the lab at
@@ -1307,7 +1716,7 @@ another port, point the proxy at it:
 
 ```bash
 ./bin/omniglass lab run --port 8081
-OMNIGLASS_LAB_URL=http://127.0.0.1:8081 npm run dev
+OMNIGLASS_LAB_URL=http://127.0.0.1:8081 pnpm run dev
 ```
 
 This loop needs Outpost; the lab itself needs only Docker. A change to the server, outpost or simulator

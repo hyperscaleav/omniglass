@@ -369,6 +369,12 @@ func TestRescueBodyIsADraftThatClosesTheIssueAndQuotesTheLastMessage(t *testing.
 	if strings.Contains(body, "\u2014") {
 		t.Errorf("body has an em dash")
 	}
+	// The workflow-written body passes the demo tag lint a PR must (#2345).
+	lint := exec.Command("node", filepath.Join("..", "web", "e2e", "walkthrough-pr.mjs"), "tag")
+	lint.Env = append(os.Environ(), "PR_BODY="+body)
+	if out, err := lint.CombinedOutput(); err != nil {
+		t.Errorf("the rescue body fails the demo tag lint: %v\n%s", err, out)
+	}
 }
 
 // A push to a branch that has no PR must not start agent-review (or burn CI):
@@ -395,6 +401,8 @@ func TestAPushToABranchWithNoPRStartsNoReviewAndNoCI(t *testing.T) {
 			for ev := range wf.On {
 				switch ev {
 				case "pull_request", "merge_group", "workflow_dispatch":
+				case "pull_request_review_comment":
+					// A review comment exists only on an open PR, so it cannot start a review before there is one.
 				default:
 					t.Errorf("agent-review.yml starts on %q: a branch push would start a review before there is a PR", ev)
 				}

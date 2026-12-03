@@ -85,7 +85,7 @@ func TestTheSeriesTiebreakIsInsertionOrderNotARandomIdentifier(t *testing.T) {
 	// its own transaction per call and `ts` defaults to transaction_timestamp,
 	// so two declared writes never share a ts to begin with. The rows go in by
 	// hand so the tiebreak is actually exercised rather than assumed to be.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "tie-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "tie-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	tie := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -125,7 +125,7 @@ func TestTheSeriesTiebreakIsInsertionOrderNotARandomIdentifier(t *testing.T) {
 	// carry strictly increasing ts AND strictly increasing id, so the two
 	// orderings agree and the tiebreak is never consulted. This is why the test
 	// #712 was filed from could not have been decided by a tiebreak at all.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "tie-2"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "tie-2"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	for _, v := range []string{`"1.0.0"`, `"2.0.0"`} {
@@ -179,7 +179,7 @@ func TestADeclaredSeriesResolvesByInsertionOrderAcrossABackwardsClockStep(t *tes
 	conn := connectDSN(t, dsn)
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "step-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "step-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	later := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -249,7 +249,7 @@ func TestAnObservedSeriesStillResolvesByTheCallersTimestamp(t *testing.T) {
 	conn := connectDSN(t, dsn)
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "obs-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "obs-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	newer := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -296,7 +296,7 @@ func TestAnIntendedSeriesResolvesByInsertionOrderAcrossABackwardsClockStep(t *te
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "intent-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "intent-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}

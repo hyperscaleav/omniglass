@@ -80,7 +80,7 @@ func TestUnreadScaleFiguresNamesEachMissingFigure(t *testing.T) {
 		t.Fatalf("a fully read report names %q, want nothing", got)
 	}
 	for name, unread := range map[string]func(*ScaleReport){
-		"a dev scenario":           func(r *ScaleReport) { r.Scenario = lab.DefaultScenario },
+		"the empty scenario":       func(r *ScaleReport) { r.Scenario = "empty" },
 		"another size":             func(r *ScaleReport) { r.Systems = 300 },
 		"no build":                 func(r *ScaleReport) { r.Build = "" },
 		"no metric rows":           func(r *ScaleReport) { r.MetricRowsPerMinute = 0 },

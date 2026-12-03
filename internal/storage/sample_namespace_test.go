@@ -28,7 +28,7 @@ func TestAQualifiedSampleLandsOnItsNamespacesRow(t *testing.T) {
 	}
 	t.Cleanup(gw.Close)
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: "ns-metric", DataType: "float"}); err != nil {
@@ -130,7 +130,7 @@ func TestAQualifiedSampleNeverFallsBackAlongTheSearchPath(t *testing.T) {
 	}
 	t.Cleanup(gw.Close)
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: "only-local", DataType: "float"}); err != nil {
@@ -163,7 +163,7 @@ func TestAQualifiedSampleIsHeldToItsOwnRowsWriter(t *testing.T) {
 	}
 	t.Cleanup(gw.Close)
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	for _, name := range []string{"calc-in", "calc-out"} {
@@ -208,7 +208,7 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 	}
 	t.Cleanup(gw.Close)
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	for _, name := range []string{"calc-in", "calc-out"} {
@@ -272,7 +272,7 @@ func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T)
 	}
 	t.Cleanup(gw.Close)
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	for _, name := range []string{"calc-in", "calc-out"} {

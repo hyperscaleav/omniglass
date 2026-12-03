@@ -81,6 +81,9 @@ var (
 	// ErrAssistantConversationMoved is an append whose After is not the
 	// conversation's last message: another client wrote first.
 	ErrAssistantConversationMoved = errors.New("storage: the assistant conversation has moved on since it was read")
+	// ErrAssistantCallNotWaiting is a resume of a call the conversation no
+	// longer waits on: answered, or taken by a run that did not store its end.
+	ErrAssistantCallNotWaiting = errors.New("storage: no such call waits in the assistant conversation")
 )
 
 const assistantConversationCols = `c.id::text, c.name, c.pending, c.input_tokens, c.output_tokens,
@@ -282,6 +285,60 @@ func (p *PG) AppendAssistantMessages(ctx context.Context, actorID, ownerID, name
 		return nil, fmt.Errorf("storage: commit append assistant messages: %w", err)
 	}
 	return after, nil
+}
+
+// TakeAssistantCall is a server run's check, under its claim, that the call it
+// is about to answer still waits: the conversation's pending call is callID's.
+// With spend it also clears the pending call, in the same transaction, before
+// the run executes the call, so a run that dies or fails to store its
+// transcript after the call ran leaves a conversation that no longer waits on
+// it and a later resume is refused (#2132). Without spend (a decline, which
+// runs nothing) it only checks. A claim the run does not hold is
+// ErrAssistantConversationBusy; a call that no longer waits, or is not the
+// pending one, is ErrAssistantCallNotWaiting. The take is audited.
+func (p *PG) TakeAssistantCall(ctx context.Context, actorID, ownerID, name, run, callID string, spend bool) error {
+	if !isUUID(ownerID) {
+		return ErrAssistantConversationNotFound
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin take assistant call: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	before, err := getAssistantConversation(ctx, tx, ownerID, name, true)
+	if err != nil {
+		return err
+	}
+	var held *string
+	if err := tx.QueryRow(ctx, `select run_id from assistant_conversation where id = $1::uuid`, before.ID).Scan(&held); err != nil {
+		return fmt.Errorf("storage: read the assistant run: %w", err)
+	}
+	if run == "" || held == nil || *held != run {
+		return ErrAssistantConversationBusy
+	}
+	var pending struct {
+		CallID string `json:"call_id"`
+	}
+	if before.Pending == nil || json.Unmarshal(before.Pending, &pending) != nil || pending.CallID == "" || pending.CallID != callID {
+		return ErrAssistantCallNotWaiting
+	}
+	if !spend {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `update assistant_conversation set pending = null, updated_at = now() where id = $1::uuid`, before.ID); err != nil {
+		return fmt.Errorf("storage: take the assistant call: %w", err)
+	}
+	after, err := getAssistantConversation(ctx, tx, ownerID, name, false)
+	if err != nil {
+		return err
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "take", "assistant_conversation", after.ID, auditOf(before), auditOf(after)); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit take assistant call: %w", err)
+	}
+	return nil
 }
 
 // ClaimAssistantRun claims one of the owner's conversations for a server run

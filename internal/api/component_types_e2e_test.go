@@ -199,8 +199,8 @@ func TestComponentTypeStemRejectsBadNames(t *testing.T) {
 // TestComponentTypeForkAndRestoreAPI drives #655 over HTTP: patching a shipped
 // row forks it under the SAME id, every read (by name and by uuid, list and
 // blade alike) returns the operator's version with no namespace anywhere in
-// the address, the shipped row is still shipped, `:restore` puts the shipped
-// values back, and a caller who cannot update cannot fork.
+// the address, the shipped row is still shipped, `:restoreDefaults` puts the
+// shipped values back (and the deprecated `:restore` alias still does), and a caller who cannot update cannot fork.
 func TestComponentTypeForkAndRestoreAPI(t *testing.T) {
 	t.Parallel()
 	dsn := seededDSN(t)
@@ -246,6 +246,7 @@ func TestComponentTypeForkAndRestoreAPI(t *testing.T) {
 	viewerTok := userWithGrants(t, ctx, dsn, "fork-viewer", []grant{{role: "viewer", scopeKind: "all"}})
 	c.do(viewerTok, http.MethodPatch, "/component-types/og/mic",
 		map[string]any{"label": "Viewer Mic"}, http.StatusForbidden)
+	c.do(viewerTok, http.MethodPost, "/component-types/og/mic:restoreDefaults", nil, http.StatusForbidden)
 	c.do(viewerTok, http.MethodPost, "/component-types/og/mic:restore", nil, http.StatusForbidden)
 	if again := find(ownerTok, "mic"); again.Forked || again.Label != shipped.Label {
 		t.Fatalf("mic = %+v after the refused viewer patch, want untouched", again)
@@ -285,9 +286,9 @@ func TestComponentTypeForkAndRestoreAPI(t *testing.T) {
 	// Delete is still refused on a shipped row, forked or not.
 	c.do(ownerTok, http.MethodDelete, "/component-types/og/mic", nil, http.StatusUnprocessableEntity)
 
-	// Restore discards the fork and the shipped values come back.
+	// Restoring the defaults discards the fork and the shipped values come back.
 	var restored componentTypeWire
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/component-types/og/mic:restore", nil, http.StatusOK), &restored); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/component-types/og/mic:restoreDefaults", nil, http.StatusOK), &restored); err != nil {
 		t.Fatalf("decode restore: %v", err)
 	}
 	if restored.Forked || restored.Label != shipped.Label || restored.Abbrev != shipped.Abbrev || restored.Icon != shipped.Icon {
@@ -298,8 +299,20 @@ func TestComponentTypeForkAndRestoreAPI(t *testing.T) {
 	}
 
 	// Restoring again has nothing to discard.
+	c.do(ownerTok, http.MethodPost, "/component-types/og/mic:restoreDefaults", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPost, "/component-types/local/no-such-type:restoreDefaults", nil, http.StatusNotFound)
+
+	// The released :restore is a deprecated alias of :restoreDefaults: fork
+	// again, and the alias discards it the same way.
+	c.do(ownerTok, http.MethodPatch, "/component-types/og/mic", map[string]any{"label": "Alias Mic"}, http.StatusOK)
+	var aliased componentTypeWire
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/component-types/og/mic:restore", nil, http.StatusOK), &aliased); err != nil {
+		t.Fatalf("decode alias restore: %v", err)
+	}
+	if aliased.Forked || aliased.Label != shipped.Label {
+		t.Fatalf("restored through the alias = %+v, want the shipped row unforked", aliased)
+	}
 	c.do(ownerTok, http.MethodPost, "/component-types/og/mic:restore", nil, http.StatusConflict)
-	c.do(ownerTok, http.MethodPost, "/component-types/local/no-such-type:restore", nil, http.StatusNotFound)
 }
 
 // TestLabelRuleIsRefusedAtEditTime drives the acceptance behavior that decides

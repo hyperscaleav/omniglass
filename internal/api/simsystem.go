@@ -9,9 +9,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/simfleet"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/simfleet"
+	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
 type simSlotFillBody struct {
@@ -37,8 +37,8 @@ type simStandardInput struct {
 }
 
 type addSimSystemInput struct {
-	Name string `path:"name" doc:"The outpost whose simulator serves the system's components"`
-	Body struct {
+	Outpost string `path:"outpost" doc:"The outpost whose simulator serves the system's components"`
+	Body    struct {
 		Standard   string  `json:"standard" minLength:"1" doc:"The standard the system is built to; its slots decide the components"`
 		SystemType string  `json:"system_type" minLength:"1" doc:"The system's type, which also mints its name when none is given"`
 		Location   *string `json:"location,omitempty" required:"false" doc:"Where the system and its components sit, by name or dotted path"`
@@ -113,7 +113,7 @@ func simEndpointSpecs(eps []simfleet.Endpoint) []storage.EndpointSpec {
 }
 
 // planSimSystem staffs a standard's slots with simulated products.
-func planSimSystem(ctx context.Context, gw storage.Gateway, standard string, store *profile.Store, products []storage.Product) (simfleet.SystemPlan, error) {
+func planSimSystem(ctx context.Context, gw storage.Gateway, standard string, store *spec.Catalog, products []storage.Product) (simfleet.SystemPlan, error) {
 	if _, err := gw.GetStandard(ctx, standard); err != nil {
 		return simfleet.SystemPlan{}, mapStandardErr(err)
 	}
@@ -140,7 +140,7 @@ func planSimSystem(ctx context.Context, gw storage.Gateway, standard string, sto
 		ps = append(ps, simfleet.Product{Name: p.Name, ComponentType: p.ComponentType})
 	}
 	return simfleet.PlanSystem(in, ps, simfleet.SystemCatalog{
-		Simulated: func(p string) bool { _, _, ok := store.ForProduct(p); return ok },
+		Simulated: func(p string) bool { _, ok := store.ForProduct(p); return ok },
 		Within: func(t, accepted string) bool {
 			a, ok1 := typeIDs[t]
 			b, ok2 := typeIDs[accepted]
@@ -209,7 +209,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
 		OperationID:   "add-outpost-simulation-system",
 		Method:        http.MethodPost,
-		Path:          "/outposts/{name}/simulation/systems",
+		Path:          "/outposts/{outpost}/simulation/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Add a simulated system",
 		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.",
@@ -223,7 +223,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 				return nil, huma.Error403Forbidden(fmt.Sprintf("adding a simulated system also needs %s:%s", need[0], need[1]))
 			}
 		}
-		if _, err := gw.GetOutpost(ctx, in.Name, a.scopeFor(ctx, "outpost", "read")); err != nil {
+		if _, err := gw.GetOutpost(ctx, in.Outpost, a.scopeFor(ctx, "outpost", "read")); err != nil {
 			return nil, mapOutpostErr(err)
 		}
 		var st struct {
@@ -232,11 +232,11 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			portOffset int
 		}
 		if hub != nil {
-			s, seen := hub.SimStatus(in.Name)
+			s, seen := hub.SimStatus(in.Outpost)
 			st.seen, st.lastSeen, st.portOffset = seen, s.LastSeen, s.Capabilities.PortOffset
 		}
 		if !st.seen || time.Since(st.lastSeen) > simConnectedWindow {
-			return nil, huma.Error409Conflict(fmt.Sprintf("no simulator is connected beside %s; start one with omniglass sim run", in.Name))
+			return nil, huma.Error409Conflict(fmt.Sprintf("no simulator is connected beside %s; start one with omniglass sim run", in.Outpost))
 		}
 		store, err := simCatalog()
 		if err != nil {
@@ -256,7 +256,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		drivers := simDrivers(products)
 		attachable := simAttachable(ctx, a, gw)
 		out := &addSimSystemOutput{}
-		out.Body.Outpost = in.Name
+		out.Body.Outpost = in.Outpost
 		out.Body.Unstaffed = []simSlotFillBody{}
 		for _, f := range plan.Slots {
 			if f.Count == 0 {
@@ -285,10 +285,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 				}
 			}
 			addrs, err := simfleet.Plan(comps, used, simfleet.Catalog{
-				ProfileFor: func(p string) (*profile.DeviceProfile, bool) {
-					name, _, ok := store.ForProduct(p)
-					return store.Devices[name], ok
-				},
+				ProfileFor: store.ProfileFor,
 				DriverOf:   func(p string) string { return drivers[p] },
 				Attachable: attachable,
 				PortOffset: st.portOffset,
@@ -299,7 +296,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			systemType, standard := in.Body.SystemType, in.Body.Standard
 			spec := storage.SimSystemSpec{
 				System:  storage.SystemSpec{Name: in.Body.SystemName, SystemTypeID: &systemType, StandardID: &standard, LocationName: in.Body.Location},
-				Outpost: in.Name,
+				Outpost: in.Outpost,
 			}
 			for i, s := range slots {
 				if len(addrs[i].Endpoints) == 0 {

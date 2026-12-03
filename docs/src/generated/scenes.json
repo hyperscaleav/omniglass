@@ -1,0 +1,340 @@
+{
+  "systems": 20,
+  "scenes": [
+    {
+      "name": "training",
+      "label": "Training",
+      "scenario": "corporate",
+      "items": [
+        {
+          "section": "people",
+          "item": "operator: operator, all"
+        },
+        {
+          "section": "people",
+          "item": "viewer: viewer, all"
+        },
+        {
+          "section": "people",
+          "item": "viewer-hq: viewer, location subtree",
+          "role": "hq",
+          "at": "hq"
+        },
+        {
+          "section": "people",
+          "item": "tech-regional: deploy, location subtree_excl_root",
+          "role": "regional",
+          "at": "regional-01"
+        },
+        {
+          "section": "config",
+          "item": "variable poll-interval"
+        },
+        {
+          "section": "config",
+          "item": "variable base-url"
+        },
+        {
+          "section": "config",
+          "item": "variable tls-verify"
+        },
+        {
+          "section": "config",
+          "item": "variable retry-policy"
+        },
+        {
+          "section": "config",
+          "item": "tag environment"
+        },
+        {
+          "section": "config",
+          "item": "tag category"
+        },
+        {
+          "section": "config",
+          "item": "tag asset-id"
+        },
+        {
+          "section": "config",
+          "item": "tag environment = staging",
+          "role": "regional",
+          "at": "regional-01"
+        },
+        {
+          "section": "config",
+          "item": "file boardroom-recovery-runbook.md"
+        },
+        {
+          "section": "config",
+          "item": "file dsp-preset-export.json"
+        },
+        {
+          "section": "config",
+          "item": "file codec-firmware-2.1.4.txt"
+        },
+        {
+          "section": "config",
+          "item": "file integrator-quote-confidential.txt"
+        },
+        {
+          "section": "config",
+          "item": "contract line mac-address on boreal-edge-55"
+        },
+        {
+          "section": "config",
+          "item": "property serial-number = SN-1183",
+          "role": "hq/huddle-room/main-display",
+          "at": "hq-huddle-room-1-main-display-1"
+        },
+        {
+          "section": "config",
+          "item": "property firmware-version = 2.1.4",
+          "role": "hq/huddle-room/main-display",
+          "at": "hq-huddle-room-1-main-display-1"
+        },
+        {
+          "section": "rules",
+          "item": "calc rule room-temperature-mean"
+        },
+        {
+          "section": "rules",
+          "item": "event rule response-slow"
+        },
+        {
+          "section": "rules",
+          "item": "event rule display-powered-off"
+        },
+        {
+          "section": "rules",
+          "item": "subscription fleet-alarms for dev"
+        },
+        {
+          "section": "rules",
+          "item": "subscription fleet-alarms for operator"
+        },
+        {
+          "section": "faults",
+          "item": "the DSP lost its network link, so it answers on no protocol",
+          "role": "hq/auditorium/dsp",
+          "at": "hq-auditorium-1-dsp-1"
+        },
+        {
+          "section": "faults",
+          "item": "the display's link is congested, so every answer takes 400 ms",
+          "role": "hq/ds55/panel",
+          "at": "hq-ds55-1-panel-1"
+        },
+        {
+          "section": "faults",
+          "item": "the amplifier's link is congested, so every answer takes 400 ms",
+          "role": "hq/auditorium/amplifier",
+          "at": "hq-auditorium-1-amplifier-1"
+        },
+        {
+          "section": "secrets",
+          "item": "sim-panel-login (platform)"
+        },
+        {
+          "section": "secrets",
+          "item": "sim-panel-login (location)",
+          "role": "hq/divisible-conference",
+          "at": "hq-divisible-conference-1 (hq-tower-12-01)"
+        },
+        {
+          "section": "secrets",
+          "item": "sim-panel-login (component)",
+          "role": "hq/divisible-conference/touch-control",
+          "at": "hq-divisible-conference-1-touch-control-1"
+        },
+        {
+          "section": "secrets",
+          "item": "sim-panel-login-rotated (platform)"
+        },
+        {
+          "section": "secrets",
+          "item": "sim-snmp-revoked (platform)"
+        },
+        {
+          "section": "planted faults",
+          "item": "Panel console (newtron-nvp-telnet)",
+          "role": "hq/mr65/touch-control",
+          "at": "hq-mr65-1-touch-control-1"
+        },
+        {
+          "section": "method zoo",
+          "item": "Panel over TLS (newtron-nvp-tls)",
+          "role": "hq/mr65/touch-control",
+          "at": "hq-mr65-1-touch-control-1"
+        },
+        {
+          "section": "method zoo",
+          "item": "Panel over UDP (newtron-nvp-udp)",
+          "role": "hq/mr65/touch-control",
+          "at": "hq-mr65-1-touch-control-1"
+        },
+        {
+          "section": "planted faults",
+          "item": "Panel SSH (newtron-nvp-ssh)",
+          "role": "hq/mr75/touch-control",
+          "at": "hq-mr75-1-touch-control-1"
+        },
+        {
+          "section": "planted faults",
+          "item": "Panel SNMP (snmp-generic)",
+          "role": "hq/auditorium/touch-control",
+          "at": "hq-auditorium-1-touch-control-1"
+        },
+        {
+          "section": "method zoo",
+          "item": "Display web admin (boreal-edge-web)",
+          "role": "hq/divisible-conference/main-display",
+          "at": "hq-divisible-conference-1-main-display-1"
+        },
+        {
+          "section": "method zoo",
+          "item": "Panel web (newtron-panel-web)",
+          "role": "hq/divisible-conference/touch-control",
+          "at": "hq-divisible-conference-1-touch-control-1"
+        },
+        {
+          "section": "method zoo",
+          "item": "Panel shell (newtron-nvp-ssh)",
+          "role": "hq/divisible-conference/touch-control",
+          "at": "hq-divisible-conference-1-touch-control-1"
+        },
+        {
+          "section": "method zoo",
+          "item": "Panel Telnet (newtron-nvp-telnet)",
+          "role": "hq/divisible-conference/touch-control",
+          "at": "hq-divisible-conference-1-touch-control-1"
+        },
+        {
+          "section": "method zoo",
+          "item": "Panel ping (icmp)",
+          "role": "hq/divisible-conference/touch-control",
+          "at": "hq-divisible-conference-1-touch-control-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "call events",
+          "role": "hq/divisible-conference/video-bar",
+          "at": "hq-divisible-conference-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "device logs",
+          "role": "hq/huddle-room/main-display",
+          "at": "hq-huddle-room-1-main-display-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "outpost self-logs",
+          "role": "hq",
+          "at": "hq"
+        },
+        {
+          "section": "telemetry",
+          "item": "a day of calls",
+          "role": "hq/huddle-room/conf-bar",
+          "at": "hq-huddle-room-1-conf-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a day of calls",
+          "role": "hq/mr65/video-bar",
+          "at": "hq-mr65-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a day of calls",
+          "role": "hq/mr75/video-bar",
+          "at": "hq-mr75-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a day of calls",
+          "role": "hq/mr55/video-bar",
+          "at": "hq-mr55-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a day of calls",
+          "role": "regional/mr65/video-bar",
+          "at": "regional-01-mr65-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "an input change",
+          "role": "hq/mr65/main-display",
+          "at": "hq-mr65-1-main-display-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "an input change",
+          "role": "hq/mr75/main-display",
+          "at": "hq-mr75-1-main-display-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "an input change",
+          "role": "hq/divisible-conference/main-display",
+          "at": "hq-divisible-conference-1-main-display-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "link and clock logs",
+          "role": "hq/huddle-room/conf-bar",
+          "at": "hq-huddle-room-1-conf-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "link and clock logs",
+          "role": "hq/mr65/video-bar",
+          "at": "hq-mr65-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "link and clock logs",
+          "role": "hq/auditorium/dsp",
+          "at": "hq-auditorium-1-dsp-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "an RTT series",
+          "role": "hq/huddle-room/conf-bar",
+          "at": "hq-huddle-room-1-conf-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "an RTT series",
+          "role": "hq/mr65/video-bar",
+          "at": "hq-mr65-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "an RTT series",
+          "role": "hq/mr75/video-bar",
+          "at": "hq-mr75-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a healed alarm",
+          "role": "hq/mr65/video-bar",
+          "at": "hq-mr65-1-video-bar-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a people-count series, with no outpost",
+          "role": "hq/training-room/people-counter",
+          "at": "hq-training-room-1-people-counter-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "a room-sensor-temperature series, with no outpost",
+          "role": "hq/training-room/control-system",
+          "at": "hq-training-room-1-control-system-1"
+        }
+      ]
+    }
+  ]
+}

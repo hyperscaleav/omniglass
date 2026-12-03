@@ -129,6 +129,11 @@ type LagGap struct {
 	// ExceedsWindow is true when the newest landed sample was probed before
 	// the window began.
 	ExceedsWindow bool `json:"exceeds_window"`
+	// Unlanded is the share of the window still unlanded when the lag was
+	// refused for a partial landing (#1897); Estimated says it is a floor from
+	// the poll cadence, not the closed loop's count.
+	Unlanded  *float64 `json:"unlanded_share,omitempty"`
+	Estimated bool     `json:"unlanded_estimated,omitempty"`
 }
 
 const lagGapReason = "no sample probed in the window had landed by its end"
@@ -146,6 +151,9 @@ func NewLagGap(a LagAges, window time.Duration) LagGap {
 // footer is the gap's account under the table.
 func (g LagGap) footer() string {
 	var b strings.Builder
+	if g.Unlanded != nil {
+		return "ingest lag " + g.Reason + "\n"
+	}
 	fmt.Fprintf(&b, "ingest lag not measured: %s", g.Reason)
 	switch {
 	case g.NewestCommitAgeS == nil || g.NewestProbeAgeS == nil:
@@ -451,10 +459,14 @@ type ScaleRun struct {
 	Lag []float64
 	// LagGap is set when Lag is empty: why, and how stale the newest landed
 	// sample was.
-	LagGap       *LagGap
+	LagGap *LagGap
+	// LagNote says the lag stands unchecked for a partial landing.
+	LagNote      string
 	Redeliveries Redeliveries
 	// Lane is the consumer lane's utilisation, from the server's tally lines.
-	Lane      Lane
+	Lane Lane
+	// Backlog is the telemetry stream's backlog across the window (#1896).
+	Backlog   BacklogTrend
 	FleetView []time.Duration
 	Drain     Drain
 	// Page is the system page loads made during the window.
@@ -520,11 +532,13 @@ type ScaleReport struct {
 	Containers []ScaleContainer `json:"containers"`
 	IngestLag  Quantiles        `json:"ingest_lag_ms"`
 	// IngestLagGap is set, and IngestLag zero, when no lag was measured.
-	IngestLagGap *LagGap      `json:"ingest_lag_not_measured,omitempty"`
-	Redeliveries Redeliveries `json:"redeliveries"`
-	ConsumerLane Lane         `json:"consumer_lane"`
-	FleetView    Quantiles    `json:"fleet_view_ms"`
-	Drain        Drain        `json:"retention_drain"`
+	IngestLagGap  *LagGap      `json:"ingest_lag_not_measured,omitempty"`
+	IngestLagNote string       `json:"ingest_lag_note,omitempty"`
+	Redeliveries  Redeliveries `json:"redeliveries"`
+	ConsumerLane  Lane         `json:"consumer_lane"`
+	IngestBacklog BacklogTrend `json:"ingest_backlog"`
+	FleetView     Quantiles    `json:"fleet_view_ms"`
+	Drain         Drain        `json:"retention_drain"`
 	// Absolutes is what the database holds at the window's end, where the
 	// rates above are what it gains a day.
 	Absolutes Absolutes `json:"absolutes"`
@@ -566,6 +580,11 @@ type ScaleReport struct {
 	// only on the baseline's host, and a run only with the baseline's plan.
 	Host       *Fingerprint `json:"host,omitempty"`
 	PlanDigest string       `json:"plan_digest,omitempty"`
+	// SimClock is the UTC time of day the lab's simulated clock was pinned to
+	// at bring-up (#2874), empty for a lab on real time or one this run did
+	// not bring up. A gated figure that moves with the lab day (property rows)
+	// compares only with a run of the same pin.
+	SimClock string `json:"sim_clock,omitempty"`
 }
 
 // SummarizeScale turns a run into its report. The containers list the server
@@ -589,8 +608,10 @@ func SummarizeScale(r ScaleRun) ScaleReport {
 		SamplesPerBatch:       w.SamplesPerBatch,
 		BatchesPerSecond:      w.BatchesPerSecond,
 		IngestLagGap:          r.LagGap,
+		IngestLagNote:         r.LagNote,
 		Redeliveries:          r.Redeliveries,
 		ConsumerLane:          r.Lane,
+		IngestBacklog:         r.Backlog,
 		FleetView:             DurationQuantiles(r.FleetView),
 		Drain:                 r.Drain,
 		Absolutes:             r.Absolutes,
@@ -700,6 +721,7 @@ func (r ScaleReport) Table() string {
 	line("consumer redeliveries", fmt.Sprintf("%s   (%s unconfirmed acks, %s abandoned; a floor, see the lab guide)",
 		count(float64(r.Redeliveries.Total())), count(float64(r.Redeliveries.Unconfirmed)), count(float64(r.Redeliveries.Abandoned))))
 	line("consumer lane busy", r.ConsumerLane.describe())
+	line("ingest backlog", r.IngestBacklog.describe())
 	line("fleet view p50", ms(r.FleetView.P50))
 	line("fleet view p95", ms(r.FleetView.P95)+fmt.Sprintf("   (%d reads)", r.FleetView.N))
 	if p := r.SystemPageFigures; p != nil {
@@ -721,8 +743,14 @@ func (r ScaleReport) Table() string {
 	if r.IngestLagGap != nil {
 		b.WriteString("\n" + r.IngestLagGap.footer())
 	}
+	if r.IngestLagNote != "" {
+		b.WriteString("\n" + r.IngestLagNote + "\n")
+	}
 	if !r.ConsumerLane.Measured && r.ConsumerLane.Reason != "" {
 		b.WriteString("\nconsumer lane not measured: " + r.ConsumerLane.Reason + "\n")
+	}
+	if !r.IngestBacklog.Measured && r.IngestBacklog.Reason != "" {
+		b.WriteString("\ningest backlog not measured: " + r.IngestBacklog.Reason + "\n")
 	}
 	if gap := r.worklistGap(); gap != "" {
 		b.WriteString("\nworklist pull loss not measured: " + gap + "\n")

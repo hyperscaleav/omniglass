@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
+	"github.com/hyperscaleav/omniglass/sim/spec"
+
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/simfleet"
+	"github.com/hyperscaleav/omniglass/sim/simfleet"
 )
 
 // TestSimSecretsHoldWhatTheFacesDemand: each secret a simulated attach
@@ -31,10 +33,7 @@ func TestSimSecretsHoldWhatTheFacesDemand(t *testing.T) {
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		t.Fatal(err)
 	}
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cat := shipped.Catalog(t)
 	byName := map[string]map[string]string{}
 	types := map[string]string{}
 	for _, s := range simSecrets {
@@ -44,20 +43,20 @@ func TestSimSecretsHoldWhatTheFacesDemand(t *testing.T) {
 	for driver, secret := range simfleet.AttachSecret {
 		fields, ok := byName[secret]
 		if !ok {
-			t.Errorf("%s attaches with %s, which the dev seed does not create", driver, secret)
+			t.Errorf("%s attaches with %s, which the simulated fleet does not create", driver, secret)
 			continue
 		}
 		for _, p := range facts.Products {
 			if p.DriverID != driver {
 				continue
 			}
-			name, _, served := store.ForProduct(p.ID)
+			r, served := cat.ForProduct(p.ID)
 			if !served {
 				continue
 			}
 			checked++
-			if !faceDemands(store.Devices[name], types[secret], fields) {
-				t.Errorf("%s (driver %s, profile %s): no face demands what %s holds (%v)", p.ID, driver, name, secret, fields)
+			if !faceDemands(r.Definition, types[secret], fields) {
+				t.Errorf("%s (driver %s, profile %s): no face demands what %s holds (%v)", p.ID, driver, r.Definition.ID(), secret, fields)
 			}
 		}
 	}
@@ -68,8 +67,8 @@ func TestSimSecretsHoldWhatTheFacesDemand(t *testing.T) {
 
 // faceDemands reports whether one of the profile's faces asks for exactly
 // the credential the secret holds.
-func faceDemands(p *profile.DeviceProfile, secretType string, fields map[string]string) bool {
-	for _, iface := range p.Interfaces {
+func faceDemands(p spec.Definition, secretType string, fields map[string]string) bool {
+	for _, iface := range p.Surfaces() {
 		a := iface.Auth
 		switch secretType {
 		case "snmp-community":
@@ -93,21 +92,29 @@ func faceDemands(p *profile.DeviceProfile, secretType string, fields map[string]
 // name with more than one copy cascading onto a component (#820, it does not
 // rank them as the effective view does), so a name planted below the platform
 // must be referenced by no endpoint on a component the extra copy covers: the
-// location's whole subtree, or the one component. Every owner a fixture secret
-// names must also resolve, and sit over a platform copy to shadow.
+// location's whole subtree, or the one component. Every owner a scene secret
+// names must also resolve to a place of the world, and sit over a platform
+// copy to shadow. Read on the training scene at the learner's size.
 func TestPlantedSecretsAreNotReferencedBeneathTheirOwner(t *testing.T) {
 	t.Parallel()
-	doc, err := Fixtures()
+	p := trainingPlan(t)
+	k, err := ShippedScene("training", p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	locs, comps := map[string]string{}, map[string]string{}
-	parent, placed := map[string]string{}, map[string]string{}
-	for _, l := range doc.Locations {
-		locs[l.Key], parent[l.Key] = l.Key, l.Parent
+	doc := k.Doc
+	rows := rowsOf(p)
+	nameOf, parent := map[string]string{}, map[string]string{}
+	for _, l := range rows.Locations {
+		nameOf[l.Key], parent[l.Key] = l.Name, l.Parent
 	}
-	for _, c := range append(append([]Component(nil), doc.Components...), doc.SimComponents...) {
-		comps[c.Key], placed[c.Key] = c.Key, c.Location
+	comps, placed := map[string]string{}, map[string]string{}
+	for _, c := range rows.Components {
+		comps[c.Name], placed[c.Name] = c.Name, c.Room
+	}
+	locs := map[string]string{}
+	for _, n := range nameOf {
+		locs[n] = n
 	}
 	// covers: the component sits in the location (or is the component) the copy is owned by.
 	covers := func(s SimSecret, comp string) bool {
@@ -115,7 +122,7 @@ func TestPlantedSecretsAreNotReferencedBeneathTheirOwner(t *testing.T) {
 			return comp == s.Owner
 		}
 		for l := placed[comp]; l != ""; l = parent[l] {
-			if l == s.Owner {
+			if nameOf[l] == s.Owner {
 				return true
 			}
 		}
@@ -157,8 +164,27 @@ func TestPlantedSecretsAreNotReferencedBeneathTheirOwner(t *testing.T) {
 		}
 	}
 	if planted == 0 {
-		t.Fatal("the fixture plants no secret below the platform")
+		t.Fatal("the scene plants no secret below the platform")
 	}
+}
+
+// trainingPlan is the corporate world at the learner's size, the plan the
+// training scene resolves against.
+func trainingPlan(t testing.TB) *scenario.Plan {
+	t.Helper()
+	m, err := scenario.Shipped("corporate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := scenario.Resolve(m, cat, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 // TestSecretSpecRejectsABadOwner: an owner the fixture does not declare, a

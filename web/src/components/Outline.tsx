@@ -1,14 +1,18 @@
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Popover } from "@kobalte/core/popover";
+import Popover from "./ui/Popover";
 import { ChevronRight, CircleCheck, CircleDashed, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
+import { NO_COMPONENTS } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
+import OutlineName from "./OutlineName";
+import Tooltip from "./ui/Tooltip";
 
 // The outline (#867): every location in the fleet as one tree, drawn as aligned
 // columns. A location wears its system (standard and health on its own row) and
 // lists the components beneath it directly; only a location holding several
-// systems shows a header per system. Health is four fixed slots, and only
+// systems shows a header per system. Health shows each count a row has, packed
+// left in severity order with no blank slots, and only
 // healthy wears a muted green beside the full trouble hues, so a healthy fleet
 // reads calm and the one degraded branch is the loudest colour on the page.
 //
@@ -23,8 +27,8 @@ export type OpenTarget = { kind: "location" | "system" | "component"; id: string
 // detail, health, action. The columns answer the width of the outline itself
 // (a container query), not the window, since the sidebar and the blade take
 // their share first: as it narrows, Standard or product goes, then Type
-// (Detail slims), then Detail, and at the narrowest Health drops its empty
-// slots; Name keeps what is left. OUTLINE_FRAME marks the container.
+// (Detail slims), then Detail; Health keeps its packed counts and Name keeps
+// what is left. OUTLINE_FRAME marks the container.
 export const OUTLINE_FRAME = "@container";
 export const OUTLINE_COLS =
   "grid-cols-[minmax(0,1fr)_7rem_12rem_10rem_9.5rem_2rem] @max-[56rem]:grid-cols-[minmax(0,1fr)_7rem_10rem_9.5rem_2rem] @max-[40rem]:grid-cols-[minmax(0,1fr)_7rem_9.5rem_2rem] @max-[28rem]:grid-cols-[minmax(0,1fr)_6rem_2rem]";
@@ -37,8 +41,17 @@ const CHEV = 16;
 // deep row keeps room for its name beside an open sidebar.
 const INDENT_VARS = "[--og-indent:22px] @max-[28rem]:[--og-indent:12px]";
 
+// The expander's accessible name. Same-named places under different parents get
+// the parent path appended, the places a fold joined above the row's own
+// included (two sites' buildings both called Main, #2934); the visible row text
+// is unchanged.
+export const expanderName = (open: boolean, label: string, within: string) =>
+  `${open ? "Collapse" : "Expand"} ${label}${within ? ` in ${within}` : ""}`;
+const expanderWithin = (within: string, chain: LocationNode["chain"]) =>
+  [within, ...chain.slice(0, -1).map((c) => c.label)].filter(Boolean).join(" / ");
+
 export type Row =
-  | { kind: "location"; key: string; depth: number; node: LocationNode; parent: string | null }
+  | { kind: "location"; key: string; depth: number; node: LocationNode; parent: string | null; within: string }
   | { kind: "group"; key: string; depth: number; group: ComponentGroup; location: LocationNode; parent: string }
   | { kind: "component"; key: string; depth: number; row: ComponentRow; location: LocationNode; parent: string };
 
@@ -54,41 +67,59 @@ export function HealthGlyph(props: { health: HealthState | null }) {
   return (
     <Show when={props.health}>
       {(v) => (
-        <span data-testid="health" class={`inline-flex ${HUE[v()]}`} role="img" aria-label={WORDS[v()]} title={WORDS[v()]}>
+        <Tooltip as="span" data-testid="health" class={`inline-flex ${HUE[v()]}`} role="img" aria-label={WORDS[v()]} content={WORDS[v()]}>
           <Dynamic component={GLYPH[v()]} size={14} />
-        </span>
+        </Tooltip>
       )}
     </Show>
   );
 }
 
+// Health counts pack left in severity order, each with its count: a row shows
+// only the healths it has, so a lone warning sits first rather than in a third
+// slot after a blank. `single` is one thing's own verdict (a component), which
+// is a glyph and no count; `lights` is a place's systems by health.
 export function HealthSlots(props: { lights?: Lights; single?: HealthState | null }) {
   const counts = (): Partial<Record<HealthState, number>> => {
     if (props.single) return { [props.single]: 0 };
     const l = props.lights;
     return l ? { healthy: l.healthy, incomplete: l.incomplete, degraded: l.degraded, outage: l.outage } : {};
   };
+  const shown = () => HEALTHS.filter((v) => (props.single ? props.single === v : (counts()[v] ?? 0) > 0));
   const words = () => {
     if (props.single) return WORDS[props.single];
-    return HEALTHS.filter((v) => (counts()[v] ?? 0) > 0).map((v) => `${counts()[v]} ${WORDS[v]}`).join(", ");
+    return shown().map((v) => `${counts()[v]} ${WORDS[v]}`).join(", ");
   };
   return (
-    <span data-testid="health" class="grid grid-cols-[repeat(4,2.375rem)] font-data text-[12.5px] font-medium @max-[28rem]:flex @max-[28rem]:gap-2" aria-label={words() || undefined} title={words() || undefined}>
-      <For each={HEALTHS}>
+    <Tooltip as="span" data-testid="health" class="flex items-center gap-2.5 font-data text-[12.5px] font-medium" role={words() ? "img" : undefined} aria-label={words() || undefined} content={words() || undefined}>
+      <For each={shown()}>
         {(v) => {
-          const shown = () => (props.single ? props.single === v : (counts()[v] ?? 0) > 0);
           const Glyph = GLYPH[v];
           return (
-            <span data-slot={v} class={`inline-flex items-center gap-1.5 ${HUE[v]} @max-[28rem]:empty:hidden`} aria-hidden="true">
-              <Show when={shown()}>
-                <Glyph size={14} />
-                <Show when={!props.single}>{counts()[v]}</Show>
-              </Show>
+            <span data-slot={v} class={`inline-flex items-center gap-1 ${HUE[v]}`} aria-hidden="true">
+              <Glyph size={14} />
+              <Show when={!props.single}>{counts()[v]}</Show>
             </span>
           );
         }}
       </For>
-    </span>
+    </Tooltip>
+  );
+}
+
+// A Detail longer than this wraps to its second line and may still be cut, so
+// it carries a tooltip with the whole of it; a short one needs neither.
+const DETAIL_TIP_AT = 28;
+
+// The Detail cell's text: up to two lines, and the whole text on hover or
+// focus when it is long enough to be cut.
+export function DetailText(props: { text: string }) {
+  return (
+    <Show when={props.text.length > DETAIL_TIP_AT} fallback={<span>{props.text}</span>}>
+      <Tooltip as="span" content={props.text} tabIndex={-1} class="line-clamp-2 cursor-default text-left">
+        {props.text}
+      </Tooltip>
+    </Show>
   );
 }
 
@@ -113,10 +144,11 @@ export default function Outline(props: {
   const grouped = (n: LocationNode) => n.id === "unplaced" || n.groups.filter((g) => g.system).length > 1;
   const rows = createMemo<Row[]>(() => {
     const out: Row[] = [];
-    const walk = (n: LocationNode, depth: number, parent: string | null) => {
-      out.push({ kind: "location", key: n.id, depth, node: n, parent });
+    const walk = (n: LocationNode, depth: number, parent: string | null, within: string) => {
+      out.push({ kind: "location", key: n.id, depth, node: n, parent, within });
+      const path = [within, ...n.chain.map((c) => c.label)].filter(Boolean).join(" / ");
       if (!props.expanded.has(n.id)) return;
-      for (const c of n.children) walk(c, depth + 1, n.id);
+      for (const c of n.children) walk(c, depth + 1, n.id, path);
       for (const g of n.groups) {
         const headed = grouped(n) && g.system !== null;
         if (headed) out.push({ kind: "group", key: `${n.id}:${g.system!.id}`, depth: depth + 1, group: g, location: n, parent: n.id });
@@ -125,7 +157,7 @@ export default function Outline(props: {
         }
       }
     };
-    for (const r of props.roots) walk(r, 0, null);
+    for (const r of props.roots) walk(r, 0, null, "");
     return out;
   });
   // The rows are rebuilt whenever anything changes (a toggle, a health read),
@@ -200,7 +232,7 @@ export default function Outline(props: {
 
   return (
     <div ref={host} role="tree" aria-label="Locations" class={`${OUTLINE_FRAME} pb-2`}>
-      <div class={`grid ${OUTLINE_COLS} h-8 items-center border-b border-base-300 px-4 text-xs font-medium text-base-content/40`} aria-hidden="true">
+      <div class={`grid ${OUTLINE_COLS} h-8 items-center border-b border-base-300 px-4 text-xs font-medium text-faint`} aria-hidden="true">
         <span style={{ "padding-left": `${CHEV + 8 + 16 + 8}px` }}>Name</span>
         <span class={ROOMY_ONLY}>Type</span>
         <span class={WIDE_ONLY}>Standard or product</span>
@@ -249,8 +281,8 @@ export default function Outline(props: {
                   <button
                     type="button"
                     tabindex={-1}
-                    class="grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-base-content/50 hover:text-base-content"
-                    aria-label={`${isOpen() ? "Collapse" : "Expand"} ${r().kind === "location" ? node()!.chain[node()!.chain.length - 1].label : ""}`}
+                    class="grid h-4 w-4 flex-none cursor-pointer place-items-center rounded text-faint hover:text-base-content"
+                    aria-label={expanderName(isOpen(), node()!.chain[node()!.chain.length - 1].label, expanderWithin((r() as { within: string }).within, node()!.chain))}
                     onClick={(e) => { e.stopPropagation(); if (r().kind === "location") props.onToggle(node()!, e.altKey); }}
                   >
                     <span class="transition-transform" classList={{ "rotate-90": isOpen() }}><ChevronRight size={12} /></span>
@@ -261,62 +293,79 @@ export default function Outline(props: {
                     const n = () => (r() as { node: LocationNode }).node;
                     return (
                       <>
-                        <span class="flex-none text-base-content/50"><Dynamic component={resolveIcon(n().icon || "map-pin")} size={16} /></span>
+                        <span class="flex-none text-faint"><Dynamic component={resolveIcon(n().icon || "map-pin")} size={16} /></span>
                         {/* A folded row's outer path gives way first: the location's own
                             name is what the row is, so it keeps its width (capped at
                             the cell) and truncates only once the path is down to its
                             ellipsis. At the narrowest the path steps aside entirely,
                             and the whole of it stays on hover. */}
-                        <span class="flex min-w-0 items-baseline" title={n().chain.map((c) => c.label).join(" / ")}>
+                        {/* A room is its name and its address (#2757): the system a
+                            location wears leads the row, the address (the location,
+                            with its path) follows beside it. */}
+                        <Show when={soleName(n())}>
+                          {(name) => (
+                            <>
+                              <span data-system-label class="min-w-0 shrink-[2] truncate font-semibold">{name()}</span>
+                              <span aria-hidden="true" class="flex-none text-faint">·</span>
+                            </>
+                          )}
+                        </Show>
+                        <Tooltip as="span" class="flex min-w-0 items-baseline" content={n().chain.map((c) => c.label).join(" / ")}>
                           <Show when={n().chain.length > 1}>
-                            <span class="min-w-[1.25em] shrink-[999] truncate font-medium text-base-content/55 @max-[28rem]:hidden">
+                            <span class="min-w-[1.25em] shrink-[999] truncate font-medium text-muted @max-[28rem]:hidden">
                               <For each={n().chain.slice(0, -1)}>
-                                {(c, i) => <>{i() > 0 && <span class="mx-1.5 text-base-content/30">/</span>}{c.label}</>}
+                                {(c, i) => <>{i() > 0 && <span class="mx-1.5 text-faint">/</span>}{c.label}</>}
                               </For>
                             </span>
-                            <span class="mx-1.5 shrink-0 text-base-content/30 @max-[28rem]:hidden">/</span>
+                            <span class="mx-1.5 shrink-0 text-faint @max-[28rem]:hidden">/</span>
                           </Show>
-                          <span data-label class="min-w-0 max-w-full shrink-0 truncate font-semibold">{n().chain[n().chain.length - 1].label}</span>
-                        </span>
+                          <OutlineName kind={soleName(n()) ? "address" : "location"} label={n().chain[n().chain.length - 1].label} class="min-w-0 max-w-full shrink-0" />
+                        </Tooltip>
                       </>
                     );
                   })()}
                 </Show>
                 <Show when={r().kind === "group"}>
-                  <span class="flex-none text-base-content/35"><LayoutDashboard size={16} /></span>
-                  <span data-label class="truncate text-[13px] font-medium text-base-content/60">{(r() as { group: ComponentGroup }).group.system!.label}</span>
+                  <span class="flex-none text-faint"><LayoutDashboard size={16} /></span>
+                  <OutlineName kind="group" label={(r() as { group: ComponentGroup }).group.system!.label} />
                 </Show>
                 <Show when={r().kind === "component"}>
                   {(() => {
                     const c = () => (r() as { row: ComponentRow }).row;
                     return (
                       <>
-                        <span class="flex-none text-base-content/35"><Dynamic component={resolveIcon(c().icon)} size={16} /></span>
-                        <span data-label class="truncate font-data text-[13px]">{c().label}</span>
+                        <span class="flex-none text-faint"><Dynamic component={resolveIcon(c().icon)} size={16} /></span>
+                        <OutlineName kind="component" label={c().label} class="min-w-[4rem]" />
+                        {/* The chip gives way first, so the name stays readable beside it: it
+                            shrinks before the name does, and in a narrow outline it is a bare
+                            count whose title carries the systems. */}
                         <Show when={c().also.length > 0}>
-                          <span class="flex-none rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-base-content/55">also in {c().also.join(", ")}</span>
+                          <Tooltip as="span" class="shrink-[999] truncate rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted @max-[56rem]:px-1" data-also-in content={`Also in ${c().also.join(", ")}`}>
+                            <span class="@max-[56rem]:hidden">also in {c().also.join(", ")}</span>
+                            <span class="hidden @max-[56rem]:inline">+{c().also.length}</span>
+                          </Tooltip>
                         </Show>
                       </>
                     );
                   })()}
                 </Show>
               </span>
-              <span class={`truncate pr-4 text-base-content/55 ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
+              <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().kind === "location" ? node()!.type : ""}</span>
               <span data-testid={r().kind === "location" && node()!.systems.length === 1 ? "standard" : undefined} class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>
                 {r().kind === "location"
-                  ? (node()!.systems.length === 1 ? node()!.systems[0].standard : node()!.systems.length > 1 ? `${node()!.systems.length} systems` : "")
+                  ? (node()!.systems.length === 1 ? node()!.systems[0].standard : "")
                   : r().kind === "component" ? comp()!.product : grp()!.system!.standard}
               </span>
-              <span
-                class={`truncate pr-4 ${NARROW_HIDDEN}`}
-                classList={{ "text-error": !!issue(), "text-base-content/55": !issue() }}
-                title={issue()}
+              <Tooltip as="span"
+                class={`pr-4 text-[13px] leading-4 ${NARROW_HIDDEN}`}
+                classList={{ "text-error": !!issue(), "text-muted": !issue(), truncate: r().kind !== "location" }}
+                content={issue()}
               >
-                {r().kind === "location" ? node()!.contents : (issue() ?? "")}
-              </span>
+                {r().kind === "location" ? <DetailText text={node()!.contents} /> : r().kind === "group" && grp()!.components.length === 0 ? NO_COMPONENTS : (issue() ?? "")}
+              </Tooltip>
               <span>
                 {r().kind === "location"
-                  ? (node()!.systems.length === 1 && node()!.children.length === 0 ? <HealthSlots single={node()!.health} /> : <HealthSlots lights={node()!.lights} />)
+                  ? <HealthSlots lights={node()!.lights} />
                   : r().kind === "component" ? <HealthSlots single={comp()!.health} /> : <HealthSlots single={grp()!.system!.health} />}
               </span>
               <span class="grid place-items-center" onClick={(e) => e.stopPropagation()}>
@@ -336,6 +385,10 @@ export default function Outline(props: {
   );
 }
 
+// The name of the one system a location wears, when the location's own label
+// is only its address (#2757); a system named for its room has none to add.
+const soleName = (n: LocationNode): string | undefined => (n.id !== "unplaced" && n.systems.length === 1 && n.systems[0].address ? n.systems[0].label : undefined);
+
 const KIND_LABEL: Record<AddKind, string> = { location: "Location", system: "System", component: "Component" };
 
 type AddTarget = { id: string; label: string; kinds: AddKind[] };
@@ -343,22 +396,23 @@ type AddTarget = { id: string; label: string; kinds: AddKind[] };
 function AddMenu(props: { name: string; targets: AddTarget[]; onAdd: (locationId: string, kind: AddKind) => void }) {
   const [open, setOpen] = createSignal(false);
   return (
-    <Popover open={open()} onOpenChange={setOpen} placement="bottom-end" gutter={4}>
-      <Popover.Trigger
-        tabindex={-1}
-        data-add
-        class="grid h-6 w-6 cursor-pointer place-items-center rounded-md border border-base-content/15 text-base-content/70 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-[expanded]:opacity-100 hover:text-base-content"
-        aria-label={`Add under ${props.name}`}
-        title={`Add under ${props.name} (+)`}
-      >
-        <Plus size={13} />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content class="z-50 w-52 rounded-box border border-base-300 bg-base-100 p-1 shadow-2xl focus:outline-none">
+    <Popover
+      open={open()}
+      onOpenChange={setOpen}
+      placement="bottom-end"
+      gutter={4}
+      tabindex={-1}
+      data-add
+      class="grid h-6 w-6 cursor-pointer place-items-center rounded-md border border-base-content/15 text-base-content/70 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-[expanded]:opacity-100 hover:text-base-content"
+      aria-label={`Add under ${props.name}`}
+      title={`Add under ${props.name} (+)`}
+      contentClass="z-50 w-52 rounded-box border border-base-300 bg-base-100 p-1 shadow-2xl focus:outline-none"
+      content={
+        <>
           <For each={props.targets}>
             {(t, i) => (
               <div role="group" aria-label={`Under ${t.label}`} classList={{ "mt-1 border-t border-base-300 pt-1": i() > 0 }}>
-                <p class="truncate px-2.5 pb-1 pt-1.5 text-xs text-base-content/50">Under {t.label}</p>
+                <p class="truncate px-2.5 pb-1 pt-1.5 text-xs text-faint">Under {t.label}</p>
                 <For each={t.kinds}>
                   {(k) => (
                     <button
@@ -373,8 +427,10 @@ function AddMenu(props: { name: string; targets: AddTarget[]; onAdd: (locationId
               </div>
             )}
           </For>
-        </Popover.Content>
-      </Popover.Portal>
+        </>
+      }
+    >
+      <Plus size={13} />
     </Popover>
   );
 }

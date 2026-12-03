@@ -47,7 +47,7 @@ func TestOutpostLaneLandsEveryNativeKey(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "outpost-a", hashHex(token), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -142,7 +142,7 @@ func TestOutpostLaneLandsEveryNativeKey(t *testing.T) {
 			var landed bool
 			switch {
 			case isEvent[key]:
-				evs, err := gw.ListComponentEvents(ctx, "disp-1", 0, 10)
+				evs, err := gw.ListComponentEvents(ctx, "disp-1", 0, 10, storage.EventFilter{})
 				if err != nil {
 					t.Fatalf("events: %v", err)
 				}

@@ -22,14 +22,25 @@ import (
 
 // The perf gate (#1640, amending ADR-0094): a whole scale lab measured end
 // to end and compared with a committed baseline generated on a known host.
-// Every figure falls in one of three classes. The exact class must read 0 on
-// every run, whatever the baseline holds. The host-independent class (counts
+// Every figure falls in one of four classes. The exact class must read 0 on
+// every run, whatever the baseline holds. The ceiling class must stay at or
+// under a stated ceiling on every run, on any host: a headroom the platform
+// keeps, not a cost compared with a baseline (#1896). The host-independent class (counts
 // and bytes a system costs) gates on any host. The host-dependent class
 // (time and resources) gates only on the host the baseline was generated on,
 // and is reported everywhere else. A gated figure is the median of the runs,
 // and fails only when it is past its tolerance and past the noise the runs
 // themselves show. The tables below are the gate: changing a tolerance is a
 // reviewed code change, never an edit to a baseline file.
+
+// ConsumerLaneBusyCeiling is the highest share of a window the busiest ingest
+// lane may spend landing batches (#1896). Under it a lane lands at least 1.4
+// times what arrives; the 3,000 soak's single lane ran at 85 % and saturated
+// when a batch grew about 18 % costlier. Measured on 2026-12-03: the 1,000
+// rung's busiest lane read 0.41 on the gate's host class, and the 3,000 lab's
+// read 0.27 to 0.54 in 5-minute windows (the 7-day soak's at most 0.52), so the
+// ceiling sits clear of a healthy run's window-to-window spread.
+const ConsumerLaneBusyCeiling = 0.7
 
 // PerfClass is how a figure gates.
 type PerfClass string
@@ -41,6 +52,8 @@ const (
 	ClassHostIndependent PerfClass = "host-independent"
 	// ClassHostDependent gates only on the baseline's host.
 	ClassHostDependent PerfClass = "host-dependent"
+	// ClassCeiling must stay at or under a stated ceiling on every run.
+	ClassCeiling PerfClass = "ceiling"
 )
 
 // PerfStatus is how a figure, or a whole check, reads.
@@ -97,6 +110,10 @@ type PerfInputs struct {
 	FleetReads int    `json:"fleet_reads"`
 	// PlanDigest is the device set the scenario at its size placed.
 	PlanDigest string `json:"plan_digest"`
+	// SimClock is the UTC time of day the runs' simulated clock was pinned to
+	// at bring-up (#2874); empty on a baseline from before the pin, whose runs
+	// were on real time.
+	SimClock string `json:"sim_clock,omitempty"`
 }
 
 // PerfInputsOf is the inputs a size measures with, with its plan's digest.
@@ -107,7 +124,7 @@ func PerfInputsOf(s lab.PerfSize) (PerfInputs, error) {
 	}
 	return PerfInputs{Size: s.Name, Scenario: s.Scenario, Systems: s.Systems,
 		WarmupS: int(s.Warmup.Seconds()), WindowS: int(s.Window.Seconds()),
-		FleetReads: s.FleetReads, PlanDigest: digest}, nil
+		FleetReads: s.FleetReads, PlanDigest: digest, SimClock: lab.PerfSimClock}, nil
 }
 
 // BaselineFigure is one gated figure over the baseline's runs.
@@ -361,11 +378,84 @@ func exactFamilies() []exactFamily {
 				slices.SortFunc(out, func(a, b exactReading) int { return strings.Compare(a.Name, b.Name) })
 				return out
 			}},
+		{Family: "ingest_backlog_growth", About: "the telemetry stream's backlog growth in batches when it rose at every report from the window's start by more than ten seconds of the fleet's batches (#1896): ingest behind its arrivals",
+			Read: func(r ScaleReport) []exactReading {
+				t := r.IngestBacklog
+				if !t.Measured {
+					// A report from a build before the figure carries no
+					// reading and no reason.
+					return []exactReading{{Name: "ingest_backlog_growth", Missing: true, Note: "not measured: " + cmpOr(t.Reason, "the run carries no backlog reading (a build before #1896 recorded none): measure it again")}}
+				}
+				x := exactReading{Name: "ingest_backlog_growth", Value: t.Growth}
+				if t.Growth > 0 {
+					x.Note = fmt.Sprintf("the stream's backlog rose at each of %d reports, from %s to %s batches: a lane is behind its arrivals, or one batch is held unlanded (see redeliveries)", t.Reads, count(t.First), count(t.Last))
+				}
+				return []exactReading{x}
+			}},
 		{Family: "delivery_unsettled_boots", About: "outpost boots whose batches had not all settled when the read ran out",
 			Read: func(r ScaleReport) []exactReading {
 				return []exactReading{{Name: "delivery_unsettled_boots", Value: float64(len(r.DeliveryUnsettled)), Note: unsettledNote(r)}}
 			}},
 	}
+}
+
+// ceilingFamily is a figure family that must stay at or under a stated
+// ceiling on every run, on any host and whatever the baseline holds. Read
+// returns the run's value, or ok false with why it was not measured.
+type ceilingFamily struct {
+	Family  string
+	Ceiling float64
+	Unit    string
+	About   string
+	Read    func(ScaleReport) (value float64, note string, ok bool)
+}
+
+// ceilingFamilies is the figures gated against a ceiling, in the order the
+// verdict lists them.
+func ceilingFamilies() []ceilingFamily {
+	return []ceilingFamily{
+		{Family: "consumer_lane_busy", Ceiling: ConsumerLaneBusyCeiling, Unit: "share",
+			About: "the busiest ingest lane's share of the window spent landing batches (#1896); past the ceiling a lane lands less than 1.4 times what arrives",
+			Read: func(r ScaleReport) (float64, string, bool) {
+				l := r.ConsumerLane
+				if !l.Measured {
+					return 0, "not measured: " + cmpOr(l.Reason, "the lane tallies were not read"), false
+				}
+				if l.Busiest == "" {
+					return l.BusyFraction, "the one lane", true
+				}
+				return l.BusyFraction, fmt.Sprintf("lane %s, the busiest of %d", l.Busiest, l.Lanes), true
+			}},
+	}
+}
+
+// ceilingVerdicts reads every ceiling figure on every run: the worst run is
+// the figure, and past the ceiling, or not measured in any run, fails.
+func ceilingVerdicts(runs []ScaleReport) []FigureVerdict {
+	var out []FigureVerdict
+	for _, fam := range ceilingFamilies() {
+		f := FigureVerdict{Name: fam.Family, Family: fam.Family, Class: ClassCeiling, Status: PerfPass, Tolerance: fam.Ceiling}
+		missing, read := false, false
+		for _, r := range runs {
+			v, note, ok := fam.Read(r)
+			switch {
+			case !ok:
+				// A run that could not be read says why, over any value.
+				missing, f.Note = true, note
+			case !read || v > f.Observed:
+				f.Observed, read = v, true
+				if !missing {
+					f.Note = note
+				}
+			}
+		}
+		if missing || f.Observed > fam.Ceiling {
+			f.Status = PerfFail
+		}
+		f.Delta = f.Observed - fam.Ceiling
+		out = append(out, f)
+	}
+	return out
 }
 
 // deliverySubject is what a delivery row counts: its kind, or on the sim hop,
@@ -481,7 +571,7 @@ func ComparePerf(base Baseline, runs []ScaleReport, tol Tolerances) PerfVerdict 
 	host, one := runsHost(runs)
 	v.Host = host
 	v.HostMatch = one && host != nil && base.Host.SameMachine(*host)
-	v.Figures = append(exactVerdicts(runs), gatedVerdicts(base, runs, tol, v.HostMatch)...)
+	v.Figures = append(append(exactVerdicts(runs), ceilingVerdicts(runs)...), gatedVerdicts(base, runs, tol, v.HostMatch)...)
 	slices.SortStableFunc(v.Figures, func(a, b FigureVerdict) int { return statusRank(a.Status) - statusRank(b.Status) })
 	v.Status = PerfPass
 	for _, f := range v.Figures {
@@ -505,6 +595,14 @@ func statusRank(s PerfStatus) int {
 		return 1
 	}
 	return 2
+}
+
+// pinName is a pin as a reader sees it: the time of day, or real time.
+func pinName(simClock string) string {
+	if simClock == "" {
+		return "real time"
+	}
+	return simClock
 }
 
 // invalidRuns is why the runs cannot be compared with a baseline measured
@@ -540,6 +638,12 @@ func invalidRuns(in PerfInputs, runs []ScaleReport) []string {
 			add(i, "the run recorded no device set (a series from before the gate, or a scenario this build could not plan)")
 		case r.PlanDigest != in.PlanDigest:
 			add(i, "this build places a different device set than the baseline's: regenerate the baseline")
+		}
+		if r.SimClock == "" && in.SimClock != "" {
+			add(i, fmt.Sprintf("the run's lab was not brought up by the gate (a sampling series, or one from before the pin), so its clock is not known to be pinned to the baseline's %s: measure fresh labs with lab perf check", in.SimClock))
+		} else if r.SimClock != in.SimClock {
+			add(i, fmt.Sprintf("the run's simulated clock was pinned to %s; the baseline's to %s: the lab day's hour moves the property rows, so regenerate the baseline or check with its pin",
+				pinName(r.SimClock), pinName(in.SimClock)))
 		}
 		if r.Endpoints == nil {
 			continue
@@ -772,6 +876,14 @@ func GenerateBaseline(in PerfInputs, runs []ScaleReport, tol Tolerances) (Baseli
 	if len(bad) > 0 {
 		return Baseline{}, fmt.Errorf("an exact figure is not 0, so the lab is not healthy enough to baseline: %s", strings.Join(bad, "; "))
 	}
+	for _, f := range ceilingVerdicts(runs) {
+		if f.Status != PerfPass {
+			bad = append(bad, fmt.Sprintf("%s reads %s against a ceiling of %s (%s)", f.Name, num(f.Observed), num(f.Tolerance), f.Note))
+		}
+	}
+	if len(bad) > 0 {
+		return Baseline{}, fmt.Errorf("a figure is past its ceiling, so the lab is not healthy enough to baseline: %s", strings.Join(bad, "; "))
+	}
 	b := Baseline{Inputs: in, Host: *host, Runs: len(runs)}
 	b.Host.Build = runs[0].Build
 	for _, fam := range gatedFamilies() {
@@ -858,7 +970,11 @@ func (v PerfVerdict) WriteTable(w io.Writer) {
 	fmt.Fprintln(tw, "STATUS\tFIGURE\tCLASS\tBASELINE\tOBSERVED\tDELTA\tSPREAD (BASE/RUNS)\tTOLERANCE\tNOTE")
 	for _, f := range v.Figures {
 		delta, spread, tol := num(f.Delta), "-", "0"
-		if f.Class != ClassExact {
+		switch f.Class {
+		case ClassExact:
+		case ClassCeiling:
+			tol = "at most " + num(f.Tolerance)
+		default:
 			if f.Baseline != 0 {
 				delta = fmt.Sprintf("%+.1f%%", f.DeltaRatio*100)
 			}
@@ -887,7 +1003,8 @@ type PerfFacts struct {
 }
 
 // PerfFigureFact is one figure family: its class, the tolerance it gates at
-// (0 for the exact class, which must read 0) and whether it is two-sided.
+// (0 for the exact class, which must read 0; the ceiling itself for the
+// ceiling class) and whether it is two-sided.
 type PerfFigureFact struct {
 	Family    string    `json:"family"`
 	Class     PerfClass `json:"class"`
@@ -913,6 +1030,9 @@ func PerfGateFacts() PerfFacts {
 	var out PerfFacts
 	for _, f := range exactFamilies() {
 		out.Figures = append(out.Figures, PerfFigureFact{Family: f.Family, Class: ClassExact, About: f.About})
+	}
+	for _, f := range ceilingFamilies() {
+		out.Figures = append(out.Figures, PerfFigureFact{Family: f.Family, Class: ClassCeiling, Tolerance: f.Ceiling, Unit: f.Unit, About: f.About})
 	}
 	for _, f := range gatedFamilies() {
 		out.Figures = append(out.Figures, PerfFigureFact{Family: f.Family, Class: f.Class, Tolerance: f.Tolerance,

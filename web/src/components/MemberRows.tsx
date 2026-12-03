@@ -3,6 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { HealthGlyph, NARROW_HIDDEN, OUTLINE_FRAME, ROOMY_ONLY, WIDE_ONLY } from "./Outline";
 import { LayoutDashboard, resolveIcon } from "./icons";
 import type { MemberGroup, MemberRow } from "../lib/detail";
+import Tooltip from "./ui/Tooltip";
 
 // MemberRows (#872): a system's components in the outline's row idiom, on the
 // outline's own grid, so the room's hardware reads the way Explore drew it:
@@ -33,15 +34,22 @@ function Row(props: { row: MemberRow; depth: number; onOpen: (id: string) => voi
       onClick={() => props.onOpen(r().id)}
     >
       <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `${props.depth * 22}px` }}>
-        <span class="flex-none text-base-content/35"><Dynamic component={resolveIcon(r().icon)} size={16} /></span>
-        <span data-label class="truncate font-data text-[13px]">{r().label}</span>
+        <span class="flex-none text-faint"><Dynamic component={resolveIcon(r().icon)} size={16} /></span>
+        <span data-label class="min-w-[4rem] truncate font-data text-[13px]">{r().label}</span>
+        {/* The chip gives way first, so the name stays readable beside it: it
+            shrinks before the name does (a flex-none chip once squeezed the name
+            to nothing), and in a narrow table it is a bare count whose tooltip
+            carries the systems, as the outline's is. */}
         <Show when={r().also.length > 0}>
-          <span class="flex-none rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-base-content/55">also in {r().also.join(", ")}</span>
+          <Tooltip as="span" tabIndex={0} data-also-in content={`Also in ${r().also.join(", ")}`} class="shrink-[999] truncate rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted @max-[56rem]:px-1">
+            <span class="@max-[56rem]:hidden">also in {r().also.join(", ")}</span>
+            <span class="hidden @max-[56rem]:inline">+{r().also.length}</span>
+          </Tooltip>
         </Show>
       </span>
-      <span class={`truncate pr-4 text-base-content/55 ${ROOMY_ONLY}`}>{r().noSlot ? "no slot" : r().slot}</span>
+      <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().noSlot ? "not in a slot" : r().slot}</span>
       <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{r().product}</span>
-      <span class={`truncate pr-4 ${NARROW_HIDDEN}`} classList={{ "text-error": !!r().alarm, "text-base-content/55": !r().alarm }} title={r().alarm}>{r().alarm ?? ""}</span>
+      <Tooltip as="span" class={`truncate pr-4 ${NARROW_HIDDEN}`} classList={{ "text-error": !!r().alarm, "text-muted": !r().alarm }} content={r().alarm}>{r().alarm ?? ""}</Tooltip>
       <span><HealthGlyph health={r().health} /></span>
     </button>
   );
@@ -50,7 +58,7 @@ function Row(props: { row: MemberRow; depth: number; onOpen: (id: string) => voi
 export default function MemberRows(props: { rows: MemberRow[]; groups: MemberGroup[]; onOpen: (id: string) => void }) {
   return (
     <div data-testid="member-rows" class={`${OUTLINE_FRAME} rounded-box border border-base-300 bg-base-100`}>
-      <div class={`grid ${MEMBER_COLS} h-8 items-center border-b border-base-300 px-4 text-xs font-medium text-base-content/40`} aria-hidden="true">
+      <div class={`grid ${MEMBER_COLS} h-8 items-center border-b border-base-300 px-4 text-xs font-medium text-faint`} aria-hidden="true">
         <span style={{ "padding-left": "24px" }}>Component</span>
         <span class={ROOMY_ONLY}>Slot</span>
         <span class={WIDE_ONLY}>Product</span>
@@ -63,9 +71,9 @@ export default function MemberRows(props: { rows: MemberRow[]; groups: MemberGro
           <div data-testid={`slotgroup-${g.key}`} role="group" aria-label={g.label}>
             <div class={`grid ${MEMBER_COLS} h-9 items-center px-4`}>
               <span class="flex min-w-0 items-center gap-2 pr-4">
-                <span class="flex-none text-base-content/35"><LayoutDashboard size={16} /></span>
+                <span class="flex-none text-faint"><LayoutDashboard size={16} /></span>
                 <span class="truncate text-[13px] font-medium text-base-content/70">{g.label}</span>
-                <span class="flex-none font-data text-xs tabular-nums" classList={{ [TONE[g.tone!]]: !!g.tone, "text-base-content/50": !g.tone }}>{g.arithmetic}</span>
+                <span class="flex-none font-data text-xs tabular-nums" classList={{ [TONE[g.tone!]]: !!g.tone, "text-faint": !g.tone }}>{g.arithmetic}</span>
               </span>
               <span class={ROOMY_ONLY} />
               <span class={WIDE_ONLY} />
@@ -73,6 +81,18 @@ export default function MemberRows(props: { rows: MemberRow[]; groups: MemberGro
               <span />
             </div>
             <For each={g.members}>{(r) => <Row row={r} depth={1} onOpen={props.onOpen} />}</For>
+            <Show when={g.hidden > 0}>
+              <div data-testid="hidden-occupants" class={`grid ${MEMBER_COLS} h-9 items-center px-4`}>
+                <span class="flex items-center gap-2 pr-4" style={{ "padding-left": "22px" }}>
+                  <span class="h-4 w-4 flex-none rounded border border-base-content/30 bg-base-200" aria-hidden="true" />
+                  <span class="text-[13px] italic text-muted">{g.hidden} not visible to you</span>
+                </span>
+                <span class={ROOMY_ONLY} />
+                <span class={WIDE_ONLY} />
+                <span class={NARROW_HIDDEN} />
+                <span />
+              </div>
+            </Show>
             <For each={Array.from({ length: g.empty })}>
               {() => (
                 <div data-testid="empty-slot" class={`grid ${MEMBER_COLS} h-9 items-center px-4`}>

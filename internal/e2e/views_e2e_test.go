@@ -49,7 +49,7 @@ func TestViewBindingsReadEveryPrimitive(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lobby-codec"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lobby-codec"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 

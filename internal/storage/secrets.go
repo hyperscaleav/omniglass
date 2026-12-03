@@ -97,6 +97,11 @@ type SecretSpec struct {
 	OwnerName      *string
 	AdminSensitive *bool // nil defaults to the secret_type's default; creating a sensitive one requires the admin tier
 	Fields         map[string]string
+	// OwnerRead is the caller's read scope on the owner's tier
+	// (<owner_kind>:read). It grants nothing: it only picks the refusal for an
+	// owner outside the create scope, so one the caller cannot read answers as
+	// one that does not exist (#3040).
+	OwnerRead scope.Set
 }
 
 // SecretPatch is the update input. Fields merges over the stored value (an
@@ -260,7 +265,7 @@ func (p *PG) CreateSecret(ctx context.Context, actorID string, spec SecretSpec, 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	ownerID, err := p.resolveSecretOwner(ctx, tx, spec.OwnerKind, spec.OwnerName, create)
+	ownerID, err := p.resolveSecretOwner(ctx, tx, spec.OwnerKind, spec.OwnerName, create, spec.OwnerRead)
 	if err != nil {
 		return nil, err
 	}
@@ -718,16 +723,16 @@ order by r.name, r.band desc, r.depth asc`
 
 // resolveSecretOwner turns an owner kind + optional name into the owning id,
 // enforcing the create scope: a platform secret needs an all create scope; a
-// scoped one resolves its owner in the matching tree, within the create scope
-// (resolveScopedRef, ruling 2, #627: ambiguity is judged inside create, not
-// fleet-wide, so a name unique to the caller's own create scope resolves even
-// when an unrelated out-of-scope row shares it, and the resulting id is never
-// one the caller could not otherwise reach). An absent owner is
-// ErrSecretOwnerNotFound; one that exists only outside create scope is
-// ErrSecretForbidden, preserved from the pre-#627 two-step resolve rather than
-// collapsed into not-found (the caller supplied this reference itself in the
-// same request). Returns a nil id for a platform owner.
-func (p *PG) resolveSecretOwner(ctx context.Context, q querier, kind string, name *string, create scope.Set) (*string, error) {
+// scoped one resolves its owner in the matching tree through
+// resolveCreateParentRef, the three-way split every row a write names takes
+// (ADR-1964): within the create scope first (ruling 2, #627: ambiguity is
+// judged inside create, so the resulting id is never one the caller could not
+// otherwise reach), and only on refusal within ownerRead, the caller's read
+// scope on the owner's tier, to pick the refusal (#3040). An owner that does
+// not exist and one outside ownerRead are the one ErrSecretOwnerNotFound; one
+// the caller may read but not create a secret on is ErrSecretForbidden.
+// Returns a nil id for a platform owner.
+func (p *PG) resolveSecretOwner(ctx context.Context, q querier, kind string, name *string, create, ownerRead scope.Set) (*string, error) {
 	if kind == "platform" {
 		if !create.All {
 			return nil, ErrSecretForbidden
@@ -744,13 +749,13 @@ func (p *PG) resolveSecretOwner(ctx context.Context, q querier, kind string, nam
 	switch kind {
 	case "component":
 		var c *Component
-		c, err = resolveScopedRef(ctx, q, componentConfig, *name, "secret", create)
+		c, err = resolveCreateParentRef(ctx, q, componentConfig, *name, "secret", ownerRead, create)
 		if c != nil {
 			id = c.ID
 		}
 	case "location":
 		var l *Location
-		l, err = resolveScopedRef(ctx, q, locationConfig, *name, "secret", create)
+		l, err = resolveCreateParentRef(ctx, q, locationConfig, *name, "secret", ownerRead, create)
 		if l != nil {
 			id = l.ID
 		}

@@ -35,7 +35,7 @@ type Config struct {
 	Project string
 	// Scenario and Systems are the fleet the lab seeds: a scale scenario at
 	// a size (corporate at 20, the smoke rung of the measuring ladder,
-	// #1719), or a dev scenario with Systems 0.
+	// #1719), or the empty scenario with Systems 0.
 	Scenario string
 	Systems  int
 	Cadence  string
@@ -194,7 +194,7 @@ func (h *harness) leftovers(ctx context.Context) ([]string, error) {
 
 // footprintSystems is the size a footprint report names: the size the lab
 // was brought up at, read from its labels like its scenario (#1719), so a
-// figure is quoted at its ladder size. A dev lab has no stated size, so it
+// figure is quoted at its ladder size. The empty lab has no stated size, so it
 // names the systems the database counted.
 func footprintSystems(fleet lab.Fleet, counted int) int {
 	if fleet.Systems > 0 {

@@ -18,11 +18,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/bus"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
 // syncBuffer is a log sink the test reads while the server writes.
@@ -96,7 +95,7 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	for _, name := range []string{"ucc-1", "hook-2", "room-1"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create component: %v", err)
 		}
 	}
@@ -143,23 +142,19 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 		map[string]string{"owner_kind": "component", "owner": "room-1"}, http.StatusOK)
 
 	// The simulated UCC platform, subscribed to the endpoint's URL.
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatalf("load profiles: %v", err)
-	}
-	engine := sim.NewEngine(store, profiles.Templates())
+	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
 	uccProfile := ""
-	for name, p := range store.Devices {
-		if p.Model == "UCC Platform (account)" {
-			uccProfile = name
+	for _, def := range shipped.Catalog(t).Definitions() {
+		if def.Identity().Model == "UCC Platform (account)" {
+			uccProfile = def.ID()
 		}
 	}
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "ucc", Hostname: "ucc", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: uccProfile, Version: 1}}); err != nil {
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "ucc", Hostname: "ucc", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: uccProfile, Version: 1}}); err != nil {
 		t.Fatalf("serve the ucc service: %v", err)
 	}
-	ucc := engine.Devices()[0]
+	ucc := engine.Components()[0]
 	operate := func(path string, body any) {
 		t.Helper()
 		b, _ := json.Marshal(body)
@@ -179,8 +174,8 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 		}
 		mustJSON(t, c.do(owner, http.MethodGet, "/components/room-1/events", nil, http.StatusOK), &out)
 		for _, e := range out.Events {
-			// A room's end post names the room, not the meeting, so its
-			// call-ended carries no meeting and counts for any.
+			// The count of ends is any meeting's: a room's end is counted
+			// whichever meeting it names.
 			switch e.Key {
 			case "call-started":
 				if e.Attributes["meeting"] == meeting {
@@ -236,7 +231,7 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 			Logs []struct{ Message, Instance string } `json:"logs"`
 		}
 		_ = json.Unmarshal(c.do(owner, http.MethodGet, "/components/ucc-1/logs", nil, http.StatusOK), &out)
-		return len(out.Logs) == 1 && out.Logs[0].Instance == "webhook" && strings.Contains(out.Logs[0].Message, `"meeting":"m-1"`)
+		return len(out.Logs) == 1 && out.Logs[0].Instance == "webhook" && strings.Contains(out.Logs[0].Message, `"uuid":"m-1"`)
 	})
 	waitFor(t, "last heard", func() bool {
 		var out struct {

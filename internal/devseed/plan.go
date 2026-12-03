@@ -2,11 +2,14 @@ package devseed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
@@ -37,6 +40,14 @@ type PlanOptions struct {
 	// catalog registers (#1698), so its samples are refused: off by default,
 	// and only with Endpoints. See InduceSpec.
 	InduceUnregistered bool
+	// Scene names a scene to seed beside the plan (#2932, ADR-2863), content
+	// layered onto the scenario's world: the training scene's people,
+	// configuration, rules, faults, method zoo and worked telemetry. A
+	// learner's lab asks for it; a perf or scale lab seeds the plan bare, so
+	// its figures measure the fleet and not a planted fault. With Endpoints a
+	// fault is the simulator's impairment, without them the reading an outpost
+	// would have landed. Empty is none.
+	Scene string
 }
 
 // PlanPhase is the time one stage of a seed took.
@@ -56,9 +67,13 @@ type PlanResult struct {
 	// Endpoints, which is the simulated fleet's), its own signing secret and
 	// a binding per system it speaks for.
 	Senders int
-	Phases  []PlanPhase
+	// Services is the polled services seeded (#2765), each with an identity binding per room it covers.
+	Services int
+	Phases   []PlanPhase
 	// Induced is the device InduceUnregistered attached, nil when off.
 	Induced *Induced
+	// SceneSkipped names each scene item the plan does not place (Scene.Skipped).
+	SceneSkipped []string
 }
 
 // locationRow is one location of a plan; Parent is the key of another, empty
@@ -69,9 +84,53 @@ type locationRow struct{ Key, Name, Label, Type, Parent string }
 type systemRow struct{ Key, Name, Label, Standard, SystemType, Room string }
 
 // componentRow is one component of a plan: a product placed in a room of Site,
-// filling Slot of System. Its name is the platform's to mint. A webhook
+// filling Slot of System. Its Name is the plan's own (the world's, #2773):
+// the seed onboards the component under exactly that name. A webhook
 // sender's component (#1747) is placed at its site and fills no slot.
-type componentRow struct{ Key, Product, Site, Room, System, Slot string }
+type componentRow struct {
+	Key, Name, Product, Site, Room, System, Slot string
+	// Control wires the device's control face too (scenario.SlotFill.Control).
+	Control bool
+	// Platform is the kind a meeting platform lists the component as, "" when
+	// it lists none (scenario.SlotFill.Platform, #2790).
+	Platform string
+	// Label is the label the component is created with ("" lets the platform
+	// make it): a polled service's, from its manifest entry (#2757).
+	Label string
+	// Ordinal is the component's place among a slot of several (1-based), 0
+	// for a slot of one. A name the world gave carries no number the platform
+	// owns, so the seed puts the ordinal in the label itself (#2757).
+	Ordinal int
+	// Member is a component of System's room filling no slot (scenario
+	// SlotFill.Member, #2932): the seed makes it a member of the system.
+	Member bool
+}
+
+// label is the label the seed creates the component with, "" to let the
+// platform make it: the manifest's for a service, else the component type's
+// label and the slot ordinal when the slot holds several, as the platform's own
+// rule reads for a name it minted (#2757). typeLabels is the label of each
+// product's component type.
+func (c componentRow) label(typeLabels map[string]string) string {
+	if c.Label != "" {
+		return c.Label
+	}
+	if base := typeLabels[c.Product]; c.Ordinal > 0 && base != "" {
+		return fmt.Sprintf("%s %d", base, c.Ordinal)
+	}
+	return ""
+}
+
+// componentTypeLabelsByProduct is the label of the component type each shipped
+// product is classified under.
+func componentTypeLabelsByProduct() map[string]string {
+	types := seed.ShippedComponentTypeLabels()
+	out := map[string]string{}
+	for _, p := range seed.ShippedProducts() {
+		out[p.Name] = types[p.ComponentType]
+	}
+	return out
+}
 
 // planRows is a plan flattened to the rows a seed creates, in creation order.
 // Creation order is part of the contract: a platform-minted name is the stem
@@ -82,9 +141,46 @@ type planRows struct {
 	Systems    []systemRow
 	Components []componentRow
 	Senders    []senderRow
+	// Services are the polled services (#2765): components with no slot and no webhook.
+	Services []serviceRow
+	// Dependencies are the power dependencies the plan's feeds declare
+	// (#2915), each end an index into Components.
+	Dependencies []dependencyRow
 }
 
-// rowsOf flattens a plan. Pure.
+// dependencyRow is one power dependency of a plan: the component at Comp is
+// fed by Outlet of the one at Upstream, both indexes into planRows.Components.
+type dependencyRow struct {
+	Comp, Upstream int
+	Outlet         string
+}
+
+// pusherComponents is how many components are a sender or a service rather
+// than a slot's: one that is both counts once.
+func (r planRows) pusherComponents() int {
+	seen := map[int]bool{}
+	for _, s := range r.Senders {
+		seen[s.Comp] = true
+	}
+	for _, s := range r.Services {
+		seen[s.Comp] = true
+	}
+	return len(seen)
+}
+
+// members is how many components are a system's member filling no slot.
+func (r planRows) members() int {
+	n := 0
+	for _, c := range r.Components {
+		if c.Member {
+			n++
+		}
+	}
+	return n
+}
+
+// rowsOf flattens a plan. Pure. Every place takes the label the site calls it
+// by, generated from the plan (#2934); its name stays the address.
 func rowsOf(p *scenario.Plan) planRows {
 	var r planRows
 	seen := map[string]bool{}
@@ -97,32 +193,62 @@ func rowsOf(p *scenario.Plan) planRows {
 	for _, site := range p.Sites {
 		add(locationRow{Key: site.Name, Name: site.Name, Label: site.Label, Type: "campus"})
 		for _, b := range site.Buildings {
-			add(locationRow{Key: b.Name, Name: b.Name, Type: "building", Parent: site.Name})
+			add(locationRow{Key: b.Name, Name: b.Name, Label: b.Label, Type: "building", Parent: site.Name})
 			for f := 1; f <= b.Floors; f++ {
 				fl := fmt.Sprintf("%s-%d", b.Name, f)
-				add(locationRow{Key: fl, Name: fl, Type: "floor", Parent: b.Name})
+				add(locationRow{Key: fl, Name: fl, Label: scenario.FloorLabel(f), Type: "floor", Parent: b.Name})
 			}
 		}
 		for _, s := range site.Systems {
-			add(locationRow{Key: s.Room, Name: s.Room, Type: "room", Parent: s.Floor})
+			first := map[string]int{} // the index of each slot's first component
+			// A room reads as its company names it (#2934): the label of the
+			// system it holds, the first the plan places there when it holds two.
+			add(locationRow{Key: s.Room, Name: s.Room, Label: s.Label, Type: "room", Parent: s.Floor})
 			r.Systems = append(r.Systems, systemRow{
 				Key: s.Name, Name: s.Name, Label: s.Label, Standard: s.Standard, SystemType: s.SystemType, Room: s.Room,
 			})
 			for _, fill := range s.Slots {
 				for n := 1; n <= fill.Count; n++ {
-					r.Components = append(r.Components, componentRow{
-						Key: fmt.Sprintf("%s/%s/%d", s.Name, fill.Slot, n), Product: fill.Product,
-						Site: site.Name, Room: s.Room, System: s.Name, Slot: fill.Slot,
+					ordinal := 0
+					if fill.Count > 1 {
+						ordinal = n
+					}
+					r.Components = append(r.Components, componentRow{Ordinal: ordinal,
+						Key: fmt.Sprintf("%s/%s/%d", s.Name, fill.Slot, n), Name: scenario.ComponentName(s.Name, fill.Slot, n), Product: fill.Product,
+						Site: site.Name, Room: s.Room, System: s.Name, Slot: fill.Slot, Control: fill.Control, Platform: fill.Platform,
+						Member: fill.Member,
 					})
+					if n == 1 {
+						first[fill.Slot] = len(r.Components) - 1
+					}
+				}
+			}
+			// A feed powers every component of its slots from the first
+			// component of its source's slot (scenario.Feed).
+			for _, fill := range s.Slots {
+				for _, feed := range fill.PoweredBy {
+					up, ok := first[feed.Slot]
+					if !ok {
+						continue
+					}
+					for n := 0; n < fill.Count; n++ {
+						r.Dependencies = append(r.Dependencies, dependencyRow{Comp: first[fill.Slot] + n, Upstream: up, Outlet: feed.Outlet})
+					}
 				}
 			}
 		}
 		for _, ps := range site.Pushers {
-			if !ps.Webhook {
+			if !ps.IsComponent() {
 				continue
 			}
-			r.Components = append(r.Components, componentRow{Key: ps.Name, Product: ps.Profile, Site: site.Name, Room: site.Name})
-			r.Senders = append(r.Senders, senderRow{Comp: len(r.Components) - 1, Systems: ps.Systems})
+			r.Components = append(r.Components, componentRow{Key: ps.Name, Name: ps.Name, Label: ps.Label, Product: ps.Profile, Site: site.Name, Room: site.Name})
+			comp := len(r.Components) - 1
+			if ps.Webhook {
+				r.Senders = append(r.Senders, senderRow{Comp: comp, Systems: ps.Systems, Service: ps.Service})
+			}
+			if ps.Service {
+				r.Services = append(r.Services, serviceRow{Comp: comp, Systems: ps.Systems})
+			}
 		}
 	}
 	return r
@@ -155,11 +281,11 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if err != nil {
 		return res, err
 	}
-	sysIDs, compIDs, err := seedRows(ctx, gw, actorID, rows, run) // compIDs by creation order, parallel to rows.Components
+	locIDs, sysIDs, compIDs, err := seedRows(ctx, gw, actorID, rows, run) // compIDs by creation order, parallel to rows.Components
 	if err != nil {
 		return res, err
 	}
-	res.Locations, res.Systems, res.Components, res.Slots = len(rows.Locations), len(rows.Systems), len(rows.Components), len(rows.Components)-len(rows.Senders)
+	res.Locations, res.Systems, res.Components, res.Slots = len(rows.Locations), len(rows.Systems), len(rows.Components), len(rows.Components)-rows.pusherComponents()-rows.members()
 	n, err := seedPlanPushers(ctx, gw, actorID, p, sysIDs)
 	if err != nil {
 		return res, err
@@ -170,6 +296,47 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		return res, err
 	}
 	run.done("senders")
+	if res.Services, err = seedPlanServices(ctx, gw, actorID, rows, compIDs, sysIDs); err != nil {
+		return res, err
+	}
+	run.done("services")
+	// The scene's names are the plan's: each component by its world name.
+	byName := make(map[string]string, len(compIDs))
+	siteOf := map[string]string{}
+	for i, c := range rows.Components {
+		byName[c.Name] = compIDs[i]
+		siteOf[compIDs[i]] = c.Site
+	}
+	var scene Scene
+	if opts.Scene != "" {
+		if scene, err = ShippedScene(opts.Scene, p); err != nil {
+			return res, err
+		}
+		res.SceneSkipped = scene.Skipped
+		// The scene's faults are set once, on the seed that first lays the scene
+		// down (its first event rule is the sentinel), before the rest of the
+		// scene: a lab kept without its scene and run again with it gets them, and
+		// a presenter who lifts one finds it still lifted after a re-run.
+		if opts.Endpoints && len(scene.Doc.EventRules) > 0 {
+			if _, err := gw.GetEventRule(ctx, scene.Doc.EventRules[0].Name, scope.Set{All: true}); errors.Is(err, storage.ErrEventRuleNotFound) {
+				faults, err := scene.impairments(byName)
+				if err != nil {
+					return res, err
+				}
+				for id, imp := range faults {
+					if _, err := gw.SetSimImpairment(ctx, actorID, id, imp); err != nil {
+						return res, fmt.Errorf("devseed: impair %s: %w", id, err)
+					}
+				}
+			} else if err != nil {
+				return res, fmt.Errorf("devseed: look up the scene's event rule: %w", err)
+			}
+		}
+		if err := seedSceneConfig(ctx, gw, actorID, scene, locIDs, byName); err != nil {
+			return res, err
+		}
+		run.done("scene")
+	}
 	if opts.Endpoints {
 		n, induced, err := seedPlanEndpoints(ctx, gw, actorID, rows, compIDs, opts, run)
 		if err != nil {
@@ -179,6 +346,39 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	} else if opts.InduceUnregistered {
 		return res, fmt.Errorf("devseed: an induced refusal needs the simulated fleet's endpoints")
 	}
+	if opts.Scene == "" {
+		return res, nil
+	}
+	outpostOf := func(compID string) *string { return opts.outpostOf(siteOf[compID]) }
+	hq := "" // the outpost whose self-logs the scene lands: its telemetry's site's
+	if site := scene.Telemetry.OutpostLogs; site != "" {
+		if o := opts.outpostOf(site); o != nil {
+			hq = *o
+		}
+	}
+	if opts.Endpoints {
+		// The method zoo and the planted faults, then the secret copies planted
+		// below the platform, after every endpoint (an attach refuses a name
+		// with two copies to choose from, #820).
+		if err := seedSimEndpoints(ctx, gw, actorID, scene.Doc, locIDs, byName, opts.PortOffset, outpostOf); err != nil {
+			return res, err
+		}
+		if err := seedSimSecrets(ctx, gw, actorID, scene.Doc, locIDs, byName, true); err != nil {
+			return res, err
+		}
+	} else {
+		if err := seedFaultReadings(ctx, gw, scene.Doc, byName); err != nil {
+			return res, err
+		}
+		if err := seedMemberSeries(ctx, gw, scene.Telemetry.MemberSeries, byName); err != nil {
+			return res, err
+		}
+		hq = "" // no outpost runs, so none narrates itself
+	}
+	if err := seedSceneTelemetry(ctx, gw, actorID, scene, byName, sysIDs, hq); err != nil {
+		return res, err
+	}
+	run.done("scene endpoints and telemetry")
 	return res, nil
 }
 
@@ -190,8 +390,8 @@ func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, p 
 	n := 0
 	for _, site := range p.Sites {
 		for _, ps := range site.Pushers {
-			if ps.Webhook {
-				continue // a sender speaks as its component (seedPlanSenders)
+			if ps.IsComponent() {
+				continue // a sender speaks as its component (seedPlanSenders); a service is polled
 			}
 			for _, sys := range ps.Systems {
 				id, ok := sysIDs[sys]
@@ -211,52 +411,154 @@ func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, p 
 // seedRows creates the plan's rows through the Gateway's Create methods, one
 // transaction each, and returns the system ids by key and the component ids
 // in creation order.
-func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, run *planRun) (map[string]string, []string, error) {
+func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, run *planRun) (map[string]string, map[string]string, []string, error) {
 	all := scope.Set{All: true}
 	locIDs := make(map[string]string, len(rows.Locations))
+	// Every row is looked up by its plan name before it is created (#2932):
+	// the world names each one uniquely, so a row of that name is the one an
+	// earlier seed of this plan made, and a re-run reconciles what exists
+	// rather than failing on it.
 	for _, l := range rows.Locations {
+		if have, err := gw.GetLocation(ctx, l.Name, all); err == nil {
+			locIDs[l.Key] = have.ID
+			continue
+		} else if !errors.Is(err, storage.ErrLocationNotFound) {
+			return nil, nil, nil, fmt.Errorf("devseed: look up location %q: %w", l.Key, err)
+		}
 		spec := storage.LocationSpec{Name: l.Name, Label: l.Label, LocationType: l.Type}
 		if l.Parent != "" {
 			pid := locIDs[l.Parent]
 			spec.ParentName = &pid
 		}
-		created, err := gw.CreateLocation(ctx, actorID, spec, all)
+		created, err := gw.CreateLocation(ctx, actorID, spec, all, all)
 		if err != nil {
-			return nil, nil, fmt.Errorf("devseed: create location %q: %w", l.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: create location %q: %w", l.Key, err)
 		}
 		locIDs[l.Key] = created.ID
 	}
 	run.done("locations")
 	sysIDs := make(map[string]string, len(rows.Systems))
 	for _, s := range rows.Systems {
+		if have, err := gw.GetSystem(ctx, s.Name, all); err == nil {
+			sysIDs[s.Key] = have.ID
+			continue
+		} else if !errors.Is(err, storage.ErrSystemNotFound) {
+			return nil, nil, nil, fmt.Errorf("devseed: look up system %q: %w", s.Key, err)
+		}
 		std, st, loc := s.Standard, s.SystemType, locIDs[s.Room]
 		created, err := gw.CreateSystem(ctx, actorID, storage.SystemSpec{
 			Name: s.Name, Label: s.Label, StandardID: &std, SystemTypeID: &st, LocationName: &loc,
-		}, all, all)
+		}, all, all, all)
 		if err != nil {
-			return nil, nil, fmt.Errorf("devseed: create system %q: %w", s.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: create system %q: %w", s.Key, err)
 		}
 		sysIDs[s.Key] = created.ID
 	}
 	run.done("systems")
 	compIDs := make([]string, 0, len(rows.Components))
+	typeLabels := componentTypeLabelsByProduct()
 	for _, c := range rows.Components {
+		if have, err := gw.GetComponent(ctx, c.Name, all); err == nil {
+			compIDs = append(compIDs, have.ID)
+			continue
+		} else if !errors.Is(err, storage.ErrComponentNotFound) {
+			return nil, nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
+		}
 		prod, loc := c.Product, locIDs[c.Room]
-		created, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{ProductName: &prod, LocationName: &loc}, all, all, all, all)
+		created, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc}, all, all, all, all, all)
 		if err != nil {
-			return nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
+			return nil, nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
 		}
 		compIDs = append(compIDs, created.ID)
 	}
 	run.done("components")
+	// What an earlier seed staffed is left alone (#2932): staffing makes the
+	// component a member in the same write, so a member is a staffed one.
+	members := map[string]map[string]bool{}
 	for i, c := range rows.Components {
 		if c.Slot == "" {
 			continue // a sender fills no slot
 		}
+		sys := sysIDs[c.System]
+		if members[sys] == nil {
+			ms, err := gw.ListMembers(ctx, sys, all, all)
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("devseed: read the members of %q: %w", c.System, err)
+			}
+			members[sys] = map[string]bool{}
+			for _, m := range ms {
+				members[sys][m.ComponentUUID] = true
+			}
+		}
+		if members[sys][compIDs[i]] {
+			continue
+		}
+		if c.Member {
+			// A member fills no slot (#2932); AddMember is idempotent.
+			if err := gw.AddMember(ctx, actorID, sysIDs[c.System], compIDs[i], all, all, all, all); err != nil {
+				return nil, nil, nil, fmt.Errorf("devseed: make %s a member of %q: %w", c.Key, c.System, err)
+			}
+			continue
+		}
 		if err := gw.AssignSlot(ctx, actorID, sysIDs[c.System], c.Slot, compIDs[i], all, all, all, all); err != nil {
-			return nil, nil, fmt.Errorf("devseed: staff %s of %q: %w", c.Slot, c.System, err)
+			return nil, nil, nil, fmt.Errorf("devseed: staff %s of %q: %w", c.Slot, c.System, err)
 		}
 	}
 	run.done("slots")
-	return sysIDs, compIDs, nil
+	for _, d := range rows.Dependencies {
+		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: "power", Outlet: d.Outlet}
+		if _, err := gw.CreateComponentDependency(ctx, actorID, compIDs[d.Comp], spec, all, all); err != nil && !errors.Is(err, storage.ErrDependencyExists) {
+			return nil, nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
+		}
+	}
+	run.done("dependencies")
+	if err := seedRoomRules(ctx, gw, actorID); err != nil {
+		return nil, nil, nil, err
+	}
+	run.done("rules")
+	return locIDs, sysIDs, compIDs, nil
+}
+
+// roomRules are the calc rules that carry a member's reading up to its room
+// (#2757): a standard declares a metric on the system, a device reports it on
+// its component, and a rule reads it from every member the system's slots hold
+// and writes one value as the room's own. Seeded with the plan, as the plan's
+// components are, and inert in a room with no such member.
+// It is a function, not a shared value: creating a rule writes the resolved
+// key ids back into its inputs, which would carry one database's ids to the next.
+func roomRules() []storage.CalcRuleSpec {
+	return []storage.CalcRuleSpec{
+		{
+			Name: "room-occupancy", Label: "Room occupancy",
+			Description: "A room's occupancy-count is the most people any of its people counters reports.",
+			OwnerKind:   "system",
+			Inputs:      []rules.CalcInput{{Alias: "c", Key: "people-count"}},
+			Reduce:      rules.CalcReduce{Expr: "max(c)"},
+			OutputKey:   "occupancy-count",
+		},
+		{
+			Name: "room-temperature", Label: "Room temperature",
+			Description: "A room's room-temperature is the average of what its members read, the control processor's sensor being the lab's.",
+			OwnerKind:   "system",
+			Inputs:      []rules.CalcInput{{Alias: "c", Key: "room-sensor-temperature"}},
+			Reduce:      rules.CalcReduce{Expr: "avg(c)"},
+			OutputKey:   "room-temperature",
+		},
+	}
+}
+
+// seedRoomRules seeds each of roomRules once; a plan seeded again finds them
+// and leaves them as they are.
+func seedRoomRules(ctx context.Context, gw storage.Gateway, actorID string) error {
+	for _, spec := range roomRules() {
+		if _, err := gw.GetCalcRule(ctx, spec.Name); err == nil {
+			continue
+		} else if !errors.Is(err, storage.ErrCalcRuleNotFound) {
+			return fmt.Errorf("devseed: look up calc rule %q: %w", spec.Name, err)
+		}
+		if _, err := gw.CreateCalcRule(ctx, actorID, spec, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
+			return fmt.Errorf("devseed: create calc rule %q: %w", spec.Name, err)
+		}
+	}
+	return nil
 }

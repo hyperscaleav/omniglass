@@ -9,7 +9,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/tail"
+	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 )
 
 // EventWrite is one occurrence to persist. It shares the owner-arc shape of a
@@ -65,6 +67,10 @@ type Event struct {
 	// OwnerID is the owning row's uuid, populated beside Owner by the
 	// system-scoped read, where names repeat across one list's owners.
 	OwnerID string
+	// ValueOrigin is where the occurrence came from (#2864): the rule that
+	// derived it, the command that caused it, or the driver poll or listener
+	// and conduit that caught it. Origin above is how it arrived.
+	ValueOrigin valueorigin.Origin
 }
 
 // eventLineageCols reads an event's rule and alarm, the trailing columns
@@ -216,13 +222,41 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 	return nil
 }
 
+// EventFilter narrows an event read (#2437): by the event_type name, the
+// rendered source, and a case-insensitive substring of the message. Empty fields
+// filter nothing.
+type EventFilter struct {
+	Key    string
+	Source string
+	Text   string
+}
+
+// where renders the filter as SQL conditions over the event table, appending its
+// arguments after args (the query's own).
+func (f EventFilter) where(args []any) (string, []any) {
+	cond := ""
+	if f.Key != "" {
+		args = append(args, f.Key)
+		cond += fmt.Sprintf(" and event.event_type_id = (select et.id from "+catalogRows("event_type", "")+" et where et.name = $%d)", len(args))
+	}
+	if f.Source != "" {
+		args = append(args, f.Source)
+		cond += fmt.Sprintf(" and (%s) = $%d", sourceRendered("event"), len(args))
+	}
+	if f.Text != "" {
+		args = append(args, f.Text)
+		cond += fmt.Sprintf(" and strpos(lower(event.message), lower($%d)) > 0", len(args))
+	}
+	return cond, args
+}
+
 // ListComponentEvents returns a component's recent occurrences, newest first,
 // bounded by window and limit. The window is counted back from the DATABASE's
 // clock (tsSince, #719); a zero window is every occurrence there is. Read helper for the component event log panel.
 // componentRef is resolved once (name or uuid, ADR-0062); an unknown
 // component folds into the same nil-no-error empty result the old inline
 // subquery's silent no-match gave (see ListComponentLogs).
-func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, window time.Duration, limit int) ([]Event, error) {
+func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, window time.Duration, limit int, filter EventFilter) ([]Event, error) {
 	c, err := scopedByName(ctx, p.pool, componentConfig, componentRef)
 	if errors.Is(err, ErrComponentNotFound) {
 		return nil, nil
@@ -230,14 +264,15 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, windo
 		return nil, err
 	}
 	bound, args := tsSince("ts", window, c.ID, limit)
+	fcond, args := filter.where(args)
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select id, ts, owner_kind,
 			(select et.name from event_type et where et.id = event.event_type_id), event.event_type_id, instance, origin, message, attributes, provenance, `+sourceRendered("event")+`,
 			`+eventLineageCols+`
 		from event
-		where component_id = $1::uuid and %s
+		where component_id = $1::uuid and %s%s
 		order by ts desc
-		limit $2`, bound), args...)
+		limit $2`, bound, fcond), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list events %s: %w", componentRef, err)
 	}
@@ -259,7 +294,8 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, windo
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: iterate events %s: %w", componentRef, err)
 	}
-	return out, nil
+	rows.Close()
+	return out, p.fillEventOrigins(ctx, "component", c.ID, out)
 }
 
 // ListSystemEvents returns the system's own events AND its members', one list
@@ -267,9 +303,19 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, windo
 // system in scope first (the non-disclosing-404 pattern every lane read
 // shares); membership is the system_member join, so a component shared with
 // another system appears in both systems' lists, which is what sharing means.
-func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int) ([]Event, error) {
+// compRead, the caller's component:read set, decides which members' events it
+// names (#3040, the rule the system's members, health and alarms follow): it is
+// injected into the query, so an event on a member the caller cannot read is
+// never fetched. The system's own events need no second check.
+func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int, filter EventFilter, compRead scope.Set) ([]Event, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	bound, args := tsSince("ts", window, systemID, limit)
-	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
+	fcond, args := filter.where(args)
+	f := newReadFilter(componentTable, compRead, len(args)+1)
+	args = append(args, f.Args...)
+	rows, err := p.pool.Query(ctx, f.With+fmt.Sprintf(`
 		select event.id, ts, owner_kind,
 			coalesce(
 				(select s.name from system s where s.id = event.system_id),
@@ -279,10 +325,11 @@ func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.
 			instance, origin, message, attributes, provenance, `+sourceRendered("event")+`, `+eventLineageCols+`
 		from event
 		where (event.system_id = $1::uuid
-		   or event.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid))
-		  and %s
+		   or (event.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		       and %s))
+		  and %s%s
 		order by ts desc
-		limit $2`, bound), args...)
+		limit $2`, f.Pred("event.component_id"), bound, fcond), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list system events %s: %w", systemID, err)
 	}
@@ -310,5 +357,9 @@ func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, p.fillEventOrigins(ctx, "system", systemID, out)
 }

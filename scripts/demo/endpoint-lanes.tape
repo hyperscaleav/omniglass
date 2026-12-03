@@ -16,7 +16,7 @@ Wait
 Type "# A display answering HTTP digest, a login for it, and its shipped driver attached"
 Enter
 Wait
-Type `display='airport.annex.briefing.$comp.display-1'`
+Type `display='hq-mr65-2-main-display-1'`
 Enter
 Wait
 Hide
@@ -73,7 +73,7 @@ Wait
 Type "# The same preview waits on that lane, reads the gate, and is held: a 409 naming the refusal, nothing sent"
 Enter
 Wait
-Type `omniglass driver preview --outpost edge-hq --driver boreal-edge-web --polls '["identity"]' --inputs "$inputs" 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass driver preview --outpost edge-hq --driver boreal-edge-web --polls '["identity"]' --inputs "$inputs" 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 

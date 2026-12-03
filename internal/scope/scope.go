@@ -46,11 +46,12 @@ type Grant struct {
 // empty means nothing is in scope.
 //
 // LocationIDs are cross-tier roots (#1498): location ids whose subtree places a
-// system or component in scope. They are populated only for the system and
-// component resources, only for read and create, and only from subtree-op
-// location grants, so a field tech holding a location grant can build out and
-// see the systems and components placed in it while every modify action keeps
-// its own tier (#10). They are location-table ids, never compared against the
+// system or component in scope. They are populated only for the system,
+// component and endpoint resources (an endpoint matched by its owning
+// component's placement, #2687), only for read and create, and only from
+// subtree-op location grants, so a field tech holding a location grant can
+// build out, commission and see the systems and components placed in it while
+// every modify action keeps its own tier (#10). They are location-table ids, never compared against the
 // target's own ancestor chain: the gateway matches a row by its placement.
 //
 // Resource is the resource Resolve resolved the set for, so the gateway can ask
@@ -83,7 +84,7 @@ func (s Set) Empty() bool {
 // is an inclusive subtree root, or a strict ancestor is an excluded root. It
 // ignores LocationIDs: a chain is one tier's ancestry and carries no placement,
 // so a set admitted only across tiers admits nothing here (fail closed).
-// TODO(#1981): admit a component by its placement for the recipient filter.
+// AdmitsPlacement is its cross-tier half (#2554).
 func (s Set) AdmitsChain(chain []string) bool {
 	if s.All {
 		return true
@@ -114,14 +115,36 @@ func (s Set) AdmitsChain(chain []string) bool {
 	return false
 }
 
+// AdmitsPlacement reports whether a system or component whose effective
+// placement is locChain (the locations it is placed in, each with its
+// ancestors, any order) is inside s through a cross-tier location root, or s is
+// all. An empty chain is an unplaced row, which no location root admits. It is
+// the placement counterpart of AdmitsChain; a caller admits a row when either
+// does (#2554).
+func (s Set) AdmitsPlacement(locChain []string) bool {
+	if s.All {
+		return true
+	}
+	roots := make(map[string]bool, len(s.LocationIDs))
+	for _, id := range s.LocationIDs {
+		roots[id] = true
+	}
+	for _, id := range locChain {
+		if roots[id] {
+			return true
+		}
+	}
+	return false
+}
+
 // Resolve computes visible_set(P, action) for resource. A grant contributes only
 // when its role carries resource:action (per the role index, including the :read
 // floor) and its scope_kind can contain the resource. A scope_kind of "all"
 // yields Set{All: true}; a kind naming the resource's own tier or an ancestor
 // tier yields that scope id. A grant scoped to a tier below the resource (a
 // system scope does not confer location access) does not apply. A location
-// grant also reaches across tiers for system and component read and create
-// (crossTierLocation): its root lands in LocationIDs.
+// grant also reaches across tiers for system, component and endpoint read and
+// create (crossTierLocation): its root lands in LocationIDs.
 func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 	kinds := applicableKinds(resource)
 	// subtree_excl_root narrows only the modify actions; read and create-placement
@@ -205,11 +228,15 @@ func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 
 // crossTierLocation reports whether a location grant reaches resource for
 // action across tiers (#1498): the systems and components placed under the
-// location, for read and create only. The modify actions, the resources that
-// hang off a component, and the group scope kind stay on their own tier until
-// the rest of the cross-tier expansion lands (#10).
+// location, and the endpoints on those components (#2687, so the device a
+// location grant places can be commissioned to collect), for read and create
+// only. An endpoint resolves on the component tier, so its roots match the
+// components placed under the location exactly as a component's do. The modify
+// actions, the other resources that hang off a component, and the group scope
+// kind stay on their own tier until the rest of the cross-tier expansion lands
+// (#10).
 func crossTierLocation(resource, action string) bool {
-	return (resource == "system" || resource == "component") && (action == "read" || action == "create")
+	return (resource == "system" || resource == "component" || resource == "endpoint") && (action == "read" || action == "create")
 }
 
 // Covers reports whether a scope RESOLVED for resource (Resolve's own

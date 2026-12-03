@@ -295,14 +295,14 @@ func registerUserRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &grantOutput{Body: toGrantBody(g)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "revoke-grant",
 		Method:        http.MethodDelete,
 		Path:          "/users/{id}/grants/{grantId}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Revoke a grant",
 		Description:   "Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked.",
-	}, "user_grant", "delete"), func(ctx context.Context, in *revokeGrantInput) (*struct{}, error) {
+	}), "user_grant", "delete"), func(ctx context.Context, in *revokeGrantInput) (*struct{}, error) {
 		id, rerr := a.resolveUserRef(ctx, in.ID)
 		if rerr != nil {
 			return nil, rerr
@@ -352,52 +352,77 @@ func registerUserRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return nil, nil
 	})
 
+	// The removal vocabulary (ADR-2916): DELETE soft-deletes a user, :undelete
+	// brings one back, :purge removes a soft-deleted one permanently. The
+	// released :archive and :restore stay as deprecated aliases of the first two,
+	// gated and audited the same.
+	archive := func(ctx context.Context, in *userPathInput) (*struct{}, error) {
+		id, rerr := a.resolveUserRef(ctx, in.ID)
+		if rerr != nil {
+			return nil, rerr
+		}
+		if err := gw.ArchiveUser(ctx, actorID(ctx), id, a.scopeFor(ctx, "user", "archive")); err != nil {
+			return nil, mapUserErr(err)
+		}
+		return nil, nil
+	}
+	undelete := func(ctx context.Context, in *userPathInput) (*struct{}, error) {
+		id, rerr := a.resolveUserRef(ctx, in.ID)
+		if rerr != nil {
+			return nil, rerr
+		}
+		if err := gw.RestoreUser(ctx, actorID(ctx), id, a.scopeFor(ctx, "user", "archive")); err != nil {
+			return nil, mapUserErr(err)
+		}
+		return nil, nil
+	}
+	const deleteUserDesc = "Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted."
+	const undeleteUserDesc = "Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope)."
+
+	huma.Register(api, a.gated(removes(removalSoft, huma.Operation{
+		OperationID:   "delete-user",
+		Method:        http.MethodDelete,
+		Path:          "/users/{id}",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Delete (archive) a user",
+		Description:   deleteUserDesc,
+	}), "user", "archive"), archive)
+
 	huma.Register(api, a.gated(huma.Operation{
+		OperationID:   "undelete-user",
+		Method:        http.MethodPost,
+		Path:          "/users/{id}:undelete",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Undelete a user",
+		Description:   undeleteUserDesc,
+	}, "user", "archive"), undelete)
+
+	huma.Register(api, a.gated(deprecatedFor("DELETE /users/{id}", huma.Operation{
 		OperationID:   "archive-user",
 		Method:        http.MethodPost,
 		Path:          "/users/{id}:archive",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Archive a user",
-		Description:   "Soft-deletes a user: it is hidden from the directory, can no longer authenticate, and its rows stay intact, reversibly (restore) until purged. Gated by user:archive (all-scope). The last active owner cannot be archived.",
-	}, "user", "archive"), func(ctx context.Context, in *userPathInput) (*struct{}, error) {
-		id, rerr := a.resolveUserRef(ctx, in.ID)
-		if rerr != nil {
-			return nil, rerr
-		}
-		in.ID = id
-		if err := gw.ArchiveUser(ctx, actorID(ctx), in.ID, a.scopeFor(ctx, "user", "archive")); err != nil {
-			return nil, mapUserErr(err)
-		}
-		return nil, nil
-	})
+		Description:   deleteUserDesc,
+	}), "user", "archive"), archive)
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(deprecatedFor("POST /users/{id}:undelete", huma.Operation{
 		OperationID:   "restore-user",
 		Method:        http.MethodPost,
 		Path:          "/users/{id}:restore",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Restore a user",
-		Description:   "Reverses an archive: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).",
-	}, "user", "archive"), func(ctx context.Context, in *userPathInput) (*struct{}, error) {
-		id, rerr := a.resolveUserRef(ctx, in.ID)
-		if rerr != nil {
-			return nil, rerr
-		}
-		in.ID = id
-		if err := gw.RestoreUser(ctx, actorID(ctx), in.ID, a.scopeFor(ctx, "user", "archive")); err != nil {
-			return nil, mapUserErr(err)
-		}
-		return nil, nil
-	})
+		Description:   undeleteUserDesc,
+	}), "user", "archive"), undelete)
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalPurge, huma.Operation{
 		OperationID:   "purge-user",
 		Method:        http.MethodPost,
 		Path:          "/users/{id}:purge",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Purge a user",
-		Description:   "Hard-deletes an archived user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be archived first.",
-	}, "user", "purge", "admin"), func(ctx context.Context, in *userPathInput) (*struct{}, error) {
+		Description:   "Permanently removes a soft-deleted (archived) user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be soft-deleted (archived) first.",
+	}), "user", "purge", "admin"), func(ctx context.Context, in *userPathInput) (*struct{}, error) {
 		id, rerr := a.resolveUserRef(ctx, in.ID)
 		if rerr != nil {
 			return nil, rerr
@@ -768,6 +793,8 @@ func mapUserErr(err error) error {
 		return huma.Error404NotFound("group not found")
 	case errors.Is(err, storage.ErrGroupExists):
 		return huma.Error409Conflict("that group name already exists")
+	case errors.Is(err, storage.ErrGroupMappingOwner):
+		return huma.Error409Conflict(errGroupMappingOwner)
 	case errors.Is(err, storage.ErrEntityNameIsUUID):
 		return huma.Error422UnprocessableEntity("group name may not be a uuid")
 	case errors.Is(err, storage.ErrInvalidEntityName):

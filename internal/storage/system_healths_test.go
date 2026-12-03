@@ -30,10 +30,10 @@ func verdictFleet(t *testing.T, gw storage.Gateway, systems int) {
 	t.Helper()
 	ctx := context.Background()
 	sc := scope.Set{All: true}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, sc); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, sc, sc); err != nil {
 		t.Fatalf("create campus: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-r1", LocationType: "room", ParentName: strptr("hq")}, sc); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-r1", LocationType: "room", ParentName: strptr("hq")}, sc, sc); err != nil {
 		t.Fatalf("create room: %v", err)
 	}
 	if err := gw.UpsertStandard(ctx, storage.Standard{Name: "verdict-std", Label: "Verdict"}); err != nil {
@@ -50,10 +50,10 @@ func verdictFleet(t *testing.T, gw storage.Gateway, systems int) {
 	for i := range systems {
 		sys, comp := fmt.Sprintf("sys-%d", i), fmt.Sprintf("bar-%d", i)
 		if _, err := gw.CreateSystem(ctx, "",
-			storage.SystemSpec{Name: sys, StandardID: &std, LocationName: strptr("hq-r1")}, sc, sc); err != nil {
+			storage.SystemSpec{Name: sys, StandardID: &std, LocationName: strptr("hq-r1")}, sc, sc, sc); err != nil {
 			t.Fatalf("create system %d: %v", i, err)
 		}
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp, ProductName: &bar}, sc, sc, sc, sc); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp, ProductName: &bar}, sc, sc, sc, sc, sc); err != nil {
 			t.Fatalf("create component %d: %v", i, err)
 		}
 		if err := gw.AssignSlot(ctx, "", sys, "table-mic", comp, sc, sc, sc, sc); err != nil {
@@ -77,7 +77,7 @@ func verdictFleet(t *testing.T, gw storage.Gateway, systems int) {
 	// for it from the default rather than omit it. This is the row the whole
 	// "coalesce to healthy" branch exists for.
 	if _, err := gw.CreateSystem(ctx, "",
-		storage.SystemSpec{Name: "sys-untouched", LocationName: strptr("hq-r1")}, sc, sc); err != nil {
+		storage.SystemSpec{Name: "sys-untouched", LocationName: strptr("hq-r1")}, sc, sc, sc); err != nil {
 		t.Fatalf("create untouched system: %v", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestSystemHealthsAgreeWithTheReport(t *testing.T) {
 	seen := map[string]int{}
 	for i := range systems {
 		s := systems[i]
-		rep, err := gw.SystemHealth(ctx, s.Name, 24*time.Hour, all)
+		rep, err := gw.SystemHealth(ctx, s.Name, storage.HealthRange{Window: 24 * time.Hour}, all, all)
 		if err != nil {
 			t.Fatalf("SystemHealth %s: %v", s.Name, err)
 		}

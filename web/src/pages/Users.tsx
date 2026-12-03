@@ -1,4 +1,5 @@
 import { For, Show, createSignal } from "solid-js";
+import Page from "../components/Page";
 import { useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -69,12 +70,12 @@ const columns: FlatColumn<User>[] = [
   },
   {
     key: "grants", label: "Grants", width: "100px", sortVal: (p) => p.grants.length,
-    cell: (p) => <span class="tnum text-base-content/60">{p.grants.length}</span>,
+    cell: (p) => <span class="tnum text-muted">{p.grants.length}</span>,
   },
   {
     key: "groups", label: "User groups",
     cell: (p) => (
-      <Show when={p.groups?.length} fallback={<span class="text-base-content/30">—</span>}>
+      <Show when={p.groups?.length} fallback={<span class="text-faint">—</span>}>
         <span class="inline-flex flex-wrap gap-1">
           <For each={p.groups}>{(g) => <span class="badge badge-ghost badge-sm">{g.name}</span>}</For>
         </span>
@@ -85,44 +86,46 @@ const columns: FlatColumn<User>[] = [
 
 export default function Users() {
   const me = useMe();
-  const [params, setParams] = useSearchParams();
+  const [, setParams] = useSearchParams();
   // Archived (soft-deleted) users are hidden by default; the toggle includes
   // them (a distinct query key) so an admin can re-find one to restore or purge.
   const [showArchived, setShowArchived] = createSignal(false);
   const users = useQuery(() => ({ queryKey: [...USERS_KEY, showArchived()], queryFn: () => listUsers(undefined, showArchived()) }));
-  // ?u=<id> deep-links to a user (e.g. the cross-over from a group's member).
-  const openId = () => (Array.isArray(params.u) ? params.u[0] : params.u) || undefined;
+  // ?open=<id> deep-links to a user (the drawer address, #2429); the older ?u=<id> still opens it.
 
   return (
-    <FlatList<User>
-      config={{
-        entity: { name: "user", plural: "users" },
-        rows: () => users.data ?? [],
-        loading: () => users.isLoading,
-        error: () => users.error,
-        filterKeys,
-        filterPlaceholder: "filter by name, kind, username",
-        columns,
-        empty: "No users yet.",
-        rowId: (p) => p.id,
-        openId,
-        blades: { registry: identityRegistry, rootKind: "user" },
-        railExtra: () => (
-          <label class="flex cursor-pointer items-center gap-2 text-xs text-base-content/60">
-            <input type="checkbox" class="toggle toggle-xs" checked={showArchived()} onChange={(e) => setShowArchived(e.currentTarget.checked)} />
-            Show archived
-          </label>
-        ),
-        create: {
-          label: "New user",
-          can: () => can(me.data, "user", "create"),
-          // The handoff is the URL (#759): ?u=<id>&edit=1 opens the new user's
-          // blade already editing (the openId deep link plus the edit param),
-          // so grants are assigned without a second step.
-          body: (ctx) => <CreateUserForm close={ctx.close} onCreated={(p) => { setParams({ u: p.id, edit: "1" }); ctx.close(); }} />,
-        },
-      }}
-    />
+    <Page route="/users">
+      <FlatList<User>
+        config={{
+          entity: { name: "user", plural: "users" },
+          rows: () => users.data ?? [],
+          loading: () => users.isLoading,
+          error: () => users.error,
+          filterKeys,
+          filterPlaceholder: "filter by name, kind, username",
+          columns,
+          empty: "No users yet.",
+          rowId: (p) => p.id,
+          rowAlt: (p) => p.person?.username ?? p.machine?.name,
+          legacyParam: "u",
+          blades: { registry: identityRegistry, rootKind: "user" },
+          railExtra: () => (
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-muted">
+              <input type="checkbox" class="toggle toggle-xs" checked={showArchived()} onChange={(e) => setShowArchived(e.currentTarget.checked)} />
+              Show archived
+            </label>
+          ),
+          create: {
+            label: "New user",
+            can: () => can(me.data, "user", "create"),
+            // The handoff is the URL (#759): ?open=<id>&edit=1 opens the new user's
+            // blade already editing (the open address plus the edit param),
+            // so grants are assigned without a second step.
+            body: (ctx) => <CreateUserForm close={ctx.close} onCreated={(p) => { setParams({ open: p.id, u: undefined, edit: "1" }); ctx.close(); }} />,
+          },
+        }}
+      />
+    </Page>
   );
 }
 
@@ -181,7 +184,7 @@ function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void
 
   return (
     <form class="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <p class="text-xs text-base-content/50">Creates a person. Assign roles afterwards; a user with no grants can sign in but has no permissions.</p>
+      <p class="text-xs text-faint">Creates a person. Assign roles afterwards; a user with no grants can sign in but has no permissions.</p>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
@@ -192,7 +195,7 @@ function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void
       <div>
         <label class="eyebrow mb-1.5 block" for="new-username">Username</label>
         <input id="new-username" autocomplete="off" class="input input-bordered w-full font-data" classList={{ "input-error": !!handleError(username()) }} value={username()} placeholder="jordan" onInput={(e) => setUsername(e.currentTarget.value)} disabled={busy()} aria-required="true" />
-        <Show when={handleError(username())} fallback={<p class="mt-1 text-[11px] text-base-content/40">{nameDerived() ? "Derived from the label. Edit to set your own." : "What they sign in with."}</p>}>
+        <Show when={handleError(username())} fallback={<p class="mt-1 text-[11px] text-faint">{nameDerived() ? "Derived from the label. Edit to set your own." : "What they sign in with."}</p>}>
           {(msg) => <p class="mt-1 text-[11px] text-error">{msg()}</p>}
         </Show>
       </div>
@@ -204,7 +207,7 @@ function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void
       <div>
         <label class="eyebrow mb-1.5 block" for="new-password">Initial password</label>
         <PasswordField id="new-password" value={password()} onInput={(v) => { setPassword(v); setPwServerError(null); }} username={username()} disabled={busy()} serverError={pwServerError()} generate />
-        <p class="mt-1 text-[11px] text-base-content/40">Optional. At least 12 characters. The user changes it after signing in.</p>
+        <p class="mt-1 text-[11px] text-faint">Optional. At least 12 characters. The user changes it after signing in.</p>
       </div>
     </form>
   );

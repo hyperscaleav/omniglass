@@ -8,8 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
+	"github.com/hyperscaleav/omniglass/sim"
 )
 
 // TestOutpostBorealBeamReadsItsProjectorState (#899): the shipped
@@ -23,7 +22,7 @@ func TestOutpostBorealBeamReadsItsProjectorState(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var beam string
-	s := newHTTPStack(t, "edge-beam", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-beam", nil, func(store *fleetShape) []string {
 		beam = driverProfile(t, store, "boreal-beam-snmp")
 		return []string{beam}
 	})
@@ -50,7 +49,7 @@ func TestOutpostBorealBeamReadsItsProjectorState(t *testing.T) {
 	// The light source ages only by the minute, so the first poll reads the
 	// profile's starting hours, give or take a tick.
 	start, _ := strconv.ParseFloat(fmt.Sprint(dev.ReadPath("status.projector.light_source_hours")), 64)
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(patience(20 * time.Second))
 	for {
 		if h, ok := s.metric("projector-1", ep.Name, "light-source-hours"); ok && h >= start-0.1 && h <= start+0.1 {
 			break

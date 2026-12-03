@@ -60,6 +60,10 @@ export type SlotVM = {
   acceptedTypes: string[];
   pinnedProducts: string[];
   occupants: SlotOccupant[];
+  // Occupants the reader may not open: counted by the health read, never
+  // named (#3033). They hold seats, so they are neither an unstaffed gap nor
+  // a position's label.
+  hidden: number;
   // The kind of gap a short slot has: unstaffed (nobody assigned enough, a
   // commissioning gap, reads incomplete) or occupant-down (assigned hardware
   // failing, the slot's declared impact applies). none when whole.
@@ -98,9 +102,18 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
     const decl = declaredByName.get(r.name);
     const positions = decl?.positions ?? [];
     const labels = decl?.position_labels ?? [];
+    // The slots read lists occupants by name with their positions beside them,
+    // and the health read lists its own (each is the reader's view): a
+    // position belongs to the name it was declared against, never to the
+    // index of either list (#3033). A name held twice takes its positions in
+    // order.
+    const positionsByName = new Map<string, number[]>();
+    (decl?.assigned_to ?? []).forEach((name, i) => {
+      if (positions[i] !== undefined) positionsByName.set(name, [...(positionsByName.get(name) ?? []), positions[i]]);
+    });
     const occupants: SlotOccupant[] = (r.assigned_to ?? []).map((name, i) => {
       const dot = dotsByName.get(name);
-      const pos = positions[i];
+      const pos = positionsByName.get(name)?.shift();
       const positionLabel = pos !== undefined && labels[pos - 1] ? labels[pos - 1] : undefined;
       const position = pos ?? i + 1;
       return {
@@ -113,6 +126,11 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       };
     });
     const down = (r.down ?? []).length > 0;
+    const hidden = r.hidden ?? 0;
+    // Every assignee holds a seat, named or not: a slot with as many as its
+    // quorum wants is impaired because an occupant is failing, not because
+    // nobody was assigned.
+    const held = occupants.length + hidden;
     return {
       name: r.name,
       label: entityLabel(r),
@@ -128,7 +146,8 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       acceptedTypes: decl?.accepted_types ?? [],
       pinnedProducts: decl?.pinned_products ?? [],
       occupants,
-      gap: !r.impaired ? "none" : down ? "occupant-down" : "unstaffed",
+      hidden,
+      gap: !r.impaired ? "none" : down || (hidden > 0 && held >= r.quorum) ? "occupant-down" : "unstaffed",
     };
   };
 
@@ -175,14 +194,28 @@ export type AlarmRow = {
   id: string;
   severity: string;
   message: string;
+  // What the alarm is about within its component (the endpoint a
+  // reachability alarm names), "" when it has none: two alarms of one rule on
+  // one component differ only here.
+  instance: string;
   component: string;
   componentId: string | null;
   slotLabel: string;
+  // Where the alarmed member sits (#2459): "impairs <slot>" when its alarm is
+  // why the slot is impaired, "in <slot>" when it sits in a slot its alarm
+  // does not impair, "not in a slot" when it fills none (shown, and moving
+  // nothing above the component, ADR-2459).
+  where: string;
+  outsideSlot: boolean;
   raisedAt: string;
   // The acknowledgement the health read carries (#990), orthogonal to cleared.
   acknowledged: boolean;
   acknowledgedAt: string | null;
   acknowledgedBy: string;
+  // The snooze the health read carries (#2448): Snooze is offered only while
+  // there is none, Unsnooze and the chip while there is.
+  snoozedUntil: string | null;
+  snoozedBy: string;
 };
 
 export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null): AlarmRow[] {
@@ -197,13 +230,47 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         id: a.id,
         severity: a.severity,
         message: a.message,
+        instance: a.instance ?? "",
         component: a.component,
         componentId: a.component_id || null,
         slotLabel: entityLabel(r),
+        where: `impairs ${entityLabel(r)}`,
+        outsideSlot: false,
         raisedAt: a.raised_at,
         acknowledged: a.acknowledged ?? false,
         acknowledgedAt: a.acknowledged_at ?? null,
         acknowledgedBy: a.acknowledged_by ?? "",
+        snoozedUntil: a.snoozed_until ?? null,
+        snoozedBy: a.snoozed_by ?? "",
+      });
+    }
+  }
+  // Every member's open alarms (#2459), slotted or not, after the slots'
+  // own: a slot's row says it impairs, so it wins the dedupe below. A member
+  // that sits only in a build not in use stays out, for the reason above.
+  const activeSlots = (health.slots ?? []).filter((r) => r.active);
+  for (const m of health.members ?? []) {
+    // By the slot's name the member carries, never the member's own name:
+    // names repeat across placements (#627).
+    const slot = m.slot ? activeSlots.find((r) => r.name === m.slot) : undefined;
+    if (!m.outside_slot && !slot) continue;
+    for (const a of m.alarms ?? []) {
+      rows.push({
+        id: a.id,
+        severity: a.severity,
+        message: a.message,
+        instance: a.instance ?? "",
+        component: a.component,
+        componentId: a.component_id || m.id || null,
+        slotLabel: slot ? entityLabel(slot) : "",
+        where: slot ? `in ${entityLabel(slot)}` : "not in a slot",
+        outsideSlot: m.outside_slot,
+        raisedAt: a.raised_at,
+        acknowledged: a.acknowledged ?? false,
+        acknowledgedAt: a.acknowledged_at ?? null,
+        acknowledgedBy: a.acknowledged_by ?? "",
+        snoozedUntil: a.snoozed_until ?? null,
+        snoozedBy: a.snoozed_by ?? "",
       });
     }
   }
@@ -250,6 +317,8 @@ export type SlotGroup = {
   impact: string;
   // The occupant names, in position order; empty for an unstaffed slot.
   members: string[];
+  // Occupants the reader may not open: counted, never named (#3033).
+  hidden: number;
   // The occupants' full cards, badges included: a grouped component has ONE
   // home on the page (inside its group), so a bar that also answers an
   // ungrouped slot renders here wearing both badges.
@@ -279,7 +348,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
     // Grouping earns its chrome: quorum beyond one, or anything short of
     // whole (an unstaffed or short slot is outstanding work the badge
     // cannot carry).
-    const grouped = slot.quorum > 1 || slot.short > 0 || slot.occupants.length === 0;
+    const grouped = slot.quorum > 1 || slot.short > 0 || slot.occupants.length + slot.hidden === 0 || slot.hidden > 0;
     if (grouped) {
       groups.push({
         name: slot.name,
@@ -290,6 +359,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
         spare: slot.spare,
         impact: slot.impact,
         members: slot.occupants.map((o) => o.name),
+        hidden: slot.hidden,
         memberCards: [],
       });
     }

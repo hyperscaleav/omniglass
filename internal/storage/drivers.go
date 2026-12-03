@@ -227,6 +227,13 @@ func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverP
 	if err := rederiveDriverTasks(ctx, tx, d.ID); err != nil {
 		return nil, err
 	}
+	// A command type's delay was accepted on a target a driver reads as a
+	// table (#2891), so this driver may not stop reading it.
+	if left, err := recheckDelayedCommandTypes(ctx, tx); err != nil {
+		return nil, err
+	} else if left != "" {
+		return nil, fmt.Errorf("%w: %s after this edit", ErrSpecInvalid, left)
+	}
 	if err := announceOutpostsOf(ctx, tx, driverSpecOutpostsSQL, d.ID, prior); err != nil {
 		return nil, err
 	}
@@ -274,6 +281,11 @@ func (p *PG) DeleteDriver(ctx context.Context, actorID, id string) error {
 	}
 	if _, err := tx.Exec(ctx, `delete from driver where id = (select id from `+refRows("driver", id)+` t where `+catalogRefCol(id)+` = $1)`, id); err != nil {
 		return fmt.Errorf("storage: delete driver %q: %w", id, err)
+	}
+	if left, err := recheckDelayedCommandTypes(ctx, tx); err != nil {
+		return err
+	} else if left != "" {
+		return fmt.Errorf("%w: %s once it is gone", ErrTypeInUse, left)
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "driver", auditImageID(before), before, nil); err != nil {
 		return err

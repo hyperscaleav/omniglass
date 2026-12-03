@@ -18,17 +18,70 @@ export type DriverSpecInput = {
   required?: boolean;
   default?: string;
 };
+// An emit's name is optional on the wire (internal/driver/spec.go's Emit): a
+// log line emit carries its message and severity and no name, so it lands
+// under no catalog key. Typed optional so every reader has to say what a
+// nameless emit means to it.
+type DriverExtract = { oid?: string; regex?: string; jsonpath?: string; key?: string };
+type DriverTransform = { cast?: string; scale?: number; map?: Record<string, string> };
+type DriverField = { value?: string; extract?: DriverExtract; transform?: DriverTransform };
 export type DriverEmit = {
-  name: string;
-  extract: { oid?: string; regex?: string; jsonpath?: string; key?: string };
-  transform?: { cast?: string; scale?: number; map?: Record<string, string> };
+  name?: string;
+  extract?: DriverExtract;
+  transform?: DriverTransform;
+  message?: DriverField;
+  log?: { severity?: DriverField; facility?: DriverField; source?: string };
 };
+// emitKey splits an emit's name into the catalog key it lands under and the
+// instance its `name[instance]` suffix names (#1252), "" for none. The server
+// refuses a malformed suffix at the spec's write (driver.SplitEmitName), so
+// a name that does not end in one is read whole.
+export function emitKey(name: string): { key: string; instance: string } {
+  const open = name.lastIndexOf("[");
+  if (open > 0 && name.endsWith("]") && open < name.length - 2) {
+    return { key: name.slice(0, open), instance: name.slice(open + 1, -1) };
+  }
+  return { key: name, instance: "" };
+}
+
+// emitLabel is the chip an emit draws (#2904): its name, or, for a log line
+// emit (no name since ADR-2877), what it is. Never empty.
+export function emitLabel(em: DriverEmit): string {
+  if (em.name) return em.name;
+  return em.log ? "log line" : "emit";
+}
+
+export type DriverMatch = {
+  prefix?: string;
+  regex?: string;
+  event?: string;
+  field?: { path: string; equals?: string; regex?: string };
+  header?: { name: string; equals?: string; regex?: string };
+};
+
+// listenerClaim words what a listener claims, on the transport it rides
+// (#2904): a line transport reads lines, a websocket frames, an http push or
+// stream messages. Each rule the match carries adds a clause; a rule it lacks
+// is never printed.
+export function listenerClaim(transport: string, m: DriverMatch): string {
+  const unit = transport === "websocket" || transport === "wss" ? "frames" : ["http", "https", "webhook", "sse"].includes(transport) ? "messages" : "lines";
+  const is = (what: string, equals?: string, regex?: string) => (equals !== undefined && equals !== "" ? `${what} equals "${equals}"` : regex ? `${what} matches ${regex}` : what);
+  const clauses: string[] = [];
+  if (m.prefix) clauses.push(`starting "${m.prefix}"`);
+  if (m.regex) clauses.push(`matching ${m.regex}`);
+  if (m.event) clauses.push(`of event "${m.event}"`);
+  if (m.field) clauses.push(`whose ${is(m.field.path, m.field.equals, m.field.regex)}`);
+  if (m.header) clauses.push(`whose header ${is(m.header.name, m.header.equals, m.header.regex)}`);
+  if (clauses.length === 0) return "claims what arrives";
+  return `claims ${unit} ${clauses.join(" and ")}`;
+}
+
 export type DriverSpec = {
   version: number;
   transport: string;
   inputs?: DriverSpecInput[];
   polls?: { name: string; schedule: { every: string }; request: Record<string, unknown>; emits: DriverEmit[] }[];
-  listeners?: { name: string; arm?: string[]; match: { prefix?: string; regex?: string }; emits: DriverEmit[] }[];
+  listeners?: { name: string; arm?: string[]; match: DriverMatch; emits: DriverEmit[] }[];
   commands?: { command_type: string; request: Record<string, unknown> }[];
 };
 

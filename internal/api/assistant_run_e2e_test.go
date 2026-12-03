@@ -3,16 +3,21 @@ package api_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // runRecording is the model every run test plays, by where the conversation
@@ -565,5 +570,184 @@ conversations:
 	want := []string{"call list-component-alarms", "The alarm is real.", "Nothing to triage."}
 	if !slices.Equal(said, want) {
 		t.Errorf("the model said %q, want %q", said, want)
+	}
+}
+
+// storeFlaky is the server's gateway with two faults a test can set: the run's
+// transcript append fails (the store is down after a tool ran), and every
+// create-component that reaches storage is counted, so a call that ran twice
+// is seen even when the second try is refused for a name clash.
+type storeFlaky struct {
+	storage.Gateway
+	failAppend atomic.Bool
+	// breakToolsAfterTake makes the credential store fail once a call has been
+	// taken, so the run cannot list its tools; authDown is that state.
+	breakToolsAfterTake atomic.Bool
+	authDown            atomic.Bool
+	creates             atomic.Int32
+}
+
+func (s *storeFlaky) AppendAssistantMessages(ctx context.Context, actorID, ownerID, name string, in storage.AssistantAppend) (*storage.AssistantConversation, error) {
+	if in.Run != "" && s.failAppend.Load() {
+		return nil, errors.New("injected: the store is down")
+	}
+	return s.Gateway.AppendAssistantMessages(ctx, actorID, ownerID, name, in)
+}
+
+func (s *storeFlaky) CreateComponent(ctx context.Context, actorID string, spec storage.ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*storage.Component, error) {
+	s.creates.Add(1)
+	return s.Gateway.CreateComponent(ctx, actorID, spec, read, create, locationRead, systemRead, systemUpdate)
+}
+
+func flakyRun(t *testing.T, name string) (*people, *storeFlaky) {
+	t.Helper()
+	var fl *storeFlaky
+	p := newPeopleOver(t, func(gw *storage.PG) storage.Gateway {
+		fl = &storeFlaky{Gateway: gw}
+		return fl
+	}, runModel(t))
+	p.person("olga", "operator", "all", "")
+	p.c.do(p.toks["olga"], http.MethodPost, "/assistant/conversations", map[string]any{"name": name}, http.StatusCreated)
+	if _, evs := p.run(p.toks["olga"], name, prompt("add the lobby display")); interruptOf(evs) == nil {
+		t.Fatalf("no interrupt: %s", eventTypes(evs))
+	}
+	return p, fl
+}
+
+// An approved call runs at most once even when its transcript fails to store
+// after it (#2132): the run takes the call before it runs it, so the store
+// failing afterwards leaves a conversation that no later resume can run the
+// write from again. The write ran once (the first resume), and the second
+// resume, with the store healthy again, is a 409 that reaches no tool.
+func TestOmnibotApprovedCallRunsOnceWhenItsTranscriptFailsToStore(t *testing.T) {
+	t.Parallel()
+	p, fl := flakyRun(t, "once")
+	fl.failAppend.Store(true)
+	status, evs := p.run(p.toks["olga"], "once", resume("call-2", "resolved", true))
+	if status != http.StatusOK || !strings.Contains(eventTypes(evs), "RUN_ERROR") {
+		t.Fatalf("the first resume = %d %s, want a run that ran and could not keep its transcript", status, eventTypes(evs))
+	}
+	if got := fl.creates.Load(); got != 1 {
+		t.Fatalf("after the first resume the write was tried %d times, want 1", got)
+	}
+	fl.failAppend.Store(false)
+	for i := range 2 {
+		status, _ = p.run(p.toks["olga"], "once", resume("call-2", "resolved", true))
+		if status != http.StatusConflict {
+			t.Fatalf("resume %d after the failed store = %d, want 409", i+2, status)
+		}
+	}
+	if got := fl.creates.Load(); got != 1 {
+		t.Fatalf("the write was tried %d times in all, want exactly 1", got)
+	}
+}
+
+// A decline runs nothing, and a failed store after it does not spend the call:
+// it still waits, so the person can answer it again, and approving it then runs
+// it once. Nothing runs that was not approved.
+func TestOmnibotDeclinedCallStaysWaitingWhenItsTranscriptFailsToStore(t *testing.T) {
+	t.Parallel()
+	p, fl := flakyRun(t, "declined")
+	fl.failAppend.Store(true)
+	p.run(p.toks["olga"], "declined", resume("call-2", "resolved", false))
+	if got := fl.creates.Load(); got != 0 {
+		t.Fatalf("a declined call ran the write %d times, want 0", got)
+	}
+	fl.failAppend.Store(false)
+	status, evs := p.run(p.toks["olga"], "declined", resume("call-2", "resolved", true))
+	if status != http.StatusOK || evs[len(evs)-1]["type"] != "RUN_FINISHED" {
+		t.Fatalf("approving after the failed decline = %d %s, want a finished run", status, eventTypes(evs))
+	}
+	if got := fl.creates.Load(); got != 1 {
+		t.Fatalf("the approved write ran %d times, want once", got)
+	}
+	if status, _ = p.run(p.toks["olga"], "declined", resume("call-2", "resolved", true)); status != http.StatusConflict {
+		t.Fatalf("a repeat approval = %d, want 409", status)
+	}
+	if got := fl.creates.Load(); got != 1 {
+		t.Fatalf("the write was tried %d times in all, want 1", got)
+	}
+}
+
+// A conversation whose approved call ran but whose transcript failed to store
+// is not stuck (#2972): the next prompt records the spent call as interrupted,
+// outcome unknown, and goes on, and the call is never run again.
+func TestOmnibotConversationContinuesAfterASpentCallWasNotStored(t *testing.T) {
+	t.Parallel()
+	p, fl := flakyRun(t, "recover")
+	fl.failAppend.Store(true)
+	p.run(p.toks["olga"], "recover", resume("call-2", "resolved", true))
+	fl.failAppend.Store(false)
+	status, evs := p.run(p.toks["olga"], "recover", prompt("what happened to the display?"))
+	if status != http.StatusOK || evs[len(evs)-1]["type"] != "RUN_FINISHED" {
+		t.Fatalf("a prompt after the failed store = %d %s, want a finished run", status, eventTypes(evs))
+	}
+	var conv struct {
+		Pending  json.RawMessage `json:"pending"`
+		Messages []struct {
+			Role string          `json:"role"`
+			Body json.RawMessage `json:"body"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(p.c.do(p.toks["olga"], http.MethodGet, "/assistant/conversations/recover", nil, http.StatusOK), &conv); err != nil {
+		t.Fatal(err)
+	}
+	var interrupted int
+	for _, m := range conv.Messages {
+		if m.Role == "tool" && strings.Contains(string(m.Body), "call-2") && strings.Contains(string(m.Body), "interrupted") {
+			interrupted++
+		}
+	}
+	if interrupted != 1 {
+		t.Fatalf("%d interrupted results for call-2 kept, want 1", interrupted)
+	}
+	if status, _ = p.run(p.toks["olga"], "recover", resume("call-2", "resolved", true)); status != http.StatusConflict {
+		t.Fatalf("a resume of the spent call = %d, want 409", status)
+	}
+	if got := fl.creates.Load(); got != 1 {
+		t.Fatalf("the write was tried %d times in all, want 1", got)
+	}
+}
+
+func (s *storeFlaky) TakeAssistantCall(ctx context.Context, actorID, ownerID, name, run, callID string, spend bool) error {
+	err := s.Gateway.TakeAssistantCall(ctx, actorID, ownerID, name, run, callID, spend)
+	if err == nil && spend && s.breakToolsAfterTake.Load() {
+		s.authDown.Store(true)
+	}
+	return err
+}
+
+func (s *storeFlaky) AuthenticateBearer(ctx context.Context, hash []byte) (*storage.User, error) {
+	if s.authDown.Load() {
+		return nil, errors.New("injected: the credential store is down")
+	}
+	return s.Gateway.AuthenticateBearer(ctx, hash)
+}
+
+// A run that took an approved call and then could not reach its tools (the
+// tool listing fails) never ran it, so the call is given back: it still waits,
+// and approving it again runs it exactly once.
+func TestOmnibotGivesBackACallItNeverReached(t *testing.T) {
+	t.Parallel()
+	p, fl := flakyRun(t, "giveback")
+	fl.breakToolsAfterTake.Store(true)
+	p.run(p.toks["olga"], "giveback", resume("call-2", "resolved", true))
+	fl.authDown.Store(false)
+	fl.breakToolsAfterTake.Store(false)
+	if got := fl.creates.Load(); got != 0 {
+		t.Fatalf("the write ran %d times though its tools were unreachable, want 0", got)
+	}
+	var conv struct {
+		Pending json.RawMessage `json:"pending"`
+	}
+	if err := json.Unmarshal(p.c.do(p.toks["olga"], http.MethodGet, "/assistant/conversations/giveback", nil, http.StatusOK), &conv); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(conv.Pending), "call-2") {
+		t.Fatalf("pending = %s, want the call given back", conv.Pending)
+	}
+	status, evs := p.run(p.toks["olga"], "giveback", resume("call-2", "resolved", true))
+	if status != http.StatusOK || evs[len(evs)-1]["type"] != "RUN_FINISHED" || fl.creates.Load() != 1 {
+		t.Fatalf("approving the given-back call = %d %s, creates = %d, want a finished run and one write", status, eventTypes(evs), fl.creates.Load())
 	}
 }

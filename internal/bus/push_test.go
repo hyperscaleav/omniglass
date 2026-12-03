@@ -137,8 +137,8 @@ func TestDerivedSamplesCarryTheBindingsArc(t *testing.T) {
 	}
 }
 
-// The wire value wins where supplied, else the interface-derived value. This is what
-// keeps the outpost lane byte-for-byte unchanged while letting a push express both.
+// The wire value wins where supplied, else the endpoint-derived value (its
+// name, for both instance and source), while a push expresses both.
 func TestDeriveMetricsInstanceAndSourcePrecedence(t *testing.T) {
 	reg := testCatalog(t)
 
@@ -164,15 +164,16 @@ func TestDeriveMetricsInstanceAndSourcePrecedence(t *testing.T) {
 		}
 	})
 
-	t.Run("outpost lane falls back to the interface", func(t *testing.T) {
+	// The observer is the task's endpoint, by name (ADR-2877).
+	t.Run("outpost lane falls back to the endpoint", func(t *testing.T) {
 		metrics := deriveMetrics(&ogv1.TelemetryBatch{
 			Metrics: []*ogv1.MetricSample{{Name: "icmp-rtt-avg", Value: 12.4}},
 		}, componentArc(outpostOwner()), outpostOwner(), reg, storage.OutpostWriter(outpostOwner().ComponentID, outpostOwner().EndpointName), nil)
 		if len(metrics) != 1 {
 			t.Fatalf("got %d metrics, want 1", len(metrics))
 		}
-		if metrics[0].Instance != "api" || metrics[0].Source != "icmp" {
-			t.Fatalf("instance/source = %q/%q, want the interface's api/icmp", metrics[0].Instance, metrics[0].Source)
+		if metrics[0].Instance != "api" || metrics[0].Source != "api" {
+			t.Fatalf("instance/source = %q/%q, want the endpoint's api/api", metrics[0].Instance, metrics[0].Source)
 		}
 	})
 }

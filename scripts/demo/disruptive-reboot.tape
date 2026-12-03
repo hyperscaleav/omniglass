@@ -15,14 +15,14 @@ Wait
 Type "# A custom one is held to the same rule: its backstop has to outlast its quiet"
 Enter
 Wait
-Type `omniglass command-type create --name power-cycle --disruptive --quiet-seconds 60 --hold-seconds 30 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass command-type create --name power-cycle --disruptive --quiet-seconds 60 --hold-seconds 30 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 
 Type "# An occupancy sensor whose driver carries the reboot, collected by its edge outpost"
 Enter
 Wait
-Type `s='east.hall.mezzanine.class-202.$comp.sensor-1'`
+Type `s='hq-training-room-1-people-counter-1'`
 Enter
 Wait
 
@@ -78,7 +78,7 @@ Wait
 Type "# A run now is held, nothing is sent, and the 409 names the reboot"
 Enter
 Wait
-Type `omniglass endpoint poll run "$s/http" occupancy 2>/dev/null | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass endpoint poll run "$s/http" occupancy 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 

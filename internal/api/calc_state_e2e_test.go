@@ -73,7 +73,7 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 	av := "av"
 	for sys, place := range map[string]string{"sys-e": "east", "sys-w": "west"} {
 		p := place
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: sys, SystemTypeID: &av, LocationName: &p}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: sys, SystemTypeID: &av, LocationName: &p}, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 		for _, slot := range []string{"left", "right"} {
@@ -84,7 +84,7 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 	}
 	for comp, place := range map[string]string{"e1": "east", "w1": "west", "w2": "west"} {
 		p := place
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp, LocationName: &p}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp, LocationName: &p}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -118,7 +118,99 @@ const row = (label: string) => {
   return r;
 };
 const rowLabels = () => rows().map(labelOf);
-const expand = (label: string) => fireEvent.click(within(row(label)).getByRole("button", { name: `Expand ${label}` }));
+const expand = (label: string) => fireEvent.click(within(row(label)).getByRole("button", { name: new RegExp(`^Expand ${label}( in .*)?$`) }));
+
+describe("expander names", () => {
+  it("tells same-named places under different parents apart, leaving the visible text alone", async () => {
+    const dup = {
+      locations: [
+        loc("north", "North Campus", "campus"),
+        loc("south", "South Campus", "campus"),
+        loc("d1", "Service Depot", "building", "north"),
+        loc("d2", "Service Depot", "building", "south"),
+        loc("n2", "Annex", "building", "north"),
+        loc("s2", "Annex", "building", "south"),
+        loc("b1", "Bay 1", "room", "d1"),
+        loc("b2", "Bay 2", "room", "d1"),
+        loc("b3", "Bay 1", "room", "d2"),
+        loc("b4", "Bay 2", "room", "d2"),
+      ],
+      systems: [],
+    } as unknown as FleetView;
+    mount("/web/explore", owner, dup, false, []);
+    await screen.findByRole("tree");
+    expand("North Campus");
+    expand("South Campus");
+    const depots = rows().filter((r) => labelOf(r) === "Service Depot");
+    expect(depots).toHaveLength(2);
+    const names = depots.map((r) => within(r).getByRole("button", { name: /^Expand/ }).getAttribute("aria-label"));
+    expect(names).toEqual(["Expand Service Depot in North Campus", "Expand Service Depot in South Campus"]);
+    expect(new Set(names).size).toBe(2);
+  });
+
+  it("tells same-named places apart by the places a fold joined above them (#2934)", async () => {
+    // Two sites of one building each, both called Main: each folds into one
+    // row, and its expander names the site it stands under.
+    const folded = {
+      locations: [
+        loc("r1", "Regional Office 01", "campus"),
+        loc("b1", "Branch Office 01", "campus"),
+        loc("rm", "Main", "building", "r1"),
+        loc("bm", "Main", "building", "b1"),
+        loc("rf", "Floor 1", "floor", "rm"),
+        loc("bf", "Floor 1", "floor", "bm"),
+        loc("rr", "Huddle 1", "room", "rf"),
+        loc("br", "Huddle 1", "room", "bf"),
+        loc("rf2", "Floor 2", "floor", "rm"),
+        loc("bf2", "Floor 2", "floor", "bm"),
+      ],
+      systems: [],
+    } as unknown as FleetView;
+    mount("/web/explore", owner, folded, false, []);
+    await screen.findByRole("tree");
+    const names = rows().filter((r) => labelOf(r) === "Main").map((r) => within(r).getByRole("button", { name: /^Expand/ }).getAttribute("aria-label"));
+    expect(names).toEqual(["Expand Main in Branch Office 01", "Expand Main in Regional Office 01"]);
+  });
+});
+
+// A room is its name and its address (#2757): the location row reads the address,
+// and the system it wears leads the row with its name, in the tree and in the
+// matches. A system named for its room (the huddle's "Huddle" at "Huddle Room"
+// is not; "Auditorium AV" is not) has a name of its own here, so the
+// fixture's room "Media Lab" is renamed to say the system once.
+describe("a room's name and its address", () => {
+  it("leads a location's row with the name of the system it wears, the address after it", async () => {
+    mount();
+    await screen.findByRole("tree");
+    expand("Headquarters");
+    expand("West Building");
+    const r = row("Huddle Room");
+    expect(r.querySelector("[data-system-label]")?.textContent).toBe("Huddle");
+    // The location's own label is the address, still the row's name.
+    expect(labelOf(r)).toBe("Huddle Room");
+  });
+
+  it("says a system named for its room once", async () => {
+    const same = { ...view, systems: (view.systems ?? []).map((s) => (s.name === "s-huddle" ? { ...s, label: "Huddle Room" } : s)) } as unknown as FleetView;
+    mount("/web/explore", owner, same);
+    await screen.findByRole("tree");
+    expand("Headquarters");
+    expand("West Building");
+    expect(row("Huddle Room").querySelector("[data-system-label]")).toBeNull();
+  });
+
+  it("lists a match under the same two", async () => {
+    mount();
+    await screen.findByRole("tree");
+    const filter = screen.getByPlaceholderText(/^filter by/) as HTMLInputElement;
+    const results = () => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem");
+    fireEvent.input(filter, { target: { value: "Huddle" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    await waitFor(() => expect(results().length).toBeGreaterThan(0));
+    const hit = results().find((r) => (r.textContent ?? "").includes("Huddle Room"));
+    expect(hit?.querySelector("[data-system-label]")?.textContent).toBe("Huddle");
+  });
+});
 
 describe("arrival", () => {
   it("shows the top-level locations only, sorted by name, collapsed", async () => {
@@ -254,6 +346,23 @@ describe("a location with nothing beneath", () => {
     expect(within(row("Quiet Room")).queryByRole("button", { name: "Expand Quiet Room" })).toBeNull();
     expect(row("Quiet Room").getAttribute("aria-expanded")).toBeNull();
   });
+
+  it("says 'no components yet' on the row, not Empty, so the system is seen to exist (#2464)", async () => {
+    const fleet = { locations: [loc("quiet", "Quiet Room", "room")], systems: [sys("s-quiet", "Quiet", "quiet", "healthy")] } as unknown as FleetView;
+    mount("/web/explore", owner, fleet, false, []);
+    await screen.findByRole("tree");
+    expect(row("Quiet Room").textContent).toContain("no components yet");
+    expect(row("Quiet Room").textContent).not.toContain("Empty");
+  });
+
+  it("heads an empty system among two with its own 'no components yet' row", async () => {
+    const fleet = { locations: [loc("two", "Two Systems", "room")], systems: [sys("s-a", "Alpha", "two", "healthy", [dot("a-1")]), sys("s-b", "Blank", "two", "healthy")] } as unknown as FleetView;
+    mount("/web/explore", owner, fleet, false, []);
+    await screen.findByRole("tree");
+    expand("Two Systems");
+    expect(rowLabels()).toContain("Blank");
+    expect(row("Blank").textContent).toContain("no components yet");
+  });
 });
 
 describe("an empty fleet", () => {
@@ -309,7 +418,7 @@ describe("creating where you stand", () => {
 });
 
 describe("finding things", () => {
-  const filterInput = () => screen.getByPlaceholderText(/^Filter by/) as HTMLInputElement;
+  const filterInput = () => screen.getByPlaceholderText(/^filter by/) as HTMLInputElement;
   const results = () => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem");
 
   it("narrows to what needs attention, each with its path", async () => {
@@ -479,8 +588,8 @@ describe("keyboard", () => {
   it("opens a filter result's side panel with Space", async () => {
     mount();
     await screen.findByRole("tree");
-    fireEvent.input(screen.getByPlaceholderText(/^Filter by/), { target: { value: "dsp-1" } });
-    fireEvent.keyDown(screen.getByPlaceholderText(/^Filter by/), { key: "Enter" });
+    fireEvent.input(screen.getByPlaceholderText(/^filter by/), { target: { value: "dsp-1" } });
+    fireEvent.keyDown(screen.getByPlaceholderText(/^filter by/), { key: "Enter" });
     const hit = await waitFor(() => {
       const h = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem").find((r) => (r.textContent ?? "").includes("dsp-1"));
       if (!h) throw new Error("no hit yet");
@@ -500,8 +609,8 @@ describe("what a link or a result points at", () => {
   it("reveals the node of things placed out of sight, rather than opening a location that is not one", async () => {
     mount("/web/explore", owner, hidden, false, []);
     await screen.findByRole("tree");
-    fireEvent.input(screen.getByPlaceholderText(/^Filter by/), { target: { value: "Placed nowhere" } });
-    fireEvent.keyDown(screen.getByPlaceholderText(/^Filter by/), { key: "Enter" });
+    fireEvent.input(screen.getByPlaceholderText(/^filter by/), { target: { value: "Placed nowhere" } });
+    fireEvent.keyDown(screen.getByPlaceholderText(/^filter by/), { key: "Enter" });
     const hit = await waitFor(() => {
       const h = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem").find((r) => (r.textContent ?? "").includes("Placed nowhere"));
       if (!h) throw new Error("no hit yet");
@@ -533,5 +642,112 @@ describe("what a link or a result points at", () => {
     await screen.findByRole("tree");
     await new Promise((r) => setTimeout(r, 20));
     expect(rows().filter((r) => r.getAttribute("aria-selected") === "true")).toHaveLength(0);
+  });
+});
+
+// #2438: the need-attention chip counts what it filters, and the outline's
+// columns read cleanly.
+describe("the need-attention chip", () => {
+  const filterInput = () => screen.getByPlaceholderText(/^filter by/) as HTMLInputElement;
+  const results = () => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem");
+  const chip = () => within(screen.getByTestId("explore-counts")).getByRole("button", { name: /need attention/ });
+
+  it("names what it counts, and its number is the number of rows pressing it shows", async () => {
+    mount();
+    await screen.findByRole("tree");
+    // Classroom 2 and Auditorium AV are the systems; disp-2 and dsp-1 the components.
+    expect(chip().textContent).toContain("2 systems, 2 components need attention");
+    fireEvent.click(chip());
+    await waitFor(() => expect(screen.queryByRole("tree")).toBeNull());
+    expect(results()).toHaveLength(4);
+  });
+
+  it("keeps its amber dot while pressed", async () => {
+    mount();
+    await screen.findByRole("tree");
+    expect(within(chip()).getByTestId("attention-dot")).toBeTruthy();
+    fireEvent.click(chip());
+    await waitFor(() => expect(chip().getAttribute("aria-pressed")).toBe("true"));
+    expect(within(chip()).getByTestId("attention-dot")).toBeTruthy();
+  });
+
+  it("narrows as you type, and Enter commits the chip", async () => {
+    mount();
+    await screen.findByRole("tree");
+    fireEvent.input(filterInput(), { target: { value: "dsp" } });
+    await waitFor(() => expect(screen.queryByRole("tree")).toBeNull());
+    expect(results().some((r) => (r.textContent ?? "").includes("dsp-1"))).toBe(true);
+    expect(results().some((r) => (r.textContent ?? "").includes("mic-1"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "remove" })).toBeNull();
+    fireEvent.keyDown(filterInput(), { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "remove" })).toBeTruthy());
+    expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("");
+    expect(results().some((r) => (r.textContent ?? "").includes("dsp-1"))).toBe(true);
+  });
+
+  it("returns to the tree when the typed text is cleared", async () => {
+    mount();
+    await screen.findByRole("tree");
+    fireEvent.input(filterInput(), { target: { value: "dsp" } });
+    await waitFor(() => expect(screen.queryByRole("tree")).toBeNull());
+    fireEvent.input(filterInput(), { target: { value: "" } });
+    await screen.findByRole("tree");
+  });
+
+  it("says in its placeholder that Enter pins the filter", async () => {
+    mount();
+    await screen.findByRole("tree");
+    expect(filterInput().placeholder).toMatch(/Enter/);
+  });
+});
+
+describe("the outline's columns", () => {
+  const filterInput = () => screen.getByPlaceholderText(/^filter by/) as HTMLInputElement;
+
+  it("renders every name in the same face: none in the data font", async () => {
+    mount();
+    await screen.findByRole("tree");
+    expand("Headquarters");
+    expand("East Building");
+    expand("Auditorium");
+    const names = [...tree().querySelectorAll("[data-label]")];
+    expect(names.length).toBeGreaterThan(4);
+    for (const n of names) expect(n.className).not.toContain("font-data");
+    fireEvent.input(filterInput(), { target: { value: "dsp" } });
+    await waitFor(() => expect(screen.queryByRole("tree")).toBeNull());
+    for (const n of within(screen.getByRole("list", { name: "Matches" })).getAllByText(/dsp-1/)) expect(n.className).not.toContain("font-data");
+  });
+
+  it("packs health counts left in severity order, each with its count, no blank slots", async () => {
+    mount();
+    await screen.findByRole("tree");
+    expand("Headquarters");
+    expand("East Building");
+    const slots = [...within(row("Auditorium")).getByTestId("health").querySelectorAll("[data-slot]")];
+    expect(slots.map((s) => [s.getAttribute("data-slot"), s.textContent])).toEqual([["degraded", "1"]]);
+    const hq = [...within(row("Headquarters")).getByTestId("health").querySelectorAll("[data-slot]")].map((s) => s.getAttribute("data-slot"));
+    expect(hq).toEqual(["healthy", "incomplete", "degraded"]);
+  });
+
+  it("puts a place's system count under Detail, not Standard or product", async () => {
+    mount();
+    await screen.findByRole("tree");
+    expand("Headquarters");
+    expand("West Building");
+    const lab = row("Media Lab");
+    expect(lab.textContent).toContain("2 systems");
+    const cells = [...lab.children].map((c) => c.textContent ?? "");
+    // name, type, standard or product, detail, health, action
+    expect(cells[2]).toBe("");
+    expect(cells[3]).toContain("2 systems");
+  });
+
+  it("gives a long Detail a tooltip with the whole of it", async () => {
+    mount();
+    await screen.findByRole("tree");
+    const hq = row("Headquarters");
+    const detail = [...hq.children][3] as HTMLElement;
+    expect(detail.textContent).toContain("2 buildings");
+    expect(detail.className).not.toContain("truncate");
   });
 });

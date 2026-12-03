@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 )
 
 func methodFacts(t *testing.T) devseed.MethodFacts {
@@ -22,18 +23,35 @@ func methodFacts(t *testing.T) devseed.MethodFacts {
 }
 
 // TestMethodFactsListEveryAttachedMethod holds the generated table to the
-// fixture it renders (#1419): every sim_endpoints entry is a row, by the
-// driver it attaches or the transport it probes, naming the component it sits
-// on, that component's place and the endpoint's label.
+// scene it renders (#1419, ADR-2863): every sim_endpoints entry of the
+// training scene, resolved on the learner's world, is a row, by the driver it
+// attaches or the transport it probes, naming the component it sits on, that
+// component's room and the endpoint's label.
 func TestMethodFactsListEveryAttachedMethod(t *testing.T) {
 	t.Parallel()
-	doc, err := devseed.Fixtures()
+	m, err := scenario.Shipped("corporate")
 	if err != nil {
 		t.Fatal(err)
 	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := scenario.Resolve(m, cat, devseed.SceneFactsSystems)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scene, err := devseed.ShippedScene(devseed.MethodFactsScene, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := scene.Doc
+	if len(scene.Skipped) > 0 {
+		t.Fatalf("the learner's world skips scene items: %v", scene.Skipped)
+	}
 	facts := methodFacts(t)
 	if len(facts.Methods) != len(doc.SimEndpoints) {
-		t.Fatalf("the table has %d rows, the fixture %d sim_endpoints", len(facts.Methods), len(doc.SimEndpoints))
+		t.Fatalf("the table has %d rows, the scene %d sim_endpoints", len(facts.Methods), len(doc.SimEndpoints))
 	}
 	for _, se := range doc.SimEndpoints {
 		name, kind := se.Driver, "driver"
@@ -54,13 +72,13 @@ func TestMethodFactsListEveryAttachedMethod(t *testing.T) {
 			t.Errorf("%s on %s: kind = %q, want %q", name, se.Component, row.Kind, kind)
 		}
 		if row.PlaceKey == "" {
-			t.Errorf("%s on %s has no place key", name, se.Component)
+			t.Errorf("%s on %s has no room", name, se.Component)
 		}
 		if row.Place == "" {
 			t.Errorf("%s on %s has no place display name", name, se.Component)
 		}
 		if row.Planted != (se.PlantedFault != "") {
-			t.Errorf("%s on %s: planted = %v, fixture says %q", name, se.Component, row.Planted, se.PlantedFault)
+			t.Errorf("%s on %s: planted = %v, the scene says %q", name, se.Component, row.Planted, se.PlantedFault)
 		}
 		if kind == "driver" && row.Transport == "" {
 			t.Errorf("driver %s on %s names no transport it rides", name, se.Component)
@@ -109,6 +127,6 @@ func TestMethodFactsMatchCommitted(t *testing.T) {
 		t.Fatalf("read committed methods.json (run make gen and commit it): %v", err)
 	}
 	if string(committed) != string(fresh) {
-		t.Error("docs/src/generated/methods.json drifted from the fixtures or MethodGaps: run make gen and commit the result")
+		t.Error("docs/src/generated/methods.json drifted from the training scene or MethodGaps: run make gen and commit the result")
 	}
 }

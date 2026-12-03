@@ -18,12 +18,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
 // TestOutpostTelnetSessionRejectsThenRecoversOnTheFix drives #1049 and #1033 end
@@ -51,18 +50,15 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	all := scope.Set{All: true}
 
 	panelIP := simtest.ClaimLoopback(t)
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatalf("load profiles: %v", err)
-	}
-	engine := sim.NewEngine(store, profiles.Templates())
+	store := newFleetShape()
+	engine := shipped.Engine(t)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	if err := engine.Sync([]sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: panelIP,
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: panelIP,
 		ProfileName: nvpProfile(t, store), Version: 1}}); err != nil {
 		t.Fatalf("serve the panel: %v", err)
 	}
-	telnetPort := panelPort(t, engine.Devices()[0], "telnet")
+	telnetPort := panelPort(t, engine.Components()[0], "telnet")
 
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-t"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
@@ -72,7 +68,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-t", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	login, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
@@ -112,7 +108,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	}()
 
 	latest := func(key string) string {
-		v, err := gw.LatestProperty(ctx, comp, key, ep.Name)
+		v, err := gw.LatestProperty(ctx, comp, key, observedAt(key, ep.Name))
 		if err != nil || v == nil {
 			return ""
 		}
@@ -120,7 +116,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	}
 	waitValue := func(key, want string) {
 		t.Helper()
-		deadline := time.Now().Add(15 * time.Second)
+		deadline := time.Now().Add(patience(15 * time.Second))
 		for time.Now().Before(deadline) {
 			if latest(key) == want {
 				return
@@ -144,7 +140,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	}
 	waitLogs := func(message string, want int) {
 		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(patience(10 * time.Second))
 		for countLogs(message) < want && time.Now().Before(deadline) {
 			time.Sleep(50 * time.Millisecond)
 		}

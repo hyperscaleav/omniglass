@@ -62,3 +62,43 @@ func TestAnIdentifiedFunctionBakesItsIdentityAndRecords(t *testing.T) {
 		t.Fatal("an identified function derived the unidentified one's task id")
 	}
 }
+
+// A suffixed emit (#1252) bakes its bare name, its lane and its instance, so
+// the outpost carries the instance without re-parsing; the unsuffixed emits
+// beside it bake as they always did.
+func TestASuffixedEmitBakesItsInstance(t *testing.T) {
+	t.Parallel()
+	spec := strings.Replace(pinnedSpec, `{"name":"volume"`, `{"name":"volume[zone-2]"`, 1)
+	task := derivePinned(t, spec)[0]
+	fn, err := driver.ParseBaked(task.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fn.Emits) != 2 {
+		t.Fatalf("baked %s, want two emits", task.spec)
+	}
+	if em := fn.Emits[1]; em.Name != "volume" || em.Instance != "zone-2" || em.Lane != "metric" {
+		t.Fatalf("baked %+v, want volume at instance zone-2 on the metric lane", em)
+	}
+	if em := fn.Emits[0]; em.Name != "power-state" || em.Instance != "" {
+		t.Fatalf("baked %+v, want power-state at no instance", em)
+	}
+	if !strings.Contains(string(task.spec), `{"name":"power-state","lane":"property"`) {
+		t.Fatalf("an unsuffixed emit's bake changed: %s", task.spec)
+	}
+}
+
+// A table poll (#2886) bakes its instance key beside its records, so the
+// outpost names each row as the spec declares.
+func TestATablePollBakesItsInstanceKey(t *testing.T) {
+	t.Parallel()
+	spec := strings.Replace(pinnedSpec, `"emits":`, `"records":"ports","instance":{"jsonpath":"id"},"emits":`, 1)
+	task := derivePinned(t, spec)[0]
+	fn, err := driver.ParseBaked(task.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fn.Records != "ports" || fn.Identity != nil || fn.Instance == nil || fn.Instance.JSONPath != "id" || !fn.IsTable() {
+		t.Fatalf("baked %s, want its records and instance key carried", task.spec)
+	}
+}

@@ -41,7 +41,7 @@ func TestEffectivePropertiesByOwnerKind(t *testing.T) {
 		t.Fatalf("declare on standard: %v", err)
 	}
 	std := "huddle-room"
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 
@@ -70,7 +70,7 @@ func TestEffectivePropertiesByOwnerKind(t *testing.T) {
 
 	// --- one-off system: no standard, so only what it sets directly -----------
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "one-off"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "one-off"}, all, all, all); err != nil {
 		t.Fatalf("create one-off system: %v", err)
 	}
 	if _, err := gw.SetProperty(ctx, "", "system", "one-off", "serial-number", "", json.RawMessage(`"S-9"`), all, all); err != nil {
@@ -89,11 +89,11 @@ func TestEffectivePropertiesByOwnerKind(t *testing.T) {
 		t.Fatalf("declare on location_type: %v", err)
 	}
 	// A room is not allowed at root (allowed_parent_types), so it hangs off a campus.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-campus", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-campus", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create campus: %v", err)
 	}
 	campus := "hq-campus"
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-room-1", LocationType: "room", ParentName: &campus}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-room-1", LocationType: "room", ParentName: &campus}, all, all); err != nil {
 		t.Fatalf("create location: %v", err)
 	}
 	loc := byName(mustResolveOwner(t, gw, "location", "hq-room-1", all))

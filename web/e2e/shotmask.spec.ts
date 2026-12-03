@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 import matter from "gray-matter";
-import { normalizeMask, paintedBoxes, planMasks, planStandingMasks, shootBaseline, withCaptureRetry, type MaskEntry } from "./shotmasklib.mjs";
+import { normalizeMask, paintedBoxes, pinMasks, planMasks, planStandingMasks, shootBaseline, withCaptureRetry, type MaskEntry } from "./shotmasklib.mjs";
 
 // The mask-geometry contract behind the docs screenshot gate (#773, #1081).
 //
@@ -10,8 +10,8 @@ import { normalizeMask, paintedBoxes, planMasks, planStandingMasks, shootBaselin
 // selector mask is painted at the bounding box of the element it RESOLVES to. So
 // a mask that names the element holding a value paints a box the size of that
 // value. The console does not render every capture-relative value at one width
-// (Audit.tsx's `d.toLocaleString()` leaves the hour bare, format.ts's fmtTime
-// leaves the day bare and prints a month name and AM or PM, durationText reads 9s,
+// (a relative age reads 9m or 11h, format.ts's fmtTime leaves the day bare and
+// prints a month name and AM or PM, durationText reads 9s,
 // 45s or 12m), so the same unchanged UI paints a narrower box at one hour than
 // another. A moved box is changed pixels, which every recapture rewrites into the
 // baseline on a PR that changed no UI.
@@ -58,6 +58,8 @@ const baseStyle = `
   .badge { display: inline-flex; align-items: center; justify-content: center; width: 80px; height: 20px;
            border-radius: 6px; background: #12302a; color: #4ade80; font-size: 12px; }
   .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px;
+          background: #1e293b; color: #94a3b8; font-size: 12px; }
 `;
 
 // A cut-down copy of each masked surface's markup: the nesting the selector has to
@@ -80,14 +82,17 @@ const tableRow = (cellWidth: number) => (value: string) => `
   <tbody><tr><td><span class="num">${value}</span></td><td>dev</td><td>create</td></tr></tbody>
 </table>`;
 
-// EntityBlade.tsx's SinceLine: the verdict, then the since span, last on its row.
+// The location header's row (LocationDetail.tsx, EntityBlade.tsx): the verdict,
+// the since span, then the tag pill, which follows the since span on its line and
+// so sits where the span's text ends.
 const bladeRow = (value: string) => `
 <style>${baseStyle}</style>
 <aside style="width: 448px; padding: 20px; box-sizing: border-box">
   <div style="display: flex; flex-direction: column; gap: 16px">
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
       <span class="badge">healthy</span>
-      <span data-testid="blade-since" class="num" style="font-size: 12px; line-height: 16px">${value}</span>
+      <span data-testid="since-line" class="num" style="font-size: 12px; line-height: 16px">${value}</span>
+      <span class="pill">env=prod</span>
     </div>
     <div>2 buildings</div>
   </div>
@@ -124,35 +129,53 @@ const cases: {
   keeps?: string[]; // what the shot exists to show, which the mask must leave live
 }[] = [
   {
-    name: "audit's When column (an hour that is not zero-padded)",
+    name: "audit's When column (a relative age that counts up)",
     page: "admin/audit.md",
     shot: "audit",
-    value: "text=/\\d+\\/\\d+\\/\\d{4}/",
+    value: "text=/\\d+[smhd] ago/",
     markup: tableRow(190),
-    narrow: "8/15/2026, 9:47:03 PM",
-    wide: "8/15/2026, 11:47:03 PM",
+    narrow: "9m ago",
+    wide: "11h ago",
     pinned: 190,
   },
   {
-    name: "files' Added column (a day that is not zero-padded)",
+    name: "files' Added column (a relative age that counts up)",
     page: "admin/files.md",
     shot: "files",
-    value: "text=/[A-Z][a-z]{2} \\d{1,2}, \\d{2}:\\d{2} (AM|PM)/",
+    value: "text=/\\d+[smhd] ago/",
     markup: tableRow(170),
-    narrow: "Aug 9, 09:47 PM",
-    wide: "Aug 15, 09:47 PM",
+    narrow: "9m ago",
+    wide: "11h ago",
     pinned: 170,
   },
   {
     name: "the entity blade's since-line",
     page: "operator/entities.md",
     shot: "entity-blade",
-    value: "[data-testid=blade-since]",
+    value: "[data-testid=since-line]",
     markup: bladeRow,
     narrow: "since Oct 4, 06:59 PM · 9s",
     wide: "since Oct 24, 01:57 AM · 17s",
-    keeps: [".badge"],
+    keeps: [".badge", ".pill"],
   },
+  // The other three shots mask the same since-line the same way, on the location
+  // header every one of them renders.
+  ...(
+    [
+      ["the entity edit face's since-line", "operator/entities.md", "entity-edit-face"],
+      ["the location view's since-line", "operator/fleet.md", "fleet-location"],
+      ["the location view's since-line beside its system cards", "operator/fleet.md", "fleet-location-systems"],
+    ] as const
+  ).map(([name, page, shot]) => ({
+    name,
+    page,
+    shot,
+    value: "[data-testid=since-line]",
+    markup: bladeRow,
+    narrow: "since Oct 4, 06:59 PM · 9s",
+    wide: "since Oct 24, 01:57 AM · 17s",
+    keeps: [".badge", ".pill"],
+  })),
   {
     name: "a system summary card's since-line",
     page: "operator/fleet.md",
@@ -201,6 +224,9 @@ test.describe("docs screenshot masks", () => {
     if (c.keeps) {
       test(`the declared mask leaves what the shot shows live: ${c.name}`, async ({ page }) => {
         await page.setContent(c.markup(c.wide));
+        // The baseline shoots a pinned mask's value at its declared width, so the
+        // box is judged where the baseline lays the page out.
+        await pinMasks(await planMasks(page, [mask]));
         const boxes = paintedBoxes(await planMasks(page, [mask]));
         for (const keep of c.keeps!) {
           const k = await valueBox(page, keep);
@@ -235,11 +261,50 @@ test.describe("docs screenshot masks", () => {
   // refuses it by name instead of writing a baseline that moves.
   test("a value wider than its declared box fails the capture by name", async ({ page }) => {
     await page.setContent(bladeRow("since Oct 24, 01:57 AM · 17s"));
-    const value = await valueBox(page, "[data-testid=blade-since]");
-    const tight = { selector: "[data-testid=blade-since]", width: Math.floor(value.width) - 1 };
+    const value = await valueBox(page, "[data-testid=since-line]");
+    const tight = { selector: "[data-testid=since-line]", width: Math.floor(value.width) - 1 };
     await expect(planMasks(page, [tight])).rejects.toThrow(
-      `[data-testid=blade-since] renders ${Math.ceil(value.width)}px wide, wider than its declared ${tight.width}px box`,
+      `[data-testid=since-line] renders ${Math.ceil(value.width)}px wide, wider than its declared ${tight.width}px box`,
     );
+  });
+
+  // What follows a value on its line sits where the value's text ends (#2827), so
+  // a box that only covers the value leaves it half under the box and half live,
+  // and the baseline moves with the text. A pin sets the value to its declared
+  // width for the shot: what follows is laid out from the same x on every capture
+  // and is never under the box, and the page is put back afterwards.
+  test("a pinned since-line holds what follows it still, and the page is put back", async ({ page }) => {
+    const entry = { selector: "[data-testid=since-line]", width: 240, pin: true as const };
+    const pill = async () => (await valueBox(page, ".pill")).x;
+    const shoot = async (value: string) => {
+      await page.setContent(bladeRow(value));
+      const natural = await pill();
+      const shot = await shootBaseline(page, await planMasks(page, [entry]));
+      expect(await pill(), "the pill is back where the page laid it out").toBe(natural);
+      expect(await page.locator("[data-testid=since-line]").getAttribute("style")).toBe("font-size: 12px; line-height: 16px");
+      return { shot, natural };
+    };
+    const narrow = await shoot("since Oct 4, 06:59 PM · 9s");
+    const wide = await shoot("since Oct 24, 01:57 AM · 3h 5m");
+    expect(wide.natural).toBeGreaterThan(narrow.natural);
+    expect(narrow.shot.equals(wide.shot)).toBe(true);
+    const unpinned = { selector: entry.selector, width: 240 };
+    await page.setContent(bladeRow("since Oct 4, 06:59 PM · 9s"));
+    const a = await shootBaseline(page, await planMasks(page, [unpinned]));
+    await page.setContent(bladeRow("since Oct 24, 01:57 AM · 3h 5m"));
+    const b = await shootBaseline(page, await planMasks(page, [unpinned]));
+    expect(a.equals(b), "without the pin the pill moves with the text").toBe(false);
+  });
+
+  test("a pinned value wider than its box still fails the capture by name", async ({ page }) => {
+    await page.setContent(bladeRow("since Oct 24, 01:57 AM · 3h 5m"));
+    const value = await valueBox(page, "[data-testid=since-line]");
+    const tight = Math.floor(value.width) - 1;
+    const planned = await planMasks(page, [{ selector: "[data-testid=since-line]", width: 400, pin: true }]);
+    await expect(shootBaseline(page, planned.map((m) => ({ ...m, width: tight })))).rejects.toThrow(
+      `wider than its declared ${tight}px box`,
+    );
+    expect(await page.locator("[data-testid=since-line]").getAttribute("style")).toBe("font-size: 12px; line-height: 16px");
   });
 
   // The clean shot is taken between planning and the baseline, and a page can
@@ -247,7 +312,7 @@ test.describe("docs screenshot masks", () => {
   // baseline; a declared box must too, or it lands where the value was and leaves
   // the value's tail live.
   test("a declared box is measured when the baseline is shot, not when it was planned", async ({ page }) => {
-    const entry = { selector: "[data-testid=blade-since]", width: 184 };
+    const entry = { selector: "[data-testid=since-line]", width: 184 };
     const moveValue = () => page.evaluate(() => ((document.querySelector(".badge") as HTMLElement).style.width = "120px"));
 
     await page.setContent(bladeRow("since Oct 24, 01:57 AM · 17s"));
@@ -326,7 +391,7 @@ test.describe("docs screenshot masks", () => {
   // browser dropping its one capture, the failure the CI run hit, and still paints
   // the masks (the retried raster is the one a clean run writes).
   test("a baseline whose capture the browser drops once is shot on the retry", async ({ page }) => {
-    const entry = { selector: "[data-testid=blade-since]", width: 184 };
+    const entry = { selector: "[data-testid=since-line]", width: 184 };
     await page.setContent(bladeRow("since Oct 24, 01:57 AM · 17s"));
     const clean = await shootBaseline(page, await planMasks(page, [entry]));
 
@@ -345,10 +410,10 @@ test.describe("docs screenshot masks", () => {
 
   test("a value that outgrows its declared box after planning still fails by name", async ({ page }) => {
     await page.setContent(bladeRow("since Oct 24, 01:57 AM · 17s"));
-    const value = await valueBox(page, "[data-testid=blade-since]");
-    const entry = { selector: "[data-testid=blade-since]", width: Math.ceil(value.width) + 2 };
+    const value = await valueBox(page, "[data-testid=since-line]");
+    const entry = { selector: "[data-testid=since-line]", width: Math.ceil(value.width) + 2 };
     const plan = await planMasks(page, [entry]);
-    await page.evaluate(() => (document.querySelector("[data-testid=blade-since]")!.textContent = "since Oct 24, 01:57 AM · 23h 59m"));
+    await page.evaluate(() => (document.querySelector("[data-testid=since-line]")!.textContent = "since Oct 24, 01:57 AM · 23h 59m"));
     await expect(shootBaseline(page, plan)).rejects.toThrow(`wider than its declared ${entry.width}px box`);
   });
 
@@ -470,8 +535,9 @@ test.describe("docs screenshot masks", () => {
       width: 40,
       align: "right",
     });
+    expect(normalizeMask({ selector: "[data-testid=x]", width: 240, pin: true })).toEqual({ selector: "[data-testid=x]", width: 240, pin: true });
     expect(normalizeMask({ selector: "[data-testid=x]", pad: 8 })).toEqual({ selector: "[data-testid=x]", pad: 8 });
-    for (const bad of [42, null, {}, { width: 10 }, { selector: "x" }, { selector: "x", width: 0 }, { selector: "x", width: 1.5 }, { selector: "x", width: 10, widht: 12 }, { selector: "x", width: 10, align: "middle" }, { selector: "x", align: "right" }, { selector: "x", pad: 0 }, { selector: "x", pad: 2.5 }, { selector: "x", pad: 8, width: 40 }]) {
+    for (const bad of [42, null, {}, { width: 10 }, { selector: "x" }, { selector: "x", width: 0 }, { selector: "x", width: 1.5 }, { selector: "x", width: 10, widht: 12 }, { selector: "x", width: 10, align: "middle" }, { selector: "x", align: "right" }, { selector: "x", pad: 0 }, { selector: "x", pad: 2.5 }, { selector: "x", pad: 8, width: 40 }, { selector: "x", pin: true }, { selector: "x", width: 10, pin: false }, { selector: "x", width: 10, pin: true, align: "right" }, { selector: "x", pad: 8, pin: true }]) {
       expect(() => normalizeMask(bad as never)).toThrow("invalid mask entry");
     }
   });

@@ -3,11 +3,17 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/egress"
 )
 
 const testKey = "ghp-test-key-never-shown"
@@ -100,7 +106,7 @@ func TestOpenAISendsConversationAndReadsCalls(t *testing.T) {
 func TestOpenAIReadsText(t *testing.T) {
 	t.Parallel()
 	srv, got, _ := chatServer(t, 200, `{"choices":[{"message":{"role":"assistant","content":"Done."}}]}`)
-	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey}
+	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: noSleep}
 	turn, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +138,7 @@ func TestOpenAIErrorsNameTheCauseNotTheKey(t *testing.T) {
 		{200, `{"choices":[{"message":{"tool_calls":[{"id":"c","function":{"name":"x","arguments":"{bad"}}]}}]}`, "arguments"},
 	} {
 		srv, _, _ := chatServer(t, tc.status, tc.body)
-		p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey}
+		p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: noSleep}
 		_, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil)
 		if err == nil {
 			t.Errorf("%d %s: no error", tc.status, tc.body)
@@ -150,7 +156,7 @@ func TestOpenAIErrorsNameTheCauseNotTheKey(t *testing.T) {
 // An unreachable server is an error naming the host, not the key.
 func TestOpenAIUnreachable(t *testing.T) {
 	t.Parallel()
-	p := &OpenAI{BaseURL: "http://127.0.0.1:1", Model: "m", Key: testKey}
+	p := &OpenAI{BaseURL: "http://127.0.0.1:1", Model: "m", Key: testKey, Sleep: noSleep}
 	_, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil)
 	if err == nil || strings.Contains(err.Error(), testKey) || !strings.Contains(err.Error(), "reach") {
 		t.Errorf("err = %v", err)
@@ -162,7 +168,7 @@ func TestOpenAIUnreachable(t *testing.T) {
 func TestOpenAISplitsInlineReasoning(t *testing.T) {
 	t.Parallel()
 	srv, got, _ := chatServer(t, 200, `{"choices":[{"message":{"role":"assistant","content":"<reasoning>User asks 2+2. Simple.</reasoning>The sum is **4**."}}]}`)
-	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey}
+	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: noSleep}
 	turn, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "2+2?"}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -210,11 +216,211 @@ func TestSplitReasoning(t *testing.T) {
 		{"<reasoning>a</reasoning>b", "a", "b"},
 		{"  <reasoning>a</reasoning>\n<reasoning>c</reasoning> b ", "a\n\nc", "b"},
 		{"<reasoning>never closed", "never closed", ""},
-		{"answer <reasoning>not leading</reasoning>", "", "answer <reasoning>not leading</reasoning>"},
+		{"answer <reasoning>not leading</reasoning>", "not leading", "answer"},
+		// An unclosed tag is reasoning only where a reply leads with it; a literal
+		// mention mid-text stays in the answer, with everything after it.
+		{"one <reasoning>a</reasoning> two <reasoning>never closed", "a", "one\n\ntwo <reasoning>never closed"},
+		{"wrap it in <reasoning> tags, then answer", "", "wrap it in <reasoning> tags, then answer"},
+		{"<reasoning>a</reasoning>use <reasoning> in prose", "a", "use <reasoning> in prose"},
 	} {
 		r, a := splitReasoning(c.in)
 		if r != c.reasoning || a != c.answer {
 			t.Errorf("splitReasoning(%q) = %q, %q; want %q, %q", c.in, r, a, c.reasoning, c.answer)
 		}
+	}
+}
+
+// After a tool call the reasoning may not lead the content; the answer is
+// still alone (#2303). The reply shape here is synthetic: no captured Bedrock
+// post-tool reply is in the repo (the live test, openai_live_test.go, is the
+// check against the real provider).
+func TestOpenAIPostToolTurnReasoningApart(t *testing.T) {
+	t.Parallel()
+	srv, _, _ := chatServer(t, 200, `{"choices":[{"message":{"role":"assistant","content":"The device is up.<reasoning>Tool said online.</reasoning>"}}]}`)
+	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: noSleep}
+	turn, err := p.Next(context.Background(), []Message{
+		{Role: RoleUser, Text: "is it up?"},
+		{Role: RoleAssistant, ToolCalls: []ToolCall{{ID: "c1", Name: "get"}}},
+		{Role: RoleTool, ToolCallID: "c1", Text: "online"},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn.Text != "The device is up." || turn.Reasoning != "Tool said online." {
+		t.Fatalf("turn = %+v", turn)
+	}
+}
+
+type reply struct {
+	status int
+	body   string
+	header map[string]string
+}
+
+// flakyServer answers each request with the next of replies (the last one
+// repeating) and counts the requests it saw.
+func flakyServer(t *testing.T, replies ...reply) (*httptest.Server, *int32) {
+	t.Helper()
+	var n int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		i := int(atomic.AddInt32(&n, 1)) - 1
+		if i >= len(replies) {
+			i = len(replies) - 1
+		}
+		rp := replies[i]
+		for k, v := range rp.header {
+			w.Header().Set(k, v)
+		}
+		w.WriteHeader(rp.status)
+		_, _ = io.WriteString(w, rp.body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &n
+}
+
+const okBody = `{"choices":[{"message":{"role":"assistant","content":"done"}}]}`
+
+// sleeps records the waits the adapter asked for instead of waiting them.
+type sleeps struct{ got []time.Duration }
+
+func (s *sleeps) sleep(ctx context.Context, d time.Duration) error {
+	s.got = append(s.got, d)
+	return ctx.Err()
+}
+
+// One 5xx from the server is retried and the run's turn still arrives (#2285).
+func TestOpenAIRetriesATransientStatus(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{500, 502, 503, 504, 429} {
+		srv, n := flakyServer(t, reply{status: status, body: `{"error":{"message":"blip"}}`}, reply{status: 200, body: okBody})
+		var s sleeps
+		p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: s.sleep}
+		turn, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil)
+		if err != nil || turn.Text != "done" {
+			t.Fatalf("%d: turn = %+v, err = %v", status, turn, err)
+		}
+		if got := atomic.LoadInt32(n); got != 2 {
+			t.Errorf("%d: %d requests, want 2", status, got)
+		}
+		if len(s.got) != 1 || s.got[0] <= 0 {
+			t.Errorf("%d: waits = %v, want one positive wait", status, s.got)
+		}
+	}
+}
+
+// A refusal that retrying cannot change is sent once.
+func TestOpenAIDoesNotRetryARefusal(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{400, 401, 403, 404} {
+		srv, n := flakyServer(t, reply{status: status, body: `{"error":{"message":"no"}}`}, reply{status: 200, body: okBody})
+		var s sleeps
+		p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: s.sleep}
+		if _, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil); err == nil {
+			t.Errorf("%d: no error", status)
+		}
+		if got := atomic.LoadInt32(n); got != 1 || len(s.got) != 0 {
+			t.Errorf("%d: %d requests, %d waits, want 1 and 0", status, got, len(s.got))
+		}
+	}
+}
+
+// A server that never recovers is given up on after a bounded number of
+// attempts, and the error says how many.
+func TestOpenAIGivesUpAfterBoundedAttempts(t *testing.T) {
+	t.Parallel()
+	srv, n := flakyServer(t, reply{status: 500, body: `{"error":{"message":"down"}}`})
+	var s sleeps
+	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: s.sleep}
+	_, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "after 4 attempts") || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := atomic.LoadInt32(n); got != 4 || len(s.got) != 3 {
+		t.Errorf("%d requests, %d waits, want 4 and 3", got, len(s.got))
+	}
+	for i := 1; i < len(s.got); i++ {
+		if s.got[i] < s.got[i-1] {
+			t.Errorf("waits %v do not grow", s.got)
+		}
+	}
+}
+
+// Retry-After sets the wait, within a cap.
+func TestOpenAIHonoursRetryAfter(t *testing.T) {
+	t.Parallel()
+	srv, _ := flakyServer(t,
+		reply{status: 429, body: `{}`, header: map[string]string{"Retry-After": "7"}},
+		reply{status: 429, body: `{}`, header: map[string]string{"Retry-After": "86400"}},
+		reply{status: 200, body: okBody})
+	var s sleeps
+	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: s.sleep}
+	if _, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.got) != 2 || s.got[0] != 7*time.Second || s.got[1] != maxRetryWait {
+		t.Errorf("waits = %v, want [7s %v]", s.got, maxRetryWait)
+	}
+}
+
+// A dropped connection is retried like a 5xx.
+func TestOpenAIRetriesATransportError(t *testing.T) {
+	t.Parallel()
+	var n int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&n, 1) == 1 {
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			_ = conn.Close()
+			return
+		}
+		_, _ = io.WriteString(w, okBody)
+	}))
+	t.Cleanup(srv.Close)
+	var s sleeps
+	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: s.sleep}
+	turn, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil)
+	if err != nil || turn.Text != "done" || atomic.LoadInt32(&n) != 2 {
+		t.Fatalf("turn = %+v, err = %v, requests = %d", turn, err, atomic.LoadInt32(&n))
+	}
+}
+
+// A cancelled run stops retrying at once.
+func TestOpenAIStopsRetryingWhenTheRunIsCancelled(t *testing.T) {
+	t.Parallel()
+	srv, n := flakyServer(t, reply{status: 500, body: `{}`})
+	ctx, cancel := context.WithCancel(context.Background())
+	p := &OpenAI{BaseURL: srv.URL, Model: "m", Key: testKey, Sleep: func(ctx context.Context, d time.Duration) error {
+		cancel()
+		return ctx.Err()
+	}}
+	_, err := p.Next(ctx, []Message{{Role: RoleUser, Text: "hi"}}, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if got := atomic.LoadInt32(n); got != 1 {
+		t.Errorf("%d requests, want 1", got)
+	}
+}
+
+// noSleep skips the wait between attempts.
+func noSleep(context.Context, time.Duration) error { return nil }
+
+type refusingDoer struct{ n int }
+
+func (d *refusingDoer) Do(*http.Request) (*http.Response, error) {
+	d.n++
+	return nil, fmt.Errorf("dial: %w", egress.ErrRefused)
+}
+
+// A destination the egress contract refuses will not change on a retry.
+func TestOpenAIDoesNotRetryARefusedDestination(t *testing.T) {
+	t.Parallel()
+	d := &refusingDoer{}
+	var s sleeps
+	p := &OpenAI{BaseURL: "http://10.0.0.1", Model: "m", Key: testKey, Client: d, Sleep: s.sleep}
+	if _, err := p.Next(context.Background(), []Message{{Role: RoleUser, Text: "hi"}}, nil); err == nil {
+		t.Fatal("no error")
+	}
+	if d.n != 1 || len(s.got) != 0 {
+		t.Errorf("%d requests, %d waits, want 1 and 0", d.n, len(s.got))
 	}
 }

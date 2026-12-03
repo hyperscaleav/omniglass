@@ -14,9 +14,11 @@ import { ME_KEY, type Me } from "../lib/auth";
 // where a test drives a Save.
 const seed: EffectiveProperty[] = [
   // On contract, not overridden: the contract default is what applies.
-  { property_type_name: "display.diagonal_in", property_type_id: "display.diagonal_in-id", label: "Diagonal inches", data_type: "int", required: false, is_set: false, from_contract: true, default_value: 55, value: 55 },
+  { property_type_name: "display.diagonal_in", property_type_id: "display.diagonal_in-id", label: "Diagonal inches", data_type: "int", required: false, is_set: false, from_contract: true, default_value: 55, value: 55,
+    value_origin: { kind: "default", label: "contract default", summary: "The contract default: nothing has reported this value yet." } },
   // On contract, overridden: the component's value wins over the default.
-  { property_type_name: "display.resolution", property_type_id: "display.resolution-id", label: "Resolution", data_type: "string", required: false, is_set: true, from_contract: true, default_value: "1920x1080", set_value: "3840x2160", value: "3840x2160", value_id: "v-res" },
+  { property_type_name: "display.resolution", property_type_id: "display.resolution-id", label: "Resolution", data_type: "string", required: false, is_set: true, from_contract: true, default_value: "1920x1080", set_value: "3840x2160", value: "3840x2160", value_id: "v-res",
+    value_origin: { kind: "declared", label: "declared", summary: "Declared by an operator, not observed." } },
   // On contract and required: always overridden, and it must carry a value.
   { property_type_name: "net.hostname", property_type_id: "net.hostname-id", label: "Hostname", data_type: "string", required: true, is_set: true, from_contract: true, set_value: "disp-1.hq", value: "disp-1.hq", value_id: "v-host" },
   // Off contract: set directly on this component, declared by no product.
@@ -97,8 +99,10 @@ describe("PropertiesPanel", () => {
     const ruleID = "11111111-1111-7111-8111-111111111111";
     const rows: EffectiveProperty[] = [
       ...seed,
-      { property_type_name: "busy-flag", property_type_id: "busy-flag-id", label: "Busy", data_type: "bool", required: false, is_set: false, from_contract: false, value: true, source_rule: "busy", source_rule_id: ruleID },
-      { property_type_name: "room.state", property_type_id: "room.state-id", label: "Room state", data_type: "string", required: false, is_set: false, from_contract: true, value: "in-use", source_rule: "room-state", source_rule_id: ruleID },
+      { property_type_name: "busy-flag", property_type_id: "busy-flag-id", label: "Busy", data_type: "bool", required: false, is_set: false, from_contract: false, value: true, source_rule: "busy", source_rule_id: ruleID,
+        value_origin: { kind: "calculated", label: "calc rule busy", summary: "Calculated by calc rule busy.", rule: "busy", rule_id: ruleID } },
+      { property_type_name: "room.state", property_type_id: "room.state-id", label: "Room state", data_type: "string", required: false, is_set: false, from_contract: true, value: "in-use", source_rule: "room-state", source_rule_id: ruleID,
+        value_origin: { kind: "calculated", label: "calc rule room-state", summary: "Calculated by calc rule room-state.", rule: "room-state", rule_id: ruleID } },
     ];
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData([...effectivePropertiesKey("disp-1")], rows);
@@ -111,7 +115,7 @@ describe("PropertiesPanel", () => {
     const calc = getByRole("group", { name: /calculated/i });
     expect(within(calc).getByText("Busy")).toBeTruthy();
     expect(within(calc).getByText("true")).toBeTruthy();
-    expect(within(calc).getByRole("link", { name: "busy" }).getAttribute("href")).toBe(`/calc-rules?rule=${ruleID}`);
+    expect(within(calc).getByRole("link", { name: "busy" }).getAttribute("href")).toBe(`/calc-rules?open=${ruleID}`);
     expect(within(getByRole("group", { name: /off contract/i })).queryByText("Busy")).toBeNull();
     const contractRow = getByText("Room state").closest("[data-property]") as HTMLElement;
     expect(within(contractRow).getByRole("link", { name: "room-state" })).toBeTruthy();
@@ -120,19 +124,22 @@ describe("PropertiesPanel", () => {
   // A key the component only observes or was told (#1297) has no declared or
   // calculated value to edit: it stands in the Reconciliation panel, which reads
   // the same rows, and stays out of this one, so it is not offered as an empty
-  // off-contract override, and an owner with only such keys reads as empty here.
+  // off-contract override, and an owner with only such keys lists nothing here.
   it("leaves out a property that is only observed or told", () => {
     const observed: EffectiveProperty = {
       property_type_name: "serial-number", property_type_id: "serial-number-id", label: "Serial number", data_type: "string",
       required: false, is_set: false, from_contract: false,
-      reconciliation: { want: null, told: null, is: "SN-42", is_instance: "panel-ip", drift: false },
+      reconciliation: { want: null, told: null, is: "SN-42", is_instance: "", is_source: "panel-ip", drift: false },
     };
     const { queryByText, getByRole, unmount } = mount([...seed, observed]);
     expect(queryByText("Serial number")).toBeNull();
     expect(getByRole("group", { name: /off contract/i })).toBeTruthy();
     unmount();
+    // The Reconciliation table lists it, so this panel does not claim that
+    // nothing resolves beside it (#2439).
     const empty = mount([observed]);
-    expect(empty.getByText(/come from the product it is an instance of/i)).toBeTruthy();
+    expect(empty.queryByText("Serial number")).toBeNull();
+    expect(empty.queryByText(/Nothing resolves for this component yet/)).toBeNull();
   });
 
   // The empty state teaches where properties come from without asserting WHY none
@@ -247,5 +254,50 @@ describe("propertyResolutionBlade", () => {
     expect(getByText("off contract")).toBeTruthy();
     expect(getByText(/does not declare this property/i)).toBeTruthy();
     expect(getByText(/clearing it removes the value/i)).toBeTruthy();
+  });
+});
+
+// The empty line claims nothing resolves, so it never shows while the owner
+// has rows the Reconciliation table lists from the same read (#2439).
+describe("PropertiesPanel empty line", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const told: EffectiveProperty = { property_type_name: "power.state", property_type_id: "p-id", label: "Power", data_type: "string", required: false, is_set: false, from_contract: false, value: null, reconciliation: { want: null, told: "on", is: "on", is_instance: "ep-1", drift: false } } as unknown as EffectiveProperty;
+
+  it("is absent when the owner has reconciled rows", () => {
+    const { queryByText } = mount([told]);
+    expect(queryByText(/Nothing resolves for this component yet/)).toBeNull();
+  });
+
+  it("shows when the owner has no rows at all", () => {
+    const { getByText } = mount([]);
+    expect(getByText(/Nothing resolves for this component yet/)).toBeTruthy();
+  });
+});
+
+describe("PropertiesPanel origins (#2864)", () => {
+  const rowOf = (c: HTMLElement, name: string) => c.querySelector(`[data-property="${name}"]`) as HTMLElement;
+
+  it("says on each property row whether its value is declared or the contract default", () => {
+    const { container } = mount();
+    const declared = within(rowOf(container, "display.resolution")).getByTestId("value-origin");
+    // Quiet: no origin text on the row; the sentence is the mark's name and tooltip.
+    expect(declared.textContent).toBe("");
+    expect(rowOf(container, "display.resolution").textContent).not.toContain("declared");
+    expect(declared.getAttribute("aria-label")).toBe("Declared by an operator, not observed.");
+    const def = within(rowOf(container, "display.diagonal_in")).getByTestId("value-origin");
+    expect(def.textContent).toBe("");
+    expect(def.getAttribute("aria-label")).toBe("The contract default: nothing has reported this value yet.");
+  });
+
+  it("shows no origin under a blank value", () => {
+    const blank = { property_type_name: "display.serial", property_type_id: "display.serial-id", label: "Serial", data_type: "string", required: false, is_set: false, from_contract: true,
+      value_origin: { kind: "collected", label: "panel-ip", summary: "Collected by panel-ip.", endpoint: "panel-ip" } };
+    const { container } = mount([blank as EffectiveProperty]);
+    expect(within(rowOf(container, "display.serial")).queryByTestId("value-origin")).toBeNull();
+  });
+
+  it("states the origin as a line in the property's detail blade", () => {
+    const { getByTestId } = withCache(() => <Body id={propertyBladeId("disp-1", "display.resolution")} />);
+    expect(getByTestId("value-origin-line").textContent).toContain("Declared by an operator, not observed.");
   });
 });

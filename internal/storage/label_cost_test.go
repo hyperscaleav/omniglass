@@ -35,14 +35,14 @@ func labelFleet(t *testing.T, roomCount int) (storage.Gateway, *querycount.Count
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all); err != nil {
 		t.Fatalf("create building: %v", err)
 	}
 	names := make([]string, 0, roomCount)
 	for i := range roomCount {
 		name := fmt.Sprintf("room-%d", i)
 		if _, err := gw.CreateLocation(ctx, "",
-			storage.LocationSpec{Name: name, LocationType: "room", ParentName: strptr("hq")}, all); err != nil {
+			storage.LocationSpec{Name: name, LocationType: "room", ParentName: strptr("hq")}, all, all); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		names = append(names, name)
@@ -76,7 +76,7 @@ func TestTheBulkRecomputeCostIsFlatInFleetSize(t *testing.T) {
 			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 				ProductName:  strptr(products[i%len(products)]),
 				LocationName: strptr(rooms[i%len(rooms)]),
-			}, all, all, all, all); err != nil {
+			}, all, all, all, all, all); err != nil {
 				t.Fatalf("create component %d: %v", i, err)
 			}
 		}
@@ -128,13 +128,13 @@ func TestTheLocationCascadeCostIsFlatInWhatIsPlacedThere(t *testing.T) {
 		for range n {
 			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 				ProductName: strptr(edge55), LocationName: &room,
-			}, all, all, all, all); err != nil {
+			}, all, all, all, all, all); err != nil {
 				t.Fatalf("create component: %v", err)
 			}
 		}
 		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 			Name: "sys-" + tag, SystemTypeID: strptr("board"), LocationName: &room,
-		}, all, all); err != nil {
+		}, all, all, all); err != nil {
 			t.Fatalf("create system: %v", err)
 		}
 	}
@@ -159,7 +159,7 @@ func TestTheLocationCascadeCostIsFlatInWhatIsPlacedThere(t *testing.T) {
 			}
 		}
 		counter.Reset()
-		if _, err := gw.RenameLocation(ctx, "", from, to, all, all); err != nil {
+		if _, err := gw.RenameLocation(ctx, "", from, to, all, all, false); err != nil {
 			t.Fatalf("rename %s: %v", from, err)
 		}
 		return reading{rows: placed, n: counter.N(), stmts: counter.Summary()}
@@ -192,13 +192,13 @@ func TestAPlacedCreateStillCostsAFixedNumberOfStatements(t *testing.T) {
 	}
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "sys-a", SystemTypeID: strptr("board"), LocationName: &rooms[0],
-	}, all, all); err != nil {
+	}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	create := func() (int, error) {
 		_, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 			ProductName: strptr(edge55), LocationName: &rooms[0], SystemName: strptr("sys-a"),
-		}, all, all, all, all)
+		}, all, all, all, all, all)
 		return 1, err
 	}
 	first := measure(t, counter, create)

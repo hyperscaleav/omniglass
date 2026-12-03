@@ -17,10 +17,9 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/labfootprint"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
 // TestAMeasuredCorporateLabReadsItsPushLane is the scale lab's push lane end
@@ -70,8 +69,18 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed the plan: %v", err)
 	}
-	if res.Pushers == 0 || res.Senders != len(plan.Sites) {
-		t.Fatalf("the corporate plan seeded %d pushers and %d webhook senders, want pushers and one sender a site", res.Pushers, res.Senders)
+	// Each cloud platform is one account-wide component for the whole fleet
+	// (#2757), so the senders are the plan's webhook platforms, not one a site.
+	wantSenders := 0
+	for _, site := range plan.Sites {
+		for _, p := range site.Pushers {
+			if p.Webhook {
+				wantSenders++
+			}
+		}
+	}
+	if res.Pushers == 0 || wantSenders == 0 || res.Senders != wantSenders {
+		t.Fatalf("the corporate plan seeded %d pushers and %d webhook senders, want pushers and its %d platforms", res.Pushers, res.Senders, wantSenders)
 	}
 
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
@@ -84,18 +93,14 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 	apiSrv := httptest.NewServer(api.NewHandler(seedGW, api.WithTelemetryPublisher(srv)))
 	defer apiSrv.Close()
 
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatalf("load catalog: %v", err)
-	}
-	engine := sim.NewEngine(store, profiles.Templates())
-	var snaps []sim.DeviceSnapshot
+	engine := shipped.Engine(t)
+	var snaps []sim.ComponentSnapshot
 	tokens := map[string]string{}
 	pushes := 0
 	for _, site := range plan.Sites {
 		for _, p := range site.Pushers {
-			if p.Webhook {
-				continue // a webhook sender signs its posts: below
+			if p.IsComponent() {
+				continue // a webhook sender signs its posts, a polled service is collected: below
 			}
 			tok, hash, prefix, err := auth.NewBearerToken()
 			if err != nil {
@@ -105,25 +110,25 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 				t.Fatalf("set %s's token: %v %v", p.Name, ok, err)
 			}
 			tokens[p.Name] = tok
-			snaps = append(snaps, sim.DeviceSnapshot{DeviceID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1})
+			snaps = append(snaps, sim.ComponentSnapshot{ComponentID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1})
 			pushes += len(p.Systems)
 		}
 	}
-	if err := engine.LoadDevices(snaps); err != nil {
+	if err := engine.LoadComponents(snaps); err != nil {
 		t.Fatalf("load the pushers: %v", err)
 	}
-	devices := engine.Devices()
+	devices := engine.Components()
 	if len(devices) != res.Pushers {
 		t.Fatalf("the engine runs %d pushers, the seed granted %d", len(devices), res.Pushers)
 	}
 	for _, d := range devices {
-		d.SetPushCredential(apiSrv.URL, tokens[d.DeviceID])
+		d.SetPushCredential(apiSrv.URL, tokens[d.ComponentID])
 	}
 
 	from := time.Now().UTC().Add(-time.Millisecond)
 	for _, d := range devices {
 		if err := d.PushOnce(f.ctx); err != nil {
-			t.Fatalf("%s pushed: %v", d.DeviceID, err)
+			t.Fatalf("%s pushed: %v", d.ComponentID, err)
 		}
 	}
 	f.waitPushReceipts(t, srv, pushes)
@@ -147,18 +152,18 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 			platformProfile = ps.Profile
 		}
 	}
-	var platforms []sim.DeviceSnapshot
+	var platforms []sim.ComponentSnapshot
 	for comp := range hooks {
-		platforms = append(platforms, sim.DeviceSnapshot{DeviceID: comp, Hostname: comp, LoopbackIP: "127.0.0.1", ProfileName: platformProfile, Version: 1})
+		platforms = append(platforms, sim.ComponentSnapshot{ComponentID: comp, Hostname: comp, LoopbackIP: "127.0.0.1", ProfileName: platformProfile, Version: 1})
 	}
-	senders := sim.NewEngine(store, profiles.Templates())
-	if err := senders.LoadDevices(platforms); err != nil {
+	senders := shipped.Engine(t)
+	if err := senders.LoadComponents(platforms); err != nil {
 		t.Fatalf("load the platforms: %v", err)
 	}
 	hookFrom := time.Now().UTC()
 	rooms := 0
-	for _, d := range senders.Devices() {
-		h := hooks[d.DeviceID]
+	for _, d := range senders.Components() {
+		h := hooks[d.ComponentID]
 		sub, _ := json.Marshal(map[string]string{"url": apiSrv.URL + h.Path, "scheme": h.Scheme, "secret": h.Secret})
 		operate(t, d, "/api/webhooks", string(sub))
 		for _, id := range h.Identities {
@@ -168,8 +173,17 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 		rooms += len(h.Identities)
 		operate(t, d, "/api/rooms/report", "{}")
 	}
-	if rooms != plan.Totals.Systems {
-		t.Fatalf("the platforms speak for %d rooms, want every one of the plan's %d systems", rooms, plan.Totals.Systems)
+	// The account's service seed binds its devices' ids beside every room's
+	// (#2790), so the platforms hold at least one identity for each room; a
+	// room a sign shares is one room (#2934).
+	planRooms := map[string]bool{}
+	for _, site := range plan.Sites {
+		for _, sys := range site.Systems {
+			planRooms[sys.Room] = true
+		}
+	}
+	if rooms < len(planRooms) {
+		t.Fatalf("the platforms speak for %d rooms, want every one of the plan's %d rooms", rooms, len(planRooms))
 	}
 	f.waitPushReceipts(t, srv, pushes+len(hooks))
 	hookTo := time.Now().UTC()
@@ -209,13 +223,13 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 		}
 		stored += r.Outcomes[delivery.Stored]
 	}
-	if len(hookRows) == 0 || stored < uint64(rooms) {
-		t.Fatalf("the reports' window reads %+v, want push-lane rows storing at least one state for each of %d rooms", hookRows, rooms)
+	if len(hookRows) == 0 || stored < uint64(plan.Totals.Systems) {
+		t.Fatalf("the reports' window reads %+v, want push-lane rows storing at least one state for each of %d systems", hookRows, plan.Totals.Systems)
 	}
 }
 
 // operate calls one of a simulated service's routes, as its admin would.
-func operate(t *testing.T, d *sim.Device, path, body string) {
+func operate(t *testing.T, d *sim.Component, path, body string) {
 	t.Helper()
 	res := d.Operate(sim.Operation{Kind: "http", Method: http.MethodPost, Path: path, Body: body})
 	if res.Error != "" || res.Status >= 300 {

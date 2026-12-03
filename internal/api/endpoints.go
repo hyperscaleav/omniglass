@@ -215,7 +215,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/endpoints/{endpoint}",
 		Summary:     "Get an endpoint",
-		Description: "Fetches an endpoint by its address (<component>/<endpoint name>) or uuid. An endpoint whose component is out of the caller's read scope is a non-disclosing 404, and a name no endpoint the caller can see answers to is a 404 naming what was looked up (listing each match when more than one does). Gated by endpoint:read.",
+		Description: "Fetches an endpoint by its address (<component>/<endpoint name>) or uuid. An endpoint whose component is out of the caller's read scope is a non-disclosing 404, and a name no endpoint the caller can see answers to is a 404 naming what was looked up, and a name more than one answers to is a 409 listing each match. Gated by endpoint:read.",
 	}, "endpoint", "read"), func(ctx context.Context, in *endpointPathInput) (*endpointOutput, error) {
 		it, err := gw.GetEndpoint(ctx, in.Endpoint, a.scopeFor(ctx, "endpoint", "read"))
 		if err != nil {
@@ -231,7 +231,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Path:          "/endpoints",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an endpoint",
-		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component. Gated by endpoint:create.",
+		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create.",
 	}, "endpoint", "create"), "secret", "bind"), func(ctx context.Context, in *createEndpointInput) (*endpointOutput, error) {
 		if in.Body.Transport == "" && in.Body.Driver == nil {
 			return nil, huma.Error422UnprocessableEntity("set a transport (a bare probe endpoint) or a driver (an attach)")
@@ -254,9 +254,13 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			SecretRead: use.Read,
 			SecretBind: use.Bind,
 			CanAdmin:   use.CanAdmin,
+			// component:read picks the refusal for a component outside the
+			// create scope: one the caller cannot read answers as a missing one
+			// does (#3022).
+			ComponentRead: a.scopeFor(ctx, "component", "read"),
 		}, a.scopeFor(ctx, "endpoint", "create"))
 		if err != nil {
-			return nil, mapEndpointErr(err)
+			return nil, a.mapEndpointWriteErr(ctx, gw, err)
 		}
 		return endpointWithWebhook(ctx, gw, it)
 	})
@@ -267,7 +271,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPatch,
 		Path:        "/endpoints/{endpoint}",
 		Summary:     "Update an endpoint",
-		Description: "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.",
+		Description: "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.",
 	}, "endpoint", "update"), "secret", "bind"), func(ctx context.Context, in *updateEndpointInput) (*endpointOutput, error) {
 		use := a.secretBind(ctx)
 		it, err := gw.UpdateEndpoint(ctx, actorID(ctx), in.Endpoint, storage.EndpointPatch{
@@ -285,7 +289,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			CanAdmin:   use.CanAdmin,
 		}, a.scopeFor(ctx, "endpoint", "read"), a.scopeFor(ctx, "endpoint", "update"))
 		if err != nil {
-			return nil, mapEndpointErr(err)
+			return nil, a.mapEndpointWriteErr(ctx, gw, err)
 		}
 		return &endpointOutput{Body: toEndpointBody(it)}, nil
 	})
@@ -325,7 +329,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return endpointWithWebhook(ctx, gw, it)
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-endpoint",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodDelete,
@@ -333,13 +337,44 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete an endpoint",
 		Description:   "Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split.",
-	}, "endpoint", "delete"), func(ctx context.Context, in *endpointPathInput) (*struct{}, error) {
+	}), "endpoint", "delete"), func(ctx context.Context, in *endpointPathInput) (*struct{}, error) {
 		if err := gw.DeleteEndpoint(ctx, actorID(ctx), in.Endpoint,
 			a.scopeFor(ctx, "endpoint", "read"), a.scopeFor(ctx, "endpoint", "delete")); err != nil {
 			return nil, mapEndpointErr(err)
 		}
 		return nil, nil
 	})
+}
+
+// simAddressTakenDetail is the 409's text: the address, and the holder when
+// the caller was shown it.
+func simAddressTakenDetail(address, holder string) string {
+	if holder == "" {
+		return "simulated address " + address + " is already taken by another component"
+	}
+	return "simulated address " + address + " is already taken by component " + holder
+}
+
+// ErrEndpointComponentOutOfScope is the endpoint create's 403 for a component
+// the caller may read but not attach an endpoint to (#3022). It is only ever
+// returned once the component resolved inside the caller's own component:read:
+// one the caller cannot read gets the 422 a component that does not exist gets,
+// word for word (ADR-1964).
+const ErrEndpointComponentOutOfScope = "you can read this component, but it is outside the scope your grants let you attach an endpoint to (endpoint:create). Name a component inside that scope, or ask for a grant covering this one."
+
+// mapEndpointWriteErr is mapEndpointErr for a create or an edit, which can
+// be refused for a held simulated address. It names the holder only when the
+// caller's component read scope reaches it (a scoped read through the Storage
+// Gateway); otherwise the refusal says another component holds it, so the
+// refusal never discloses a component outside the caller's scope.
+func (a *authenticator) mapEndpointWriteErr(ctx context.Context, gw storage.Gateway, err error) error {
+	var taken *storage.SimAddressTakenError
+	if errors.As(err, &taken) {
+		if c, gerr := gw.GetComponent(ctx, taken.HolderID, a.scopeFor(ctx, "component", "read")); gerr == nil && c != nil {
+			return huma.Error409Conflict(simAddressTakenDetail(taken.Address, c.Name))
+		}
+	}
+	return mapEndpointErr(err)
 }
 
 func mapEndpointErr(err error) error {
@@ -358,12 +393,22 @@ func mapEndpointErr(err error) error {
 		return huma.Error422UnprocessableEntity("driver not found")
 	case errors.Is(err, storage.ErrEndpointNotFound):
 		return huma.Error404NotFound("endpoint not found")
+	// Wraps ErrEndpointForbidden, so it is matched first (#3022).
+	case errors.Is(err, storage.ErrEndpointComponentOutOfScope):
+		return huma.Error403Forbidden(ErrEndpointComponentOutOfScope)
 	case errors.Is(err, storage.ErrEndpointForbidden):
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrSecretForbidden):
 		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
 	case errors.Is(err, storage.ErrEndpointExists):
 		return huma.Error409Conflict("an endpoint of that transport already exists on this component")
+	case errors.Is(err, storage.ErrSimAddressTaken):
+		// No holder named here: only a scoped read of it may (simAddressTaken).
+		var taken *storage.SimAddressTakenError
+		if errors.As(err, &taken) {
+			return huma.Error409Conflict(simAddressTakenDetail(taken.Address, ""))
+		}
+		return huma.Error409Conflict("simulated address already taken")
 	case errors.Is(err, storage.ErrUnknownTransport):
 		return huma.Error422UnprocessableEntity("unknown transport")
 	case errors.Is(err, storage.ErrEndpointComponentNotFound):

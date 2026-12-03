@@ -560,6 +560,18 @@ func (a *authenticator) registeredPerms() []string {
 	return out
 }
 
+// ownerReadFor is the caller's read scope on the tier a body-named owner sits
+// at (location, system or component), the set a create uses to pick its
+// refusal for an owner outside its create scope (#3040); the empty set for the
+// platform tier, which names no row.
+func (a *authenticator) ownerReadFor(ctx context.Context, ownerKind string) scope.Set {
+	switch ownerKind {
+	case "location", "system", "component":
+		return a.scopeFor(ctx, ownerKind, "read")
+	}
+	return scope.Set{}
+}
+
 // scopeFor resolves visible_set(P, action) for a resource from the request
 // user's grants and the cached role index. It is the API's half of the ABAC
 // model: the gateway requires a resolved scope on every query, and this is where

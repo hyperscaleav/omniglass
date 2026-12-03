@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, membershipRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
+import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDrivers, membershipRows, probeRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
 import type { FleetView } from "./fleet";
 import type { Outpost } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
@@ -19,6 +19,26 @@ const iface = (reachability: { value: string; ts: string } | null, outpost?: str
 
 const outpost = (heartbeatSecondsAgo: number | null): Outpost =>
   ({ name: "edge-1", enrolled: true, last_heartbeat_at: heartbeatSecondsAgo === null ? undefined : iso(heartbeatSecondsAgo), tags: {} }) as Outpost;
+
+describe("collectionState: silence over a datagram transport (#2296)", () => {
+  const down = (transport: string): ReachEndpoint =>
+    ({ endpoint: "e", transport, outpost: "edge-1", reachability: { value: "down", ts: iso(10) }, responsive: { value: "down", ts: iso(10) }, layers: [], history: [] }) as unknown as ReachEndpoint;
+  it("a silent snmp or udp rung reads no answer, not down", () => {
+    expect(collectionState(down("snmp"), outpost(5), now).kind).toBe("no-answer");
+    expect(collectionState(down("udp"), outpost(5), now).kind).toBe("no-answer");
+  });
+  it("a refused datagram port reads port closed, a timeout still reads no answer (#2567)", () => {
+    const refused = (transport: string, reason?: string): ReachEndpoint =>
+      ({ ...down(transport), responsive: { value: "down", ts: iso(10), reason } }) as unknown as ReachEndpoint;
+    expect(collectionState(refused("snmp", "refused"), outpost(5), now).kind).toBe("port-closed");
+    expect(collectionState(refused("udp", "refused"), outpost(5), now).kind).toBe("port-closed");
+    expect(collectionState(refused("udp", "timeout"), outpost(5), now).kind).toBe("no-answer");
+    expect(collectionState(refused("snmp"), outpost(5), now).kind).toBe("no-answer");
+  });
+  it("a timed-out tcp connect still reads down", () => {
+    expect(collectionState(down("tcp"), outpost(5), now).kind).toBe("down");
+  });
+});
 
 describe("collectionState", () => {
   // A push endpoint (#1024) is never down for silence: no outpost collects it,
@@ -217,6 +237,19 @@ describe("the leaf's dispatch facts (#786)", () => {
     ]);
   });
 
+  it("identityRows shows what the component reports for a property only observed", () => {
+    const rows = identityRows([
+      { property_type_name: "video-input", label: "Video Input", is_set: false, from_contract: false, reconciliation: { want: null, told: null, is: "hdmi2", is_instance: "", drift: false } },
+      { property_type_name: "firmware-version", value: "2.1.4", is_set: false, from_contract: true, reconciliation: { want: "2.1.4", told: null, is: "2.2.0", is_instance: "", drift: true } },
+      { property_type_name: "power-state", is_set: false, from_contract: false, reconciliation: { want: null, told: null, is: null, is_instance: "", drift: false } },
+    ] as never);
+    expect(rows).toEqual([
+      { name: "video-input", label: "Video Input", value: "hdmi2" },
+      // A declared value still reads first; its drift is the Configure tab's to show.
+      { name: "firmware-version", label: "firmware-version", value: "2.1.4" },
+    ]);
+  });
+
   it("identityRows names the calc rule a property's value was derived by (#999, #1018)", () => {
     const rows = identityRows([
       { property_type_name: "busy-flag", label: "Busy", value: true, is_set: false, from_contract: false, source_rule: "busy", source_rule_id: "11111111-1111-7111-8111-111111111111" },
@@ -256,6 +289,44 @@ describe("the leaf's dispatch facts (#786)", () => {
       instances: [{ instance: "tcp", value: 4.8, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "http", value: 2.2, ts: "2026-10-28T10:00:01Z", endpoint: true }],
     });
     expect(rows[1]).toEqual({ name: "tcp-connect-time", label: "tcp-connect-time", value: 1, sampled: true });
+  });
+
+  // #2887: the read lists missing and ended table rows beside the live ones;
+  // the card's spread is the live series alone, until the instance table
+  // (#2889) shows the rest.
+  // Two endpoints observe one instance (ADR-2877): one instance, two
+  // observers. The row spreads over the observers, naming the one shown.
+  it("vitalRows spreads over the observers of a key's one instance", () => {
+    const rows = vitalRows([
+      {
+        metric_type_name: "volume", data_type: "float", from_contract: true, required: false, is_sampled: true, value: 0.5, metric_type_id: "m",
+        instance: "", source: "wss", instance_count: 1, missing_count: 0,
+        observers: [{ instance: "", source: "wss", value: 0.5, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "", source: "https", value: 0.4, ts: "2026-10-28T10:00:01Z", endpoint: true }],
+      },
+    ]);
+    expect(rows[0].spread).toEqual({
+      shown: "wss",
+      count: 2,
+      instances: [{ instance: "wss", value: 0.5, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "https", value: 0.4, ts: "2026-10-28T10:00:01Z", endpoint: true }],
+    });
+    expect(spreadSummary(rows[0].spread!)).toBe("latest of 2 endpoints (wss)");
+  });
+
+  it("vitalRows spreads over the live instances alone", () => {
+    const rows = vitalRows([
+      {
+        metric_type_name: "fan-speed", data_type: "float", value: 1210, is_sampled: true, from_contract: false, required: false,
+        instance: "p1", instance_count: 2, missing_count: 1,
+        instances: [
+          { instance: "p1", value: 1210, ts: "2026-11-29T10:00:02Z", endpoint: false, presence: "live" },
+          { instance: "p2", value: 1100, ts: "2026-11-29T10:00:01Z", endpoint: false, presence: "live" },
+          { instance: "p3", value: 1400, ts: "2026-11-29T09:00:00Z", endpoint: false, presence: "missing" },
+          { instance: "p4", value: 900, ts: "2026-11-20T09:00:00Z", endpoint: false, presence: "ended" },
+        ],
+      },
+    ] as never);
+    expect(rows[0].spread?.count).toBe(2);
+    expect(rows[0].spread?.instances.map((i) => i.instance)).toEqual(["p1", "p2"]);
   });
 
   // #1550: the read carries the metric type's unit and the row passes it on,
@@ -318,5 +389,48 @@ describe("the leaf's dispatch facts (#786)", () => {
     } as never;
     expect(dotHealth(v, uuidFor("cl-dv-c9"))).toBe("outage");
     expect(dotHealth(v, "cX")).toBeNull();
+  });
+});
+
+// probeRows (#1729): a probe's up/down state is a property since #1595, kept on
+// transition only, so the metric lane that Vitals reads never carries it. The
+// component's reachability read does: each endpoint's ping and port layers.
+describe("probeRows (#1729)", () => {
+  const probed = (name: string, layers: { layer: string; check: string; value: string; ts: string }[]): ReachEndpoint =>
+    ({ endpoint: name, transport: "https", reachability: null, layers, history: [] }) as unknown as ReachEndpoint;
+
+  it("reads each ICMP and TCP probe's state with its age", () => {
+    const rows = probeRows([probed("https", [
+      { layer: "ping", check: "icmp-reachable", value: "up", ts: iso(12) },
+      { layer: "port", check: "tcp-open", value: "closed", ts: iso(3) },
+    ])], new Map([["icmp-reachable", "Ping Answers"], ["tcp-open", "Port Accepts"]]));
+    expect(rows).toEqual([
+      { key: "https:icmp-reachable", check: "icmp-reachable", label: "Ping Answers", word: "up", up: true, ts: iso(12), endpoint: "https" },
+      { key: "https:tcp-open", check: "tcp-open", label: "Port Accepts", word: "closed", up: false, ts: iso(3), endpoint: "https" },
+    ]);
+  });
+  it("takes the label from the catalog, and falls back to the check's name without it", () => {
+    const e = probed("https", [{ layer: "ping", check: "icmp-reachable", value: "up", ts: iso(1) }]);
+    expect(probeRows([e], new Map([["icmp-reachable", "Whatever The Catalog Says"]]))[0].label).toBe("Whatever The Catalog Says");
+    expect(probeRows([e])[0].label).toBe("icmp-reachable");
+  });
+  it("leaves out the layers that are not probe properties, and an endpoint with none", () => {
+    expect(probeRows([probed("ssh", [{ layer: "request", check: "udp-response", value: "up", ts: iso(1) }]), probed("x", [])])).toEqual([]);
+  });
+});
+
+describe("runningDrivers (#2901)", () => {
+  const eps = [
+    { component_id: "a", driver: "web" },
+    { component_id: "a", driver: "snmp" },
+    { component_id: "a", driver: "web" },
+    { component_id: "a" },
+    { component_id: "b", driver: "other" },
+  ];
+  it("lists the component's endpoint drivers once each, in order", () => {
+    expect(runningDrivers(eps, "a")).toEqual(["web", "snmp"]);
+  });
+  it("is empty when the component has no driver endpoint", () => {
+    expect(runningDrivers(eps, "z")).toEqual([]);
   });
 });

@@ -18,7 +18,7 @@ type systemMemberBody struct {
 	Component   string `json:"component" doc:"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
 	ComponentID string `json:"component_id" doc:"The component's uuid"`
 	Primary     bool   `json:"primary" doc:"Whether this membership is the component's default when no system is given"`
-	SystemCount int    `json:"system_count" doc:"How many systems this component belongs to in total; more than one means it is shared"`
+	SystemCount int    `json:"system_count" doc:"How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared"`
 	// The component's verdict, not the system's: a system's view polls its
 	// members' health here (#940), one request for the system.
 	ComponentHealth string `json:"component_health" doc:"The component's own recorded health (healthy, degraded, or outage), the one its active alarms make; never the system's"`
@@ -76,9 +76,9 @@ const ErrComponentEndNeedsUpdate = "a membership or a slot assignment writes ont
 
 // ErrComponentEndOutOfScope is the 403 for the scope half of the same gate: the
 // caller holds component:update, but not over this component. It is reached
-// only for a component the caller may read, or one already bound into a system
-// it reads (whose member list names it), so naming the scope discloses nothing
-// a GET would not.
+// only for a component the caller may read, a member or occupant included
+// (one outside its component:read is the 404 a missing name gets, #3040), so
+// naming the scope discloses nothing a GET would not.
 const ErrComponentEndOutOfScope = "this component is outside the component:update scope your grants resolve to; a membership or a slot assignment writes onto its component as well as its system, so both must be in scope. Ask for a component:update grant covering it."
 
 // requireComponentEndPermission is the permission half of the component end
@@ -105,9 +105,9 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/members",
 		Summary:     "List the components in a system",
-		Description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemMembersInput) (*listSystemMembersOutput, error) {
-		ms, err := gw.ListMembers(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
+		ms, err := gw.ListMembers(ctx, in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapMemberErr(err)
 		}
@@ -122,9 +122,9 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/memberships",
 		Summary:     "List the systems a component is in",
-		Description: "The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Lists only the systems the caller's system:read admits; each membership's system_count still counts every system. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentMembershipsInput) (*listComponentMembershipsOutput, error) {
-		ms, err := gw.ComponentMemberships(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
+		ms, err := gw.ComponentMemberships(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapMemberErr(err)
 		}
@@ -154,14 +154,14 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return nil, nil
 	})
 
-	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "remove-system-member",
 		Method:        http.MethodDelete,
 		Path:          "/systems/{name}/members/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Take a component out of a system",
-		Description:   "Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).",
-	}, "system", "update"), "component", "update"), func(ctx context.Context, in *systemMemberPathInput) (*struct{}, error) {
+		Description:   "Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403.",
+	}), "system", "update"), "component", "update"), func(ctx context.Context, in *systemMemberPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
 		}
@@ -179,7 +179,7 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/systems/{name}/members/{component}:setPrimary",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Make this the component's default system",
-		Description:   "Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).",
+		Description:   "Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403.",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *systemMemberPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err

@@ -6,6 +6,7 @@ import { caretOf, validateExpression, type ExpressionBinding, type ExpressionChe
 import { bindLabel, diagnosticHref, type Vocabulary } from "../lib/expressionEditor";
 import type { ExpressionEditor } from "./expressionEditorView";
 import { describeError } from "../lib/format";
+import Tooltip from "./ui/Tooltip";
 
 // ExpressionField is the console's one expression editor (#960, #1000): the
 // source in a CodeMirror editor that reads Expr (highlighting), completes the
@@ -229,7 +230,7 @@ export default function ExpressionField(p: {
       {host}
       <Show when={p.starters && p.starters.length > 0}>
         <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Start from">
-          <span class="text-[11px] text-base-content/50">Start from</span>
+          <span class="text-[11px] text-faint">Start from</span>
           <For each={p.starters}>
             {(t) => (
               <Button
@@ -251,7 +252,7 @@ export default function ExpressionField(p: {
           <span class="text-[11px] text-error">The expression editor did not load; reload the page to edit this expression.</span>
         </Show>
         <Show when={!p.sampleKey && !p.keyless}>
-          <span class="text-[11px] text-base-content/50">{p.needsKey ?? "Choose what the rule reads to check this expression."}</span>
+          <span class="text-[11px] text-faint">{p.needsKey ?? "Choose what the rule reads to check this expression."}</span>
         </Show>
         <Show when={failed()}>{(m) => <span class="text-[11px] text-error">{m()}</span>}</Show>
         <For each={diagnostics()}>
@@ -281,10 +282,10 @@ export default function ExpressionField(p: {
                     {d.message}
                   </span>
                   <Show when={d.code}>
-                    <a class="link font-data text-[11px] text-base-content/60" href={diagnosticHref(d.code!)} target="_blank" rel="noreferrer"
-                      title="What this diagnostic catches, with examples">
+                    <Tooltip as="a" class="link font-data text-[11px] text-muted" href={diagnosticHref(d.code!)} target="_blank" rel="noreferrer"
+                      content="What this diagnostic catches, with examples">
                       {d.code}
-                    </a>
+                    </Tooltip>
                   </Show>
                   <Show when={d.unbound && p.onBind}>
                     <button type="button" class="link text-[11px] text-base-content/80" onClick={() => p.onBind!(d.unbound!)}>
@@ -320,7 +321,7 @@ export default function ExpressionField(p: {
                 {(b) => (
                   <span class="inline-flex items-center gap-1">
                     <code class="font-data text-[12px]">{b.name}</code>
-                    <span class="text-[11px] text-base-content/50">{b.type}</span>
+                    <span class="text-[11px] text-faint">{b.type}</span>
                     <Show when={b.doc}>
                       <InfoTip label={b.name} text={b.doc!} />
                     </Show>
@@ -350,7 +351,7 @@ function bindingCard(b: ExpressionBinding): HTMLElement {
     <div class="flex max-w-xs flex-col gap-0.5 px-2 py-1.5">
       <span class="inline-flex items-baseline gap-1.5">
         <code class="font-data text-[12px]">{b.name}</code>
-        <span class="text-[11px] text-base-content/50">{b.type}</span>
+        <span class="text-[11px] text-faint">{b.type}</span>
       </span>
       {b.doc ? <span class="text-[12px] text-base-content/80">{b.doc}</span> : null}
     </div>

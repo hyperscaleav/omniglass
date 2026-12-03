@@ -507,8 +507,14 @@ export type AlarmBody = {
   /** What the alarm is about: one open alarm per (component, dedup_key) */
   dedup_key: string;
   id: string;
-  /** The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced, and on every read but the fleet queue */
+  /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
+  instance?: string;
+  /** Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm */
+  instance_missing_since?: string;
+  /** The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue */
   location?: string;
+  /** That location's uuid, the stable form of location; only on the fleet queue */
+  location_id?: string;
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   message: string;
@@ -523,6 +529,11 @@ export type AlarmBody = {
   snoozed_by?: string;
   /** Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at */
   snoozed_until?: string;
+  /**
+     * Those systems' uuids, in the same order as systems; only on the fleet queue
+     * @nullable
+     */
+  system_ids?: string[] | null;
   /**
      * The names of the systems the alarm's component is a member of; only on the fleet queue
      * @nullable
@@ -592,7 +603,7 @@ export type AlarmTimelineEntryBody = {
   target?: string;
   /** The alarm edge a notification is about: raised or cleared */
   transition?: string;
-  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, or snooze-end when a snooze reached its deadline), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed) */
+  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, or resume when it returned), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed) */
   what: string;
 };
 
@@ -701,6 +712,28 @@ export type AssistantConversationOutputBody = {
   pending?: unknown;
   updated_at: string;
   usage: AssistantUsage;
+};
+
+/**
+ * live: a model answers any question; replay: the server plays a recording, which answers only its prompts; none: omnibot cannot run here
+ */
+export type AssistantOmnibotFactsMode = typeof AssistantOmnibotFactsMode[keyof typeof AssistantOmnibotFactsMode];
+
+
+export const AssistantOmnibotFactsMode = {
+  live: 'live',
+  replay: 'replay',
+  none: 'none',
+} as const;
+
+export type AssistantOmnibotFacts = {
+  /** live: a model answers any question; replay: the server plays a recording, which answers only its prompts; none: omnibot cannot run here */
+  mode: AssistantOmnibotFactsMode;
+  /**
+     * The questions a recording answers, in recorded order; empty unless mode is replay
+     * @nullable
+     */
+  prompts: string[] | null;
 };
 
 /**
@@ -890,14 +923,16 @@ export type ComponentBody = {
   label?: string;
   /** Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back. */
   label_generated: boolean;
-  /** The location's name, for display */
+  /** The location's name, for display; absent, with location_id, where the caller may not read it (location:read) */
   location?: string;
   /** The location's id, the canonical handle */
   location_id?: string;
+  /** True when the component is placed at a location the caller may not read, so location and location_id are absent: it has a location of its own, and none is to be inferred from its system */
+  location_withheld?: boolean;
   name: string;
   /** Whether the platform picked this name (a server-side generator) rather than an operator typing it. */
   name_generated: boolean;
-  /** The parent component's name, for display; absent for a root component */
+  /** The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent */
   parent?: string;
   /** The parent component's id, the canonical handle */
   parent_id?: string;
@@ -914,7 +949,7 @@ export type ComponentBody = {
   product_id?: string;
   /** Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy. */
   renders?: RenderBody;
-  /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for all of them. */
+  /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it. */
   system?: string;
   /** How many systems this component belongs to; more than one means it is shared. */
   system_count: number;
@@ -1006,7 +1041,7 @@ export type LocationBody = {
   name: string;
   /** Whether the platform picked this name (from the location_type's name rule) rather than an operator typing it. */
   name_generated: boolean;
-  /** The parent location's name, for display; absent for a site root */
+  /** The parent location's name, for display; absent for a site root, and (with parent_id) where the caller may not read the parent */
   parent?: string;
   /** The parent location's id, the canonical handle */
   parent_id?: string;
@@ -1099,7 +1134,7 @@ export type SystemBody = {
   label?: string;
   /** Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back. */
   label_generated: boolean;
-  /** The location's name, for display */
+  /** The location's name, for display; absent, with location_id, where the caller may not read it (location:read) */
   location?: string;
   /** The location's id, the canonical handle */
   location_id?: string;
@@ -1108,7 +1143,7 @@ export type SystemBody = {
   name: string;
   /** Whether the platform picked this name (from the system_type's stem) rather than an operator typing it. */
   name_generated: boolean;
-  /** The parent system's name, for display; absent for a root system */
+  /** The parent system's name, for display; absent for a root system, and (with parent_id) where the caller may not read the parent */
   parent?: string;
   /** The parent system's id, the canonical handle */
   parent_id?: string;
@@ -1167,6 +1202,11 @@ export type CalcInputBody = {
      */
   alias: string;
   /**
+     * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3
+     * @maxLength 255
+     */
+  instance?: string;
+  /**
      * The property or metric the input reads, by name or uuid; the rule holds it by uuid, so a rename changes nothing
      * @minLength 1
      */
@@ -1192,6 +1232,8 @@ export const CalcInputReadBodyLane = {
 export type CalcInputReadBody = {
   /** The name the reduce's expression binds the input by */
   alias: string;
+  /** The one instance of the key the input reads; absent for an input that reads every instance */
+  instance?: string;
   /** The key's name now */
   key: string;
   /** The key's uuid, which the rule holds it by */
@@ -1750,10 +1792,16 @@ export type CommandTypeBody = {
   description?: string;
   /** The command takes its device down (reboot): its delivery closes the gates of the hold set on the delivering outpost until each reads up again. The hold set is the target and what it hosts (host dependencies, followed down), less any out-of-band endpoint of the target */
   disruptive: boolean;
+  /** Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue */
+  disruptive_when?: unknown;
   /** A disruptive type's backstop: an endpoint with no up reading this long after delivery reopens anyway, counted as hold-expiry-count. Not the settle window. 0 on a type that is not disruptive */
   hold_seconds: number;
   /** The command type's uuid, the stable form of name */
   id: string;
+  /** The param that carries the instance the command acts on (a PDU's outlet): an issue records its intended value at that instance and settles on that instance's observed series, whichever endpoint observes it. A param params_schema declares and requires, typed a string or an integer */
+  instance_param?: string;
+  /** The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param */
+  intended_value?: unknown;
   label?: string;
   name: string;
   /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
@@ -1765,12 +1813,18 @@ export type CommandTypeBody = {
   power_outlet_param?: string;
   /** A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive */
   quiet_seconds: number;
+  /** A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window */
+  settle_after_seconds?: number;
   /** How long the device is given to actuate before a mismatch is a failed command */
   settle_window_seconds: number;
   /** The metric this command sets (the other arm of the arc; never set together with target_property_type) */
   target_metric_type?: string;
   /** The property this command sets (one arm of the exclusive target arc; empty for fire-and-forget or a metric target) */
   target_property_type?: string;
+  /** Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param */
+  value_map?: unknown;
+  /** The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value */
+  value_param?: string;
 };
 
 /**
@@ -1804,15 +1858,107 @@ export type ComponentDependencyBody = {
   upstream_id: string;
 };
 
+/**
+ * live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
+ */
+export type MetricInstanceBodyPresence = typeof MetricInstanceBodyPresence[keyof typeof MetricInstanceBodyPresence];
+
+
+export const MetricInstanceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  ended: 'ended',
+} as const;
+
+/**
+ * How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)
+ */
+export type ValueOriginBodyKind = typeof ValueOriginBodyKind[keyof typeof ValueOriginBodyKind];
+
+
+export const ValueOriginBodyKind = {
+  declared: 'declared',
+  default: 'default',
+  calculated: 'calculated',
+  polled: 'polled',
+  listened: 'listened',
+  collected: 'collected',
+  pushed: 'pushed',
+  probed: 'probed',
+  platform: 'platform',
+  derived: 'derived',
+  commanded: 'commanded',
+  scheduled: 'scheduled',
+  seeded: 'seeded',
+} as const;
+
+export type ValueOriginBody = {
+  /** The conduit component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint */
+  conduit?: string;
+  /** The driver of the endpoint that read it, by name */
+  driver?: string;
+  /** The endpoint that observed it: the owner's own, or the conduit's when fanned */
+  endpoint?: string;
+  /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it) */
+  kind: ValueOriginBodyKind;
+  /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, via Meeting Platform */
+  label: string;
+  /**
+     * Every listener of that driver that emits the key
+     * @nullable
+     */
+  listeners?: string[] | null;
+  /**
+     * Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
+     * @nullable
+     */
+  polls?: string[] | null;
+  /** True when the value came through a conduit the caller cannot read: the conduit is named and its driver, endpoint and poll are withheld */
+  restricted?: boolean;
+  /** For a calculated value its calc rule, for a derived event its event rule, by the name it was written under */
+  rule?: string;
+  /** That rule's uuid while it exists, the stable form of rule */
+  rule_id?: string;
+  /** For a pushed value, the name the sender gave itself */
+  sender?: string;
+  /** One sentence of what collection did to produce the value, the line the console teaches from */
+  summary: string;
+};
+
 export type MetricInstanceBody = {
-  /** True when the instance names an endpoint the owner has; false for the owner-level series and an instance a push named */
+  /** True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key */
   endpoint: boolean;
-  /** The instance: the endpoint that collected the sample, or empty for the owner-level series */
+  /** The instance: which value of the metric it is, empty for the owner's own value */
   instance: string;
+  /** When a complete read of its table last saw the row; absent for a value that is no table's row */
+  last_observed_at?: string;
+  /** When the first complete read of its table without the row arrived; absent while it is live and for a value that is no table's row */
+  missing_since?: string;
+  /** live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read */
+  presence: MetricInstanceBodyPresence;
+  /** Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint> */
+  source: string;
   /** When that sample was taken */
   ts: string;
   /** That instance's latest sample */
   value: unknown;
+  /** Where that instance's sample came from (#2864) */
+  value_origin?: ValueOriginBody;
+};
+
+export type ObserverBody = {
+  /** True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value */
+  endpoint: boolean;
+  /** The instance observed: which value of the key it is, empty for the owner's own value */
+  instance: string;
+  /** The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value */
+  source: string;
+  /** When that reading was taken */
+  ts: string;
+  /** That observer's latest reading of the instance */
+  value: unknown;
+  /** Where that observer's reading came from (#2864) */
+  value_origin?: ValueOriginBody;
 };
 
 export type EffectiveMetricBody = {
@@ -1822,12 +1968,12 @@ export type EffectiveMetricBody = {
   default_value?: unknown;
   /** True when the owner's classifier declares the metric; false for a series landing directly on the owner */
   from_contract: boolean;
-  /** The instance the shown sample came from (ADR-0456): for an observed sample the endpoint that collected it, empty for the owner-level series (a calculated sample, or a push naming no endpoint) and when nothing is sampled */
+  /** The instance the shown sample came from: which value of the metric it is (a port, a channel), empty for the owner's own value and when nothing is sampled */
   instance: string;
-  /** How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading is not counted); the shown sample is the newest of them. 0 when nothing is sampled */
+  /** How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled */
   instance_count: number;
   /**
-     * Each live instance's latest sample, newest first; present only when instance_count is above 1, so a single-instance metric carries none
+     * Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none
      * @nullable
      */
   instances?: MetricInstanceBody[] | null;
@@ -1839,10 +1985,19 @@ export type EffectiveMetricBody = {
   metric_type_id: string;
   /** The catalog metric name */
   metric_type_name: string;
+  /** How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample */
+  missing_count: number;
+  /**
+     * Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer
+     * @nullable
+     */
+  observers?: ObserverBody[] | null;
   /** Whether the contract requires the metric; always false off-contract */
   required: boolean;
   /** The series' latest sample; omitted when none has arrived */
   sample_value?: unknown;
+  /** Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled */
+  source: string;
   /** The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample */
   source_rule?: string;
   /** That calc rule's uuid, the stable form of source_rule */
@@ -1851,6 +2006,8 @@ export type EffectiveMetricBody = {
   unit?: string;
   /** The effective value: the latest sample, or the contract default until one arrives */
   value?: unknown;
+  /** Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the conduit it was fanned out through, or the contract default standing in; absent when the metric has no value */
+  value_origin?: ValueOriginBody;
 };
 
 export type ComponentMetricsOutputBody = {
@@ -1866,8 +2023,17 @@ export type ReconciliationBody = {
   drift: boolean;
   /** The observed value, resolved across every live instance of the property (a deleted endpoint's frozen reading left out): an instance that disagrees with want if any does (the newest such), else the newest observed; null when nothing observes it */
   is: unknown;
-  /** The instance the observed value came from: the endpoint that observed it or the instance its sender named, empty for the owner-level series (and when is is null) */
+  /** The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null) */
   is_instance: string;
+  /** Where the observed value (is) came from (#2864): the driver, poll or listener and the conduit that read it; absent when is is null */
+  is_origin?: ValueOriginBody;
+  /** Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named */
+  is_source: string;
+  /**
+     * Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer
+     * @nullable
+     */
+  observers?: ObserverBody[] | null;
   /** The newest intended value a command set, on any instance; null until commanded */
   told: unknown;
   /** The declared value, resolved live from the cascade (the owner's set value, else the contract default); null when nothing declares the property */
@@ -1903,6 +2069,8 @@ export type EffectivePropertyBody = {
   value?: unknown;
   /** The stored value's id when set; omitted when the property is unset */
   value_id?: string;
+  /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here */
+  value_origin?: ValueOriginBody;
 };
 
 export type ComponentPropertiesOutputBody = {
@@ -1924,6 +2092,17 @@ export type ComponentPropertyBody = {
   value: unknown;
   /** The stored value's id */
   value_id: string;
+};
+
+export type SimFaultBody = {
+  /** What the profile defaults it to. */
+  default: string;
+  /** The state path, as the profile names it. */
+  path: string;
+  /** When the server first heard the device hold this value. */
+  since: string;
+  /** What it holds now. */
+  value: string;
 };
 
 export type ImpairmentFields = {
@@ -1977,13 +2156,20 @@ export type SimDeviceBody = {
   /** The component's name. */
   component: string;
   component_id: string;
-  /** Connections and requests the simulated device has answered since the server started. */
+  /**
+     * The device's settable state paths the simulator reports held off their profile defaults (a display powered off), each with when the server first heard it. In memory, per server process, like the hits.
+     * @nullable
+     */
+  faults?: SimFaultBody[] | null;
+  /** Connections and requests the simulated component has answered since the server started. */
   hits: number;
   hits_by_protocol: SimDeviceBodyHitsByProtocol;
   /** Whether the simulator reported applying an impairment to the device in its latest batch. */
   impaired: boolean;
   /** What an operator has broken on the device; absent when healthy. */
   impairment?: ImpairmentFields;
+  /** When the impairment was last set; absent when healthy. */
+  impairment_since?: string;
   last_hit_at?: string;
   last_protocol?: string;
   /** The component's product; its name selects the simulator profile. */
@@ -1992,6 +2178,17 @@ export type SimDeviceBody = {
   serving: boolean;
   /** What the simulator is doing with the component, most urgent first: offline (its simulator stopped reporting), starting (added since the simulator's last pull, or handed over moments ago), failed (handed to the simulator but not started), running. */
   status: SimDeviceBodyStatus;
+};
+
+export type SimBehaviorBody = {
+  /** How often it runs, as a duration: 5s, 1m. */
+  interval: string;
+  name: string;
+  /**
+     * The state paths it changes each time.
+     * @nullable
+     */
+  writes?: string[] | null;
 };
 
 export type SimImpairmentStatus = {
@@ -2016,12 +2213,31 @@ export type SimOIDBody = {
   path: string;
 };
 
+export type SimSetBody = {
+  /** What the profile defaults the path to, when it does. */
+  default?: string;
+  /** The request body field its value comes from. */
+  field: string;
+  /** The state path the route writes. */
+  path: string;
+  /**
+     * The values the route accepts.
+     * @nullable
+     */
+  values: string[] | null;
+};
+
 export type SimRouteBody = {
   example?: string;
   method: string;
   path: string;
   /** A route the product's own web UI calls but does not advertise. */
   private?: boolean;
+  /**
+     * The state paths the route sets from a field of its body, each to a fixed list of values: what the console offers as quick sets.
+     * @nullable
+     */
+  sets?: SimSetBody[] | null;
   summary?: string;
 };
 
@@ -2052,12 +2268,21 @@ export type ComponentSimOutputBody = {
   /** What the simulator reports for the component: serving, hits, and its impairment. */
   activity?: SimDeviceBody;
   address?: string;
+  /**
+     * What the profile changes on the device by itself over time.
+     * @nullable
+     */
+  behaviors?: SimBehaviorBody[] | null;
   /** The outpost's simulator pulled recently. */
   connected: boolean;
   impairments: SimImpairmentStatus;
   outpost?: string;
   product?: string;
   profile?: string;
+  /** The simulated component that answers for this one, when this component's endpoint is aimed at that component's address: it is served by that simulation and is not a simulation of its own (everything else here is that device's). */
+  served_by?: string;
+  /** The uuid of served_by, the address the console opens it by (names repeat across locations). */
+  served_by_id?: string;
   /** The component has an endpoint on an outpost and a product a profile simulates. */
   simulated: boolean;
   summary?: string;
@@ -2221,6 +2446,38 @@ export type CreateCalcRuleInputBody = {
   selector?: CalcSelectorBody;
 };
 
+export type ValueMapEntryBody = {
+  /** The value the issue intends on the target */
+  intended: unknown;
+  /**
+     * This value's own settle delay, in place of the type's
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /** A value the target must be observed passing through since issue before the intended one settles it */
+  through?: unknown;
+};
+
+/**
+ * Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param
+ */
+export type CreateCommandTypeInputBodyValueMap = {[key: string]: ValueMapEntryBody};
+
+export type DisruptiveWhenBody = {
+  /**
+     * The values of the param that hold
+     * @minItems 1
+     * @nullable
+     */
+  in: unknown[] | null;
+  /**
+     * The param whose value decides whether an issue holds
+     * @minLength 1
+     * @maxLength 64
+     */
+  param: string;
+};
+
 export type CreateCommandTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -2228,11 +2485,20 @@ export type CreateCommandTypeInputBody = {
   description?: string;
   /** The command takes its device down (reboot): its delivery closes the gates of the hold set (the target and what it hosts) on the delivering outpost until each reads up again */
   disruptive?: boolean;
+  /** Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue */
+  disruptive_when?: DisruptiveWhenBody;
   /**
      * A disruptive type's backstop in seconds, greater than quiet_seconds: an endpoint with no up reading by then reopens anyway, counted. Not the settle window. Only on a disruptive type
      * @minimum 0
      */
   hold_seconds?: number;
+  /**
+     * The param that carries the instance the command acts on (a PDU's outlet), so an issue's intended value and its settlement are that instance's. One params_schema declares and requires, typed a string or an integer
+     * @maxLength 64
+     */
+  instance_param?: string;
+  /** The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param */
+  intended_value?: unknown;
   /** A human label */
   label?: string;
   /**
@@ -2258,6 +2524,11 @@ export type CreateCommandTypeInputBody = {
      */
   quiet_seconds?: number;
   /**
+     * A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /**
      * The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so.
      * @minimum 0
      */
@@ -2266,6 +2537,13 @@ export type CreateCommandTypeInputBody = {
   target_metric_type?: string;
   /** The property this command sets, for settlement (at most one target arm) */
   target_property_type?: string;
+  /** Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param */
+  value_map?: CreateCommandTypeInputBodyValueMap;
+  /**
+     * The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value
+     * @maxLength 64
+     */
+  value_param?: string;
 };
 
 /**
@@ -2662,6 +2940,22 @@ export type CreateGroupInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+};
+
+export type CreateGroupMappingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The value of the identity provider's groups claim that puts a person in this group
+     * @minLength 1
+     * @maxLength 512
+     */
+  claim_value: string;
+  /**
+     * The identity provider's issuer, exactly as its tokens carry it; omit for the configured provider's
+     * @maxLength 2048
+     */
+  issuer?: string;
 };
 
 export type CreateIdentityLinkInputBody = {
@@ -3150,11 +3444,25 @@ export type CreateSecretInputBody = {
   secret_type: string;
 };
 
+/**
+ * What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage)
+ */
+export type CreateSeverityLevelInputBodyHealthEffect = typeof CreateSeverityLevelInputBodyHealthEffect[keyof typeof CreateSeverityLevelInputBodyHealthEffect];
+
+
+export const CreateSeverityLevelInputBodyHealthEffect = {
+  none: 'none',
+  degraded: 'degraded',
+  outage: 'outage',
+} as const;
+
 export type CreateSeverityLevelInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** One of gray, blue, green, yellow, orange, red, darkred */
   color: string;
+  /** What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage) */
+  health_effect?: CreateSeverityLevelInputBodyHealthEffect;
   /** A human label */
   label?: string;
   /**
@@ -3506,6 +3814,66 @@ export type DatabaseSettings = {
   slow_query_ms: number;
 };
 
+/**
+ * The blocking row's own resource, so a client can link it and offer that kind's own remove.
+ */
+export type DeleteBlockerKind = typeof DeleteBlockerKind[keyof typeof DeleteBlockerKind];
+
+
+export const DeleteBlockerKind = {
+  component: 'component',
+  endpoint: 'endpoint',
+  system: 'system',
+  location: 'location',
+} as const;
+
+export type DeleteBlocker = {
+  /** The blocking row's uuid. */
+  id: string;
+  /** The blocking row's own resource, so a client can link it and offer that kind's own remove. */
+  kind: DeleteBlockerKind;
+  /** What an operator reads for the blocking row: its label, or its name when it has none. */
+  label: string;
+  /** The blocking row's name, its operator-facing address (an endpoint's is unique within its component). */
+  name: string;
+};
+
+export type ErrorDetail = {
+  /** Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
+  location?: string;
+  /** Error message text */
+  message?: string;
+  /** The value at the given location */
+  value?: unknown;
+};
+
+export type DeleteRefusal = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The rows in the way that the caller may read, each to be removed or moved before the delete can succeed.
+     * @nullable
+     */
+  blockers?: DeleteBlocker[] | null;
+  /** How many more rows are in the way that are not listed: outside the caller's read scope, or past the listing cap. */
+  blockers_hidden?: number;
+  /** A human-readable explanation specific to this occurrence of the problem. */
+  detail?: string;
+  /**
+     * Optional list of individual error details
+     * @nullable
+     */
+  errors?: ErrorDetail[] | null;
+  /** A URI reference that identifies the specific occurrence of the problem. */
+  instance?: string;
+  /** HTTP status code */
+  status?: number;
+  /** A short, human-readable summary of the problem type. This value should not change between occurrences of the error. */
+  title?: string;
+  /** A URI reference to human-readable documentation for the error. */
+  type?: string;
+};
+
 export type DownloadFileOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -3565,9 +3933,10 @@ export type ResolvedSecretBody = {
   /** The friendly string an operator reads; absent when unset */
   label?: string;
   name: string;
-  /** The owning entity's id, the canonical handle; absent for a platform owner */
+  /** The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades */
   owner_id?: string;
   owner_kind: string;
+  /** The owning entity's name; absent where owner_id is */
   owner_name?: string;
   /** The secret_type name */
   secret_type: string;
@@ -3592,10 +3961,10 @@ export type EffectiveSlotBody = {
   accepted_types: string[] | null;
   /** The choice/alternate this slot joins, addressed as "choice-name/alternate-name" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write */
   alternate?: string;
-  /** How many components fill the slot */
+  /** How many components fill the slot, including any the caller may not read */
   assigned: number;
   /**
-     * The component names filling this slot in this system
+     * The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one
      * @nullable
      */
   assigned_to: string[] | null;
@@ -3633,9 +4002,10 @@ export type ResolvedTagBody = {
   /** Distance up the tier's tree from the component (0 nearest) */
   depth: number;
   key: string;
-  /** The owning entity's id, the canonical handle; absent for a global owner */
+  /** The owning entity's id, the canonical handle; absent for a global owner, and for an owner the caller may not read (its tier's read scope): the value still cascades */
   owner_id?: string;
   owner_kind: string;
+  /** The owning entity's name; absent where owner_id is */
   owner_name?: string;
   value: string;
   /** True for the resolved value; false for a shadowed candidate */
@@ -3658,9 +4028,10 @@ export type ResolvedVariableBody = {
   /** The friendly string an operator reads; absent when unset */
   label?: string;
   name: string;
-  /** The owning entity's id, the canonical handle; absent for a platform owner */
+  /** The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades */
   owner_id?: string;
   owner_kind: string;
+  /** The owning entity's name; absent where owner_id is */
   owner_name?: string;
   /** The value, shape given by value_type */
   value: unknown;
@@ -3784,6 +4155,7 @@ export type SimFaceOverlap = {
 export type SimProtocolObservation = {
   accepted?: number;
   answered?: number;
+  challenged?: number;
   dropped?: number;
   error?: number;
   in_flight?: number;
@@ -3885,15 +4257,6 @@ export type EntityTagsOutputBody = {
   tags: TagBindingBody[] | null;
 };
 
-export type ErrorDetail = {
-  /** Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
-  location?: string;
-  /** Error message text */
-  message?: string;
-  /** The value at the given location */
-  value?: unknown;
-};
-
 export type ErrorModel = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -3942,6 +4305,8 @@ export type EventBody = {
   source?: string;
   /** When the occurrence happened */
   ts: string;
+  /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it */
+  value_origin?: ValueOriginBody;
 };
 
 /**
@@ -4290,9 +4655,32 @@ export type HealthAlarmBody = {
   /** The component's uuid */
   component_id: string;
   id: string;
+  /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
+  instance?: string;
   message: string;
   raised_at: string;
   severity: string;
+  /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
+  snoozed_by?: string;
+  /** Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at */
+  snoozed_until?: string;
+};
+
+export type HealthMemberBody = {
+  /**
+     * The member's open alarms, newest first
+     * @nullable
+     */
+  alarms: HealthAlarmBody[] | null;
+  /** The component's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed it */
+  health: string;
+  /** The component's uuid */
+  id: string;
+  name: string;
+  /** True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component: only a slot decides the system's health (ADR-2459) */
+  outside_slot: boolean;
+  /** The name of the slot the member fills in this system (as slots[].name); absent when outside_slot */
+  slot?: string;
 };
 
 export type HealthSlotBody = {
@@ -4305,15 +4693,20 @@ export type HealthSlotBody = {
   alarms: HealthAlarmBody[] | null;
   /** The alternate within choice this slot belongs to; absent when the slot is unconditional */
   alternate?: string;
-  /** @nullable */
+  /**
+     * The assigned components the caller may read (component:read), by name; satisfying, short and spare count every assigned component
+     * @nullable
+     */
   assigned_to: string[] | null;
   /** The choice this slot belongs to; absent when the slot is unconditional */
   choice?: string;
   /**
-     * The assigned components whose own health is outage; empty when the slot is merely short-staffed or only degraded
+     * The assigned components the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded
      * @nullable
      */
   down: string[] | null;
+  /** How many assigned components the caller may not read (component:read): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count */
+  hidden: number;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
   /** True when satisfying is below quorum */
@@ -4331,7 +4724,16 @@ export type HealthSlotBody = {
 
 export type HealthSystemBody = {
   health: string;
+  /** The system's id */
+  id: string;
+  /** The system's display label */
+  label: string;
+  /** The dotted path of the location the system is placed at; empty when unplaced */
+  location: string;
+  /** The system's short name; not unique across rooms, so address the system by path */
   name: string;
+  /** The system's dotted address, unique: the handle GET /systems/{name} resolves */
+  path: string;
 };
 
 export type HealthTransitionBody = {
@@ -4342,10 +4744,21 @@ export type HealthTransitionBody = {
 export type FleetHealthOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
+  carried_in?: string;
+  /** When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range */
+  first_recorded_at?: string;
   /** healthy, incomplete, degraded, or outage: the rollup of the slots or systems served beside it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded */
   health: string;
+  /**
+     * Every member of a system with its own health, its open alarms, and whether it fills a slot; empty for a location
+     * @nullable
+     */
+  members: HealthMemberBody[] | null;
   owner: string;
   owner_kind: string;
+  /** A system's health in words: the slots behind it, worst first (for example: slot display is impaired (0 of 1 occupying)), or that no slot is impaired. It never names a member outside a slot. Absent for a location */
+  reason?: string;
   /**
      * The contributing slots; empty for a location
      * @nullable
@@ -4374,7 +4787,7 @@ export type FleetLocationBody = {
   /** The type's uuid, the stable handle beside its renameable name */
   location_type_id: string;
   name: string;
-  /** The uuid of this location's parent; absent on a root. The tree is flat here and assembled by the client */
+  /** The uuid of this location's parent; absent on a root, and where the caller may not read the parent, so the client roots its tree at the locations it may read. The tree is flat here and assembled by the client */
   parent?: string;
 };
 
@@ -4389,7 +4802,7 @@ export type FleetSystemBody = {
   /** The system's uuid, the address a renderer navigates by */
   id: string;
   label: string;
-  /** The uuid of the location this system is placed at; absent when it is placed nowhere */
+  /** The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read */
   location?: string;
   name: string;
 };
@@ -4454,6 +4867,21 @@ export type GroupBody = {
   /** How many users belong to the group (populated on list and get; 0 from create/update). */
   member_count: number;
   name: string;
+};
+
+export type GroupMappingBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** A value of the provider's groups claim */
+  claim_value: string;
+  created_at: string;
+  /** The group's name, for display */
+  group: string;
+  /** The group's uuid, the handle */
+  group_id: string;
+  id: string;
+  /** The identity provider's issuer the claim value is read from */
+  issuer: string;
 };
 
 export type HealthOutputBody = {
@@ -4570,6 +4998,19 @@ export type ImpersonateOutputBody = {
   token: string;
 };
 
+export type InstanceTableBody = {
+  /** The component's endpoint whose poll reads the table */
+  endpoint: string;
+  /** How long after it was last observed a missing row of the table ends: the poll's expiry, 7 days when it declares none */
+  expiry_seconds: number;
+  /** The poll (a function of the endpoint's driver) that reads the table */
+  poll: string;
+  /** When the table's latest complete read arrived; a row it saw is live */
+  read_at: string;
+  /** Since when the table's reads have failed (a timeout, a refusal, a cap) or its endpoint's gate has held them (unreachable, disrupted, upstream: no read is attempted), the earlier of the two: its rows are as the read at read_at left them, none made missing; absent while its reads complete and its gate is open */
+  stale_since?: string;
+};
+
 export type IssueCommandInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -4578,12 +5019,109 @@ export type IssueCommandInputBody = {
      * @minLength 1
      */
   command_type: string;
-  /** The series discriminator (e.g. an endpoint), when the target is instanced */
+  /** Which instance of the target this command sets, when the target is instanced. A command type that declares an instance_param names its instance in that param instead, and refuses one sent here */
   instance?: string;
   /** The invocation params, stored on the command and the caused event */
   params?: unknown;
   /** The intended value for the target property (a settleable command) */
   value?: unknown;
+};
+
+/**
+ * live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did
+ */
+export type KeyInstanceBodyPresence = typeof KeyInstanceBodyPresence[keyof typeof KeyInstanceBodyPresence];
+
+
+export const KeyInstanceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+} as const;
+
+export type KeyInstanceBody = {
+  /** True when the instance names an endpoint of the component (a probe key's instance) */
+  endpoint: boolean;
+  /** When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only */
+  ends_at?: string;
+  /** A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only */
+  expiry_seconds?: number;
+  /** Which value of the key it is (a port, an outlet, a channel), empty for the component's own value */
+  instance: string;
+  /** When a complete read of its table last saw the row; absent for a value that is no table's row */
+  last_observed_at?: string;
+  /** When the first complete read of its table without the row arrived; missing rows only */
+  missing_since?: string;
+  /** live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did */
+  presence: KeyInstanceBodyPresence;
+  /** Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint> */
+  source: string;
+  /**
+     * Every live observer of the instance, newest first; a missing row's last observer alone
+     * @nullable
+     */
+  sources: string[] | null;
+  /** The endpoint whose table holds the row; absent for a value that is no table's row */
+  table_endpoint?: string;
+  /** The poll that reads that table; absent for a value that is no table's row */
+  table_poll?: string;
+  /** When that value was taken */
+  ts: string;
+  /** Its latest value: the newest live observer's, or a missing row's last */
+  value: unknown;
+  /** Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was */
+  value_origin?: ValueOriginBody;
+};
+
+/**
+ * Which catalog the key is: a property (a state) or a metric (a number)
+ */
+export type KeyInstancesBodyLane = typeof KeyInstancesBodyLane[keyof typeof KeyInstancesBodyLane];
+
+
+export const KeyInstancesBodyLane = {
+  property: 'property',
+  metric: 'metric',
+} as const;
+
+export type KeyPollBody = {
+  /** The component's endpoint whose driver declares the poll */
+  endpoint: string;
+  /** The poll (a function of the endpoint's driver) that emits the key */
+  poll: string;
+  /** What one row the poll reads is, as its driver names it (outlet, port); absent when it names none, read as instance */
+  row?: string;
+};
+
+export type KeyInstancesBody = {
+  /** The key's value type, from its catalog */
+  data_type: string;
+  /**
+     * The key's live instances in natural order (outlet 2 before outlet 10), then its missing ones; an ended instance is left out
+     * @nullable
+     */
+  instances: KeyInstanceBody[] | null;
+  /** The property or metric name */
+  key: string;
+  /** The key's human label; omitted when unset */
+  label?: string;
+  /** Which catalog the key is: a property (a state) or a metric (a number) */
+  lane: KeyInstancesBodyLane;
+  /**
+     * The polls of the component's endpoints that emit the key (a table read, or a poll declaring its static instances), by endpoint then poll, each with the noun its row takes. The keys one table read emits are one table, a column each
+     * @nullable
+     */
+  polls: KeyPollBody[] | null;
+  /** True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake]) */
+  static: boolean;
+  /** True when a table one of the component's endpoints reads emits the key, one instance per row */
+  table: boolean;
+  /**
+     * Those tables, each with its expiry, latest complete read and staleness
+     * @nullable
+     */
+  tables: InstanceTableBody[] | null;
+  /** A metric's display unit; omitted when it names none */
+  unit?: string;
 };
 
 export type Keybindings = {
@@ -4595,6 +5133,36 @@ export type Keybindings = {
   open_detail: string;
   /** Open the edit pane */
   open_edit: string;
+};
+
+/**
+ * The entry's own fields, by kind. A meeting carries origin (booked or walk-in), organizer, expected, actual, outcome (held, no-show, ended-early, ended-late), slot_start, slot_end and recorded. A problem carries name, role, unplugged, loss_pct and, when it pins a path, pin_path and pin_value.
+ */
+export type LabCalendarEntryPayload = {[key: string]: unknown};
+
+export type LabCalendarEntry = {
+  building: string;
+  /** When it ends. */
+  end: string;
+  /** What the entry is: meeting, or a scripted problem (#2769). */
+  kind: string;
+  /** The entry's own fields, by kind. A meeting carries origin (booked or walk-in), organizer, expected, actual, outcome (held, no-show, ended-early, ended-late), slot_start, slot_end and recorded. A problem carries name, role, unplugged, loss_pct and, when it pins a path, pin_path and pin_value. */
+  payload: LabCalendarEntryPayload;
+  room: string;
+  site: string;
+  /** When the entry begins on the simulator's clock. */
+  start: string;
+  /** The system built in the room. */
+  system: string;
+};
+
+export type LabCalendarOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  end: string;
+  /** What the simulator intends in the window, in start order, for the rooms whose system the caller may read. */
+  entries: LabCalendarEntry[];
+  start: string;
 };
 
 export type LabelChangeBody = {
@@ -4649,6 +5217,8 @@ export type ListAssistantConversationsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   conversations: AssistantConversation[] | null;
+  /** What omnibot is answering from, so a client can say so before the first question */
+  omnibot: AssistantOmnibotFacts;
 };
 
 export type ListCalcRulesOutputBody = {
@@ -4710,7 +5280,7 @@ export type SystemMemberBody = {
   primary: boolean;
   /** Name of the system, or a dotted address (e.g. boi.17c.$sys.av) */
   system: string;
-  /** How many systems this component belongs to in total; more than one means it is shared */
+  /** How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared */
   system_count: number;
   /** The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name */
   system_id: string;
@@ -4736,6 +5306,10 @@ export type ListComponentsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   components: ComponentBody[] | null;
+  /** Pass as page_token for the next page; absent on the last page */
+  next_page_token?: string;
+  /** How many components matched the filters, before limit capped the page. With no filter, how many the caller may read. */
+  total: number;
 };
 
 export type ListDriversOutputBody = {
@@ -4787,6 +5361,13 @@ export type ListGroupGrantsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   grants: GrantBody[] | null;
+};
+
+export type ListGroupMappingsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  mappings: GroupMappingBody[] | null;
 };
 
 export type ListGroupsOutputBody = {
@@ -4902,6 +5483,18 @@ export type ListInboxOutputBody = {
   notifications: NotificationBody[] | null;
   /** How many entries the caller has not read, over the same scope */
   unread: number;
+};
+
+export type ListInstancesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The component's name, as the request addressed it */
+  component: string;
+  /**
+     * Each key with its instances, in the order its table reads lay them out: by the first poll that emits it (endpoint, then poll), the keys of one poll as it emits them, then by name; a key no poll emits last. A probe key's per-endpoint instances and a key with no declared instances are not listed unless named by key
+     * @nullable
+     */
+  keys: KeyInstancesBody[] | null;
 };
 
 export type LocationTypeMetricBody = {
@@ -5050,12 +5643,27 @@ export type ListMeSessionsOutputBody = {
   sessions: SessionBody[] | null;
 };
 
+/**
+ * Where the membership comes from: local (an admin added it) or idp (synced from an identity provider's groups claim at sign-in and re-check, through a mapping)
+ */
+export type MemberBodySource = typeof MemberBodySource[keyof typeof MemberBodySource];
+
+
+export const MemberBodySource = {
+  local: 'local',
+  idp: 'idp',
+} as const;
+
 export type MemberBody = {
+  /** The identity provider (its issuer) whose groups claim granted an idp membership */
+  issuer?: string;
   kind: string;
   /** The friendly string, where the member is a human who has one */
   label?: string;
   /** The member's identifier: a person's username, or a machine user's name */
   name?: string;
+  /** Where the membership comes from: local (an admin added it) or idp (synced from an identity provider's groups claim at sign-in and re-check, through a mapping) */
+  source: MemberBodySource;
   user_id: string;
 };
 
@@ -5544,6 +6152,18 @@ export const SeverityLevelBodyColor = {
 } as const;
 
 /**
+ * What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component stops filling its slots). Declared on the level, never implied by rank
+ */
+export type SeverityLevelBodyHealthEffect = typeof SeverityLevelBodyHealthEffect[keyof typeof SeverityLevelBodyHealthEffect];
+
+
+export const SeverityLevelBodyHealthEffect = {
+  none: 'none',
+  degraded: 'degraded',
+  outage: 'outage',
+} as const;
+
+/**
  * How bad an alarm is, ranked, with its color and whether it takes its component out.
  */
 export type SeverityLevelBody = {
@@ -5551,6 +6171,8 @@ export type SeverityLevelBody = {
   readonly $schema?: string;
   /** The hue the console renders the level in */
   color: SeverityLevelBodyColor;
+  /** What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component stops filling its slots). Declared on the level, never implied by rank */
+  health_effect: SeverityLevelBodyHealthEffect;
   /** The level's uuid, the stable form of name */
   id: string;
   label?: string;
@@ -5560,7 +6182,10 @@ export type SeverityLevelBody = {
   namespace: string;
   /** Shipped with the platform and read-only */
   official: boolean;
-  /** Whether an active alarm at this level puts its component in outage (at or above the high level's rank); below it, an alarm degrades */
+  /**
+     * Deprecated alias of health_effect == outage, kept so released clients do not break; read health_effect
+     * @deprecated
+     */
   outage: boolean;
   /** Compares levels: higher is more severe */
   rank: number;
@@ -5751,6 +6376,8 @@ export type ListSystemsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   systems: SystemBody[] | null;
+  /** How many systems matched the filter, before limit capped the page. With no filter, how many the caller may read. */
+  total: number;
 };
 
 /**
@@ -6467,6 +7094,38 @@ export type OwnerStruct = {
   ref: string;
 };
 
+/**
+ * The driver's inputs the attach would send; a secret input holds the secret's NAME, never its value.
+ */
+export type SimPlannedEndpointBodyInputs = {[key: string]: string};
+
+export type SimPlannedEndpointBody = {
+  /** The driver the endpoint would attach; empty for a reachability probe. */
+  driver?: string;
+  /** The driver's inputs the attach would send; a secret input holds the secret's NAME, never its value. */
+  inputs?: SimPlannedEndpointBodyInputs;
+  /** The host:port a reachability probe would reach; empty for a driver attach. */
+  target?: string;
+  /** The transport a reachability probe would speak; empty for a driver attach. */
+  transport?: string;
+};
+
+export type PlanSimComponentOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The loopback address the simulated component would answer on. */
+  address: string;
+  /**
+     * The endpoints an add would create for the collector to reach it.
+     * @nullable
+     */
+  endpoints: SimPlannedEndpointBody[] | null;
+  /** The outpost whose simulator would serve the component. */
+  outpost: string;
+  /** The simulated product planned. */
+  product: string;
+};
+
 export type PlatformAlarmBody = {
   /** The key the raising rule samples, which names the panel the alarm flags; absent for a hand-raised alarm */
   key?: string;
@@ -6771,13 +7430,20 @@ export type PlatformServerBody = {
 export type PlatformSimulationDeviceReceived = {[key: string]: number};
 
 export type PlatformSimulationDevice = {
-  /** The component's name; empty when it is no longer one of the outpost's simulated devices. */
+  /** The component's name; empty when it is no longer one of the outpost's simulated components. */
   component: string;
   component_id: string;
   /** Whether the simulator impairs the device at the window's end. */
   impaired: boolean;
+  /**
+     * The locations from the root down to the device's location, so devices that share a name read apart; empty when it has no location.
+     * @nullable
+     */
+  location_path: string[] | null;
   /** Requests the device saw over the window, by protocol. */
   received: PlatformSimulationDeviceReceived;
+  /** The name of the device's primary system; empty when it has none. */
+  system: string;
   /** Whether it is a poll target due over the window that the simulator never saw. */
   unhit: boolean;
 };
@@ -6974,14 +7640,16 @@ export type RunIdentity = {
 };
 
 /**
- * The sample's labels, its instance among them
+ * The sample's labels
  */
 export type RunSampleLabels = {[key: string]: string};
 
 export type RunSample = {
   /** The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names */
   identity?: RunIdentity;
-  /** The sample's labels, its instance among them */
+  /** Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value */
+  instance?: string;
+  /** The sample's labels */
   labels?: RunSampleLabels;
   /** event or log for an event or a log line; absent for a metric or a property */
   lane?: string;
@@ -7264,7 +7932,7 @@ export type PropertySeriesOutputBody = {
 };
 
 export type PushEvent = {
-  /** The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422 */
+  /** Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422 */
   instance?: string;
   /** The occurrence's human-readable line */
   message?: string;
@@ -7303,7 +7971,7 @@ export type PushLog = {
 };
 
 export type PushMetric = {
-  /** The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422 */
+  /** Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422 */
   instance?: string;
   /**
      * A registered metric_type name
@@ -7322,7 +7990,7 @@ export type PushMetric = {
 };
 
 export type PushProperty = {
-  /** The endpoint of the owner this came through, by name (an endpoint is named by its transport); omit for the owner as a whole. An instance naming no endpoint on the owner refuses the batch with a 422 */
+  /** Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422 */
   instance?: string;
   /**
      * A registered property_type name
@@ -7365,7 +8033,7 @@ export type PushInputBody = {
      * @nullable
      */
   properties?: PushProperty[] | null;
-  /** Who observed this batch (recorded as the provenance source on every row) */
+  /** Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422 */
   source?: string;
   /** Batch timestamp; a per-item timestamp overrides it */
   ts?: string;
@@ -7419,7 +8087,7 @@ export type RaiseAlarmInputBody = {
   /** What is wrong, for the operator reading it later */
   message?: string;
   /**
-     * How bad it is: a severity level by name (see /severity-levels); a level at or above high puts the component itself in outage
+     * How bad it is: a severity level by name (see /severity-levels); the level declares what the alarm does to the component (none, degraded or outage)
      * @minLength 1
      */
   severity: string;
@@ -7437,6 +8105,8 @@ export const ReachEndpointBodyPending = {
 } as const;
 
 export type ReachReadingBody = {
+  /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason */
+  reason?: string;
   /** When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
   ts: string;
   /** The latest stored reachability value (up/down) */
@@ -7450,7 +8120,7 @@ export type ReachGateReasonBody = {
   kind: string;
   /** When the reason began: for disrupted, the command's delivery; for unreachable, the first of the down readings that closed the gate; for upstream, when the upstream's gate closed this endpoint's */
   since: string;
-  /** What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe */
+  /** What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read), or one since deleted, leaves it empty: the reason still says the endpoint is held upstream */
   source: string;
 };
 
@@ -7625,6 +8295,8 @@ export type RenameComponentInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+  /** Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. */
+  validate_only?: boolean;
 };
 
 export type RenameEventRuleInputBody = {
@@ -7649,6 +8321,8 @@ export type RenameGroupInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+  /** Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. */
+  validate_only?: boolean;
 };
 
 export type RenameLocationInputBody = {
@@ -7661,6 +8335,8 @@ export type RenameLocationInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+  /** Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. */
+  validate_only?: boolean;
 };
 
 export type RenameSystemInputBody = {
@@ -7673,6 +8349,8 @@ export type RenameSystemInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name: string;
+  /** Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. */
+  validate_only?: boolean;
 };
 
 export type RenderComponentLabelInputBody = {
@@ -7753,7 +8431,7 @@ export type RetentionSettings = {
      */
   log_warning_days: number;
   /**
-     * Days a metric sample is kept, unless its type keeps its own (a metric type's retention_days); a sample on the lane's window leaves with its UTC day, up to a day later
+     * Days a metric sample is kept, unless its type keeps its own (a metric type's retention_days); a sample on the lane's window leaves with its UTC day, up to a day later; at least 3, the shortest window that folds into blocks
      * @minimum 1
      * @maximum 36500
      */
@@ -8290,6 +8968,71 @@ export type SSOSettings = {
   scopes: string;
 };
 
+/**
+ * Which catalog the entry belongs to; the console opens its drawer on that catalog's page
+ */
+export type SearchCatalogBodyKind = typeof SearchCatalogBodyKind[keyof typeof SearchCatalogBodyKind];
+
+
+export const SearchCatalogBodyKind = {
+  product: 'product',
+  driver: 'driver',
+  calc_rule: 'calc_rule',
+  event_rule: 'event_rule',
+  metric: 'metric',
+} as const;
+
+export type SearchCatalogBody = {
+  /** A short qualifier: a product's vendor, a driver's version, a metric's unit */
+  detail?: string;
+  /** Which catalog the entry belongs to; the console opens its drawer on that catalog's page */
+  kind: SearchCatalogBodyKind;
+  /** The entry's display label */
+  label?: string;
+  /** The entry's name, its address in the catalog */
+  name: string;
+};
+
+export type SearchEntityBody = {
+  /** The entity's uuid, the address its page opens at */
+  id: string;
+  /** The entity's display label, when it has one */
+  label?: string;
+  /** A system's address: the label (the name when it has none) of the location it sits at, when the caller may read that location. A company names its rooms (the system's label) and addresses them (the location), and the console shows both */
+  location?: string;
+  /**
+     * A component's location chain as the words a person reads, outermost first, one for each segment of location_path: a location's label (its name when it has none) where the caller may read it, its name where the caller may not
+     * @nullable
+     */
+  location_labels?: string[] | null;
+  /** The locations it sits under, outermost first, joined with ' / '. Empty for a component that has no location of its own and is in a system; its system field says where it is */
+  location_path?: string;
+  /** The entity's name; many components share one, the location_path tells them apart */
+  name: string;
+  /** A component's primary system by name, when it has one the caller may read (system:read) */
+  system?: string;
+  /** A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system */
+  system_label?: string;
+  /** The label (the name when it has none) of the location a component's primary system sits at, when the caller may read both the system and that location */
+  system_location?: string;
+};
+
+export type SearchOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Catalog hits across products, drivers, calc rules, event rules and metrics, best match first, at most limit of each kind
+     * @nullable
+     */
+  catalog: SearchCatalogBody[] | null;
+  /** @nullable */
+  components: SearchEntityBody[] | null;
+  /** @nullable */
+  locations: SearchEntityBody[] | null;
+  /** @nullable */
+  systems: SearchEntityBody[] | null;
+};
+
 export type SetAvatarInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -8334,6 +9077,18 @@ export type SetLocationTypePropertyInputBody = {
   default_value?: unknown;
   /** Whether every location of this type must set the property; defaults to false */
   required?: boolean;
+};
+
+export type SetMetricTypeRetentionBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The type's own retention window in whole days, 3 to 36,500; null clears it, so the type is kept for its lane's window (retention.metric_days). Required: an empty body is refused
+     * @minimum 3
+     * @maximum 36500
+     * @nullable
+     */
+  days: number | null;
 };
 
 export type SetProductMetricInputBody = {
@@ -8499,7 +9254,7 @@ export type SimProfileBody = {
   model: string;
   name: string;
   /**
-     * The products this profile simulates, its own first, then its variants.
+     * The products this profile simulates. A YAML profile leads with the product it is named for; a Go family, named for its wire API, lists its model products only.
      * @nullable
      */
   products: string[] | null;
@@ -8678,6 +9433,8 @@ export type SystemEventBody = {
   source?: string;
   /** When the occurrence happened */
   ts: string;
+  /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it */
+  value_origin?: ValueOriginBody;
 };
 
 export type SystemEventsOutputBody = {
@@ -8911,6 +9668,11 @@ export type UpdateCalcRuleInputBody = {
   selector?: CalcSelectorBody;
 };
 
+/**
+ * The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row
+ */
+export type UpdateCommandTypeInputBodyValueMap = {[key: string]: ValueMapEntryBody};
+
 export type UpdateCommandTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -8918,11 +9680,20 @@ export type UpdateCommandTypeInputBody = {
   description?: string;
   /** Whether the command takes its device down; checked with quiet_seconds and hold_seconds on the merged row */
   disruptive?: boolean;
+  /** The hold condition; omit to leave unchanged, or name disruptive_when in update_mask with no value here to CLEAR it. Checked against params_schema and disruptive on the merged row */
+  disruptive_when?: DisruptiveWhenBody;
   /**
      * A disruptive type's backstop in seconds, greater than quiet_seconds; not the settle window
      * @minimum 0
      */
   hold_seconds?: number;
+  /**
+     * The param that carries the instance the command acts on (empty clears it); checked against params_schema on the merged row
+     * @maxLength 64
+     */
+  instance_param?: string;
+  /** The one value every issue intends; omit to leave unchanged, or name intended_value in update_mask with no value here to CLEAR it. Checked against the target and value_param on the merged row */
+  intended_value?: unknown;
   /** A human label */
   label?: string;
   /** A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name params_schema in update_mask with no value here to CLEAR it */
@@ -8938,6 +9709,11 @@ export type UpdateCommandTypeInputBody = {
      */
   quiet_seconds?: number;
   /**
+     * The settle delay; omit to leave unchanged, or name settle_after_seconds in update_mask with no value here to CLEAR it. Checked against the window and the target on the merged row
+     * @minimum 0
+     */
+  settle_after_seconds?: number;
+  /**
      * The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately)
      * @minimum 0
      */
@@ -8951,6 +9727,13 @@ export type UpdateCommandTypeInputBody = {
      * @nullable
      */
   update_mask?: string[] | null;
+  /** The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row */
+  value_map?: UpdateCommandTypeInputBodyValueMap;
+  /**
+     * The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row
+     * @maxLength 64
+     */
+  value_param?: string;
 };
 
 export type UpdateComponentInputBody = {
@@ -9268,11 +10051,25 @@ export type UpdateSecretInputBody = {
   label?: string;
 };
 
+/**
+ * What an open alarm at this level does to its component; changing it recomputes every component with an open alarm at the level
+ */
+export type UpdateSeverityLevelInputBodyHealthEffect = typeof UpdateSeverityLevelInputBodyHealthEffect[keyof typeof UpdateSeverityLevelInputBodyHealthEffect];
+
+
+export const UpdateSeverityLevelInputBodyHealthEffect = {
+  none: 'none',
+  degraded: 'degraded',
+  outage: 'outage',
+} as const;
+
 export type UpdateSeverityLevelInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** One of gray, blue, green, yellow, orange, red, darkred */
   color?: string;
+  /** What an open alarm at this level does to its component; changing it recomputes every component with an open alarm at the level */
+  health_effect?: UpdateSeverityLevelInputBodyHealthEffect;
   /** A human label */
   label?: string;
   /** A new name; every alarm at this level follows */
@@ -9506,6 +10303,30 @@ export type ValidateExpressionOutputBody = {
   value_type: ValidateExpressionOutputBodyValueType;
 };
 
+export type ViewChangedEvent = {
+  /** The entity's uuid */
+  id: string;
+  /** The entity's kind: component or system */
+  kind: string;
+  /** What happened to it: update (its state moved; refetch it) */
+  op: string;
+  /** The topic as the watch named it, kind:ref */
+  topic: string;
+  /**
+     * The tail sequence of the newest change this notice stands for
+     * @minimum 0
+     */
+  v: number;
+};
+
+export type ViewGoneEvent = {
+  /**
+     * The topics, as the watch named them, that do not resolve for the caller: the entity is gone, its name is ambiguous, or it is out of scope, and the stream cannot say which. They are dropped from this stream and the rest stay live
+     * @nullable
+     */
+  topics: string[] | null;
+};
+
 export type ViewMarkEvent = {
   /** The stream's position: every binding has every row up to it */
   cursor: string;
@@ -9517,6 +10338,8 @@ export type ViewResetEvent = {
      * @nullable
      */
   bindings: number[] | null;
+  /** The topics' position is one the tail no longer holds (too old, or from before a server restart): changes may have been missed, so refetch everything the topics show, and reconnect with no topics_cursor */
+  topics?: boolean;
 };
 
 export type ViewTailMetricBody = {
@@ -9559,6 +10382,12 @@ export type ViewRowsEvent = {
 };
 
 export type ListAlarmsParams = {
+  /** Which alarms: active (still raised, the default), cleared (a cleared alarm is history, with when it cleared), or all */
+  state?: ListAlarmsState;
+  /** Only the alarms still raised at or after this RFC 3339 time: active, or cleared at or after it */
+  since?: string;
+  /** Only the alarms raised at or before this RFC 3339 time; must not be earlier than since */
+  until?: string;
   /** Only the alarms nobody has looked at: the queue an operator, or an agent, works */
   unacknowledged?: boolean;
   /**
@@ -9572,7 +10401,7 @@ export type ListAlarmsParams = {
    * @nullable
    */
   severity?: string[] | null;
-  /** Only alarms whose component sits in this location or any location below it, by name */
+  /** Only alarms whose component sits in this location or any location below it, by name; a location the caller may not read (location:read) matches nothing, as one that does not exist does */
   location?: string;
   /** true keeps the acknowledged alarms, false the unacknowledged ones; absent keeps both */
   acknowledged?: ListAlarmsAcknowledged;
@@ -9581,6 +10410,15 @@ export type ListAlarmsParams = {
   /** The next_page_token of the previous page: resumes the same worst-first order after it, however many alarms there are */
   page_token?: string;
 };
+
+export type ListAlarmsState = typeof ListAlarmsState[keyof typeof ListAlarmsState];
+
+
+export const ListAlarmsState = {
+  active: 'active',
+  cleared: 'cleared',
+  all: 'all',
+} as const;
 
 export type ListAlarmsAcknowledged = typeof ListAlarmsAcknowledged[keyof typeof ListAlarmsAcknowledged];
 
@@ -9644,11 +10482,32 @@ export type GetCalcRuleStateParams = {
   limit?: number;
 };
 
+export type ListComponentsParams = {
+  /** Only components of this product (name or uuid) */
+  product?: string;
+  /** Only components of a product this driver serves (name or uuid) */
+  driver?: string;
+  /** Only components of a product classified under exactly this component type (name or uuid) */
+  component_type?: string;
+  /**
+   * The most rows in the page (1 to 1000, default 1000). total still counts every match, so a fleet larger than a page is read by passing each next_page_token back.
+   * @minimum 1
+   * @maximum 1000
+   */
+  limit?: number;
+  /** The next_page_token of the previous page: resumes the same name-ordered list after it, with no row repeated or skipped by what changed in between */
+  page_token?: string;
+};
+
 export type ListComponentAlarmsParams = {
   /** Include cleared alarms, so the list is the history rather than what is wrong now */
   include_cleared?: boolean;
   /** Only the alarms nobody has looked at. On its own this is the queue an operator works (raised and unacknowledged); with include_cleared it also returns the alarms that came and went unattended */
   unacknowledged?: boolean;
+  /** Only the alarms still raised at or after this RFC 3339 time: active, or cleared at or after it. With include_cleared, a timeline's read of what was raised during a range */
+  since?: string;
+  /** Only the alarms raised at or before this RFC 3339 time; must not be earlier than since */
+  until?: string;
 };
 
 export type ListComponentCommandsParams = {
@@ -9688,8 +10547,45 @@ export type IssueComponentCommandParams = {
 };
 
 export type EffectiveTagsParams = {
-  /** Resolve against this system, name or uuid (ADR-0062), which the component must be a member of. Omit to resolve against its primary membership, the default for a caller with no system in hand. */
+  /** Resolve against this system, name or uuid (ADR-0062), which the component must be a member of and the caller must be able to read (system:read); one it cannot read resolves the empty band a missing one does. Omit to resolve against its primary membership, the default for a caller with no system in hand. */
   system?: string;
+};
+
+export type ListComponentEventsParams = {
+  /**
+   * Only occurrences of this event type, by name
+   * @maxLength 100
+   */
+  key?: string;
+  /**
+   * Only occurrences from this transport
+   * @maxLength 100
+   */
+  source?: string;
+  /**
+   * Only occurrences whose message contains this text, case-insensitively
+   * @maxLength 200
+   */
+  q?: string;
+};
+
+export type GetComponentHealthParams = {
+  /** Only the transitions recorded at or after this RFC 3339 time. Defaults to 30 days before until, or before now when until is absent */
+  since?: string;
+  /** Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
+};
+
+export type ListComponentInstancesParams = {
+  /** One key to read (a property or metric name): its instances whenever it has one, the component's own value included; absent, every key read from a table or declared with static instances */
+  key?: string;
+};
+
+export type DeleteComponentInstanceParams = {
+  /** With poll, the one table read to remove the row from: the endpoint whose poll reads the table. With neither, the row leaves every table of the component holding the instance */
+  endpoint?: string;
+  /** With endpoint, the poll that reads the table to remove the row from */
+  poll?: string;
 };
 
 export type ListComponentLogsParams = {
@@ -9700,6 +10596,11 @@ export type ListComponentLogsParams = {
    * @maxLength 100
    */
   source?: string;
+  /**
+   * Only lines whose message contains this text, case-insensitively
+   * @maxLength 200
+   */
+  q?: string;
 };
 
 export type ListComponentLogsSeverity = typeof ListComponentLogsSeverity[keyof typeof ListComponentLogsSeverity];
@@ -9771,6 +10672,28 @@ export type RunEndpointPollParams = {
   timeout_seconds?: number;
 };
 
+export type GetLabCalendarParams = {
+  /** Start of the window (RFC 3339). */
+  start: string;
+  /** End of the window (RFC 3339), after start and at most 31 days past it. */
+  end: string;
+  /** Only rooms at this site. */
+  site?: string;
+  /** Only rooms in this building. */
+  building?: string;
+  /** Only this room. */
+  room?: string;
+  /** Only the room of this system, by name. */
+  system?: string;
+};
+
+export type GetLocationHealthParams = {
+  /** Only the transitions recorded at or after this RFC 3339 time. Defaults to 30 days before until, or before now when until is absent */
+  since?: string;
+  /** Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
+};
+
 export type ListNotificationParams = {
   /** Only the notifications about this alarm (its uuid) */
   alarm?: string;
@@ -9797,10 +10720,82 @@ export const ListNotificationStatus = {
   '': '',
 } as const;
 
+export type PlanOutpostSimulationComponentParams = {
+  /**
+   * A product a simulator profile simulates
+   * @minLength 1
+   */
+  product: string;
+};
+
+export type ListProductsParams = {
+  /** Only products whose contract declares this metric (name or uuid) */
+  declares_metric?: string;
+  /** Only products whose contract declares this property (name or uuid) */
+  declares_property?: string;
+};
+
+export type SearchParams = {
+  /**
+   * The text to find, matched case-insensitively anywhere in a name or label
+   * @minLength 1
+   * @maxLength 200
+   */
+  q?: string;
+  /**
+   * The most hits returned for each kind
+   * @minimum 1
+   * @maximum 20
+   */
+  limit?: number;
+};
+
 /**
  * an RFC 7386 JSON Merge Patch for the namespace; null on a key restores it
  */
 export type PatchSettingsNamespaceBody = {[key: string]: unknown};
+
+export type ListSystemsParams = {
+  /** Only systems built to this standard (name or uuid) */
+  standard?: string;
+  /**
+   * Cap the page at this many rows; 0 or absent is no cap. total still counts every match.
+   * @minimum 0
+   */
+  limit?: number;
+};
+
+export type ListSystemAlarmsParams = {
+  /** Read the alarms raised during since..until instead of the default (active ones, and those cleared in the last 30 days): active, or cleared at or after since, and raised at or before until */
+  since?: string;
+  /** The range's end, with since; defaults to now and must not be earlier than since */
+  until?: string;
+};
+
+export type ListSystemEventsParams = {
+  /**
+   * Only occurrences of this event type, by name
+   * @maxLength 100
+   */
+  key?: string;
+  /**
+   * Only occurrences from this transport
+   * @maxLength 100
+   */
+  source?: string;
+  /**
+   * Only occurrences whose message contains this text, case-insensitively
+   * @maxLength 200
+   */
+  q?: string;
+};
+
+export type GetSystemHealthParams = {
+  /** Only the transitions recorded at or after this RFC 3339 time. Defaults to 30 days before until, or before now when until is absent */
+  since?: string;
+  /** Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
+};
 
 export type ListSystemLogsParams = {
   /** Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out */
@@ -9810,6 +10805,11 @@ export type ListSystemLogsParams = {
    * @maxLength 100
    */
   source?: string;
+  /**
+   * Only lines whose message contains this text, case-insensitively
+   * @maxLength 200
+   */
+  q?: string;
 };
 
 export type ListSystemLogsSeverity = typeof ListSystemLogsSeverity[keyof typeof ListSystemLogsSeverity];
@@ -9904,10 +10904,20 @@ export const ListUsersKind = {
 
 export type WatchViewsParams = {
   /**
-   * The bindings followed, as a JSON array: each the body of a /views:run binding plus its cursor (the result's cursor it resumes after; unset follows from now)
+   * The bindings followed, as a JSON array: each the body of a /views:run binding plus its cursor (the result's cursor it resumes after; unset follows from now). Give bindings, topics, or both
    * @maxLength 32768
    */
-  bindings: string;
+  bindings?: string;
+  /**
+   * The entities whose changes the stream names, comma separated, each kind:ref (component or system, by name, uuid or dotted address; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both
+   * @maxLength 8192
+   */
+  topics?: string;
+  /**
+   * The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now
+   * @maxLength 64
+   */
+  topics_cursor?: string;
   /**
    * Ends the stream after this many seconds, for a script or the CLI reading a bounded tail. Unset, or past it, the stream ends at its 900 second lifetime, and the client reconnects from its position
    * @minimum 1
@@ -9934,6 +10944,18 @@ export type WatchViews200Item = {
   event: 'rows';
   /** The cursor after the event, the resume point; absent on reset */
   id?: string;
+} | {
+  data: ViewChangedEvent;
+  /** The event name */
+  event: 'changed';
+  /** The cursor after the event, the resume point; absent on reset */
+  id?: string;
+} | {
+  data: ViewGoneEvent;
+  /** The event name */
+  event: 'gone';
+  /** The cursor after the event, the resume point; absent on reset */
+  id?: string;
 };
 
 export type HTTPStatusCode1xx = 100 | 101 | 102 | 103;
@@ -9943,7 +10965,7 @@ export type HTTPStatusCode4xx = 400 | 401 | 402 | 403 | 404 | 405 | 406 | 407 | 
 export type HTTPStatusCode5xx = 500 | 501 | 502 | 503 | 504 | 505 | 507 | 511;
 export type HTTPStatusCodes = HTTPStatusCode1xx | HTTPStatusCode2xx | HTTPStatusCode3xx | HTTPStatusCode4xx | HTTPStatusCode5xx;
 
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
   for (const source of sources.reverse()) {
@@ -9952,10 +10974,10 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
       ? source.entries()
       : Symbol.iterator in source
         ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | readonly string[] | undefined>(source);
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
     layers.push(layer);
@@ -10080,7 +11102,7 @@ export const getDeleteActionRuleUrl = (namespace: string,
 }
 
 /**
- * Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant.
+ * Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete an action rule
  */
 export const deleteActionRule = async (namespace: string,
@@ -10317,8 +11339,8 @@ export const getListAlarmsUrl = (params?: ListAlarmsParams,) => {
 }
 
 /**
- * What is wrong now across every component the caller may read, in one read: the active alarms, worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to that the caller may read. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
- * @summary List the fleet's active alarms
+ * What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
+ * @summary List the fleet's alarms
  */
 export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listAlarmsResponse> => {
 
@@ -10361,7 +11383,7 @@ export const getListAssistantConversationsUrl = () => {
 }
 
 /**
- * Your own stored conversations, most recently moved first, without their messages. Owner-only. Gated by assistant:use.
+ * Your own stored conversations, most recently moved first, without their messages, and omnibot's mode: live, replay (the server plays a recording, with the prompts it answers) or none. Owner-only. Gated by assistant:use.
  * @summary List your omnibot conversations
  */
 export const listAssistantConversations = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listAssistantConversationsResponse> => {
@@ -10449,7 +11471,7 @@ export const getDeleteAssistantConversationUrl = (name: string,) => {
 }
 
 /**
- * Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use.
+ * Deletes one of your own conversations and its transcript. Anyone else's is a 404. Audited. Gated by assistant:use. Hard delete: the row is removed.
  * @summary Delete one of your omnibot conversations
  */
 export const deleteAssistantConversation = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteAssistantConversationResponse> => {
@@ -10582,7 +11604,7 @@ export const getRunAssistantConversationUrl = (name: string,) => {
 }
 
 /**
- * Runs your prompt (the last user message) as your omnibot, over the stored conversation, and streams the run as AG-UI events (text/event-stream). A call your agent policy asks about ends the run on an interrupt naming it; run again with resume to answer it. A run that reaches its step limit without an answer finishes with the result {"stopped": "step_limit", "steps": N}. The run's tool calls are audited as omnibot's, on your behalf. Only you, as yourself, run your conversations: anyone else's is a 404, and an agent or an impersonation session is a 403. A resume that names no waiting call, a prompt while one waits, or a run while another holds the conversation is a 409. Context entries the person hands over with a prompt (references and the page, at most 20) are framed as data ahead of it. forwardedProps.skill names an embedded skill whose prompt, with its arguments, the run carries out; an unknown skill or a missing argument is a 422. The run talks to the model the assistant settings configure, read as it starts; with none, the server's recording, if it has one. A server with no model, or a configured model whose key no longer resolves, is a 503. Gated by assistant:use.
+ * Runs your prompt (the last user message) as your omnibot, over the stored conversation, and streams the run as AG-UI events (text/event-stream). A call your agent policy asks about ends the run on an interrupt naming it; run again with resume to answer it. A run that reaches its step limit without an answer finishes with the result {"stopped": "step_limit", "steps": N}. The run's tool calls are audited as omnibot's, on your behalf. Only you, as yourself, run your conversations: anyone else's is a 404, and an agent or an impersonation session is a 403. A resume that names no waiting call, a prompt while one waits, or a run while another holds the conversation is a 409. Context entries the person hands over with a prompt (references and the page, at most 20) are framed as data ahead of it. forwardedProps.skill names an embedded skill whose prompt, with its arguments, the run carries out; an unknown skill or a missing argument is a 422. The run talks to the model the assistant settings configure, read as it starts; with none, the server's recording, if it has one. A recording answers only the prompts it was recorded for: any other question is a 422 (type urn:omniglass:omnibot-replay-unmatched) that touches nothing; the list route names the prompts. A server with no model, or a configured model whose key no longer resolves, is a 503. Gated by assistant:use.
  * @summary Run omnibot on one of your conversations
  */
 export const runAssistantConversation = async (name: string,
@@ -10957,7 +11979,7 @@ export const getDeleteAuthMeActionRuleUrl = (name: string,) => {
 }
 
 /**
- * Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe.
+ * Deletes one of your own personal action rules; what it already sent keeps its name. Another user's is a 404. Audited. Gated by notification:subscribe. Hard delete: the row is removed.
  * @summary Unsubscribe: delete one of your alarm subscriptions
  */
 export const deleteAuthMeActionRule = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteAuthMeActionRuleResponse> => {
@@ -12193,7 +13215,7 @@ export const getDeleteCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.
+ * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete a calc rule
  */
 export const deleteCalcRule = async (namespace: string,
@@ -12566,7 +13588,7 @@ export const getDeleteCommandTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom command type by name. Official types are read-only. Gated by command_type:delete.
+ * Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. Hard delete: the row is removed.
  * @summary Delete a command type
  */
 export const deleteCommandType = async (namespace: string,
@@ -12658,7 +13680,7 @@ export const getUpdateCommandTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, checked together on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
+ * Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.
  * @summary Update a command type
  */
 export const updateCommandType = async (namespace: string,
@@ -12793,7 +13815,7 @@ export const getDeleteComponentTypeUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restore` is the only removal a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete.
+ * Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. Hard delete: the row is removed.
  * @summary Delete a component type
  */
 export const deleteComponentType = async (namespace: string,
@@ -12839,7 +13861,7 @@ export const getUpdateComponentTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by component_type:update.
+ * Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update.
  * @summary Update a component type
  */
 export const updateComponentType = async (namespace: string,
@@ -12886,13 +13908,60 @@ export const getRestoreComponentTypeUrl = (namespace: string,
 }
 
 /**
- * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.
+ * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Restore a component type's shipped values
  */
 export const restoreComponentType = async (namespace: string,
     id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreComponentTypeResponse> => {
 
   return ogFetch<restoreComponentTypeResponse>(getRestoreComponentTypeUrl(namespace,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type restoreComponentTypeDefaultsResponse200 = {
+  data: ComponentTypeBody
+  status: 200
+}
+
+export type restoreComponentTypeDefaultsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type restoreComponentTypeDefaultsResponseSuccess = (restoreComponentTypeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type restoreComponentTypeDefaultsResponseError = (restoreComponentTypeDefaultsResponseDefault) & {
+  headers: Headers;
+};
+
+export type restoreComponentTypeDefaultsResponse = (restoreComponentTypeDefaultsResponseSuccess | restoreComponentTypeDefaultsResponseError)
+
+export const getRestoreComponentTypeDefaultsUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/component-types/${namespace}/${id}:restoreDefaults`
+}
+
+/**
+ * Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+ * @summary Restore a component type's shipped values
+ */
+export const restoreComponentTypeDefaults = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreComponentTypeDefaultsResponse> => {
+
+  return ogFetch<restoreComponentTypeDefaultsResponse>(getRestoreComponentTypeDefaultsUrl(namespace,id),
   {
     ...options,
     method: 'POST'
@@ -12922,21 +13991,28 @@ export type listComponentsResponseError = (listComponentsResponseDefault) & {
 
 export type listComponentsResponse = (listComponentsResponseSuccess | listComponentsResponseError)
 
-export const getListComponentsUrl = () => {
+export const getListComponentsUrl = (params?: ListComponentsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/components`
+  return stringifiedParams.length > 0 ? `/components?${stringifiedParams}` : `/components`
 }
 
 /**
- * Lists the components the caller may read, each filtered to its scope subtree. Gated by component:read.
+ * Lists the components the caller may read, each filtered to its scope subtree. Optional product, driver and component_type filters narrow to the components a catalog row classifies or a driver serves, and the list is paged: limit (default and most 1000) and the page_token each page returns step through it while total counts every match (the catalog drawers' used-by reads). Gated by component:read.
  * @summary List components in scope
  */
-export const listComponents = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listComponentsResponse> => {
+export const listComponents = async (params?: ListComponentsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentsResponse> => {
 
-  return ogFetch<listComponentsResponse>(getListComponentsUrl(),
+  return ogFetch<listComponentsResponse>(getListComponentsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -12975,7 +14051,7 @@ export const getCreateComponentUrl = () => {
 }
 
 /**
- * Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.
+ * Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The parent resolves within the caller's component:read scope before its component:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.
  * @summary Create a component
  */
 export const createComponent = async (createComponentInputBody: NonReadonly<CreateComponentInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createComponentResponse> => {
@@ -12996,15 +14072,20 @@ export type deleteComponentResponse204 = {
   status: 204
 }
 
+export type deleteComponentResponse409 = {
+  data: DeleteRefusal
+  status: 409
+}
+
 export type deleteComponentResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 204 | 409>
 }
 
 export type deleteComponentResponseSuccess = (deleteComponentResponse204) & {
   headers: Headers;
 };
-export type deleteComponentResponseError = (deleteComponentResponseDefault) & {
+export type deleteComponentResponseError = (deleteComponentResponse409 | deleteComponentResponseDefault) & {
   headers: Headers;
 };
 
@@ -13019,7 +14100,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. Gated by component:delete; read and delete scopes drive the 404 versus 403 split.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -13160,7 +14241,7 @@ export const getListComponentAlarmsUrl = (name: string,
 }
 
 /**
- * What is currently wrong with this component, newest first, with the component's own health those alarms make. Pass include_cleared for the history rather than the active set. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * What is currently wrong with this component, newest first, with the component's own health those alarms make. Pass include_cleared for the history rather than the active set, and since/until to keep only the alarms raised during a range (still raised at since or later, raised by until), newest first and capped at 500. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's alarms
  */
 export const listComponentAlarms = async (name: string,
@@ -13205,7 +14286,7 @@ export const getRaiseComponentAlarmUrl = (name: string,) => {
 }
 
 /**
- * Raises an alarm on this component, then recomputes health in the same transaction: the component's own health moves, and if it is now outage (an alarm at or above the high level), any slot it occupies loses it as an occupant while the alarm is active, which can move its system and location health with it; a lesser alarm degrades the component but leaves it occupying its slots. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Raises an alarm on this component, then recomputes health in the same transaction: the component's own health moves, and if it is now outage (an alarm at a level that declares outage), any slot it occupies loses it as an occupant while the alarm is active, which can move its system and location health with it; an alarm at a degraded level degrades the component but leaves it occupying its slots, and one at a level declaring none leaves it healthy and still listed. Gated by component:update; read and update scopes drive the 404 versus 403 split.
  * @summary Raise an alarm on a component
  */
 export const raiseComponentAlarm = async (name: string,
@@ -13251,7 +14332,7 @@ export const getClearComponentAlarmUrl = (name: string,
 }
 
 /**
- * Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Marks the alarm cleared and recomputes health in the same transaction, so the recovery is recorded as a transition at the moment it happened. The row is kept: what was wrong and when outlives the fix. Clearing an alarm that is already cleared or does not exist is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear an alarm
  */
 export const clearComponentAlarm = async (name: string,
@@ -13390,7 +14471,7 @@ export const getGetComponentAlarmTimelineUrl = (name: string,
 }
 
 /**
- * The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+ * The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
  * @summary Read an alarm's timeline
  */
 export const getComponentAlarmTimeline = async (name: string,
@@ -13725,7 +14806,7 @@ export const getDeleteComponentDependencyUrl = (name: string,
 }
 
 /**
- * Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either.
+ * Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
  * @summary Remove a component's dependency on another
  */
 export const deleteComponentDependency = async (name: string,
@@ -13823,7 +14904,7 @@ export const getEffectiveTagsUrl = (name: string,
 }
 
 /**
- * Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
+ * Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
  * @summary Effective tags for a component
  */
 export const effectiveTags = async (name: string,
@@ -13903,21 +14984,83 @@ export type listComponentEventsResponseError = (listComponentEventsResponseDefau
 
 export type listComponentEventsResponse = (listComponentEventsResponseSuccess | listComponentEventsResponseError)
 
-export const getListComponentEventsUrl = (name: string,) => {
+export const getListComponentEventsUrl = (name: string,
+    params?: ListComponentEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/components/${name}/events`
+  return stringifiedParams.length > 0 ? `/components/${name}/events?${stringifiedParams}` : `/components/${name}/events`
 }
 
 /**
- * Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's recent events
  */
-export const listComponentEvents = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentEventsResponse> => {
+export const listComponentEvents = async (name: string,
+    params?: ListComponentEventsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentEventsResponse> => {
 
-  return ogFetch<listComponentEventsResponse>(getListComponentEventsUrl(name),
+  return ogFetch<listComponentEventsResponse>(getListComponentEventsUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getComponentHealthResponse200 = {
+  data: FleetHealthOutputBody
+  status: 200
+}
+
+export type getComponentHealthResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentHealthResponseSuccess = (getComponentHealthResponse200) & {
+  headers: Headers;
+};
+export type getComponentHealthResponseError = (getComponentHealthResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentHealthResponse = (getComponentHealthResponseSuccess | getComponentHealthResponseError)
+
+export const getGetComponentHealthUrl = (name: string,
+    params?: GetComponentHealthParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/health?${stringifiedParams}` : `/components/${name}/health`
+}
+
+/**
+ * The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * @summary Read a component's health
+ */
+export const getComponentHealth = async (name: string,
+    params?: GetComponentHealthParams, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentHealthResponse> => {
+
+  return ogFetch<getComponentHealthResponse>(getGetComponentHealthUrl(name,params),
   {
     ...options,
     method: 'GET'
@@ -14002,7 +15145,7 @@ export const getDeleteIdentityBindingUrl = (name: string,
 }
 
 /**
- * Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either.
+ * Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
  * @summary Unbind an identity a conduit reports
  */
 export const deleteIdentityBinding = async (name: string,
@@ -14098,7 +15241,7 @@ export const getGetComponentImpairmentUrl = (name: string,) => {
 
 /**
  * The impairment an operator set on a simulated component (unplugged, or a degraded link), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read; the component resolves within the caller's component read scope.
- * @summary Get what is broken on a simulated device
+ * @summary Get what is broken on a simulated component
  */
 export const getComponentImpairment = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentImpairmentResponse> => {
 
@@ -14142,7 +15285,7 @@ export const getSetComponentImpairmentUrl = (name: string,) => {
 
 /**
  * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, whose scope is resolved on the component tier; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not impair is a 403. Jitter above latency, or a value outside its range, is a 422.
- * @summary Break or repair a simulated device
+ * @summary Break or repair a simulated component
  */
 export const setComponentImpairment = async (name: string,
     impairmentFields: NonReadonly<ImpairmentFields>, options?: Parameters<typeof ogFetch>[1]): Promise<setComponentImpairmentResponse> => {
@@ -14153,6 +15296,114 @@ export const setComponentImpairment = async (name: string,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(impairmentFields)
+  }
+);}
+
+
+
+export type listComponentInstancesResponse200 = {
+  data: ListInstancesOutputBody
+  status: 200
+}
+
+export type listComponentInstancesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentInstancesResponseSuccess = (listComponentInstancesResponse200) & {
+  headers: Headers;
+};
+export type listComponentInstancesResponseError = (listComponentInstancesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentInstancesResponse = (listComponentInstancesResponseSuccess | listComponentInstancesResponseError)
+
+export const getListComponentInstancesUrl = (name: string,
+    params?: ListComponentInstancesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/instances?${stringifiedParams}` : `/components/${name}/instances`
+}
+
+/**
+ * Every key of the component read from a table one of its endpoints reads (a port, an outlet, a channel per row) or declared with static instances (fan-speed[intake]), with each live and missing instance: its latest value and who observed it, and for a table's row when a complete read last saw it, since when it is missing, and when it ends unless it returns (its table's expiry after it was last observed). An ended instance is left out; its history stays readable through the samples reads. key reads one key alone. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * @summary List a component's instances, key by key
+ */
+export const listComponentInstances = async (name: string,
+    params?: ListComponentInstancesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentInstancesResponse> => {
+
+  return ogFetch<listComponentInstancesResponse>(getListComponentInstancesUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type deleteComponentInstanceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteComponentInstanceResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteComponentInstanceResponseSuccess = (deleteComponentInstanceResponse204) & {
+  headers: Headers;
+};
+export type deleteComponentInstanceResponseError = (deleteComponentInstanceResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteComponentInstanceResponse = (deleteComponentInstanceResponseSuccess | deleteComponentInstanceResponseError)
+
+export const getDeleteComponentInstanceUrl = (name: string,
+    instance: string,
+    params?: DeleteComponentInstanceParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/instances/${instance}?${stringifiedParams}` : `/components/${name}/instances/${instance}`
+}
+
+/**
+ * Takes the instance (a row of a table the component's endpoints read: a port, an outlet) out of the component's tables now, rather than at its table's expiry: a missing row an operator knows is gone for good, or one to retire. The row is kept: it ends with the reason operator in the one table read endpoint and poll name (both or neither), or with neither in every table of the component holding the instance; only the alarms held on keys an ended table emits clear, its history stays readable through the samples reads, and the delete is audited on the component. A later complete read that sees the row brings it back live, its series the one it had. Deleting an instance already ended changes nothing; an instance no table of the component holds (or the named one does not) is a 404, as is a table read the component does not have, and endpoint without poll or poll without endpoint is a 422. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * @summary Delete an instance
+ */
+export const deleteComponentInstance = async (name: string,
+    instance: string,
+    params?: DeleteComponentInstanceParams, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentInstanceResponse> => {
+
+  return ogFetch<deleteComponentInstanceResponse>(getDeleteComponentInstanceUrl(name,instance,params),
+  {
+    ...options,
+    method: 'DELETE'
+
+
   }
 );}
 
@@ -14239,7 +15490,7 @@ export const getListComponentMembershipsUrl = (name: string,) => {
 }
 
 /**
- * The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Lists only the systems the caller's system:read admits; each membership's system_count still counts every system. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List the systems a component is in
  */
 export const listComponentMemberships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentMembershipsResponse> => {
@@ -14382,7 +15633,7 @@ export const getListComponentPropertiesUrl = (name: string,) => {
 }
 
 /**
- * Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Every property the component has: each its product declares, resolved to the component's own value or the contract default (is_set marks a declared value), each set directly on the component (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's properties and where each stands
  */
 export const listComponentProperties = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentPropertiesResponse> => {
@@ -14427,7 +15678,7 @@ export const getClearComponentPropertyUrl = (name: string,
 }
 
 /**
- * Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Removes the component's declared value, so the property falls back to the product contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the component never set is a 404. Gated by component:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a component
  */
 export const clearComponentProperty = async (name: string,
@@ -14795,7 +16046,7 @@ export const getMoveComponentUrl = (name: string,) => {
 }
 
 /**
- * Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).
+ * Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).
  * @summary Move a component
  */
 export const moveComponent = async (name: string,
@@ -14885,7 +16136,7 @@ export const getRenameComponentUrl = (name: string,) => {
 }
 
 /**
- * Moves the component's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by component:rename; read and rename scopes drive the 404 versus 403 split.
+ * Moves the component's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by component:rename; read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
  * @summary Rename a component
  */
 export const renameComponent = async (name: string,
@@ -15068,7 +16319,7 @@ export const getCheckComponentNameUrl = () => {
 }
 
 /**
- * Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update.
+ * Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's component:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
  * @summary Check a component name
  */
 export const checkComponentName = async (checkNameInputBody: NonReadonly<CheckNameInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<checkComponentNameResponse> => {
@@ -15244,7 +16495,7 @@ export const getRenderComponentLabelUrl = () => {
 }
 
 /**
- * Drafts the name and the label a component create would stamp, for the classification and placement a create form already holds, without creating anything. It allocates no ordinal, opens no write transaction and takes no advisory lock, which is what separates it from a preview that mints: the ordinal is READ (the lowest free number among the live siblings in the placement bucket) rather than allocated. That answer is provisional, so a form posts the NAME back as expected_name on the create and is refused (409) rather than silently renamed if another create takes the number or the type's stem moves first. Omitting name drafts the name the platform would mint, and refuses (422) exactly where a nameless create would. Gated by component:create, the permission the create it precedes needs; the parent resolves within the caller's component:create scope and the location ref within location:read, because the rendered string can carry that label. Naming a system additionally requires system:update and resolves within that scope, the same as the create, because the create binds that system's membership: a preview is never served for a bind the create would refuse. Omitting parent is the parentless bucket, which a create refuses without an all-scoped grant, so the draft refuses it too (403): a form must not preview a bucket its create declines, and the previewed ordinal reports which names that bucket already holds.
+ * Drafts the name and the label a component create would stamp, for the classification and placement a create form already holds, without creating anything. It allocates no ordinal, opens no write transaction and takes no advisory lock, which is what separates it from a preview that mints: the ordinal is READ (the lowest free number among the live siblings in the placement bucket) rather than allocated. That answer is provisional, so a form posts the NAME back as expected_name on the create and is refused (409) rather than silently renamed if another create takes the number or the type's stem moves first. Omitting name drafts the name the platform would mint, and refuses (422) exactly where a nameless create would. Gated by component:create, the permission the create it precedes needs; the parent resolves exactly as the create resolves it (within component:create, a parent outside component:read the same 404 as one that does not exist) and the location ref within location:read, because the rendered string can carry that label. Naming a system additionally requires system:update and resolves within that scope, the same as the create, because the create binds that system's membership: a preview is never served for a bind the create would refuse. Omitting parent drafts a root, which the draft admits exactly where the create does: an all-scoped component:create grant, or a location inside one of the caller's location-scoped component:create grants. A root the create refuses on its grant is refused (403) with the create's own refusal: a form must not preview a bucket its create declines, and the previewed ordinal reports which names that bucket already holds.
  * @summary Draft the name and label a component create would store
  */
 export const renderComponentLabel = async (renderComponentLabelInputBody: NonReadonly<RenderComponentLabelInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<renderComponentLabelResponse> => {
@@ -15377,7 +16628,7 @@ export const getDeleteDriverUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom driver, refused if official (422). Gated by driver:delete.
+ * Deletes a custom driver, refused if official (422). Gated by driver:delete. Hard delete: the row is removed.
  * @summary Delete a driver
  */
 export const deleteDriver = async (namespace: string,
@@ -15694,7 +16945,7 @@ export const getCreateEndpointUrl = () => {
 }
 
 /**
- * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component. Gated by endpoint:create.
+ * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create.
  * @summary Create an endpoint
  */
 export const createEndpoint = async (createEndpointInputBody: NonReadonly<CreateEndpointInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEndpointResponse> => {
@@ -15738,7 +16989,7 @@ export const getDeleteEndpointUrl = (endpoint: string,) => {
 }
 
 /**
- * Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split.
+ * Deletes an endpoint, refused while a task still references it. Gated by endpoint:delete; read and delete scopes (through the component) drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete an endpoint
  */
 export const deleteEndpoint = async (endpoint: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteEndpointResponse> => {
@@ -15782,7 +17033,7 @@ export const getGetEndpointUrl = (endpoint: string,) => {
 }
 
 /**
- * Fetches an endpoint by its address (<component>/<endpoint name>) or uuid. An endpoint whose component is out of the caller's read scope is a non-disclosing 404, and a name no endpoint the caller can see answers to is a 404 naming what was looked up (listing each match when more than one does). Gated by endpoint:read.
+ * Fetches an endpoint by its address (<component>/<endpoint name>) or uuid. An endpoint whose component is out of the caller's read scope is a non-disclosing 404, and a name no endpoint the caller can see answers to is a 404 naming what was looked up, and a name more than one answers to is a 409 listing each match. Gated by endpoint:read.
  * @summary Get an endpoint
  */
 export const getEndpoint = async (endpoint: string, options?: Parameters<typeof ogFetch>[1]): Promise<getEndpointResponse> => {
@@ -15826,7 +17077,7 @@ export const getUpdateEndpointUrl = (endpoint: string,) => {
 }
 
 /**
- * Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.
+ * Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.
  * @summary Update an endpoint
  */
 export const updateEndpoint = async (endpoint: string,
@@ -16104,7 +17355,7 @@ export const getDeleteEventRuleUrl = (namespace: string,
 }
 
 /**
- * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.
+ * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete an event rule
  */
 export const deleteEventRule = async (namespace: string,
@@ -16468,7 +17719,7 @@ export const getDeleteEventTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete.
+ * Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. Hard delete: the row is removed.
  * @summary Delete an event type
  */
 export const deleteEventType = async (namespace: string,
@@ -16738,7 +17989,7 @@ export const getDeleteFileUrl = (file: string,) => {
 }
 
 /**
- * Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete.
+ * Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.
  * @summary Delete a file
  */
 export const deleteFile = async (file: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteFileResponse> => {
@@ -16886,6 +18137,57 @@ export const getHealthz = async ( options?: Parameters<typeof ogFetch>[1]): Prom
 
 
 
+export type getLabCalendarResponse200 = {
+  data: LabCalendarOutputBody
+  status: 200
+}
+
+export type getLabCalendarResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getLabCalendarResponseSuccess = (getLabCalendarResponse200) & {
+  headers: Headers;
+};
+export type getLabCalendarResponseError = (getLabCalendarResponseDefault) & {
+  headers: Headers;
+};
+
+export type getLabCalendarResponse = (getLabCalendarResponseSuccess | getLabCalendarResponseError)
+
+export const getGetLabCalendarUrl = (params: GetLabCalendarParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/lab/calendar?${stringifiedParams}` : `/lab/calendar`
+}
+
+/**
+ * The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), never stored or learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.
+ * @summary What the lab's simulator intends in a window
+ */
+export const getLabCalendar = async (params: GetLabCalendarParams, options?: Parameters<typeof ogFetch>[1]): Promise<getLabCalendarResponse> => {
+
+  return ogFetch<getLabCalendarResponse>(getGetLabCalendarUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type listLocationTypesResponse200 = {
   data: ListLocationTypesOutputBody
   status: 200
@@ -17003,7 +18305,7 @@ export const getDeleteLocationTypeUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete.
+ * Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. Hard delete: the row is removed.
  * @summary Delete a location type
  */
 export const deleteLocationType = async (namespace: string,
@@ -17049,7 +18351,7 @@ export const getUpdateLocationTypeUrl = (namespace: string,
 }
 
 /**
- * Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restore` discards the fork. Gated by location_type:update.
+ * Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update.
  * @summary Update a location type
  */
 export const updateLocationType = async (namespace: string,
@@ -17144,7 +18446,7 @@ export const getDeleteLocationTypeMetricUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.
+ * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
  * @summary Withdraw a metric from a location type
  */
 export const deleteLocationTypeMetric = async (namespace: string,
@@ -17291,7 +18593,7 @@ export const getDeleteLocationTypePropertyUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.
+ * Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed.
  * @summary Withdraw a property from a location type
  */
 export const deleteLocationTypeProperty = async (namespace: string,
@@ -17437,13 +18739,60 @@ export const getRestoreLocationTypeUrl = (namespace: string,
 }
 
 /**
- * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring is undoing your own edit, not deleting a row.
+ * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Restore a location type's shipped values
  */
 export const restoreLocationType = async (namespace: string,
     id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreLocationTypeResponse> => {
 
   return ogFetch<restoreLocationTypeResponse>(getRestoreLocationTypeUrl(namespace,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type restoreLocationTypeDefaultsResponse200 = {
+  data: LocationTypeBody
+  status: 200
+}
+
+export type restoreLocationTypeDefaultsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type restoreLocationTypeDefaultsResponseSuccess = (restoreLocationTypeDefaultsResponse200) & {
+  headers: Headers;
+};
+export type restoreLocationTypeDefaultsResponseError = (restoreLocationTypeDefaultsResponseDefault) & {
+  headers: Headers;
+};
+
+export type restoreLocationTypeDefaultsResponse = (restoreLocationTypeDefaultsResponseSuccess | restoreLocationTypeDefaultsResponseError)
+
+export const getRestoreLocationTypeDefaultsUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/location-types/${namespace}/${id}:restoreDefaults`
+}
+
+/**
+ * Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row.
+ * @summary Restore a location type's shipped values
+ */
+export const restoreLocationTypeDefaults = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreLocationTypeDefaultsResponse> => {
+
+  return ogFetch<restoreLocationTypeDefaultsResponse>(getRestoreLocationTypeDefaultsUrl(namespace,id),
   {
     ...options,
     method: 'POST'
@@ -17526,7 +18875,7 @@ export const getCreateLocationUrl = () => {
 }
 
 /**
- * Creates a location, optionally under a parent (a root needs an all-scoped grant). Omit name and the platform generates one from the location_type's name rule, taking the lowest free ordinal among the siblings in that placement; a type carrying no name rule refuses (422), since a building's real name is not something the platform can know. Gated by location:create.
+ * Creates a location, optionally under a parent (a root needs an all-scoped grant). Omit name and the platform generates one from the location_type's name rule, taking the lowest free ordinal among the siblings in that placement; a type carrying no name rule refuses (422), since a building's real name is not something the platform can know. The parent resolves within the caller's location:read scope before its location:create scope: a parent the caller cannot read is the same 404 as one that does not exist, so the answer never discloses a location outside the caller's read, and a parent the caller can read but not create under is a 403. Gated by location:create.
  * @summary Create a location
  */
 export const createLocation = async (createLocationInputBody: NonReadonly<CreateLocationInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createLocationResponse> => {
@@ -17547,15 +18896,20 @@ export type deleteLocationResponse204 = {
   status: 204
 }
 
+export type deleteLocationResponse409 = {
+  data: DeleteRefusal
+  status: 409
+}
+
 export type deleteLocationResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 204 | 409>
 }
 
 export type deleteLocationResponseSuccess = (deleteLocationResponse204) & {
   headers: Headers;
 };
-export type deleteLocationResponseError = (deleteLocationResponseDefault) & {
+export type deleteLocationResponseError = (deleteLocationResponse409 | deleteLocationResponseDefault) & {
   headers: Headers;
 };
 
@@ -17570,7 +18924,7 @@ export const getDeleteLocationUrl = (name: string,) => {
 }
 
 /**
- * Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. Gated by location:delete; read and delete scopes drive the 404 versus 403 split.
+ * Deletes a location, refused (409) while it still has child locations or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by location:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a location
  */
 export const deleteLocation = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteLocationResponse> => {
@@ -17694,21 +19048,30 @@ export type getLocationHealthResponseError = (getLocationHealthResponseDefault) 
 
 export type getLocationHealthResponse = (getLocationHealthResponseSuccess | getLocationHealthResponseError)
 
-export const getGetLocationHealthUrl = (name: string,) => {
+export const getGetLocationHealthUrl = (name: string,
+    params?: GetLocationHealthParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/locations/${name}/health`
+  return stringifiedParams.length > 0 ? `/locations/${name}/health?${stringifiedParams}` : `/locations/${name}/health`
 }
 
 /**
- * The location's current health, worst-wins over every system placed anywhere beneath it, with those systems and their health as the drill-down (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges over the last 30 days. Gated by location:read; an out-of-scope location is a non-disclosing 404.
+ * The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
  * @summary Read a location's health
  */
-export const getLocationHealth = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getLocationHealthResponse> => {
+export const getLocationHealth = async (name: string,
+    params?: GetLocationHealthParams, options?: Parameters<typeof ogFetch>[1]): Promise<getLocationHealthResponse> => {
 
-  return ogFetch<getLocationHealthResponse>(getGetLocationHealthUrl(name),
+  return ogFetch<getLocationHealthResponse>(getGetLocationHealthUrl(name,params),
   {
     ...options,
     method: 'GET'
@@ -17836,7 +19199,7 @@ export const getClearLocationPropertyUrl = (name: string,
 }
 
 /**
- * Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split.
+ * Removes the location's declared value, so the property falls back to the location type contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the location never set is a 404. Gated by location:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a location
  */
 export const clearLocationProperty = async (name: string,
@@ -17972,7 +19335,7 @@ export const getMoveLocationUrl = (name: string,) => {
 }
 
 /**
- * Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported (422): MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Does not recompute health. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split.
+ * Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported: an empty parent resolves nothing, the 404 of a parent that does not exist, since MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Does not recompute health. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split, for the location moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist).
  * @summary Move a location
  */
 export const moveLocation = async (name: string,
@@ -18062,7 +19425,7 @@ export const getRenameLocationUrl = (name: string,) => {
 }
 
 /**
- * Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split.
+ * Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
  * @summary Rename a location
  */
 export const renameLocation = async (name: string,
@@ -18245,7 +19608,7 @@ export const getCheckLocationNameUrl = () => {
 }
 
 /**
- * Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update.
+ * Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's location:read scope, so a parent outside read answers exactly what a parent that does not exist answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
  * @summary Check a location name
  */
 export const checkLocationName = async (checkNameInputBody: NonReadonly<CheckNameInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<checkLocationNameResponse> => {
@@ -18421,7 +19784,7 @@ export const getRenderLocationLabelUrl = () => {
 }
 
 /**
- * The location tier of :renderLabel on components. Drafts the name and the label a location create would stamp, allocating nothing. A shipped fleet answers from the global location rule, which reads the location's own name as words and titles it, so a location named north-wing drafts as North Wing; an empty label means no rule resolves at any tier, and the surface falls back to the name. Omitting name refuses (422) a location_type with no name rule, the same refusal a nameless create gives. Gated by location:create; the parent resolves within the caller's location:create scope, because a location's two placement buckets are under a parent or at the root and that is where the ordinal is read from. Omitting parent is the ROOT bucket, which a create refuses without an all-scoped grant, so the draft refuses it too (403) rather than reporting which names the fleet root already holds.
+ * The location tier of :renderLabel on components. Drafts the name and the label a location create would stamp, allocating nothing. A shipped fleet answers from the global location rule, which reads the location's own name as words and titles it, so a location named north-wing drafts as North Wing; an empty label means no rule resolves at any tier, and the surface falls back to the name. Omitting name refuses (422) a location_type with no name rule, the same refusal a nameless create gives. Gated by location:create; the parent resolves exactly as the create resolves it (within location:create, a parent outside location:read the same 404 as one that does not exist), because a location's two placement buckets are under a parent or at the root and that is where the ordinal is read from. Omitting parent is the ROOT bucket, which a create refuses without an all-scoped grant, so the draft refuses it too (403) rather than reporting which names the fleet root already holds.
  * @summary Draft the name and label a location create would store
  */
 export const renderLocationLabel = async (renderLocationLabelInputBody: NonReadonly<RenderLocationLabelInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<renderLocationLabelResponse> => {
@@ -18554,7 +19917,7 @@ export const getDeleteMetricTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete.
+ * Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. Hard delete: the row is removed.
  * @summary Delete a metric type
  */
 export const deleteMetricType = async (namespace: string,
@@ -18693,19 +20056,19 @@ export const getSetMetricTypeRetentionUrl = (namespace: string,
 }
 
 /**
- * Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 1 to 36,500 days. Audited as set_retention. Gated by metric_type:update and platform:update.
+ * Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update.
  * @summary Set a metric type's retention window
  */
 export const setMetricTypeRetention = async (namespace: string,
     name: string,
-    setTypeRetentionBody: NonReadonly<SetTypeRetentionBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setMetricTypeRetentionResponse> => {
+    setMetricTypeRetentionBody: NonReadonly<SetMetricTypeRetentionBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setMetricTypeRetentionResponse> => {
 
   return ogFetch<setMetricTypeRetentionResponse>(getSetMetricTypeRetentionUrl(namespace,name),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setTypeRetentionBody)
+    body: JSON.stringify(setMetricTypeRetentionBody)
   }
 );}
 
@@ -18827,7 +20190,7 @@ export const getDeleteNotificationTargetUrl = (name: string,) => {
 }
 
 /**
- * Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant.
+ * Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete a notification target
  */
 export const deleteNotificationTarget = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteNotificationTargetResponse> => {
@@ -19184,7 +20547,7 @@ export const getDeleteNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete.
+ * Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. Hard delete: the row is removed.
  * @summary Delete a notification type
  */
 export const deleteNotificationType = async (namespace: string,
@@ -19596,7 +20959,7 @@ export const getDeleteOutpostUrl = (name: string,) => {
 }
 
 /**
- * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete.
+ * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
  * @summary Delete an outpost
  */
 export const deleteOutpost = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteOutpostResponse> => {
@@ -19789,51 +21152,6 @@ export const getOutpostSimulation = async (name: string, options?: Parameters<ty
 
 
 
-export type addOutpostSimulationComponentResponse201 = {
-  data: AddSimComponentOutputBody
-  status: 201
-}
-
-export type addOutpostSimulationComponentResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type addOutpostSimulationComponentResponseSuccess = (addOutpostSimulationComponentResponse201) & {
-  headers: Headers;
-};
-export type addOutpostSimulationComponentResponseError = (addOutpostSimulationComponentResponseDefault) & {
-  headers: Headers;
-};
-
-export type addOutpostSimulationComponentResponse = (addOutpostSimulationComponentResponseSuccess | addOutpostSimulationComponentResponseError)
-
-export const getAddOutpostSimulationComponentUrl = (name: string,) => {
-
-
-
-
-  return `/outposts/${name}/simulation/components`
-}
-
-/**
- * Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.
- * @summary Add a simulated component
- */
-export const addOutpostSimulationComponent = async (name: string,
-    addSimComponentInputBody: NonReadonly<AddSimComponentInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationComponentResponse> => {
-
-  return ogFetch<addOutpostSimulationComponentResponse>(getAddOutpostSimulationComponentUrl(name),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimComponentInputBody)
-  }
-);}
-
-
-
 export type getOutpostSimulationObservationResponse200 = {
   data: EndpointObservation
   status: 200
@@ -19873,51 +21191,6 @@ export const getOutpostSimulationObservation = async (name: string, options?: Pa
     method: 'GET'
 
 
-  }
-);}
-
-
-
-export type addOutpostSimulationSystemResponse201 = {
-  data: AddSimSystemOutputBody
-  status: 201
-}
-
-export type addOutpostSimulationSystemResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type addOutpostSimulationSystemResponseSuccess = (addOutpostSimulationSystemResponse201) & {
-  headers: Headers;
-};
-export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponseDefault) & {
-  headers: Headers;
-};
-
-export type addOutpostSimulationSystemResponse = (addOutpostSimulationSystemResponseSuccess | addOutpostSimulationSystemResponseError)
-
-export const getAddOutpostSimulationSystemUrl = (name: string,) => {
-
-
-
-
-  return `/outposts/${name}/simulation/systems`
-}
-
-/**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
- * @summary Add a simulated system
- */
-export const addOutpostSimulationSystem = async (name: string,
-    addSimSystemInputBody: NonReadonly<AddSimSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationSystemResponse> => {
-
-  return ogFetch<addOutpostSimulationSystemResponse>(getAddOutpostSimulationSystemUrl(name),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimSystemInputBody)
   }
 );}
 
@@ -20101,6 +21374,149 @@ export const setOutpostTag = async (name: string,
 
 
 
+export type addOutpostSimulationComponentResponse201 = {
+  data: AddSimComponentOutputBody
+  status: 201
+}
+
+export type addOutpostSimulationComponentResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type addOutpostSimulationComponentResponseSuccess = (addOutpostSimulationComponentResponse201) & {
+  headers: Headers;
+};
+export type addOutpostSimulationComponentResponseError = (addOutpostSimulationComponentResponseDefault) & {
+  headers: Headers;
+};
+
+export type addOutpostSimulationComponentResponse = (addOutpostSimulationComponentResponseSuccess | addOutpostSimulationComponentResponseError)
+
+export const getAddOutpostSimulationComponentUrl = (outpost: string,) => {
+
+
+
+
+  return `/outposts/${outpost}/simulation/components`
+}
+
+/**
+ * Creates a component of a simulated product, at the lowest free address in the simulated block (127.60.0.0/16), with the endpoint the collector reaches it through placed on the outpost: a driver attach where the driver's inputs are known (only when the platform secret the attach references exists, the community or the credential the face demands, else it falls back), otherwise a reachability probe on a port the profile serves, lifted as the outpost's simulator lifts its ports. The simulator serves it from its next pull, with no restart. Gated by simulation:update, and also needs component:create and endpoint:create, each in the caller's own scope. An outpost with no simulator connected is a 409, and a product no profile simulates a 422.
+ * @summary Add a simulated component
+ */
+export const addOutpostSimulationComponent = async (outpost: string,
+    addSimComponentInputBody: NonReadonly<AddSimComponentInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationComponentResponse> => {
+
+  return ogFetch<addOutpostSimulationComponentResponse>(getAddOutpostSimulationComponentUrl(outpost),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addSimComponentInputBody)
+  }
+);}
+
+
+
+export type planOutpostSimulationComponentResponse200 = {
+  data: PlanSimComponentOutputBody
+  status: 200
+}
+
+export type planOutpostSimulationComponentResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type planOutpostSimulationComponentResponseSuccess = (planOutpostSimulationComponentResponse200) & {
+  headers: Headers;
+};
+export type planOutpostSimulationComponentResponseError = (planOutpostSimulationComponentResponseDefault) & {
+  headers: Headers;
+};
+
+export type planOutpostSimulationComponentResponse = (planOutpostSimulationComponentResponseSuccess | planOutpostSimulationComponentResponseError)
+
+export const getPlanOutpostSimulationComponentUrl = (outpost: string,
+    params: PlanOutpostSimulationComponentParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/outposts/${outpost}/simulation/components:plan?${stringifiedParams}` : `/outposts/${outpost}/simulation/components:plan`
+}
+
+/**
+ * Previews what adding a simulated component of a product would create (see add-outpost-simulation-component): the lowest free address in the simulated block (127.60.0.0/16) and the endpoints the collector would reach it through, a driver attach with its inputs (a secret input names the platform secret, never its value) or a reachability probe with its target, planned exactly as the add plans them. Creates nothing and reserves nothing: the address is not held, so an add or another plan in between may take it, and an add made after this plan then lands on the next free address instead. Gated by simulation:read, and needs outpost:read on the outpost. An outpost that does not exist is a 404, one with no simulator connected a 409, a product no profile simulates a 422, and a full block or a profile with no surface the collector can reach a 409.
+ * @summary Plan a simulated component
+ */
+export const planOutpostSimulationComponent = async (outpost: string,
+    params: PlanOutpostSimulationComponentParams, options?: Parameters<typeof ogFetch>[1]): Promise<planOutpostSimulationComponentResponse> => {
+
+  return ogFetch<planOutpostSimulationComponentResponse>(getPlanOutpostSimulationComponentUrl(outpost,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type addOutpostSimulationSystemResponse201 = {
+  data: AddSimSystemOutputBody
+  status: 201
+}
+
+export type addOutpostSimulationSystemResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type addOutpostSimulationSystemResponseSuccess = (addOutpostSimulationSystemResponse201) & {
+  headers: Headers;
+};
+export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponseDefault) & {
+  headers: Headers;
+};
+
+export type addOutpostSimulationSystemResponse = (addOutpostSimulationSystemResponseSuccess | addOutpostSimulationSystemResponseError)
+
+export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
+
+
+
+
+  return `/outposts/${outpost}/simulation/systems`
+}
+
+/**
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
+ * @summary Add a simulated system
+ */
+export const addOutpostSimulationSystem = async (outpost: string,
+    addSimSystemInputBody: NonReadonly<AddSimSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<addOutpostSimulationSystemResponse> => {
+
+  return ogFetch<addOutpostSimulationSystemResponse>(getAddOutpostSimulationSystemUrl(outpost),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addSimSystemInputBody)
+  }
+);}
+
+
+
 export type claimOutpostResponse200 = {
   data: ClaimOutputBody
   status: 200
@@ -20174,21 +21590,28 @@ export type listProductsResponseError = (listProductsResponseDefault) & {
 
 export type listProductsResponse = (listProductsResponseSuccess | listProductsResponseError)
 
-export const getListProductsUrl = () => {
+export const getListProductsUrl = (params?: ListProductsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/products`
+  return stringifiedParams.length > 0 ? `/products?${stringifiedParams}` : `/products`
 }
 
 /**
- * Lists the product catalog, ordered alphabetically by label. Each product carries its vendor, driver, kind, and component_type. Gated by product:read.
+ * Lists the product catalog, ordered alphabetically by label. Each product carries its vendor, driver, kind, and component_type. declares_metric and declares_property narrow it to the products whose contract declares that key. Gated by product:read.
  * @summary List products
  */
-export const listProducts = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listProductsResponse> => {
+export const listProducts = async (params?: ListProductsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listProductsResponse> => {
 
-  return ogFetch<listProductsResponse>(getListProductsUrl(),
+  return ogFetch<listProductsResponse>(getListProductsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -20272,7 +21695,7 @@ export const getDeleteProductUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete.
+ * Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. Hard delete: the row is removed.
  * @summary Delete a product
  */
 export const deleteProduct = async (namespace: string,
@@ -20459,7 +21882,7 @@ export const getDeleteProductMetricUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.
+ * Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
  * @summary Withdraw a metric from a product
  */
 export const deleteProductMetric = async (namespace: string,
@@ -20606,7 +22029,7 @@ export const getDeleteProductPropertyUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete.
+ * Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
  * @summary Withdraw a property from a product
  */
 export const deleteProductProperty = async (namespace: string,
@@ -20840,7 +22263,7 @@ export const getDeletePropertyTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete.
+ * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.
  * @summary Delete a property
  */
 export const deletePropertyType = async (namespace: string,
@@ -21041,6 +22464,57 @@ export const listRoles = async ( options?: Parameters<typeof ogFetch>[1]): Promi
 
 
 
+export type searchResponse200 = {
+  data: SearchOutputBody
+  status: 200
+}
+
+export type searchResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type searchResponseSuccess = (searchResponse200) & {
+  headers: Headers;
+};
+export type searchResponseError = (searchResponseDefault) & {
+  headers: Headers;
+};
+
+export type searchResponse = (searchResponseSuccess | searchResponseError)
+
+export const getSearchUrl = (params?: SearchParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/search?${stringifiedParams}` : `/search`
+}
+
+/**
+ * The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
+ * @summary Find locations, systems, components and catalog entries by name
+ */
+export const search = async (params?: SearchParams, options?: Parameters<typeof ogFetch>[1]): Promise<searchResponse> => {
+
+  return ogFetch<searchResponse>(getSearchUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type listSecretTypesResponse200 = {
   data: ListSecretTypesOutputBody
   status: 200
@@ -21157,7 +22631,7 @@ export const getCreateSecretUrl = () => {
 }
 
 /**
- * Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).
+ * Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).
  * @summary Create a secret
  */
 export const createSecret = async (createSecretInputBody: NonReadonly<CreateSecretInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSecretResponse> => {
@@ -21201,7 +22675,7 @@ export const getDeleteSecretUrl = (secret: string,) => {
 }
 
 /**
- * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.
+ * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a secret
  */
 export const deleteSecret = async (secret: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSecretResponse> => {
@@ -21466,7 +22940,7 @@ export const getDeleteSettingsNamespaceUrl = (namespace: string,) => {
 }
 
 /**
- * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.
+ * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed.
  * @summary Restore a settings namespace to defaults
  */
 export const deleteSettingsNamespace = async (namespace: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSettingsNamespaceResponse> => {
@@ -21599,7 +23073,7 @@ export const getListSeverityLevelUrl = () => {
 }
 
 /**
- * Lists the severity levels, least to most severe, each with whether an active alarm at it puts a component in outage. Gated by severity_level:read.
+ * Lists the severity levels, least to most severe, each with its declared health effect (none, degraded or outage) on a component with an open alarm at it; outage remains as a deprecated alias of health_effect outage. Gated by severity_level:read.
  * @summary List severity levels
  */
 export const listSeverityLevel = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listSeverityLevelResponse> => {
@@ -21688,7 +23162,7 @@ export const getDeleteSeverityLevelUrl = (namespace: string,
 }
 
 /**
- * Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant.
+ * Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete a severity level
  */
 export const deleteSeverityLevel = async (namespace: string,
@@ -21780,7 +23254,7 @@ export const getUpdateSeverityLevelUrl = (namespace: string,
 }
 
 /**
- * Patches an operator level's name, label, color or rank (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update, with an all-scope grant.
+ * Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update, with an all-scope grant.
  * @summary Update a severity level
  */
 export const updateSeverityLevel = async (namespace: string,
@@ -22047,7 +23521,7 @@ export const getDeleteStandardUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete.
+ * Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. Hard delete: the row is removed.
  * @summary Delete a standard
  */
 export const deleteStandard = async (namespace: string,
@@ -22234,7 +23708,7 @@ export const getDeleteStandardMetricUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.
+ * Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.
  * @summary Withdraw a metric from a standard
  */
 export const deleteStandardMetric = async (namespace: string,
@@ -22381,7 +23855,7 @@ export const getDeleteStandardPropertyUrl = (namespace: string,
 }
 
 /**
- * Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete.
+ * Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed.
  * @summary Withdraw a property from a standard
  */
 export const deleteStandardProperty = async (namespace: string,
@@ -22527,7 +24001,7 @@ export const getDeleteStandardSlotUrl = (namespace: string,
 }
 
 /**
- * Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete.
+ * Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. Hard delete: the row is removed.
  * @summary Withdraw a slot from a standard
  */
 export const deleteStandardSlot = async (namespace: string,
@@ -22802,7 +24276,7 @@ export const getDeleteSystemTypeUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete.
+ * Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. Hard delete: the row is removed.
  * @summary Delete a system type
  */
 export const deleteSystemType = async (namespace: string,
@@ -22885,21 +24359,28 @@ export type listSystemsResponseError = (listSystemsResponseDefault) & {
 
 export type listSystemsResponse = (listSystemsResponseSuccess | listSystemsResponseError)
 
-export const getListSystemsUrl = () => {
+export const getListSystemsUrl = (params?: ListSystemsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/systems`
+  return stringifiedParams.length > 0 ? `/systems?${stringifiedParams}` : `/systems`
 }
 
 /**
- * Lists the systems the caller may read, each filtered to its scope subtree. Gated by system:read.
+ * Lists the systems the caller may read, each filtered to its scope subtree. An optional standard filter narrows to the systems built to one standard, and limit caps the page while total counts every match. Gated by system:read.
  * @summary List systems in scope
  */
-export const listSystems = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listSystemsResponse> => {
+export const listSystems = async (params?: ListSystemsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemsResponse> => {
 
-  return ogFetch<listSystemsResponse>(getListSystemsUrl(),
+  return ogFetch<listSystemsResponse>(getListSystemsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -22938,7 +24419,7 @@ export const getCreateSystemUrl = () => {
 }
 
 /**
- * Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant), at a location, conforming to a standard, and classified as a system_type. Gated by system:create; the location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.
+ * Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.
  * @summary Create a system
  */
 export const createSystem = async (createSystemInputBody: NonReadonly<CreateSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemResponse> => {
@@ -22959,15 +24440,20 @@ export type deleteSystemResponse204 = {
   status: 204
 }
 
+export type deleteSystemResponse409 = {
+  data: DeleteRefusal
+  status: 409
+}
+
 export type deleteSystemResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 204 | 409>
 }
 
 export type deleteSystemResponseSuccess = (deleteSystemResponse204) & {
   headers: Headers;
 };
-export type deleteSystemResponseError = (deleteSystemResponseDefault) & {
+export type deleteSystemResponseError = (deleteSystemResponse409 | deleteSystemResponseDefault) & {
   headers: Headers;
 };
 
@@ -22982,7 +24468,7 @@ export const getDeleteSystemUrl = (name: string,) => {
 }
 
 /**
- * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. Gated by system:delete; read and delete scopes drive the 404 versus 403 split.
+ * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a system
  */
 export const deleteSystem = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemResponse> => {
@@ -23106,21 +24592,30 @@ export type listSystemAlarmsResponseError = (listSystemAlarmsResponseDefault) & 
 
 export type listSystemAlarmsResponse = (listSystemAlarmsResponseSuccess | listSystemAlarmsResponseError)
 
-export const getListSystemAlarmsUrl = (name: string,) => {
+export const getListSystemAlarmsUrl = (name: string,
+    params?: ListSystemAlarmsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/systems/${name}/alarms`
+  return stringifiedParams.length > 0 ? `/systems/${name}/alarms?${stringifiedParams}` : `/systems/${name}/alarms`
 }
 
 /**
- * Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. It is what a system's Activity reads to explain its alarms, one request however many members the system has. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' alarms
  */
-export const listSystemAlarms = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemAlarmsResponse> => {
+export const listSystemAlarms = async (name: string,
+    params?: ListSystemAlarmsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemAlarmsResponse> => {
 
-  return ogFetch<listSystemAlarmsResponse>(getListSystemAlarmsUrl(name),
+  return ogFetch<listSystemAlarmsResponse>(getListSystemAlarmsUrl(name,params),
   {
     ...options,
     method: 'GET'
@@ -23150,21 +24645,30 @@ export type listSystemEventsResponseError = (listSystemEventsResponseDefault) & 
 
 export type listSystemEventsResponse = (listSystemEventsResponseSuccess | listSystemEventsResponseError)
 
-export const getListSystemEventsUrl = (name: string,) => {
+export const getListSystemEventsUrl = (name: string,
+    params?: ListSystemEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/systems/${name}/events`
+  return stringifiedParams.length > 0 ? `/systems/${name}/events?${stringifiedParams}` : `/systems/${name}/events`
 }
 
 /**
- * Returns the system's own events and its members', newest first, bounded to the last 24 hours, each row labeled by the owner that raised it. A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's recent events, members included
  */
-export const listSystemEvents = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemEventsResponse> => {
+export const listSystemEvents = async (name: string,
+    params?: ListSystemEventsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemEventsResponse> => {
 
-  return ogFetch<listSystemEventsResponse>(getListSystemEventsUrl(name),
+  return ogFetch<listSystemEventsResponse>(getListSystemEventsUrl(name,params),
   {
     ...options,
     method: 'GET'
@@ -23194,21 +24698,30 @@ export type getSystemHealthResponseError = (getSystemHealthResponseDefault) & {
 
 export type getSystemHealthResponse = (getSystemHealthResponseSuccess | getSystemHealthResponseError)
 
-export const getGetSystemHealthUrl = (name: string,) => {
+export const getGetSystemHealthUrl = (name: string,
+    params?: GetSystemHealthParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/systems/${name}/health`
+  return stringifiedParams.length > 0 ? `/systems/${name}/health?${stringifiedParams}` : `/systems/${name}/health`
 }
 
 /**
- * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Transitions are the recorded edges over the last 30 days, one entry per change. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
-export const getSystemHealth = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemHealthResponse> => {
+export const getSystemHealth = async (name: string,
+    params?: GetSystemHealthParams, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemHealthResponse> => {
 
-  return ogFetch<getSystemHealthResponse>(getGetSystemHealthUrl(name),
+  return ogFetch<getSystemHealthResponse>(getGetSystemHealthUrl(name,params),
   {
     ...options,
     method: 'GET'
@@ -23255,7 +24768,7 @@ export const getListSystemLogsUrl = (name: string,
 }
 
 /**
- * Returns the members' raw log lines merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' recent log lines
  */
 export const listSystemLogs = async (name: string,
@@ -23300,7 +24813,7 @@ export const getListSystemMembersUrl = (name: string,) => {
 }
 
 /**
- * The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List the components in a system
  */
 export const listSystemMembers = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemMembersResponse> => {
@@ -23345,7 +24858,7 @@ export const getRemoveSystemMemberUrl = (name: string,
 }
 
 /**
- * Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).
+ * Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. Hard delete: the row is removed.
  * @summary Take a component out of a system
  */
 export const removeSystemMember = async (name: string,
@@ -23437,7 +24950,7 @@ export const getSetPrimaryMemberUrl = (name: string,
 }
 
 /**
- * Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).
+ * Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403.
  * @summary Make this the component's default system
  */
 export const setPrimaryMember = async (name: string,
@@ -23581,7 +25094,7 @@ export const getListSystemPropertiesUrl = (name: string,) => {
 }
 
 /**
- * Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance, naming is_instance) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every property the system has: each its standard declares, resolved to the system's own value or the contract default (is_set marks a declared value), each set directly on the system (from_contract false), each a calc rule writes (source_rule), and each only observed or told by a command. Every row but a calculated one carries its reconciliation: want (declared), told (intended), is (observed, worst case across every live instance and observer, naming is_instance and is_source) and drift, computed on read. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's properties and where each stands
  */
 export const listSystemProperties = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemPropertiesResponse> => {
@@ -23626,7 +25139,7 @@ export const getClearSystemPropertyUrl = (name: string,
 }
 
 /**
- * Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Removes the system's declared value, so the property falls back to the standard contract's default (or leaves the effective read entirely when it was off-contract). Clearing a property the system never set is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary Clear a property on a system
  */
 export const clearSystemProperty = async (name: string,
@@ -23773,7 +25286,7 @@ export const getListSystemSlotsUrl = (name: string,) => {
 }
 
 /**
- * Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's effective slots
  */
 export const listSystemSlots = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemSlotsResponse> => {
@@ -23818,7 +25331,7 @@ export const getDeleteSystemSlotUrl = (name: string,
 }
 
 /**
- * Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Removes a slot declared on this system, and with it every assignment to it. A slot the system does not declare itself is a 404 (a slot inherited from its standard is withdrawn on the standard, not here). Gated by system:update; read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Withdraw a slot from a system
  */
 export const deleteSystemSlot = async (name: string,
@@ -23912,7 +25425,7 @@ export const getUnassignSystemSlotUrl = (name: string,
 }
 
 /**
- * Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it).
+ * Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404, and so is an occupant outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and a readable occupant outside the component:update scope is a 403. Hard delete: the row is removed.
  * @summary Unassign a component from a slot
  */
 export const unassignSystemSlot = async (name: string,
@@ -24007,7 +25520,7 @@ export const getSwapSlotPositionsUrl = (name: string,
 }
 
 /**
- * Exchanges the positions of whichever components currently hold position and with within this slot: an ordering change only, it does not affect who is assigned or the system's health. Either position missing an occupant is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Exchanges the positions of whichever components currently hold position and with within this slot: an ordering change only, it does not affect who is assigned or the system's health. Either position missing an occupant, or held by one outside the caller's component:read, is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.
  * @summary Exchange two occupants' positions within a slot
  */
 export const swapSlotPositions = async (name: string,
@@ -24097,7 +25610,7 @@ export const getMoveSystemUrl = (name: string,) => {
 }
 
 /**
- * Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a system for read and create only). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).
+ * Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a system for read and create only). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).
  * @summary Move a system
  */
 export const moveSystem = async (name: string,
@@ -24187,7 +25700,7 @@ export const getRenameSystemUrl = (name: string,) => {
 }
 
 /**
- * Moves the system's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by system:rename; read and rename scopes drive the 404 versus 403 split.
+ * Moves the system's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by system:rename; read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
  * @summary Rename a system
  */
 export const renameSystem = async (name: string,
@@ -24370,7 +25883,7 @@ export const getCheckSystemNameUrl = () => {
 }
 
 /**
- * Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update.
+ * Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
  * @summary Check a system name
  */
 export const checkSystemName = async (checkNameInputBody: NonReadonly<CheckNameInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<checkSystemNameResponse> => {
@@ -24590,7 +26103,7 @@ export const getRenderSystemLabelUrl = () => {
 }
 
 /**
- * The system tier of :renderLabel on components. Drafts the name and the label a system create would stamp, allocating nothing: the ordinal is read from the placement bucket and the drafted name is posted back as expected_name on the create. A system suppresses the first ordinal in a bucket, so the first board-meeting in a room drafts as board-meeting and the second as board-meeting-2. Omitting name drafts the name the platform would mint and refuses (422) an unclassified system, the same refusal a nameless create gives, since the stem lives on the system_type. Gated by system:create; the parent resolves within the caller's system:create scope and the location ref within location:read, because a system's label can carry its location's. Omitting parent is the parentless bucket, refused (403) without an all-scoped create grant, exactly as the create refuses it.
+ * The system tier of :renderLabel on components. Drafts the name and the label a system create would stamp, allocating nothing: the ordinal is read from the placement bucket and the drafted name is posted back as expected_name on the create. A system suppresses the first ordinal in a bucket, so the first board-meeting in a room drafts as board-meeting and the second as board-meeting-2. Omitting name drafts the name the platform would mint and refuses (422) an unclassified system, the same refusal a nameless create gives, since the stem lives on the system_type. Gated by system:create; the parent resolves exactly as the create resolves it (within system:create, a parent outside system:read the same 404 as one that does not exist) and the location ref within location:read, because a system's label can carry its location's. Omitting parent drafts a root, admitted exactly where the create admits it: an all-scoped system:create grant, or a location inside one of the caller's location-scoped system:create grants. A root the create refuses on its grant is refused (403) with the create's own refusal.
  * @summary Draft the name and label a system create would store
  */
 export const renderSystemLabel = async (renderSystemLabelInputBody: NonReadonly<RenderSystemLabelInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<renderSystemLabelResponse> => {
@@ -24722,7 +26235,7 @@ export const getDeleteTagUrl = (name: string,) => {
 }
 
 /**
- * Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope).
+ * Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope). Hard delete: the row is removed.
  * @summary Delete a tag key
  */
 export const deleteTag = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteTagResponse> => {
@@ -25032,7 +26545,7 @@ export const getPushTelemetryUrl = () => {
 }
 
 /**
- * Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. An observation's instance is the endpoint it came through: one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, and a system has none, so a system's observations name no instance. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.
+ * Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.
  * @summary Push telemetry for an owner
  */
 export const pushTelemetry = async (pushInputBody: NonReadonly<PushInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<pushTelemetryResponse> => {
@@ -25347,7 +26860,7 @@ export const getDeleteGroupUrl = (group: string,) => {
 }
 
 /**
- * Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope).
+ * Removes a group and, by cascade, its memberships and grants. A group a notification target notifies cannot be deleted (a 409): the refusal names the target to a caller who reads targets. Gated by user_group:delete (all-scope). Hard delete: the row is removed.
  * @summary Delete a user group
  */
 export const deleteGroup = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteGroupResponse> => {
@@ -25524,7 +27037,7 @@ export const getCreateGroupGrantUrl = (group: string,) => {
 }
 
 /**
- * Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409.
+ * Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner).
  * @summary Grant a role to a group
  */
 export const createGroupGrant = async (group: string,
@@ -25570,13 +27083,148 @@ export const getRevokeGroupGrantUrl = (group: string,
 }
 
 /**
- * Removes one grant from a group. Gated by user_grant:delete (all-scope).
+ * Removes one grant from a group. Gated by user_grant:delete (all-scope). Hard delete: the row is removed.
  * @summary Revoke a group grant
  */
 export const revokeGroupGrant = async (group: string,
     grantId: string, options?: Parameters<typeof ogFetch>[1]): Promise<revokeGroupGrantResponse> => {
 
   return ogFetch<revokeGroupGrantResponse>(getRevokeGroupGrantUrl(group,grantId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type listGroupIdpMappingsResponse200 = {
+  data: ListGroupMappingsOutputBody
+  status: 200
+}
+
+export type listGroupIdpMappingsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listGroupIdpMappingsResponseSuccess = (listGroupIdpMappingsResponse200) & {
+  headers: Headers;
+};
+export type listGroupIdpMappingsResponseError = (listGroupIdpMappingsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listGroupIdpMappingsResponse = (listGroupIdpMappingsResponseSuccess | listGroupIdpMappingsResponseError)
+
+export const getListGroupIdpMappingsUrl = (group: string,) => {
+
+
+
+
+  return `/user-groups/${group}/idp-mappings`
+}
+
+/**
+ * The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.
+ * @summary List a group's identity provider mappings
+ */
+export const listGroupIdpMappings = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<listGroupIdpMappingsResponse> => {
+
+  return ogFetch<listGroupIdpMappingsResponse>(getListGroupIdpMappingsUrl(group),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createGroupIdpMappingResponse201 = {
+  data: GroupMappingBody
+  status: 201
+}
+
+export type createGroupIdpMappingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createGroupIdpMappingResponseSuccess = (createGroupIdpMappingResponse201) & {
+  headers: Headers;
+};
+export type createGroupIdpMappingResponseError = (createGroupIdpMappingResponseDefault) & {
+  headers: Headers;
+};
+
+export type createGroupIdpMappingResponse = (createGroupIdpMappingResponseSuccess | createGroupIdpMappingResponseError)
+
+export const getCreateGroupIdpMappingUrl = (group: string,) => {
+
+
+
+
+  return `/user-groups/${group}/idp-mappings`
+}
+
+/**
+ * Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, as adding a member is.
+ * @summary Map an identity provider group to a group
+ */
+export const createGroupIdpMapping = async (group: string,
+    createGroupMappingInputBody: NonReadonly<CreateGroupMappingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createGroupIdpMappingResponse> => {
+
+  return ogFetch<createGroupIdpMappingResponse>(getCreateGroupIdpMappingUrl(group),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createGroupMappingInputBody)
+  }
+);}
+
+
+
+export type deleteGroupIdpMappingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteGroupIdpMappingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteGroupIdpMappingResponseSuccess = (deleteGroupIdpMappingResponse204) & {
+  headers: Headers;
+};
+export type deleteGroupIdpMappingResponseError = (deleteGroupIdpMappingResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteGroupIdpMappingResponse = (deleteGroupIdpMappingResponseSuccess | deleteGroupIdpMappingResponseError)
+
+export const getDeleteGroupIdpMappingUrl = (group: string,
+    mappingId: string,) => {
+
+
+
+
+  return `/user-groups/${group}/idp-mappings/${mappingId}`
+}
+
+/**
+ * Removes one mapping. When it was the group's last mapping from its issuer, that issuer's idp memberships of the group are removed with it; otherwise they are re-judged at each person's next sign-in or re-check. Local memberships are never touched. Gated by user_group:update (all-scope). Hard delete: the row is removed.
+ * @summary Remove an identity provider group mapping
+ */
+export const deleteGroupIdpMapping = async (group: string,
+    mappingId: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteGroupIdpMappingResponse> => {
+
+  return ogFetch<deleteGroupIdpMappingResponse>(getDeleteGroupIdpMappingUrl(group,mappingId),
   {
     ...options,
     method: 'DELETE'
@@ -25615,7 +27263,7 @@ export const getListGroupMembersUrl = (group: string,) => {
 }
 
 /**
- * The users in a group. Gated by user_group:read:admin.
+ * The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.
  * @summary List a group's members
  */
 export const listGroupMembers = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<listGroupMembersResponse> => {
@@ -25659,7 +27307,7 @@ export const getAddGroupMemberUrl = (group: string,) => {
 }
 
 /**
- * Adds a user to a group; its members inherit the group's grants. Gated by user_group:update (all-scope). Idempotent. Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, since membership is a grant by another route.
+ * Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, since membership is a grant by another route.
  * @summary Add a member to a group
  */
 export const addGroupMember = async (group: string,
@@ -25705,7 +27353,7 @@ export const getRemoveGroupMemberUrl = (group: string,
 }
 
 /**
- * Removes a user from a group; it stops inheriting the group's grants. Gated by user_group:update (all-scope).
+ * Removes a user from a group; it stops inheriting the group's grants. An idp membership comes back at the person's next sign-in or re-check while a mapping still puts them in the group. Gated by user_group:update (all-scope). Hard delete: the row is removed.
  * @summary Remove a member from a group
  */
 export const removeGroupMember = async (group: string,
@@ -25750,7 +27398,7 @@ export const getRenameGroupUrl = (group: string,) => {
 }
 
 /**
- * Moves the group's name. A separate act from an update, and a separately grantable one, because it breaks the references stored outside this system; inside it nothing breaks, since membership and grants both key on the group's uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by user_group:rename (all-scope).
+ * Moves the group's name. A separate act from an update, and a separately grantable one, because it breaks the references stored outside this system; inside it nothing breaks, since membership and grants both key on the group's uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by user_group:rename (all-scope). With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
  * @summary Rename a user group
  */
 export const renameGroup = async (group: string,
@@ -25857,6 +27505,50 @@ export const createUser = async (createUserInputBody: NonReadonly<CreateUserInpu
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createUserInputBody)
+  }
+);}
+
+
+
+export type deleteUserResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteUserResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteUserResponseSuccess = (deleteUserResponse204) & {
+  headers: Headers;
+};
+export type deleteUserResponseError = (deleteUserResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteUserResponse = (deleteUserResponseSuccess | deleteUserResponseError)
+
+export const getDeleteUserUrl = (id: string,) => {
+
+
+
+
+  return `/users/${id}`
+}
+
+/**
+ * Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * @summary Delete (archive) a user
+ */
+export const deleteUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteUserResponse> => {
+
+  return ogFetch<deleteUserResponse>(getDeleteUserUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
   }
 );}
 
@@ -26069,7 +27761,7 @@ export const getRevokeGrantUrl = (id: string,
 }
 
 /**
- * Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked.
+ * Removes one grant from a user. Gated by user_grant:delete (all-scope). The last owner grant cannot be revoked. Hard delete: the row is removed.
  * @summary Revoke a grant
  */
 export const revokeGrant = async (id: string,
@@ -26234,7 +27926,7 @@ export const getDeleteUserIdentityLinkUrl = (id: string,
 }
 
 /**
- * Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited.
+ * Removes one of another person's identity links; every session and token they signed in through it ends with it. Gated by user:link-identity (all-scope) and the same takeover guard as linking. Audited. Hard delete: the row is removed.
  * @summary Unlink a person from an identity at the provider
  */
 export const deleteUserIdentityLink = async (id: string,
@@ -26459,7 +28151,8 @@ export const getArchiveUserUrl = (id: string,) => {
 }
 
 /**
- * Soft-deletes a user: it is hidden from the directory, can no longer authenticate, and its rows stay intact, reversibly (restore) until purged. Gated by user:archive (all-scope). The last active owner cannot be archived.
+ * Soft-deletes (archives) a user: it is hidden from the directory unless include_archived is asked for, can no longer authenticate, and its rows stay intact, reversibly (:undelete) until purged. Gated by user:archive (all-scope). The last active owner cannot be deleted. Deprecated: use DELETE /users/{id}, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Archive a user
  */
 export const archiveUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<archiveUserResponse> => {
@@ -26651,7 +28344,7 @@ export const getPurgeUserUrl = (id: string,) => {
 }
 
 /**
- * Hard-deletes an archived user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be archived first.
+ * Permanently removes a soft-deleted (archived) user and its owned rows (profile, credentials, grants, memberships); the audit trail is preserved. Irreversible. A person a notification target notifies cannot be purged (a 409; the refusal names the target to a caller who reads targets). Gated by user:purge:admin (admin-sensitive, all-scope), and the user must be soft-deleted (archived) first. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
  * @summary Purge a user
  */
 export const purgeUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<purgeUserResponse> => {
@@ -26784,7 +28477,8 @@ export const getRestoreUserUrl = (id: string,) => {
 }
 
 /**
- * Reverses an archive: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).
+ * Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope). Deprecated: use POST /users/{id}:undelete, which does the same; this alias stays for released clients.
+ * @deprecated
  * @summary Restore a user
  */
 export const restoreUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<restoreUserResponse> => {
@@ -26840,6 +28534,50 @@ export const setUserAvatar = async (id: string,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setAvatarInputBody)
+  }
+);}
+
+
+
+export type undeleteUserResponse204 = {
+  data: void
+  status: 204
+}
+
+export type undeleteUserResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type undeleteUserResponseSuccess = (undeleteUserResponse204) & {
+  headers: Headers;
+};
+export type undeleteUserResponseError = (undeleteUserResponseDefault) & {
+  headers: Headers;
+};
+
+export type undeleteUserResponse = (undeleteUserResponseSuccess | undeleteUserResponseError)
+
+export const getUndeleteUserUrl = (id: string,) => {
+
+
+
+
+  return `/users/${id}:undelete`
+}
+
+/**
+ * Reverses a soft delete: the account is restored to active and can authenticate again. Gated by user:archive (all-scope).
+ * @summary Undelete a user
+ */
+export const undeleteUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<undeleteUserResponse> => {
+
+  return ogFetch<undeleteUserResponse>(getUndeleteUserUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
   }
 );}
 
@@ -26917,7 +28655,7 @@ export const getCreateVariableUrl = () => {
 }
 
 /**
- * Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier).
+ * Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier).
  * @summary Create a variable
  */
 export const createVariable = async (createVariableInputBody: NonReadonly<CreateVariableInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createVariableResponse> => {
@@ -26961,7 +28699,7 @@ export const getDeleteVariableUrl = (variable: string,) => {
 }
 
 /**
- * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.
+ * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a variable
  */
 export const deleteVariable = async (variable: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteVariableResponse> => {
@@ -27139,7 +28877,7 @@ export const getDeleteVendorUrl = (namespace: string,
 }
 
 /**
- * Deletes a custom vendor, refused if official (422). Gated by vendor:delete.
+ * Deletes a custom vendor, refused if official (422). Gated by vendor:delete. Hard delete: the row is removed.
  * @summary Delete a vendor
  */
 export const deleteVendor = async (namespace: string,
@@ -27412,7 +29150,7 @@ export const getGetPlatformSimulationViewUrl = () => {
 }
 
 /**
- * Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated device's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read.
+ * Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated component's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read.
  * @summary Read what each simulator saw against what the platform collected
  */
 export const getPlatformSimulationView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformSimulationViewResponse> => {
@@ -27491,7 +29229,7 @@ export type watchViewsResponseError = (watchViewsResponseDefault) & {
 
 export type watchViewsResponse = (watchViewsResponseSuccess | watchViewsResponseError)
 
-export const getWatchViewsUrl = (params: WatchViewsParams,) => {
+export const getWatchViewsUrl = (params?: WatchViewsParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -27507,10 +29245,10 @@ export const getWatchViewsUrl = (params: WatchViewsParams,) => {
 }
 
 /**
- * Streams the rows that land for every binding as Server-Sent Events, one connection for all of them (ADR-1830). Each binding resumes after its own cursor (the /views:run result's), so history and live rows meet with no gap and no duplicate. A rows event carries each binding's matching rows and has the cursor after them as its id; a mark event advances that position when nothing matched; a reconnecting EventSource sends it back as Last-Event-ID and every binding resumes from it or its own cursor, whichever is later. A reset event names bindings whose cursor the tail no longer holds (too old, or from before a server restart), and the stream ends: the client re-runs their history and reconnects. The tail is the ingest landing point of this server, not a poll; rows a calc or rule derives are not on it. Gated by view:read, with each binding's <kind>:read and scope as /views:run: the selector resolves once at connect, and the stream carries only rows of the entities it resolved to. A stream is bounded so that scope never goes stale: it ends at its lifetime (15 minutes, or duration_seconds) with its position, and on each 15 second heartbeat it rechecks its caller, ending once the session no longer resolves or the caller's grants changed; the client reconnects from its cursor, and the reconnect authenticates and resolves again. One user holds at most 16 watches open; past it the open is a 429.
+ * Streams the rows that land for every binding, and a changed notice for every topic a write moved, as Server-Sent Events, one connection for all of them (ADR-1830, ADR-2731). Each binding resumes after its own cursor (the /views:run result's), so history and live rows meet with no gap and no duplicate. A rows event carries each binding's matching rows and has the cursor after them as its id; a mark event advances that position when nothing matched; a reconnecting EventSource sends it back as Last-Event-ID and every binding resumes from it or its own cursor, whichever is later. A reset event names bindings whose cursor the tail no longer holds (too old, or from before a server restart), and the stream ends: the client re-runs their history and reconnects. The tail is the ingest landing point of this server, not a poll; rows a calc or rule derives are not on it. Gated by view:read, with each binding's <kind>:read and scope as /views:run: the selector resolves once at connect, and the stream carries only rows of the entities it resolved to. A stream is bounded so that scope never goes stale: it ends at its lifetime (15 minutes, or duration_seconds) with its position, and on each 15 second heartbeat it rechecks its caller, ending once the session no longer resolves or the caller's grants changed; the client reconnects from its cursor, and the reconnect authenticates and resolves again. A topic (kind:ref, a component or a system) needs <kind>:read and resolves in scope at connect as a literal ref does, an out-of-scope one the same 404; a changed event names it when a write moved its state (its health recomputed, a slot or member changed), at most once each 250 milliseconds, and carries no data: the client refetches the route it reads. The topics resume after topics_cursor (else Last-Event-ID, else now); a position the tail no longer holds is a reset with topics set, and the client refetches what they show. An event bears the stream's position only once every changed notice before it has gone out, so a reconnect from any id misses no change. One user holds at most 16 watches open; past it the open is a 429. On server shutdown each stream ends with a final mark.
  * @summary Follow view bindings live over one SSE stream
  */
-export const watchViews = async (params: WatchViewsParams, options?: Parameters<typeof ogFetch>[1]): Promise<watchViewsResponse> => {
+export const watchViews = async (params?: WatchViewsParams, options?: Parameters<typeof ogFetch>[1]): Promise<watchViewsResponse> => {
 
   return ogFetch<watchViewsResponse>(getWatchViewsUrl(params),
   {

@@ -11,9 +11,9 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/sim/impair"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
 // TestSimImpairment proves an impairment is a persisted, audited fact about
@@ -39,7 +39,7 @@ func TestSimImpairment(t *testing.T) {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	comp, outpost := "dsp", "edge"
@@ -70,6 +70,10 @@ func TestSimImpairment(t *testing.T) {
 	devs, err := gw.OutpostSimDevices(ctx, "edge", all)
 	if err != nil || len(devs) != 1 || devs[0].Impairment == nil || *devs[0].Impairment != want {
 		t.Fatalf("device list = %+v (%v), want the impairment carried", devs, err)
+	}
+	// The list says when the impairment was set, for the console's chip age (#2462).
+	if since := devs[0].ImpairedSince; since == nil || time.Since(*since) > time.Minute || time.Until(*since) > time.Minute {
+		t.Fatalf("impaired since = %v, want about now", since)
 	}
 
 	if _, err := gw.SetSimImpairment(ctx, "", id, impair.Impairment{LatencyMs: 10, JitterMs: 20}); !errors.Is(err, storage.ErrSimImpairmentInvalid) {

@@ -54,7 +54,7 @@ func newWritersFixture(t *testing.T) *writersFixture {
 		{Name: "r1", LocationType: "room", ParentName: strptr("hq-b1")},
 		{Name: "r2", LocationType: "room", ParentName: strptr("hq-b2")},
 	} {
-		if _, err := gw.CreateLocation(ctx, "", l, all); err != nil {
+		if _, err := gw.CreateLocation(ctx, "", l, all, all); err != nil {
 			t.Fatalf("create location %s: %v", l.Name, err)
 		}
 	}
@@ -64,7 +64,7 @@ func newWritersFixture(t *testing.T) *writersFixture {
 		{Name: "amp-c"},
 		{Name: "amp-a-card", ParentName: strptr("amp-a")},
 	} {
-		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c.Name, err)
 		}
 	}
@@ -232,7 +232,7 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	f.quiet(t, "a path edge with no shared outpost")
 
 	// The upstream's name rides the dependent's worklist too.
-	if _, err := gw.RenameComponent(ctx, "", "amp-b", "amp-b2", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", "amp-b", "amp-b2", all, all, false); err != nil {
 		t.Fatal(err)
 	}
 	expectChanges(t, f.changes, "a path upstream rename", "edge-a")
@@ -247,7 +247,7 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.quiet(t, "a host edge add")
-	if _, err := gw.RenameComponent(ctx, "", "amp-c", "amp-c2", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", "amp-c", "amp-c2", all, all, false); err != nil {
 		t.Fatal(err)
 	}
 	f.quiet(t, "a rename with no path dependents")

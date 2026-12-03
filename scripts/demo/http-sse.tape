@@ -5,10 +5,10 @@
 # landed once, and a wrong password reads rejected with its reason until the secret is fixed in
 # place (#1038).
 
-Type "# The huddle's Kestrel bar, by its dotted address, and the shipped driver's live feed"
+Type "# Huddle 2's Kestrel bar, by its name, and the shipped driver's live feed"
 Enter
 Wait
-Type `bar='hq.west.level-2.huddle.$comp.videobar-1'`
+Type `bar='hq-huddle-room-2-conf-bar-1'`
 Enter
 Wait
 Type `omniglass driver get kestrel-api | jq -c '{stream: .spec.session.stream, listeners: [.spec.listeners[].name]}'`
@@ -72,7 +72,7 @@ Type `demo_until 3 '[ "$(omniglass component metric sample list "$bar" volume --
 Enter
 Wait@10s
 Show
-Type `omniglass component metric sample list "$bar" volume --limit 1 | jq -c '.samples[0] | {instance, value}'`
+Type `omniglass component metric sample list "$bar" volume --limit 1 | jq -c '.samples[0] | {source, value}'`
 Enter
 Wait
 
@@ -101,7 +101,7 @@ Wait
 Type `omniglass component property sample list "$bar" session-state --limit 4 | jq -c '[.samples[] | .value] | reverse'`
 Enter
 Wait
-Type `omniglass component metric sample list "$bar" volume | jq -c '[.samples[] | select(.instance == "https") | .value][:3] | reverse'`
+Type `omniglass component metric sample list "$bar" volume | jq -c '[.samples[] | select(.source == "https") | .value][:3] | reverse'`
 Enter
 Wait
 
@@ -150,6 +150,6 @@ Type `demo_until 10 '[ "$(omniglass component metric sample list "$bar" volume -
 Enter
 Wait@20s
 Show
-Type `omniglass component metric sample list "$bar" volume | jq -c '[.samples[] | select(.instance == "https") | .value][:4] | reverse'`
+Type `omniglass component metric sample list "$bar" volume | jq -c '[.samples[] | select(.source == "https") | .value][:4] | reverse'`
 Enter
 Wait

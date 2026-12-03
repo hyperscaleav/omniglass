@@ -43,10 +43,10 @@ func TestEndpointAPI(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-a"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-a"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create comp-a: %v", err)
 	}
-	compB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-b"}, all, all, all, all)
+	compB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-b"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create comp-b: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestEndpointAPI(t *testing.T) {
 		"transport": "tcp", "component": "comp-a", "params": map[string]any{"target": "10.0.0.1:23"},
 	})
 	ifB := createEndpoint(c, ownerTok, map[string]any{
-		"transport": "tcp", "component": "comp-b",
+		"transport": "tcp", "component": "comp-b", "params": map[string]any{"target": "127.0.0.1:1"},
 	})
 	if got := listEndpoints(c, ownerTok); len(got) != 2 {
 		t.Fatalf("owner endpoint list = %d, want 2", len(got))
@@ -75,19 +75,20 @@ func TestEndpointAPI(t *testing.T) {
 	// create (no endpoint:create) -> a capability 403.
 	viewerAllTok := setupAllViewer(t, ctx, dsn, "viewer-all")
 	c.do(viewerAllTok, http.MethodGet, "/endpoints/"+ifA.ID, nil, http.StatusOK)
-	c.do(viewerAllTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a"}, http.StatusForbidden)
+	c.do(viewerAllTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a", "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusForbidden)
 	c.do(viewerAllTok, http.MethodPatch, "/endpoints/"+ifA.ID, map[string]any{"params": map[string]any{"target": "9.9.9.9"}}, http.StatusForbidden)
 
 	// SCOPE GATE: an operator scoped to component B holds endpoint:create/update
 	// but its scope cascades only through B. A's endpoint is a non-disclosing 404
-	// on read AND on update; a create under A is a 403 (out of the create scope);
+	// on read AND on update; a create under A is the 422 a missing component
+	// gets, since the operator cannot read A either (#3022);
 	// its own B endpoint is fully reachable (a different transport, so no collision).
 	opBTok := setupScopedViewer(t, ctx, dsn, "op-b", "operator", "component", compB.ID)
 	c.do(opBTok, http.MethodGet, "/endpoints/"+ifA.ID, nil, http.StatusNotFound)
 	c.do(opBTok, http.MethodPatch, "/endpoints/"+ifA.ID, map[string]any{"params": map[string]any{"target": "9.9.9.9"}}, http.StatusNotFound)
-	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a"}, http.StatusForbidden)
+	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "http", "component": "comp-a", "params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusUnprocessableEntity)
 	c.do(opBTok, http.MethodGet, "/endpoints/"+ifB.ID, nil, http.StatusOK)
-	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "comp-b"}, http.StatusCreated)
+	c.do(opBTok, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "comp-b", "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated)
 	// The scoped operator's list shows only B's endpoints (if-b, if-b2), never A's.
 	for _, it := range listEndpoints(c, opBTok) {
 		if it.Component != nil && *it.Component == "comp-a" {
@@ -107,7 +108,7 @@ func TestEndpointAPI(t *testing.T) {
 	// ruling): its port moves its derived target; a value the driver refuses
 	// is a 400 naming the field; the viewer floor is refused.
 	nvp := "newtron-panel-nvp"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-d"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-d"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	att := createEndpoint(c, ownerTok, map[string]any{"driver": nvp, "component": "comp-d", "inputs": map[string]any{"host": "10.0.0.7"}})
@@ -211,7 +212,7 @@ func TestEndpointParamsMustNameATarget(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-t"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "comp-t"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create comp-t: %v", err)
 	}
 	srv := httptest.NewServer(api.NewHandler(gw))
@@ -224,6 +225,11 @@ func TestEndpointParamsMustNameATarget(t *testing.T) {
 		t.Fatalf("create with host and port = %d %s, want 422 naming target", status, body)
 	}
 	c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": "comp-t", "params": map[string]any{}}, http.StatusUnprocessableEntity)
+	// No params field at all is the same refusal (#1886), not a 201 the node skips forever.
+	status, body = c.send(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "comp-t"})
+	if status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "target") {
+		t.Fatalf("create with no params = %d %s, want 422 naming target", status, body)
+	}
 
 	ep := createEndpoint(c, ownerTok, map[string]any{"transport": "tcp", "component": "comp-t", "params": map[string]any{"target": "127.0.0.1:8080"}})
 	status, body = c.send(ownerTok, http.MethodPatch, "/endpoints/"+ep.ID, map[string]any{"params": map[string]any{"host": "127.0.0.1", "port": 8080}})
@@ -233,15 +239,15 @@ func TestEndpointParamsMustNameATarget(t *testing.T) {
 	c.do(ownerTok, http.MethodPatch, "/endpoints/"+ep.ID, map[string]any{"params": map[string]any{"target": "127.0.0.1:9090"}}, http.StatusOK)
 }
 
-// TestEndpointCreateWithAmbiguousComponentIs404 closes I1's other half: the
+// TestEndpointCreateWithAmbiguousComponentIs409 closes I1's other half: the
 // gateway resolves the create body's "component" field through
 // resolveScopedRef (ruling 2, #627), and on more than one in-scope match that
 // surfaces storage.ErrAmbiguousName, which mapEndpointErr translates through
-// its mapRefErr check into a 404 naming the reference. Before that check
+// its mapRefErr check into a 409 naming the reference. Before that check
 // existed, it fell through to the handler's default, an unmapped 500, for a
 // state #627 makes routine (two same-named components in different placement
 // buckets), not exceptional. Skipped under -short.
-func TestEndpointCreateWithAmbiguousComponentIs404(t *testing.T) {
+func TestEndpointCreateWithAmbiguousComponentIs409(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -263,13 +269,13 @@ func TestEndpointCreateWithAmbiguousComponentIs404(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create holder: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-cmp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-cmp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create root dup-cmp: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-cmp", ParentName: ptr("holder")}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-cmp", ParentName: ptr("holder")}, all, all, all, all, all); err != nil {
 		t.Fatalf("create nested dup-cmp: %v", err)
 	}
 
@@ -277,12 +283,12 @@ func TestEndpointCreateWithAmbiguousComponentIs404(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	status, body := c.send(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "dup-cmp"})
-	if status != http.StatusNotFound {
-		t.Fatalf("create endpoint with ambiguous component status = %d, want 404\nbody: %s", status, body)
+	status, body := c.send(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "dup-cmp", "params": map[string]any{"target": "127.0.0.1:1"}})
+	if status != http.StatusConflict {
+		t.Fatalf("create endpoint with ambiguous component status = %d, want 409\nbody: %s", status, body)
 	}
 	if !strings.Contains(string(body), "dup-cmp") {
-		t.Fatalf("404 body = %s, want it to name the ambiguous reference", body)
+		t.Fatalf("409 body = %s, want it to name the ambiguous reference", body)
 	}
 }
 
@@ -342,7 +348,7 @@ func TestDeletingAComponentThatOwnsEndpointsIs409(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "has-endpoint"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "has-endpoint"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -350,7 +356,7 @@ func TestDeletingAComponentThatOwnsEndpointsIs409(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	ep := createEndpoint(c, ownerTok, map[string]any{"transport": "tcp", "component": "has-endpoint"})
+	ep := createEndpoint(c, ownerTok, map[string]any{"transport": "tcp", "component": "has-endpoint", "params": map[string]any{"target": "127.0.0.1:1"}})
 
 	status, body := c.send(ownerTok, http.MethodDelete, "/components/has-endpoint", nil)
 	if status != http.StatusConflict {

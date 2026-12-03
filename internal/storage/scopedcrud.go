@@ -227,10 +227,10 @@ func loadByRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref s
 // unconditionally, so a dotted value reaching a request BODY field (a
 // create's parent/location/system, say, none of which carry a pattern tag)
 // gets path resolution whether the feature intended it there or not. A
-// caller resolving that reference (components.go's parent-resolve, for
-// example) already does `if errors.Is(err, ErrComponentNotFound) { return
-// ErrParentComponentNotFound }` to convert a generic miss into a
-// field-specific 422; without Unwrap that fold silently stopped firing for
+// caller resolving that reference (resolveComponentParent, for example)
+// already does `errors.Is(err, ErrComponentNotFound)` to convert a generic
+// miss into the field-specific ErrParentComponentNotFound; without Unwrap that
+// fold silently stopped firing for
 // every dotted body reference, producing a 404 that names the entity being
 // PATCHED rather than the reference that failed to resolve. With it, the
 // same thirteen existing folds (components.go, systems.go, locations.go,
@@ -430,43 +430,6 @@ func resolveMatches[T any](cfg scopedConfig[T], ref string, matches []*T) (*T, e
 	}
 }
 
-// loadByRefWithin resolves ref (uuid, dotted address, or bare name) exactly
-// as loadByRef does, then splits the result into the full match set and the
-// subset satisfying member, a caller-supplied predicate over a row's id.
-// This is resolveRef's own shape (load, narrow, judge ambiguity within the
-// narrower set), generalized past scope.Set/inScopeTree: a caller here
-// narrows by membership in some OTHER relation (a slot's current occupants,
-// a system's current members) rather than by tree scope, so ambiguity is
-// judged within that relation instead of fleet-wide (#627 review round 3,
-// closing #645: a same-named row that never touched this relation was never
-// actually a candidate for THIS call, only for a coarser, relation-blind
-// resolve).
-//
-// Returning both sets, not just the narrowed one, is deliberate: a caller
-// that wants to distinguish "no such row anywhere" from "a real row, just
-// not a member of this relation" (UnassignSlot's ErrAssignmentMissing,
-// RemoveMember's ErrMemberNotFound, both more specific and more honest than
-// a bare not-found) checks len(all) once the narrowed set comes back empty,
-// rather than losing that distinction the moment resolveMatches folds an
-// empty slice down to one generic sentinel.
-func loadByRefWithin[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref string, member func(id string) (bool, error)) (all, within []*T, err error) {
-	all, err = loadByRef(ctx, q, cfg, ref)
-	if err != nil {
-		return nil, nil, err
-	}
-	within = make([]*T, 0, len(all))
-	for _, v := range all {
-		ok, err := member(cfg.idOf(v))
-		if err != nil {
-			return nil, nil, err
-		}
-		if ok {
-			within = append(within, v)
-		}
-	}
-	return all, within, nil
-}
-
 // refPolicy is resolveRef's policy axis: what to report when a bare-name
 // reference matches at least one row, but none of the matches fall inside
 // the given scope.
@@ -558,28 +521,39 @@ func resolveRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref,
 		return nil, cfg.forbidden
 	}
 	got, err := resolveMatches(cfg, ref, inScope)
-	var ambig *ErrAmbiguousName
-	if errors.As(err, &ambig) && len(ambig.Candidates) > 0 {
-		addrs, aerr := addressesOf(ctx, q, cfg.table, ambig.Candidates)
-		if aerr != nil {
-			return nil, aerr
-		}
-		ambig.Addresses = make([]string, len(ambig.Candidates))
-		for i, id := range ambig.Candidates {
-			ambig.Addresses[i] = addrs[id]
-		}
+	if err != nil {
+		return nil, withAddresses(ctx, q, cfg.table, err)
 	}
-	return got, err
+	return got, nil
+}
+
+// withAddresses fills an *ErrAmbiguousName's Addresses, index for index with
+// its Candidates, so the refusal names each candidate in a spelling that
+// resolves. Only for candidates judged inside the caller's read scope: every
+// one is then a row the caller may read (#697). Any other error passes through.
+func withAddresses(ctx context.Context, q querier, tbl scopeTable, err error) error {
+	var ambig *ErrAmbiguousName
+	if !errors.As(err, &ambig) || len(ambig.Candidates) == 0 {
+		return err
+	}
+	addrs, aerr := addressesOf(ctx, q, tbl, ambig.Candidates)
+	if aerr != nil {
+		return aerr
+	}
+	ambig.Addresses = make([]string, len(ambig.Candidates))
+	for i, id := range ambig.Candidates {
+		ambig.Addresses[i] = addrs[id]
+	}
+	return err
 }
 
 // scopedByName resolves an entity by REFERENCE, which is either its uuid or
 // its name, with NO scope check: callers that need one layer it on
 // afterward (a create's placement resolve, for example, checks the resolved
 // row against a create/action scope of its own right after), or have no
-// caller scope that could ever apply (a cross-tier existence-only bind, or
-// the three *NameTaken advisories, which are intentionally blind to the
-// caller's own grant by design). A thin wrapper over resolveRef with an All
-// set: every row is a candidate, matching scopedByName's original contract
+// caller scope that could ever apply (a cross-tier existence-only bind, say;
+// not the *NameTaken advisories, whose reference resolves within the caller's
+// read scope, #3008). A thin wrapper over resolveRef with an All set: every row is a candidate, matching scopedByName's original contract
 // exactly (see resolveRef's doc for why this is a degenerate case, not a
 // separate implementation to keep in sync).
 //
@@ -635,41 +609,17 @@ func scopedByNameInScope[T any](ctx context.Context, q querier, cfg scopedConfig
 // matches it and the caller's existing switch decides the status, same as it
 // already does for the bare-name and uuid forms of the same reference.
 //
-// It is its own function because #697 separated the two jobs withoutCandidates
-// used to do together: a bind that resolves in the caller's own read scope
-// keeps this one and drops the redaction.
+// It is its own function because #697 separated the two jobs the retired
+// withoutCandidates did together (this fold, and redacting an ambiguity's
+// candidates): a bind that resolves in the caller's own read scope keeps the
+// fold and names its candidates. #3040 retired the redaction with its last
+// caller, the removal routes, once they too resolved within read.
 func foldPathNotFound(err error) error {
 	var notFound *ErrPathNotFound
 	if errors.As(err, &notFound) {
 		return notFound.Unwrap()
 	}
 	return err
-}
-
-// withoutCandidates redacts an *ErrAmbiguousName's Candidates, and folds an
-// *ErrPathNotFound the same way foldPathNotFound does, for a resolution path
-// that has no caller scope to filter by AT ALL: the three *NameTaken
-// advisories, which intentionally resolve scope-blind so availability matches
-// the placement bucket asked about rather than the caller's own grant (the ADR
-// the checkName routes document); the member- or occupant-scoped resolve a
-// removal makes (RemoveMember, SetPrimaryMember, UnassignSlot), whose
-// candidates the system's own read already names, redacted as defense in
-// depth; and ResolveTags' forSystem, a tier mismatch with no scope of the
-// referenced tier in hand. The reference is still refused as ambiguous; the
-// response just never names uuids the caller might have no scope to read, since
-// nothing on those paths can tell which ones it may.
-//
-// A bind that DOES resolve within the caller's own read scope on the referenced
-// tier is not one of these and must not route through here (#697): every
-// candidate it found is already a row that caller proved it may read, and an
-// ambiguity that names nothing tells an operator their input is ambiguous while
-// handing them nothing to disambiguate with. See resolvePlacementRef.
-func withoutCandidates(err error) error {
-	var ambig *ErrAmbiguousName
-	if errors.As(err, &ambig) {
-		return &ErrAmbiguousName{Kind: ambig.Kind, Ref: ambig.Ref}
-	}
-	return foldPathNotFound(err)
 }
 
 // resolveScopedRef resolves a create- or action-time placement or owner
@@ -688,6 +638,46 @@ func withoutCandidates(err error) error {
 // was resolved for (see resolveRef).
 func resolveScopedRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref, resource string, set scope.Set) (*T, error) {
 	return resolveRef(ctx, q, cfg, ref, resource, set, refPolicyForbid)
+}
+
+// resolveCreateParentRef resolves the parent a create, a draft or a move names
+// for a row on the same tier: under the write scope first (a create's
+// <resource>:create, a move's <resource>:move), and, only when that refuses,
+// under the caller's read scope to decide which refusal the caller may be told
+// (ADR-1343, applied to every tier and to the draft and the move by #1964,
+// and to the component an endpoint create names by #3022).
+//
+//   - Inside write: the parent. Ambiguity is judged inside write (ruling 2 of
+//     #627), so an *ErrAmbiguousName's Candidates never name a row outside it.
+//   - Outside write but inside read: cfg.forbidden. The caller can already GET
+//     the row, so saying it exists discloses nothing, and the caller learns
+//     its grant, not its spelling, is what is wrong (#1499).
+//   - Outside read, or nowhere at all: cfg.notFound, one answer for both, so a
+//     write permission cannot be used to probe names the caller cannot read.
+//
+// The read set grants nothing: it only picks the refusal. A name readable more
+// than once (and creatable nowhere) is cfg.forbidden too, without candidates:
+// none of them is a parent this caller may use, so naming them would only
+// invite a retry refused the same way. Each caller maps the two sentinels to
+// its own parent-specific pair.
+func resolveCreateParentRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref, resource string, read, write scope.Set) (*T, error) {
+	parent, err := resolveScopedRef(ctx, q, cfg, ref, resource, write)
+	if err == nil {
+		return parent, nil
+	}
+	if !errors.Is(err, cfg.notFound) && !errors.Is(err, cfg.forbidden) {
+		return nil, err
+	}
+	_, rerr := scopedByNameInScope(ctx, q, cfg, ref, resource, read)
+	var ambig *ErrAmbiguousName
+	switch {
+	case rerr == nil, errors.As(rerr, &ambig):
+		return nil, cfg.forbidden
+	case errors.Is(rerr, cfg.notFound):
+		return nil, cfg.notFound
+	default:
+		return nil, rerr
+	}
 }
 
 // resolvePlacementRef resolves a write's CROSS-TIER placement reference (a
@@ -713,9 +703,10 @@ func resolveScopedRef[T any](ctx context.Context, q querier, cfg scopedConfig[T]
 //
 // # Why the non-disclosing not-found rather than a forbidden
 //
-// resolveScopedRef's notFound-versus-forbidden split is right for a SAME-TIER
-// reference the caller's own grant covers (a parent component, a parent system),
-// and it stays there. It is wrong here: a 403 that separates "no such location"
+// resolveScopedRef's notFound-versus-forbidden split, taken alone, is wrong for
+// any reference a caller cannot read: a same-tier parent now resolves through
+// resolveCreateParentRef, which asks read before it may answer forbidden
+// (ADR-1343, ADR-1964). It is wrong here too: a 403 that separates "no such location"
 // from "a location you may not see" is precisely the disclosure this guard
 // closes, one level up, and the draft route answers the same non-disclosing
 // cfg.notFound (GetLocation/GetSystem) for both cases. Sharing that one refusal

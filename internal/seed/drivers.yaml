@@ -266,28 +266,56 @@ drivers:
       # where every Polaris agent keeps it (.5), sysDescr and sysUpTime are
       # MIB-II's. Muting the output is the DSP's HTTP API, a control face this
       # driver does not speak; the per-channel strips are a fuller class set
-      # (#1360) and wait on a driver that can name an instance (#1252).
+      # (#1360), each strip an instance of its key (`name[instance]`).
       transport: snmp
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
         - { name: community, kind: secret, secret_type: snmp-community, required: true }
       polls:
+        # Identity (#2754): sysName is MIB-II's, the hardware
+        # revision, address and MAC sit beside the serial on the Polaris arc.
         - name: identity
           schedule: { every: 5m }
-          request: { get: ["1.3.6.1.2.1.1.1.0", "1.3.6.1.4.1.55540.5.2.0", "1.3.6.1.4.1.55540.5.1.0"] }
+          request:
+            get:
+              - "1.3.6.1.2.1.1.1.0"
+              - "1.3.6.1.4.1.55540.5.2.0"
+              - "1.3.6.1.4.1.55540.5.1.0"
+              - "1.3.6.1.2.1.1.5.0"
+              - "1.3.6.1.4.1.55540.5.3.0"
+              - "1.3.6.1.4.1.55540.5.4.0"
+              - "1.3.6.1.4.1.55540.5.5.0"
           emits:
             - { name: model-number, extract: { oid: "1.3.6.1.2.1.1.1.0" } }
             - { name: serial-number, extract: { oid: "1.3.6.1.4.1.55540.5.2.0" } }
             - { name: firmware-version, extract: { oid: "1.3.6.1.4.1.55540.5.1.0" } }
+            - { name: hostname, extract: { oid: "1.3.6.1.2.1.1.5.0" } }
+            - { name: hardware-revision, extract: { oid: "1.3.6.1.4.1.55540.5.3.0" } }
+            - { name: ip-address, extract: { oid: "1.3.6.1.4.1.55540.5.4.0" } }
+            - { name: mac-address, extract: { oid: "1.3.6.1.4.1.55540.5.5.0" } }
+        # The program output, and the DSP engine's own load (in percent, the
+        # canon's ratio), temperature, fan and active channels (#2754), all
+        # served at .2 all along.
         - name: status
           schedule: { every: 30s }
           request:
-            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55540.2.5.0", "1.3.6.1.4.1.55540.2.6.0"]
+            get:
+              - "1.3.6.1.2.1.1.3.0"
+              - "1.3.6.1.4.1.55540.2.5.0"
+              - "1.3.6.1.4.1.55540.2.6.0"
+              - "1.3.6.1.4.1.55540.2.1.0"
+              - "1.3.6.1.4.1.55540.2.2.0"
+              - "1.3.6.1.4.1.55540.2.3.0"
+              - "1.3.6.1.4.1.55540.2.4.0"
           emits:
             - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
             - { name: mute, extract: { oid: "1.3.6.1.4.1.55540.2.5.0" } }
             - { name: audio-level, extract: { oid: "1.3.6.1.4.1.55540.2.6.0" } }
+            - { name: cpu-utilization, extract: { oid: "1.3.6.1.4.1.55540.2.1.0" }, transform: { scale: 0.01 } }
+            - { name: active-channel-count, extract: { oid: "1.3.6.1.4.1.55540.2.2.0" } }
+            - { name: temperature, extract: { oid: "1.3.6.1.4.1.55540.2.3.0" } }
+            - { name: fan-speed, extract: { oid: "1.3.6.1.4.1.55540.2.4.0" } }
   - id: ferrite-pdu-snmp
     label: Ferrite PDU SNMP
     version: "1.0.0"
@@ -298,6 +326,13 @@ drivers:
       # at .1, and an outlet table at .2.1.<column>.<outlet> (column 2 the state,
       # 3 the current). Identity sits at .5, sysDescr and sysUpTime are MIB-II's.
       # Read only: ferrite-pdu-api switches an outlet (#1653).
+      #
+      # The outlets are a table (#2891, ADR-2877 points 3 and 10): the outlets
+      # poll walks the state column, and each row is one instance of
+      # outlet-state named by its outlet number, the row's index, which is
+      # physical (the outlet's name is operator text, not its identity). An
+      # outlet the agent stops serving goes missing after the next complete
+      # walk, and one it gains is collected with no driver edit.
       transport: snmp
       inputs:
         - { name: host, kind: string, required: true }
@@ -318,20 +353,88 @@ drivers:
               - "1.3.6.1.2.1.1.3.0"
               - "1.3.6.1.4.1.55560.1.1.0"
               - "1.3.6.1.4.1.55560.1.2.0"
-              - "1.3.6.1.4.1.55560.2.1.2.1"
-              - "1.3.6.1.4.1.55560.2.1.2.2"
-              - "1.3.6.1.4.1.55560.2.1.2.3"
-              - "1.3.6.1.4.1.55560.2.1.2.4"
           emits:
             - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
             # The agent reports millivolts and milliamps; the canon is volts and amperes.
             - { name: voltage, extract: { oid: "1.3.6.1.4.1.55560.1.1.0" }, transform: { scale: 0.001 } }
             - { name: current, extract: { oid: "1.3.6.1.4.1.55560.1.2.0" }, transform: { scale: 0.001 } }
-            # One property per outlet: a driver cannot name an instance yet (#1252).
-            - { name: outlet-1-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.1" } }
-            - { name: outlet-2-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.2" } }
-            - { name: outlet-3-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.3" } }
-            - { name: outlet-4-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2.4" } }
+        - name: outlets
+          schedule: { every: 30s }
+          request:
+            walk: { columns: ["1.3.6.1.4.1.55560.2.1.2"] }
+          # One row is one outlet: the console's table, counts and remove
+          # dialog say outlet (#2889).
+          row: outlet
+          emits:
+            - { name: outlet-state, extract: { oid: "1.3.6.1.4.1.55560.2.1.2" } }
+  - id: gantry-poe-snmp
+    label: Gantry PoE SNMP
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The Gantry PoE line over v2c (#2892), a rack network switch in 8, 24
+      # and 48 ports: identity, the chassis' health and each port. The chassis
+      # sits on the Gantry enterprise arc (1.3.6.1.4.1.55570): .1 the chassis
+      # (cpu in percent, temperature, fan, PoE milliwatts delivered, the budget
+      # used in thousandths), identity at .5.
+      #
+      # The ports are a table (ADR-2877 point 3): the ports poll walks
+      # ifOperStatus and ifXTable's ifName and ifHighSpeed beside the arc's
+      # port columns (.2.1.1 the PoE draw in milliwatts, .2.1.2 the frames in
+      # error, received and sent), joined by the port's ifIndex, and each row
+      # is one instance named by its ifName (never ifDescr, which vendors
+      # repeat, nor ifAlias, which is operator text). A model's port count is
+      # the rows it serves, so one driver reads every model. The switch also
+      # serves its LLDP neighbor table and its forwarding table, which no poll
+      # reads (#2875 does).
+      transport: snmp
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "161" }
+        - { name: community, kind: secret, secret_type: snmp-community, required: true }
+      polls:
+        - name: identity
+          schedule: { every: 5m }
+          request: { get: ["1.3.6.1.2.1.1.1.0", "1.3.6.1.4.1.55570.5.2.0", "1.3.6.1.4.1.55570.5.1.0"] }
+          emits:
+            - { name: model-number, extract: { oid: "1.3.6.1.2.1.1.1.0" } }
+            - { name: serial-number, extract: { oid: "1.3.6.1.4.1.55570.5.2.0" } }
+            - { name: firmware-version, extract: { oid: "1.3.6.1.4.1.55570.5.1.0" } }
+        - name: health
+          schedule: { every: 30s }
+          request:
+            get:
+              - "1.3.6.1.2.1.1.3.0"
+              - "1.3.6.1.4.1.55570.1.1.0"
+              - "1.3.6.1.4.1.55570.1.2.0"
+              - "1.3.6.1.4.1.55570.1.3.0"
+              - "1.3.6.1.4.1.55570.1.4.0"
+              - "1.3.6.1.4.1.55570.1.5.0"
+          emits:
+            - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
+            - { name: cpu-utilization, extract: { oid: "1.3.6.1.4.1.55570.1.1.0" }, transform: { scale: 0.01 } }
+            - { name: temperature, extract: { oid: "1.3.6.1.4.1.55570.1.2.0" } }
+            - { name: fan-speed, extract: { oid: "1.3.6.1.4.1.55570.1.3.0" } }
+            - { name: poe-power, extract: { oid: "1.3.6.1.4.1.55570.1.4.0" }, transform: { scale: 0.001 } }
+            - { name: poe-power-budget-ratio, extract: { oid: "1.3.6.1.4.1.55570.1.5.0" }, transform: { scale: 0.001 } }
+        - name: ports
+          schedule: { every: 30s }
+          request:
+            walk:
+              columns:
+                - "1.3.6.1.2.1.31.1.1.1.1"
+                - "1.3.6.1.2.1.2.2.1.8"
+                - "1.3.6.1.2.1.31.1.1.1.15"
+                - "1.3.6.1.4.1.55570.2.1.1"
+                - "1.3.6.1.4.1.55570.2.1.2"
+          instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }
+          # One row is one port (#2889).
+          row: port
+          emits:
+            - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+            - { name: link-speed, extract: { oid: "1.3.6.1.2.1.31.1.1.1.15" } }
+            - { name: port-poe-power, extract: { oid: "1.3.6.1.4.1.55570.2.1.1" }, transform: { scale: 0.001 } }
+            - { name: port-error-count, extract: { oid: "1.3.6.1.4.1.55570.2.1.2" } }
   - id: ferrite-pdu-api
     label: Ferrite PDU API
     version: "1.0.0"
@@ -341,11 +444,9 @@ drivers:
       # request behind basic auth, switching one outlet on or off by its id.
       # It carries the PDU's commands, and reads only the identity the JSON
       # document's agent block names (the poll that carries its login to the
-      # outpost); ferrite-pdu-snmp reads the outlets, so its next status poll
-      # shows the switch. Both
-      # commands are fire-and-forget, settled at their issue, so no reply
-      # settles them; settling against the outlet's state waits on one
-      # outlet-state property with the outlet as its instance (#1252).
+      # outpost); ferrite-pdu-snmp reads the outlets, so its next walk of the
+      # outlet table shows the switch at outlet-state[N], which is what
+      # set-outlet settles on (#2891); no reply settles it.
       transport: http
       inputs:
         - { name: host, kind: string, required: true }
@@ -364,11 +465,10 @@ drivers:
             - { name: firmware-version, extract: { jsonpath: Agent.Version } }
       commands:
         # A whole-leaf ${arg.outlet} keeps the param's type: the outlet
-        # rides as a number, as the PDU's own document numbers it.
-        - command_type: outlet-off
-          request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "off" } }
-        - command_type: outlet-on
-          request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "on" } }
+        # rides as a number, as the PDU's own document numbers it, and the
+        # state as the text the PDU takes.
+        - command_type: set-outlet
+          request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "${arg.state}" } }
   - id: kestrel-api
     label: Kestrel Device API
     version: "1.0.0"
@@ -434,7 +534,36 @@ drivers:
               message: { value: "Call ended" }
               attributes:
                 call_id: { extract: { jsonpath: id } }
+        # Someone joining or leaving the call in progress (#2754), each a
+        # named occurrence carrying the call's id and the count it left.
+        - name: participant-joined
+          match: { event: participant-joined }
+          emits:
+            - name: participant-joined
+              message: { value: "Participant joined" }
+              attributes:
+                call_id: { extract: { jsonpath: call_id } }
+                participants: { extract: { jsonpath: participants }, transform: { cast: int } }
+        - name: participant-left
+          match: { event: participant-left }
+          emits:
+            - name: participant-left
+              message: { value: "Participant left" }
+              attributes:
+                call_id: { extract: { jsonpath: call_id } }
+                participants: { extract: { jsonpath: participants }, transform: { cast: int } }
+        # The bar's log stream on the same feed (#2754): each `event: log` is
+        # one line, its severity, facility and text as the codec writes them.
+        - name: logs
+          match: { event: log }
+          emits:
+            - log:
+                severity: { extract: { jsonpath: severity } }
+                facility: { extract: { jsonpath: facility } }
+              message: { extract: { jsonpath: text } }
       polls:
+        # The bar's identity, slow-changing, on a slow poll: the
+        # rows the console shows under "What it is" (#2754).
         - name: system
           schedule: { every: 5m }
           request: { path: /api/system }
@@ -442,8 +571,39 @@ drivers:
             - { name: model-number, extract: { jsonpath: model } }
             - { name: serial-number, extract: { jsonpath: serial } }
             - { name: firmware-version, extract: { jsonpath: firmware } }
+            - { name: hardware-revision, extract: { jsonpath: hardware_revision } }
+            - { name: hostname, extract: { jsonpath: hostname } }
+            - { name: ip-address, extract: { jsonpath: ip_address } }
+            - { name: mac-address, extract: { jsonpath: mac_address } }
             - { name: uptime, extract: { jsonpath: uptime } }
             - { name: power-state, extract: { jsonpath: power } }
+        # The bar's whole status (#2754): its app, pairing, presentation and
+        # camera as properties (kept on change), and its own load and the
+        # call's media stats as metrics on the cadence. Fractions the bar
+        # reports in percent are scaled to the canon's ratio.
+        - name: status
+          schedule: { every: 30s }
+          request: { path: /api/status }
+          emits:
+            - { name: app-mode, extract: { jsonpath: app.mode } }
+            - { name: ucc-signin, extract: { jsonpath: app.ucc_signin } }
+            - { name: touch-pair, extract: { jsonpath: app.touch_pair } }
+            - { name: content-sharing-state, extract: { jsonpath: app.local_presentation }, transform: { map: { "true": sharing, "false": idle } } }
+            - { name: camera-state, extract: { jsonpath: video.camera_on }, transform: { map: { "true": "on", "false": "off" } } }
+            - { name: video-resolution, extract: { jsonpath: video.resolution } }
+            # The camera's count of the people in the room (#2757): the
+            # room's occupancy-count reads it by a calc rule.
+            - { name: people-count, extract: { jsonpath: video.people_count } }
+            - { name: cpu-utilization, extract: { jsonpath: device.cpu_load }, transform: { scale: 0.01 } }
+            - { name: temperature, extract: { jsonpath: device.temperature } }
+            - { name: fan-speed, extract: { jsonpath: device.fan_rpm } }
+            - { name: memory-utilization, extract: { jsonpath: device.memory_used } }
+            - { name: speaker-level, extract: { jsonpath: audio.speaker_level }, transform: { scale: 0.01 } }
+            - { name: audio-level, extract: { jsonpath: audio.mic_level_db } }
+            - { name: packet-loss-ratio, extract: { jsonpath: media.packet_loss } }
+            - { name: jitter, extract: { jsonpath: media.jitter_ms } }
+            - { name: bitrate, extract: { jsonpath: media.bitrate_kbps } }
+            - { name: frame-rate, extract: { jsonpath: media.frame_rate } }
         - name: call
           schedule: { every: 30s }
           request: { path: /api/call }
@@ -581,7 +741,7 @@ drivers:
         # subscribe, sent on every connection before anything else, rides
         # the first listener.
         - name: call-change
-          arm: ['{"type":"subscribe","paths":["status.audio.volume","status.audio.mic_mute","status.call","status.device.power"]}']
+          arm: ['{"type":"subscribe","paths":["status.audio.volume","status.audio.mic_mute","status.call.active","status.call.participants","status.device.power"]}']
           match: { field: { path: path, equals: status.call.active } }
           emits:
             - { name: call-state, extract: { jsonpath: value }, transform: { map: { "true": active, "false": idle } } }
@@ -718,6 +878,14 @@ drivers:
           request: { line: "GET PROGRAM", reply: { prefix: "PROGRAM ", error: { prefix: "-ERR" } } }
           emits:
             - { name: program-state, extract: { regex: "^PROGRAM (\\S+)$" } }
+        # The room's temperature, as the processor reads it off the room's
+        # sensor (#2757); the system's own room-temperature is carried up from
+        # it by the plan's room-temperature calc rule.
+        - name: room-sensor-temperature
+          schedule: { every: 30s }
+          request: { line: "GET ROOMTEMP", reply: { prefix: "ROOMTEMP ", error: { prefix: "-ERR" } } }
+          emits:
+            - { name: room-sensor-temperature, extract: { regex: "^ROOMTEMP (-?\\d+(?:\\.\\d+)?)$" } }
       unmatched: log
       listeners:
         - *nvp_events_listener
@@ -933,6 +1101,36 @@ drivers:
           request: { path: /api/occupancy }
           emits:
             - { name: occupancy-state, extract: { jsonpath: vacant }, transform: { map: { "true": vacant, "false": occupied } } }
+  - id: tessellate-census-feed
+    label: Tessellate Census Feed
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The Tessellate Census's raw-TCP control band on 5000 (#2757): the only
+      # place the live head-count is exposed, as the device's own HTTP API
+      # carries the vacant flag alone. One line asks, `COUNT?`, and one line
+      # answers, `#COUNT=<n>`; the sensor's welcome banner and its pushes are
+      # other lines and are left unread.
+      transport: tcp
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "5000" }
+      polls:
+        - name: count
+          schedule: { every: 30s }
+          request: { line: "COUNT?", reply: { prefix: "#COUNT=" } }
+          emits:
+            - { name: people-count, extract: { regex: "^#COUNT=(\\d+)$" } }
+      # The poll rides a held session (#816), which the standing listener is what
+      # makes the outpost hold: a one-shot exchange would read the sensor's
+      # welcome banner as its answer. The sensor also pushes the count on each
+      # change once subscribed, which lands the same key.
+      listeners:
+        - name: events
+          arm: ["SUBSCRIBE COUNT"]
+          match: { prefix: "#COUNT=" }
+          emits:
+            - { name: people-count, extract: { regex: "^#COUNT=(\\d+)$" } }
   - id: boreal-cast-api
     label: Boreal Cast API
     version: "1.0.0"
@@ -978,7 +1176,10 @@ drivers:
       # the X-Recording-Key header: its own account of its health and
       # version from the health route, the work it carries from the work
       # route, and a recording that fails as an event the moment the live
-      # feed names it.
+      # feed names it. The account is one component for the whole fleet
+      # (#2757): its recordings list names every room it covers as a record
+      # (ADR-1282), so each room's recordings in progress and queue depth land
+      # on the system bound to that room id on this component (the conduit).
       transport: https
       inputs:
         - { name: host, kind: string, required: true }
@@ -1015,6 +1216,28 @@ drivers:
             - { name: queue-depth, extract: { jsonpath: queue_depth } }
             # The service reports a percentage; the canon stores the ratio.
             - { name: storage-utilization, extract: { jsonpath: storage_used_percent }, transform: { scale: 0.01 } }
+        - name: recordings
+          schedule: { every: 30s }
+          # The recordings list pages (#2789): each answer carries the cursor of
+          # the next page in next_page_token, sent back as the query parameter
+          # of the same name, until an answer carries none; one poll walks
+          # every page and fans every room out. Ten rooms a page, so a small
+          # lab's list is visibly paged; 400 pages hold a four-thousand-room
+          # account.
+          request:
+            path: /api/recordings
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 10
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 400
+          records: recordings
+          identity: { key: recording-room-id, extract: { jsonpath: id } }
+          emits:
+            - { name: active-recording-count, extract: { jsonpath: in_progress } }
+            - { name: queue-depth, extract: { jsonpath: queue_depth } }
   - id: newtron-panel-web
     label: Newtron Panel Web
     version: "1.0.0"
@@ -1083,6 +1306,12 @@ drivers:
         - command_type: set-power
           request: { method: POST, path: /api/display/power, body: { power: "${value}" } }
           settle: { from: response, extract: { jsonpath: power } }
+        # So does the input acknowledgement (#2649): the input the display
+        # switched to, which settles a set-input against its intent. The SNMP
+        # driver's next poll of video-input then reads the same input.
+        - command_type: set-input
+          request: { method: POST, path: /api/display/input, body: { input: "${value}" } }
+          settle: { from: response, extract: { jsonpath: input } }
   - id: ucc-webhook
     label: UCC Webhooks
     version: "1.0.0"
@@ -1122,27 +1351,71 @@ drivers:
               attributes:
                 meeting: { extract: { jsonpath: meeting } }
             - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.ended: idle } } }
-        # The account-wide platform's posts (#1282, ADR-1282): each names the
-        # room it is about by id, so the driver declares an identity and the
-        # ingest lands the call on the system or component bound to that room
-        # on this component (the conduit). A room nobody bound lands in the
-        # conduit's unbound inbox. The per-room posts above name no identity
-        # and land on this component, as before.
+        # The account-wide platform's meeting and participant posts (#1282,
+        # #2865) are the reference's envelope: {event, event_ts, payload:
+        # {account_id, object}}, the object the meeting. It names no room: the
+        # room is the meeting's host, the room's own account, so the driver
+        # reads payload.object.host_id as the room's identity and the ingest
+        # lands the call on the system bound to it on this component (the
+        # conduit). A host no binding places (a meeting no room hosts) lands on
+        # no system, counted in the conduit's unbound inbox.
         - name: room-meeting-started
           match: { header: { name: X-UCC-Event, equals: room.meeting.started } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: call-started
               message: { value: "Meeting started" }
               attributes:
-                meeting: { extract: { jsonpath: meeting } }
-            - { name: call-state, extract: { jsonpath: event }, transform: { map: { room.meeting.started: active } } }
+                meeting: { extract: { jsonpath: payload.object.uuid } }
+                topic: { extract: { jsonpath: payload.object.topic } }
+            - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.started: active } } }
         - name: room-meeting-ended
           match: { header: { name: X-UCC-Event, equals: room.meeting.ended } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
-            - { name: call-ended, message: { value: "Meeting ended" } }
-            - { name: call-state, extract: { jsonpath: event }, transform: { map: { room.meeting.ended: idle } } }
+            - name: call-ended
+              message: { value: "Meeting ended" }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
+            - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.ended: idle } } }
+        # A participant joins or leaves a room's meeting: the post names the
+        # participant, not the headcount (the dashboard poll reads that).
+        - name: room-participant-joined
+          match: { header: { name: X-UCC-Event, equals: room.participant.joined } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          emits:
+            - name: participant-joined
+              message: { extract: { jsonpath: payload.object.participant.user_name } }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
+        - name: room-participant-left
+          match: { header: { name: X-UCC-Event, equals: room.participant.left } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          emits:
+            - name: participant-left
+              message: { extract: { jsonpath: payload.object.participant.user_name } }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
+        # A device's status on the platform changes (#2790): the post names the
+        # device by its id, which lands on the component bound to it.
+        - name: device-status-changed
+          match: { header: { name: X-UCC-Event, equals: device.status.changed } }
+          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          emits:
+            - { name: platform-state, extract: { jsonpath: status } }
+        # A room issue post (#2865), in the shape a real platform's reference
+        # documents: the room by id under payload.object, the issue as the
+        # message, and whether it was triggered or cleared and which part of
+        # the room it concerns as attributes.
+        - name: room-issue
+          match: { header: { name: X-UCC-Event, equals: room.issue } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.id } }
+          emits:
+            - name: room-issue
+              message: { extract: { jsonpath: payload.object.issue } }
+              attributes:
+                kind: { extract: { jsonpath: payload.object.alert_kind }, transform: { map: { "1": triggered, "2": cleared, "3": observed, "4": other } } }
+                component: { extract: { jsonpath: payload.object.component }, transform: { map: { "0": other, "1": room-computer, "2": controller, "3": scheduling-display, "4": microphone, "5": camera, "6": speaker } } }
         # The batched report names every room at once: one record per room.
         - name: rooms-state
           match: { header: { name: X-UCC-Event, equals: rooms.state } }
@@ -1150,17 +1423,71 @@ drivers:
           identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
           emits:
             - { name: call-state, extract: { jsonpath: state }, transform: { map: { in-call: active, idle: idle } } }
-  - id: ucc-rooms
-    label: UCC Rooms
+  - id: scheduling-service-api
+    label: Scheduling Service Rooms
     version: "1.0.0"
     spec:
       version: 1
-      # The account-wide meeting platform's room list (#1282): one poll of
-      # GET /api/rooms reads every room on the account, one record per room,
-      # each naming its room by id, so each room's call state and
-      # participant count land on the system or component bound to that id
-      # on this component (the conduit). The platform answers over https on
+      # The room-booking platform's room list (#2765, ADR-1282): one poll of
+      # GET /api/rooms reads every room the account serves, one record per
+      # room, each naming its room by id, so each room's booking state and the
+      # bookings left in its day land on the system or component bound to that
+      # id on this component (the conduit). The platform answers over https on
       # 443, its key pinned on first use, every request carrying its token.
+      transport: https
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "443" }
+        - { name: tls-mode, kind: string, default: pin }
+        - { name: token, kind: secret, secret_type: api-key, required: true }
+      session:
+        credential: token
+        scheme: api-key
+        api_key: { in: header, name: X-Sched-Token }
+      polls:
+        - name: rooms
+          schedule: { every: 30s }
+          # The room list pages (#2789): each answer carries the cursor of the
+          # next page in next_page_token, sent back as the query parameter of
+          # the same name, until an answer carries none; one poll walks every
+          # page and fans every room out. Ten rooms a page, so a small lab's
+          # list is visibly paged; 400 pages hold a four-thousand-room account.
+          request:
+            path: /api/rooms
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 10
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 400
+          records: rooms
+          identity: { key: sched-room-id, extract: { jsonpath: id } }
+          emits:
+            - { name: booking-state, extract: { jsonpath: state } }
+            - { name: booking-count, extract: { jsonpath: remaining } }
+  - id: ucc-rooms
+    label: UCC Rooms and Devices
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The account-wide UCC platform's room admin plane (#1282, #2790), in
+      # the shapes a real platform's reference documents (#2865; the reference
+      # fixtures sit beside the simulated platform, sim/component/uccplatform/
+      # reference). Four polls of one https endpoint, each walking a
+      # token-paged list and fanning each record out by its id to the system or
+      # component bound to it on this component (the conduit):
+      #   rooms        GET /api/rooms: each room's status and call state
+      #   dashboard    GET /api/metrics/rooms: each room's health, its first
+      #                issue, and the meeting it holds (topic, host, headcount)
+      #   peripherals  the same pages' peripherals: each camera, microphone
+      #                and speaker of a room, by name, kind and whether it is
+      #                connected, an instance of the room's per peripheral
+      #   devices      GET /api/devices: each managed component's status,
+      #                model, manufacturer and app version; a camera or a
+      #                microphone is a room's peripheral, not a managed device
+      # The platform answers over https on 443, its key pinned on first use,
+      # every request carrying its token.
       transport: https
       inputs:
         - { name: host, kind: string, required: true }
@@ -1174,9 +1501,89 @@ drivers:
       polls:
         - name: rooms
           schedule: { every: 30s }
-          request: { path: /api/rooms }
+          # The room list pages (#2789): each answer carries the cursor of the
+          # next page in next_page_token, sent back as the query parameter of
+          # the same name, until an answer carries none; one poll walks every
+          # page and fans every room out.
+          request:
+            path: /api/rooms
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 10
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 400
           records: rooms
           identity: { key: ucc-room-id, extract: { jsonpath: id } }
           emits:
-            - { name: call-state, extract: { jsonpath: state }, transform: { map: { in-call: active, idle: idle } } }
-            - { name: participant-count, extract: { jsonpath: participants } }
+            - { name: room-status, extract: { jsonpath: status }, transform: { map: { Available: available, InMeeting: in-meeting, Offline: offline, UnderConstruction: under-construction } } }
+            - { name: call-state, extract: { jsonpath: status }, transform: { map: { InMeeting: active, Available: idle, Offline: idle, UnderConstruction: idle } } }
+        - name: dashboard
+          schedule: { every: 30s }
+          request:
+            path: /api/metrics/rooms
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 10
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 400
+          records: rooms
+          identity: { key: ucc-room-id, extract: { jsonpath: id } }
+          emits:
+            - { name: platform-health, extract: { jsonpath: health } }
+            # The issues are a list; the path reads scalars, so a regex over the
+            # record takes the first issue, empty when the list is.
+            - { name: platform-issue, extract: { regex: '"issues":\["?([^"\]]*)' } }
+            - { name: participant-count, extract: { jsonpath: live_meeting.participants } }
+            - { name: meeting-topic, extract: { jsonpath: live_meeting.topic } }
+            - { name: meeting-host, extract: { jsonpath: live_meeting.host } }
+        # Each room's peripherals (#2865), read off the same dashboard pages
+        # as an identified table (ADR-2865, amending ADR-2877 point 11): one
+        # record per camera, microphone and speaker, fanned out to the room by
+        # its room_id and landed at the peripheral's own id, so a room with two
+        # cameras holds two instances.
+        - name: peripherals
+          schedule: { every: 30s }
+          request:
+            path: /api/metrics/rooms
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 10
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 400
+              # A page of ten rooms holds about three peripherals a room
+              # (a built-in camera, microphone and speaker, more with
+              # dedicated ones): sized past the 4,000 rooms the pages hold.
+              max_records: 50000
+          records: peripherals
+          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          instance: { jsonpath: id }
+          row: peripheral
+          emits:
+            - { name: peripheral-name, extract: { jsonpath: name } }
+            - { name: peripheral-kind, extract: { jsonpath: kind } }
+            - { name: peripheral-connection, extract: { jsonpath: status }, transform: { map: { Online: connected, Offline: disconnected } } }
+        - name: devices
+          schedule: { every: 30s }
+          request:
+            path: /api/devices
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 20
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 600
+              max_records: 50000
+          records: devices
+          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          emits:
+            - { name: platform-state, extract: { jsonpath: device_status }, transform: { map: { "1": online, "0": offline, "-1": offline } } }
+            - { name: model-number, extract: { jsonpath: model } }
+            - { name: manufacturer, extract: { jsonpath: vendor } }
+            - { name: software-version, extract: { jsonpath: app_version } }

@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { nameCheckOf, type NameCheck } from "./namecheck";
 
 // The components data layer: thin typed wrappers over the generated client, so
 // the page stays declarative and the calls are unit-testable against a mocked
@@ -21,6 +22,10 @@ export type Component = {
   // two components can now legally share a name and only the uuid tells them
   // apart).
   location_id?: string;
+  // True when the component is placed at a location the reader may not read
+  // (#3040): location and location_id are absent, yet it has a location of its
+  // own, so none is to be inferred from its system.
+  location_withheld?: boolean;
   parent?: string;
   parent_id?: string;
   // The name of the component's primary system, its default when no system is
@@ -48,10 +53,30 @@ export type Component = {
 
 export const COMPONENTS_KEY = ["components"] as const;
 
+// COMPONENTS_PAGE is the most rows the API returns for one read of /components
+// (#2942); a fleet larger than it is read a page at a time.
+export const COMPONENTS_PAGE = 1000;
+
+// listComponents reads every component the caller may see, a page at a time: the
+// API caps one read, and the console's pickers and outline need the whole set.
+// A page token names the last row read, so a row created or removed between two
+// pages cannot repeat or skip one; if the token itself goes stale (its row was
+// removed) the read starts over, a few times at most.
 export async function listComponents(): Promise<Component[]> {
-  const { data, error } = await api.GET("/components");
-  if (error) throw error;
-  return (data?.components ?? []) as Component[];
+  for (let attempt = 0; ; attempt++) {
+    const all: Component[] = [];
+    let token: string | undefined;
+    for (;;) {
+      const { data, error, response } = await api.GET("/components", { params: { query: { limit: COMPONENTS_PAGE, page_token: token } } });
+      if (error) {
+        if (attempt < 2 && token && response?.status === 400) break;
+        throw error;
+      }
+      all.push(...((data?.components ?? []) as Component[]));
+      token = data?.next_page_token;
+      if (!token) return all;
+    }
+  }
 }
 
 
@@ -115,17 +140,28 @@ export async function resetComponentName(name: string): Promise<Component> {
   return data as Component;
 }
 
-export type NameCheck = { valid: boolean; available: boolean; reason?: string };
+// A move is its own call, not a field on the patch body (#1804): the API gates
+// it with `component:move` rather than `component:update`, because a placement change
+// is an authorization act. Both fields are three-state: omitted is unchanged,
+// "" clears, a name (or uuid) sets. `parent` re-parents inside the component tree
+// and is cycle-guarded by the server; `location` relocates. At least one is
+// required (the server 422s neither).
+export type MoveComponent = { location?: string; parent?: string };
 
-// checkComponentName checks availability against a placement bucket (#627:
-// name uniqueness is scoped to placement, not the whole fleet), the same
-// one CreateComponent resolves into: parent wins over location, and neither
-// means the unplaced/root bucket. A rename check passes the component's OWN
-// current placement, since a rename does not move it.
-export async function checkComponentName(name: string, parent?: string, location?: string): Promise<NameCheck> {
-  const { data, error } = await api.POST("/components:checkName", { body: { name, parent, location } });
+export async function moveComponent(name: string, body: MoveComponent): Promise<Component> {
+  const { data, error } = await api.POST("/components/{name}:move", { params: { path: { name } }, body });
   if (error) throw error;
-  return data as NameCheck;
+  return data as Component;
+}
+
+export type { NameCheck } from "./namecheck";
+
+// checkComponentRename checks a typed name the way the rename would take it:
+// the rename itself with validate_only, which writes nothing (#3008,
+// namecheck.ts).
+export async function checkComponentRename(name: string, to: string): Promise<NameCheck> {
+  const { error } = await api.POST("/components/{name}:rename", { params: { path: { name } }, body: { name: to, validate_only: true } });
+  return nameCheckOf(error, to);
 }
 
 export async function deleteComponent(name: string): Promise<void> {

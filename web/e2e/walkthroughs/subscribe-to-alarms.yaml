@@ -1,12 +1,12 @@
 # Subscribe yourself to alarms (#1341, #1355): a person writes a personal
 # alarm subscription, tests the draft against their own recent alarms before
 # saving it (the teaching surface: the predicate judged on real alarms), and saves
-# it. Touch Panel 2 holds a
+# it. The Hubble room's touch panel (hq-mr86-1-touch-control-1) holds a
 # High alarm raised off camera, so the test has something real to judge.
 title: Subscribe to alarms
 description: Write a personal alarm subscription and test it against your own recent alarms before saving it.
 setup:
-  - post: /components/panel-2/alarms
+  - post: /components/hq-mr86-1-touch-control-1/alarms
     body: { severity: high, message: Touch input lost, dedup_key: walkthrough-subscribe }
 steps:
   - goto: /profile/subscriptions
@@ -22,7 +22,7 @@ steps:
   - click: '[data-testid="sub-test"] button >> text=Test'
     caption: Before saving, test the draft against your own most recent alarms.
   - wait: { selector: '[data-testid="sub-test-summary"]' }
-    caption: Each recent alarm, and whether this draft would have told you. Touch Panel 2's High alarm is among them.
+    caption: Each recent alarm, and whether this draft would have told you. The touch panel's High alarm is among them.
     hold: 2000
   - click: { role: button, name: Subscribe }
     caption: Subscribe. From the next alarm, it tells you in your inbox.

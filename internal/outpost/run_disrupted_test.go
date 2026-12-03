@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -36,7 +35,7 @@ func TestARebootHoldsItsDevicesEndpointsUntilEachReadsUpAgain(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var sensorProfile string
-	s := newHTTPStack(t, "edge-reboot", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-reboot", nil, func(store *fleetShape) []string {
 		sensorProfile = driverProfile(t, store, "tessellate-census-http")
 		return []string{sensorProfile}
 	})
@@ -64,7 +63,7 @@ func TestARebootHoldsItsDevicesEndpointsUntilEachReadsUpAgain(t *testing.T) {
 	}
 	// A reboot is fire-and-forget, settled at its issue; the device goes
 	// once the outpost has carried it.
-	for deadline := time.Now().Add(20 * time.Second); cmd.ExecutedAt == nil; {
+	for deadline := time.Now().Add(patience(20 * time.Second)); cmd.ExecutedAt == nil; {
 		if time.Now().After(deadline) {
 			t.Fatalf("reboot = %+v, want executed within 20s", cmd)
 		}
@@ -110,10 +109,13 @@ func TestARebootHoldsItsDevicesEndpointsUntilEachReadsUpAgain(t *testing.T) {
 	for _, ep := range []*storage.Endpoint{web, feed} {
 		s.waitFor("sensor-1", ep.Name, probekeys.EndpointRejection, ungated, "the gate open again")
 	}
-	deadline := backAt.Add(5 * time.Second)
+	// An event wait, not a window: the polls run every second, so a backoff
+	// booked against a held poll (at most the poll's own interval) is not what
+	// a few seconds could tell apart; the failure counts below are the proof.
+	deadline := backAt.Add(patience(5 * time.Second))
 	for !s.latestAt("sensor-1", web.Name, probekeys.PollDuration).After(backAt) {
 		if time.Now().After(deadline) {
-			t.Fatalf("no poll time landed within 5s of the device's return (latest %v)", s.latestAt("sensor-1", web.Name, probekeys.PollDuration))
+			t.Fatalf("no poll time landed in %v after the device's return (latest %v)", patience(5*time.Second), s.latestAt("sensor-1", web.Name, probekeys.PollDuration))
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

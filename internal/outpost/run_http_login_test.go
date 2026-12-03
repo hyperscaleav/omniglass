@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/component"
+	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
 // http logins and digest end to end (#1114): Postgres, the bus, a real
@@ -25,13 +26,13 @@ import (
 // loginProfile is the simulator profile whose http face enforces a login of
 // the auth type and answers every route named, derived from the catalog,
 // never named (#804).
-func loginProfile(t *testing.T, store *profile.Store, typ string, routes ...string) string {
+func loginProfile(t *testing.T, store *fleetShape, typ string, routes ...string) string {
 	t.Helper()
 	var names []string
-	for name, d := range store.Devices {
-		for _, iface := range d.Interfaces {
+	for _, d := range catalogOf(t, store).Definitions() {
+		for _, iface := range d.Surfaces() {
 			if iface.Protocol == "http" && iface.Auth.Enforce && iface.Auth.Type == typ && servesRoutes(iface, routes) {
-				names = append(names, name)
+				names = append(names, d.ID())
 			}
 		}
 	}
@@ -45,7 +46,7 @@ func loginProfile(t *testing.T, store *profile.Store, typ string, routes ...stri
 // servesRoutes reports whether an interface answers every route named (its
 // match, "METHOD /path"): a test that drives a display's routes picks a
 // profile serving them, not whichever login of the type sorts first.
-func servesRoutes(iface profile.Interface, routes []string) bool {
+func servesRoutes(iface wire.Interface, routes []string) bool {
 	have := map[string]bool{}
 	for _, r := range iface.Routes {
 		have[r.Match] = true
@@ -58,28 +59,39 @@ func servesRoutes(iface profile.Interface, routes []string) bool {
 	return true
 }
 
-// loginVariant adds a copy of a profile under name whose http face logs in
-// by auth.
-func loginVariant(store *profile.Store, from, name string, auth profile.Auth) {
-	base := *store.Devices[from]
-	base.Name = name
-	base.Interfaces = append([]profile.Interface(nil), base.Interfaces...)
-	for i := range base.Interfaces {
-		if base.Interfaces[i].Protocol == "http" {
-			base.Interfaces[i].Auth = auth
+// loginVariant adds a copy of a family under name whose http face logs in by
+// auth: the family with no models of its own, served beside the shipped ones.
+func loginVariant(shape *fleetShape, from, name string, auth wire.Auth) {
+	for _, fam := range component.Families() {
+		if fam.Name != from {
+			continue
 		}
+		fam.Name, fam.Models = name, nil
+		fam.Interfaces = append([]wire.Interface(nil), fam.Interfaces...)
+		for i := range fam.Interfaces {
+			if fam.Interfaces[i].Protocol == "http" {
+				fam.Interfaces[i].Auth = auth
+			}
+		}
+		shape.variants = append(shape.variants, fam)
+		return
 	}
-	store.Devices[name] = &base
+	panic("no family " + from)
 }
 
-// faceAuth is a profile's http face's auth block.
-func faceAuth(store *profile.Store, name string) profile.Auth {
-	for _, iface := range store.Devices[name].Interfaces {
-		if iface.Protocol == "http" {
-			return iface.Auth
+// faceAuth is a family's http face's auth block.
+func faceAuth(_ *fleetShape, name string) wire.Auth {
+	for _, fam := range component.Families() {
+		if fam.Name != name {
+			continue
+		}
+		for _, iface := range fam.Interfaces {
+			if iface.Protocol == "http" {
+				return iface.Auth
+			}
 		}
 	}
-	return profile.Auth{}
+	return wire.Auth{}
 }
 
 // quickDriver authors a copy of a shipped driver whose polls run every
@@ -117,7 +129,7 @@ func ungated(v string) bool { return v == "" || v == "none" }
 // grows waits for count to pass from by at least n.
 func (s *httpStack) grows(what string, count func() int64, from, n int64) {
 	s.t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(patience(20 * time.Second))
 	for count() < from+n && time.Now().Before(deadline) {
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -173,12 +185,12 @@ func TestOutpostHTTPFormAndTokenLoginsKeepTheirSession(t *testing.T) {
 	}
 	var formProfile string
 	tokenProfile := "panel-token"
-	s := newHTTPStack(t, "edge-login", func(store *profile.Store) {
+	s := newHTTPStack(t, "edge-login", func(store *fleetShape) {
 		formProfile = loginProfile(t, store, "form")
 		base := faceAuth(store, formProfile)
-		loginVariant(store, formProfile, tokenProfile, profile.Auth{Type: "token", DefaultUser: base.DefaultUser, DefaultPassword: base.DefaultPassword,
+		loginVariant(store, formProfile, tokenProfile, wire.Auth{Type: "token", DefaultUser: base.DefaultUser, DefaultPassword: base.DefaultPassword,
 			Enforce: true, SessionTTL: 600})
-	}, func(*profile.Store) []string { return []string{formProfile, tokenProfile} })
+	}, func(*fleetShape) []string { return []string{formProfile, tokenProfile} })
 	panel, tokenPanel := s.devices[formProfile], s.devices[tokenProfile]
 	password := fmt.Sprint(panel.HTTPAuth.Password)
 
@@ -258,12 +270,12 @@ func TestOutpostHTTPDigestAnswersItsChallenge(t *testing.T) {
 	}
 	var md5Profile string
 	shaProfile := "display-sha256"
-	s := newHTTPStack(t, "edge-digest", func(store *profile.Store) {
-		md5Profile = loginProfile(t, store, "digest", "POST /api/display/power")
+	s := newHTTPStack(t, "edge-digest", func(store *fleetShape) {
+		md5Profile = loginProfile(t, store, "digest", "POST /api/display/power", "POST /api/display/input")
 		a := faceAuth(store, md5Profile)
 		a.Algorithm = "SHA-256"
 		loginVariant(store, md5Profile, shaProfile, a)
-	}, func(*profile.Store) []string { return []string{md5Profile, shaProfile} })
+	}, func(*fleetShape) []string { return []string{md5Profile, shaProfile} })
 	s.quickDriver("boreal-edge-web", "display-web-quick")
 	owner := s.owner()
 
@@ -293,12 +305,27 @@ func TestOutpostHTTPDigestAnswersItsChallenge(t *testing.T) {
 		if _, err := s.gw.IssueCommand(s.ctx, owner, "component", comp, "set-power", "", json.RawMessage(`"standby"`), nil); err != nil {
 			t.Fatalf("issue set-power: %v", err)
 		}
-		deadline := time.Now().Add(20 * time.Second)
+		deadline := time.Now().Add(patience(20 * time.Second))
 		for fmt.Sprint(dev.ReadPath("status.device.power")) != "standby" && time.Now().Before(deadline) {
 			time.Sleep(25 * time.Millisecond)
 		}
 		if got := fmt.Sprint(dev.ReadPath("status.device.power")); got != "standby" {
 			t.Fatalf("%s: power = %s after set-power, want standby", name, got)
+		}
+		// So does a set-input (#2649), and the display's acknowledgement,
+		// naming the input it switched to, settles it.
+		if _, err := s.gw.IssueCommand(s.ctx, owner, "component", comp, "set-input", "", json.RawMessage(`"hdmi2"`), nil); err != nil {
+			t.Fatalf("issue set-input: %v", err)
+		}
+		deadline = time.Now().Add(patience(20 * time.Second))
+		for s.commandStatus("set-input") != "settled" && time.Now().Before(deadline) {
+			time.Sleep(25 * time.Millisecond)
+		}
+		if got := fmt.Sprint(dev.ReadPath("status.display.input")); got != "hdmi2" {
+			t.Fatalf("%s: input = %s after set-input, want hdmi2", name, got)
+		}
+		if got := s.commandStatus("set-input"); got != "settled" {
+			t.Fatalf("%s: set-input is %q, want settled by the acknowledgement", name, got)
 		}
 
 		// A wrong password: the fresh state's bare request draws the

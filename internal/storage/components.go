@@ -36,6 +36,24 @@ var (
 	ErrComponentExistsUnderParent = fmt.Errorf("storage: a component with this name already exists under this parent: %w", ErrComponentExists)
 	ErrComponentExistsInLocation  = fmt.Errorf("storage: a component with this name already exists at this location: %w", ErrComponentExists)
 	ErrComponentExistsUnplaced    = fmt.Errorf("storage: an unplaced component with this name already exists: %w", ErrComponentExists)
+
+	// ErrComponentRootForbidden and ErrParentComponentForbidden split the
+	// create's 403 by its cause (#1499), so the API can say what would have
+	// admitted the row rather than a bare "forbidden". Each wraps
+	// ErrComponentForbidden, so errors.Is on the generic one still matches.
+	//
+	// ErrComponentRootForbidden is a create that names no parent and holds no
+	// grant that admits a root: neither an all-scoped component:create nor a
+	// location grant reaching the location it names. It mentions no row.
+	//
+	// ErrParentComponentForbidden is a parent the caller can READ but not
+	// write under (a create's component:create, a move's component:move). It
+	// is only ever returned once the parent resolved inside the caller's
+	// component:read (resolveCreateParentRef), so naming it discloses nothing;
+	// a parent outside read is ErrParentComponentNotFound, the same as one that
+	// does not exist (#1964).
+	ErrComponentRootForbidden   = fmt.Errorf("storage: a root component needs an all-scoped create grant or a location the create grants reach: %w", ErrComponentForbidden)
+	ErrParentComponentForbidden = fmt.Errorf("storage: the parent component is readable but outside the write scope: %w", ErrComponentForbidden)
 )
 
 // ComponentHasEndpointsError is the delete refusal for a component that still
@@ -320,26 +338,35 @@ func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, ac
 // it a room-level component (component_location_name_key), and neither is the
 // unplaced/root bucket (component_orphan_name_key). Gated at the API by
 // component:update.
-func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error) {
+//
+// The AVAILABILITY is bucket-wide: a sibling the caller cannot read still
+// takes the name, because the unique constraint it predicts is. The REFERENCE
+// that selects the bucket is not (#3008): the parent resolves within read (the
+// caller's component:read) and the location within locationRead, through
+// resolvePlacementRef, so a reference the caller cannot read answers the
+// not-found a reference to nothing answers, and the advisory is not a probe
+// of which names exist outside the caller's read (ADR-1343, ADR-1964). An
+// ambiguity is judged within that read scope, so its candidates are rows the
+// caller may already read and are named.
+//
+// The advisory serves a CREATE form. A rename form asks :rename with
+// validate_only instead, which resolves the row being renamed in the rename's
+// own scopes and never names its placement at all (ADR-3008).
+func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error) {
 	var exists bool
 	switch {
 	case parentRef != nil && *parentRef != "":
-		parent, err := scopedByName(ctx, p.pool, componentConfig, *parentRef)
+		parent, err := resolvePlacementRef(ctx, p.pool, componentConfig, *parentRef, read)
 		if err != nil {
-			// withoutCandidates: this advisory has no caller scope to filter
-			// an ambiguous parentRef by (it is intentionally scope-blind, so
-			// availability matches the placement bucket asked about rather
-			// than the caller's own grant), so an ambiguity refusal here
-			// must never name a row the caller might not be able to read.
-			return false, withoutCandidates(err)
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from component where parent_id = $1 and name = $2)`, parent.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: component name taken: %w", err)
 		}
 	case locationRef != nil && *locationRef != "":
-		loc, err := scopedByName(ctx, p.pool, locationConfig, *locationRef)
+		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
 		if err != nil {
-			return false, withoutCandidates(err) // see the parentRef case above
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from component where parent_id is null and location_id = $1 and name = $2)`, loc.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: component name taken: %w", err)
@@ -376,13 +403,13 @@ func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, loc
 // non-disclosing not-found, and a caller that can gets a forbidden naming the
 // authority it is missing rather than a denial that the row exists. Two sets, two
 // different questions. See resolvePlacementWriteRef.
-func (p *PG) CreateComponent(ctx context.Context, actorID string, spec ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
+func (p *PG) CreateComponent(ctx context.Context, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin create component: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	c, err := p.createComponentTx(ctx, tx, actorID, spec, create, locationRead, systemRead, systemUpdate)
+	c, err := p.createComponentTx(ctx, tx, actorID, spec, read, create, locationRead, systemRead, systemUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -392,9 +419,25 @@ func (p *PG) CreateComponent(ctx context.Context, actorID string, spec Component
 	return c, nil
 }
 
+// resolveComponentParent is resolveCreateParentRef on the component tier, with
+// the parent-specific sentinels a create, a draft and a move answer: inside
+// write, the parent; readable but outside write, ErrParentComponentForbidden
+// (403, naming the scope); unreadable or nowhere, ErrParentComponentNotFound
+// (404), one answer for both (#1964).
+func resolveComponentParent(ctx context.Context, q querier, ref string, read, write scope.Set) (*Component, error) {
+	parent, err := resolveCreateParentRef(ctx, q, componentConfig, ref, "component", read, write)
+	switch {
+	case errors.Is(err, ErrComponentNotFound):
+		return nil, ErrParentComponentNotFound
+	case errors.Is(err, ErrComponentForbidden):
+		return nil, ErrParentComponentForbidden
+	}
+	return parent, err
+}
+
 // createComponentTx is CreateComponent inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once.
-func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
+func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
 
 	// An operator-typed name is validated now, before any other resolve, so a
 	// bad slug fails fast (the existing behavior). A generated name is
@@ -414,20 +457,15 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 		// A root is placed by its location alone: with neither an all scope
 		// nor a location named under a location grant there is nothing that
 		// could admit it, so it is refused before any reference resolves.
-		if !create.All && (spec.LocationName == nil || len(create.LocationIDs) == 0) {
-			return nil, ErrComponentForbidden
+		if !rootPlaceable(create, spec.LocationName != nil) {
+			return nil, ErrComponentRootForbidden
 		}
 	} else {
-		// resolveScopedRef, not scopedByName-then-inScopeTree: ruling 2
-		// (#627) requires ambiguity judged inside create, not fleet-wide,
-		// and Candidates on a collision must never name a component the
-		// caller cannot reach. A parent that exists only outside create
-		// scope stays ErrComponentForbidden (preserved, not collapsed into
-		// not-found: the caller supplied this reference itself).
-		parent, err := resolveScopedRef(ctx, tx, componentConfig, *spec.ParentName, "component", create)
-		if errors.Is(err, ErrComponentNotFound) {
-			return nil, ErrParentComponentNotFound
-		} else if err != nil {
+		// The three-way split on the parent (#1964): inside create it is
+		// used, readable but outside create is the 403 that names the scope,
+		// and unreadable answers what a parent that does not exist answers.
+		parent, err := resolveComponentParent(ctx, tx, *spec.ParentName, read, create)
+		if err != nil {
 			return nil, err
 		}
 		// An outpost's platform component takes no child (#1625).
@@ -477,7 +515,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 			if ok, err := placeAdmits(ctx, tx, loc.ID, create); err != nil {
 				return nil, err
 			} else if !ok {
-				return nil, ErrComponentForbidden
+				return nil, ErrComponentRootForbidden
 			}
 		}
 		locationID = &loc.ID
@@ -609,7 +647,18 @@ func (p *PG) componentIsDescendant(ctx context.Context, q querier, targetID, can
 // Placement (a relocate or a reparent) is NOT here (#627 Task 13): it is its
 // own act, MoveComponent, gated by component:move. See that function's doc
 // comment.
+//
+// A product change re-judges the component's event rules and marks its calc
+// rules, which can cross a calc tick's locks (calc_eval.go's lock order), so
+// the write is retried whole on a deadlock abort (retryDeadlock).
 func (p *PG) UpdateComponent(ctx context.Context, actorID, name string, patch ComponentPatch, read, action scope.Set) (*Component, error) {
+	return retryDeadlock(ctx, func() (*Component, error) {
+		return p.updateComponentOnce(ctx, actorID, name, patch, read, action)
+	})
+}
+
+// updateComponentOnce is one attempt at UpdateComponent's transaction.
+func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patch ComponentPatch, read, action scope.Set) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update component: %w", err)
@@ -694,6 +743,14 @@ func (p *PG) UpdateComponent(ctx context.Context, actorID, name string, patch Co
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
+	// A product patch can move the component between types, so the event rules
+	// that select it by type are re-judged below against its selection before.
+	var selectionBefore componentSelection
+	if patch.ProductName != nil {
+		if selectionBefore, err = readComponentSelection(ctx, tx, before.ID); err != nil {
+			return nil, err
+		}
+	}
 	setLabel, labelVal := labelPatch(patch.Label)
 	after, err := scanComponent(tx.QueryRow(ctx, `
 		update component set
@@ -751,9 +808,27 @@ func (p *PG) UpdateComponent(ctx context.Context, actorID, name string, patch Co
 	// A product swap no longer moves health (see the doc comment above): a
 	// component's verdict is its own active alarms, unaffected by what it is
 	// classified as. The next AssignSlot is where a changed product matters.
-	// It does move which component calc rules select it (#1015).
+	// It does move which event rules select it (#941): a rule it came into
+	// judges its newest sample now, and one it left ends its conditions here,
+	// so neither waits on a sample a transition-only input may never send.
+	// And it moves which component calc rules select it (#1015). The three
+	// steps keep the lock order a sample write takes: the event rule rows,
+	// then the calc marks, then the series and health locks the judging takes.
 	if before.ProductID == nil || after.ProductID == nil || *before.ProductID != *after.ProductID {
+		var rs ruleReselect
+		if patch.ProductName != nil {
+			selectionAfter, err := readComponentSelection(ctx, tx, after.ID)
+			if err != nil {
+				return nil, err
+			}
+			if rs, err = lockReselect(ctx, tx, selectionBefore.lineage, selectionAfter.lineage); err != nil {
+				return nil, err
+			}
+		}
 		if err := p.markComponentCalcRules(ctx, tx, after.ID); err != nil {
+			return nil, err
+		}
+		if err := p.applyReselect(ctx, tx, actorID, rs, after.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -816,11 +891,24 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 		}
 		locationPatch = &loc.ID
 	}
+	// A move INTO a location takes the label lock before it writes (#2552): the
+	// foreign key's KEY SHARE on the location does not conflict with a relabel's
+	// NO KEY UPDATE, so without it the stamp below could read the location's
+	// pre-edit label while the cascade's scan snapshot predates this row.
+	// Queued behind the cascade, the stamp reads the committed label; ahead of it,
+	// the cascade's scan sees the row. Taken before this transaction locks any
+	// row, so it closes no cycle with a cascade (see Locking in label_recompute.go).
+	if locationPatch != nil && *locationPatch != "" {
+		if err := lockLabelRecompute(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	// The parent is a reparent within the component tree: resolve within the
-	// caller's action scope (resolveScopedRef, ruling 2), which both
-	// requires the new parent inside that scope and judges ambiguity inside
-	// it too, and cycle-guard against moving the component under itself or a
-	// descendant. nil leaves the parent untouched.
+	// caller's action scope (resolveComponentParent, the create's own split),
+	// which requires the new parent inside that scope, judges ambiguity inside
+	// it too, and refuses a parent outside read as if it did not exist; then
+	// cycle-guard against moving the component under itself or a descendant.
+	// nil leaves the parent untouched.
 	parentPatch := move.ParentName
 	if move.ParentName != nil {
 		if *move.ParentName == "" {
@@ -831,10 +919,8 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 				return nil, ErrComponentForbidden
 			}
 		} else {
-			parent, err := resolveScopedRef(ctx, tx, componentConfig, *move.ParentName, "component", action)
-			if errors.Is(err, ErrComponentNotFound) {
-				return nil, ErrParentComponentNotFound
-			} else if err != nil {
+			parent, err := resolveComponentParent(ctx, tx, *move.ParentName, read, action)
+			if err != nil {
 				return nil, err
 			}
 			// Nor does it take a child.
@@ -1000,7 +1086,7 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 // This is what makes #654's guarantee structural rather than defensive: the
 // bare render cannot restamp "rack-3" as "dsp3" because after this write there
 // is no ordinal to stamp, so nothing downstream has to recognise the case.
-func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Component, error) {
+func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename component: %w", err)
@@ -1037,6 +1123,12 @@ func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string,
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "component", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	// validateOnly is the dry run (:rename validate_only): every check above,
+	// the unique index included, has run against the real rows, and the
+	// deferred rollback writes nothing, audit row and outpost notice included.
+	if validateOnly {
+		return after, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename component: %w", err)

@@ -63,19 +63,19 @@ func twoDisplayOnes(t *testing.T, gw storage.Gateway) (compA, compB *storage.Com
 	ctx := context.Background()
 	all := scope.Set{All: true}
 
-	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-a", LocationType: "campus"}, all)
+	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-a", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-a: %v", err)
 	}
-	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-b", LocationType: "campus"}, all)
+	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-b", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-b: %v", err)
 	}
-	compA, err = gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", LocationName: strptr(roomA.Name)}, all, all, all, all)
+	compA, err = gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", LocationName: strptr(roomA.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component in room-a: %v", err)
 	}
-	compB, err = gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", LocationName: strptr(roomB.Name)}, all, all, all, all)
+	compB, err = gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", LocationName: strptr(roomB.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component in room-b: %v", err)
 	}
@@ -83,7 +83,7 @@ func twoDisplayOnes(t *testing.T, gw storage.Gateway) (compA, compB *storage.Com
 		t.Fatalf("the two components did not actually land on different rows")
 	}
 
-	sys, err = gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "duptest-sys"}, all, all)
+	sys, err = gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "duptest-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("system: %v", err)
 	}
@@ -104,19 +104,19 @@ func twoSameNamedSystems(t *testing.T, gw storage.Gateway) (sysA, sysB *storage.
 	ctx := context.Background()
 	all := scope.Set{All: true}
 
-	locA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "sys-room-a", LocationType: "campus"}, all)
+	locA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "sys-room-a", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("sys-room-a: %v", err)
 	}
-	locB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "sys-room-b", LocationType: "campus"}, all)
+	locB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "sys-room-b", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("sys-room-b: %v", err)
 	}
-	sysA, err = gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1", LocationName: strptr(locA.Name)}, all, all)
+	sysA, err = gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1", LocationName: strptr(locA.Name)}, all, all, all)
 	if err != nil {
 		t.Fatalf("system in sys-room-a: %v", err)
 	}
-	sysB, err = gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1", LocationName: strptr(locB.Name)}, all, all)
+	sysB, err = gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1", LocationName: strptr(locB.Name)}, all, all, all)
 	if err != nil {
 		t.Fatalf("system in sys-room-b: %v", err)
 	}
@@ -398,14 +398,14 @@ func TestDuplicateNamesDoNotBreakGatewayReads(t *testing.T) {
 	if err := gw.AddMember(ctx, "", sys.Name, compA.ID, all, all, all, all); err != nil {
 		t.Fatalf("add member by id: %v", err)
 	}
-	memsA, err := gw.ComponentMemberships(ctx, compA.ID, all)
+	memsA, err := gw.ComponentMemberships(ctx, compA.ID, all, all)
 	if err != nil {
 		t.Fatalf("compA memberships: %v", err)
 	}
 	if len(memsA) != 1 {
 		t.Fatalf("compA memberships = %d, want 1", len(memsA))
 	}
-	memsB, err := gw.ComponentMemberships(ctx, compB.ID, all)
+	memsB, err := gw.ComponentMemberships(ctx, compB.ID, all, all)
 	if err != nil {
 		t.Fatalf("compB memberships: %v", err)
 	}
@@ -429,7 +429,7 @@ func TestDuplicateNamesDoNotBreakGatewayReads(t *testing.T) {
 
 	// Health recompute: already exercised in-transaction by RaiseAlarm and
 	// AssignSlot above (both call it); read the result back explicitly too.
-	rep, err := gw.SystemHealth(ctx, sys.Name, 0, all)
+	rep, err := gw.SystemHealth(ctx, sys.Name, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
 	}
@@ -446,7 +446,7 @@ func TestDuplicateNamesDoNotBreakGatewayReads(t *testing.T) {
 	_ = crep
 
 	// Interface create, by uuid.
-	it, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr(compA.ID)}, all)
+	it, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr(compA.ID), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create interface by id: %v", err)
 	}
@@ -519,7 +519,7 @@ func TestResolveTagsSurvivesDuplicateSystemNames(t *testing.T) {
 	// A device that is a member of BOTH same-named systems: the shared-device
 	// case resolveTagsSQL's own comment documents as the reason ?system=
 	// exists at all.
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "shared-dsp"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "shared-dsp"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -545,7 +545,7 @@ func TestResolveTagsSurvivesDuplicateSystemNames(t *testing.T) {
 
 	// Addressed by uuid: a deterministic single-system answer, never sysB's
 	// value leaking in as a shadowed candidate.
-	resolved, err := gw.ResolveTags(ctx, comp.ID, sysA.ID, all)
+	resolved, err := gw.ResolveTags(ctx, comp.ID, sysA.ID, all, all)
 	if err != nil {
 		t.Fatalf("resolve tags for sysA by id: %v", err)
 	}
@@ -573,7 +573,7 @@ func TestResolveTagsSurvivesDuplicateSystemNames(t *testing.T) {
 
 	// Addressed by the now-ambiguous bare name: a clean refusal, not a silent
 	// union and not a 500.
-	_, err = gw.ResolveTags(ctx, comp.ID, "huddle-1", all)
+	_, err = gw.ResolveTags(ctx, comp.ID, "huddle-1", all, all)
 	var ambig *storage.ErrAmbiguousName
 	if !errors.As(err, &ambig) {
 		t.Fatalf("resolve tags by ambiguous bare system name = %v, want *storage.ErrAmbiguousName", err)
@@ -625,7 +625,7 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 	// post-declaration read below can assert it is BYTE-FOR-BYTE unchanged,
 	// not merely "still empty of the new slot" (which live-computed Slots
 	// already covers and cannot fail on this bug).
-	repBBefore, err := gw.SystemHealth(ctx, sysB.ID, 0, all)
+	repBBefore, err := gw.SystemHealth(ctx, sysB.ID, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health sysB before declaration: %v", err)
 	}
@@ -639,7 +639,7 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 		t.Fatalf("declare standard slot: %v", err)
 	}
 
-	repA, err := gw.SystemHealth(ctx, sysA.ID, 0, all)
+	repA, err := gw.SystemHealth(ctx, sysA.ID, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health sysA by id: %v", err)
 	}
@@ -659,7 +659,7 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 		t.Fatalf("sysA latest transition = %+v, want incomplete (an unstaffed quorum-1 slot)", last)
 	}
 
-	repB, err := gw.SystemHealth(ctx, sysB.ID, 0, all)
+	repB, err := gw.SystemHealth(ctx, sysB.ID, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health sysB by id: %v", err)
 	}
@@ -674,7 +674,7 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 	if err := gw.DeleteSystemSlot(ctx, "", "standard", "dup-std", "seat"); err != nil {
 		t.Fatalf("withdraw standard slot: %v", err)
 	}
-	repA2, err := gw.SystemHealth(ctx, sysA.ID, 0, all)
+	repA2, err := gw.SystemHealth(ctx, sysA.ID, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health sysA after withdraw: %v", err)
 	}
@@ -686,7 +686,7 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 	} else if last := repA2.Transitions[n-1]; last.Value != "healthy" {
 		t.Fatalf("sysA latest transition after withdraw = %+v, want healthy (the recorded recovery)", last)
 	}
-	repB2, err := gw.SystemHealth(ctx, sysB.ID, 0, all)
+	repB2, err := gw.SystemHealth(ctx, sysB.ID, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health sysB after withdraw: %v", err)
 	}

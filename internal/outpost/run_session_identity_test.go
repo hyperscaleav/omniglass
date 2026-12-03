@@ -21,12 +21,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/component/newtronpanel"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
+	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
 // The connection fingerprint and the layered gate end to end (#1056 ruling,
@@ -38,8 +39,8 @@ type gateStack struct {
 	ctx    context.Context
 	gw     *storage.PG
 	all    scope.Set
-	panel  *sim.Device
-	panels map[string]*sim.Device // by loopback address
+	panel  *sim.Component
+	panels map[string]*sim.Component // by loopback address
 	ip     string
 	apiURL string
 	token  string
@@ -54,9 +55,10 @@ func newGateStack(t *testing.T, ip, outpostName string, extraIPs ...string) *gat
 	return newGateStackWith(t, ip, outpostName, nil, extraIPs...)
 }
 
-// newGateStackWith is newGateStack over a catalog the test shapes first (a
-// face's certificate window, say).
-func newGateStackWith(t *testing.T, ip, outpostName string, shape func(*profile.Store), extraIPs ...string) *gateStack {
+// newGateStackWith is newGateStack over a panel the test shapes first (a
+// face's certificate window, say): a copy of the panel family served under a
+// name of its own.
+func newGateStackWith(t *testing.T, ip, outpostName string, shape func(*spec.Spec), extraIPs ...string) *gateStack {
 	t.Helper()
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t), storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
@@ -68,20 +70,22 @@ func newGateStackWith(t *testing.T, ip, outpostName string, shape func(*profile.
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newFleetShape()
+	panelProfile := nvpProfile(t, store)
+	var shaped []spec.Spec
 	if shape != nil {
-		shape(store)
+		fam := newtronpanel.Spec()
+		shape(&fam)
+		fam.Name, fam.Models = newtronpanel.Name+"-shaped", nil
+		shaped, panelProfile = append(shaped, fam), fam.Name
 	}
-	engine := sim.NewEngine(store, profiles.Templates())
+	engine := shipped.Engine(t, shaped...)
 	engine.SetPortMap(sim.EphemeralPorts)
 	t.Cleanup(engine.StopAll)
-	snaps := []sim.DeviceSnapshot{{DeviceID: "panel", Hostname: "panel", LoopbackIP: ip, ProfileName: nvpProfile(t, store), Version: 1}}
+	snaps := []sim.ComponentSnapshot{{ComponentID: "panel", Hostname: "panel", LoopbackIP: ip, ProfileName: panelProfile, Version: 1}}
 	for i, extra := range extraIPs {
-		snaps = append(snaps, sim.DeviceSnapshot{DeviceID: fmt.Sprintf("panel-%d", i+2), Hostname: fmt.Sprintf("panel-%d", i+2),
-			LoopbackIP: extra, ProfileName: nvpProfile(t, store), Version: 1})
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: fmt.Sprintf("panel-%d", i+2), Hostname: fmt.Sprintf("panel-%d", i+2),
+			LoopbackIP: extra, ProfileName: panelProfile, Version: 1})
 	}
 	if err := engine.Sync(snaps); err != nil {
 		t.Fatal(err)
@@ -101,8 +105,8 @@ func newGateStackWith(t *testing.T, ip, outpostName string, shape func(*profile.
 	t.Cleanup(srv.Shutdown)
 	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithOutpostRunner(srv)))
 	t.Cleanup(apiSrv.Close)
-	s := &gateStack{t: t, ctx: ctx, gw: gw, all: all, ip: ip, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Device{}}
-	for _, d := range engine.Devices() {
+	s := &gateStack{t: t, ctx: ctx, gw: gw, all: all, ip: ip, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Component{}}
+	for _, d := range engine.Components() {
 		s.panels[d.LoopbackIP.String()] = d
 	}
 	s.panel = s.panels[ip]
@@ -133,7 +137,7 @@ func (s *gateStack) runOutpost(name string) {
 }
 
 func (s *gateStack) latest(comp, instance, key string) string {
-	v, err := s.gw.LatestProperty(s.ctx, comp, key, instance)
+	v, err := s.gw.LatestProperty(s.ctx, comp, key, observedAt(key, instance))
 	if err != nil || v == nil {
 		return ""
 	}
@@ -142,7 +146,7 @@ func (s *gateStack) latest(comp, instance, key string) string {
 
 func (s *gateStack) waitFor(comp, instance, key string, ok func(string) bool, what string) {
 	s.t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(patience(20 * time.Second))
 	for time.Now().Before(deadline) {
 		if ok(s.latest(comp, instance, key)) {
 			return
@@ -156,7 +160,7 @@ func (s *gateStack) waitFor(comp, instance, key string, ok func(string) bool, wh
 // stays there.
 func (s *gateStack) settles(what string, count func() int64, want int64) {
 	s.t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(patience(15 * time.Second))
 	for count() < want && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -170,7 +174,7 @@ func is(want string) func(string) bool { return func(v string) bool { return v =
 
 func (s *gateStack) component(name string) {
 	s.t.Helper()
-	if _, err := s.gw.CreateComponent(s.ctx, "", storage.ComponentSpec{Name: name}, s.all, s.all, s.all, s.all); err != nil {
+	if _, err := s.gw.CreateComponent(s.ctx, "", storage.ComponentSpec{Name: name}, s.all, s.all, s.all, s.all, s.all); err != nil {
 		s.t.Fatal(err)
 	}
 }

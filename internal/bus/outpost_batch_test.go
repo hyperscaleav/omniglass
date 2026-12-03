@@ -106,7 +106,7 @@ func newTickFixture(t *testing.T) *tickFixture {
 		}
 	}
 	for _, c := range []string{"disp-1", "disp-2", "disp-3", "disp-b"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}

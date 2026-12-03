@@ -39,7 +39,7 @@ type fleetSystemBody struct {
 	ID       string         `json:"id" doc:"The system's uuid, the address a renderer navigates by"`
 	Name     string         `json:"name"`
 	Label    string         `json:"label"`
-	Location string         `json:"location,omitempty" doc:"The uuid of the location this system is placed at; absent when it is placed nowhere"`
+	Location string         `json:"location,omitempty" doc:"The uuid of the location this system is placed at; absent when it is placed nowhere or at a location the caller may not read"`
 	Health   string         `json:"health" doc:"The system's recorded health, the same one its health read serves"`
 	Dots     []fleetDotBody `json:"dots" doc:"One entry per component in this system; empty when the caller may read the system but not its components"`
 }
@@ -50,7 +50,7 @@ type fleetLocationBody struct {
 	Label          string `json:"label"`
 	LocationType   string `json:"location_type" doc:"The type's name, which the band renders as its type chip"`
 	LocationTypeID string `json:"location_type_id" doc:"The type's uuid, the stable handle beside its renameable name"`
-	Parent         string `json:"parent,omitempty" doc:"The uuid of this location's parent; absent on a root. The tree is flat here and assembled by the client"`
+	Parent         string `json:"parent,omitempty" doc:"The uuid of this location's parent; absent on a root, and where the caller may not read the parent, so the client roots its tree at the locations it may read. The tree is flat here and assembled by the client"`
 	Health         string `json:"health" doc:"The location's recorded health, worst-wins over the systems beneath it"`
 }
 
@@ -65,6 +65,12 @@ type fleetViewOutput struct {
 func toFleetViewOutput(v *storage.FleetView) *fleetViewOutput {
 	out := &fleetViewOutput{}
 	out.Body.OpenAlarms = v.OpenAlarms
+	// The locations listed are exactly the ones the caller may read, so a
+	// parent or a placement names one only when it is listed (#3040).
+	readable := make(map[string]bool, len(v.Locations))
+	for i := range v.Locations {
+		readable[v.Locations[i].ID] = true
+	}
 	out.Body.Locations = make([]fleetLocationBody, 0, len(v.Locations))
 	for i := range v.Locations {
 		l := &v.Locations[i]
@@ -72,7 +78,7 @@ func toFleetViewOutput(v *storage.FleetView) *fleetViewOutput {
 			ID: l.ID, Name: l.Name, Label: l.Label,
 			LocationType: l.LocationType, LocationTypeID: l.LocationTypeID, Health: l.Verdict,
 		}
-		if l.ParentID != nil {
+		if l.ParentID != nil && readable[*l.ParentID] {
 			body.Parent = *l.ParentID
 		}
 		out.Body.Locations = append(out.Body.Locations, body)
@@ -84,7 +90,7 @@ func toFleetViewOutput(v *storage.FleetView) *fleetViewOutput {
 			ID: s.ID, Name: s.Name, Label: s.Label,
 			Health: s.Verdict, Dots: make([]fleetDotBody, 0, len(s.Dots)),
 		}
-		if s.LocationID != nil {
+		if s.LocationID != nil && readable[*s.LocationID] {
 			body.Location = *s.LocationID
 		}
 		for _, d := range s.Dots {

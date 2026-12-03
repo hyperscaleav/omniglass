@@ -7,8 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
+	"github.com/hyperscaleav/omniglass/sim"
 )
 
 // TestOutpostKestrelRelayAndGazeReadTheirClass (#897): the shipped
@@ -23,7 +22,7 @@ func TestOutpostKestrelRelayAndGazeReadTheirClass(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var relay, gaze string
-	s := newHTTPStack(t, "edge-kestrel", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-kestrel", nil, func(store *fleetShape) []string {
 		relay, gaze = driverProfile(t, store, "kestrel-relay-api"), driverProfile(t, store, "kestrel-gaze-api")
 		return []string{relay, gaze}
 	})
@@ -38,7 +37,7 @@ func TestOutpostKestrelRelayAndGazeReadTheirClass(t *testing.T) {
 
 	metric := func(comp, ep, key string, ok func(float64) bool) {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
+		deadline := time.Now().Add(patience(20 * time.Second))
 		for {
 			if v, has := s.metric(comp, ep, key); has && ok(v) {
 				return

@@ -179,14 +179,14 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		return &outpostOutput{Body: toOutpostBody(n)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-outpost",
 		Method:        http.MethodDelete,
 		Path:          "/outposts/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete an outpost",
 		Description:   "Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete.",
-	}, "outpost", "delete"), func(ctx context.Context, in *outpostPathInput) (*struct{}, error) {
+	}), "outpost", "delete"), func(ctx context.Context, in *outpostPathInput) (*struct{}, error) {
 		if err := gw.DeleteOutpost(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "outpost", "read"), a.scopeFor(ctx, "outpost", "delete")); err != nil {
 			return nil, mapOutpostErr(err)
 		}

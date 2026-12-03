@@ -188,6 +188,27 @@ func isDeadlock(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "40P01"
 }
 
+// retryDeadlock runs an operator write's transaction (write, which begins and
+// commits its own) again, whole, after Postgres aborts it as a deadlock, as
+// sampleWrite does for a sample write: a write that takes event rule rows
+// and calc marks (a retype) can cross a calc tick that holds a mark while it
+// waits on a rule (calc_eval.go's lock order), and the operator's edit should
+// not fail for it. The abort comes before anything commits, so nothing is
+// written twice.
+func retryDeadlock[T any](ctx context.Context, write func() (T, error)) (T, error) {
+	for attempt := 1; ; attempt++ {
+		v, err := write()
+		if err == nil || !isDeadlock(err) || attempt == sampleWriteAttempts {
+			return v, err
+		}
+		select {
+		case <-ctx.Done():
+			return v, err
+		case <-time.After(time.Duration(attempt)*10*time.Millisecond + time.Duration(rand.Int64N(int64(20*time.Millisecond)))):
+		}
+	}
+}
+
 // sampleLineage is a calculated sample's producer: the calc rule, by id (so
 // the write never marks its own rule pending, ADR-0069) and by name and
 // version (the row's source_rule and source_rule_version). It rides a calc
@@ -467,7 +488,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) e
 		// A qualified row is one no rule addresses: each reads the key by its
 		// bare name, which reaches another row (#1433).
 		if ev.judgedBare() {
-			if err := eval.observe(ctx, tx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ts, ev.Value); err != nil {
+			if err := eval.observe(ctx, tx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, ts, ev.Value); err != nil {
 				return err
 			}
 		}
@@ -710,10 +731,13 @@ func (p *PG) ListMetricSeries(ctx context.Context, ownerKind, ownerRef, key stri
 	return out, rows.Err()
 }
 
-// metricSeriesKey names a sample's series within one batch: its owner, key and
-// instance (the batch's writer fixes the provenance).
+// metricSeriesKey names a sample's series within one batch: its owner, key,
+// instance and source, the observer metric_series_key holds apart (ADR-2877;
+// the batch's writer fixes the provenance, and its collector and conduit are
+// the batch's). Two endpoints observing one component's own value (the empty
+// instance, #2885) are two series, so they land in the one statement.
 func metricSeriesKey(ev MetricSampleWrite, arc string) string {
-	return ev.OwnerKind + "\x00" + arc + "\x00" + ev.Namespace + "\x00" + ev.Key + "\x00" + ev.Instance
+	return ev.OwnerKind + "\x00" + arc + "\x00" + ev.Namespace + "\x00" + ev.Key + "\x00" + ev.Instance + "\x00" + ev.Source
 }
 
 // judgedBare reports whether the rules addressing the sample's key by its

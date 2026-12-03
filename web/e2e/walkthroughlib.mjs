@@ -38,6 +38,15 @@
 //     - post: /components                           # an API path (under /api/v1)
 //       body: { name: bay-2-display, product: boreal-edge-55, location: bay-2 }
 //
+// A scene that needs a fault and its recovery (#2425: an alarm raised and
+// cleared before the camera rolls) also puts a state, waits until a read holds
+// a text, and pauses while time passes, all off camera:
+//
+//     - put: /components/<addr>/impairment          # a PUT, any 2xx is done
+//       body: { unplugged: true }
+//     - until: { get: /components/<addr>/alarms, contains: raised_at, timeout: 120000 }
+//     - pause: 60                                   # seconds, 1 to 300
+//
 // The probe replays every walkthrough on one stack, so two setups may not claim the
 // same component or alarm when a step changes it (setupCollisions, #1404).
 //
@@ -59,6 +68,11 @@
 // in a context of its own, since it signs in as someone else:
 //
 //   lab: [sso]
+//
+// A wait names its result by a data-testid, an attribute or a role, not by copy
+// that follows a count ("1 system needs attention" against "2 systems need
+// attention"): the lab's alarms fire on their own clock, so the wording at the
+// moment of the wait is not the script's to know (#2708). Such a wait is rejected.
 //
 // Every step also takes `hold` (extra milliseconds to linger after it, for a
 // result worth reading) and `poster: true` (its still is the poster frame, at
@@ -89,7 +103,7 @@ import { PREVIEW } from './walkthroughcore.mjs';
  * @property {number} [timeout]
  * @property {('Alt' | 'Shift' | 'Control' | 'Meta')[]} [modifiers]
  */
-/** @typedef {{ method: 'POST', path: string, body: Record<string, unknown> }} SetupItem */
+/** @typedef {{ method: 'POST' | 'PUT', path: string, body: Record<string, unknown> } | { method: 'UNTIL', path: string, contains: string, timeout: number } | { method: 'PAUSE', seconds: number }} SetupItem */
 /** @typedef {{ path: string, target: Target, timeout: number }} Ready */
 /** @typedef {'sso'} LabNeed */
 /** @typedef {{ title: string, description: string, lab: LabNeed[], setup: SetupItem[], ready: Ready | null, steps: Step[], poster: number }} Walkthrough */
@@ -200,6 +214,36 @@ function targetProblems(t, where, allowText) {
   return [`${where} needs ${allowText ? 'text, selector, or role' : 'a selector string or role'}`];
 }
 
+// Copy whose wording follows a count: the attention phrase agrees its verb with
+// how many things it counts ("1 system needs attention", "2 systems need
+// attention"), so a wait on either form passes or fails with how many things the
+// lab has flagged when the recording reaches it (#2708). A wait names the
+// result by a testid, an attribute or a role instead. The phrase itself is
+// web/src/lib/attention.ts; its test holds this pattern to every form it takes.
+const COUNT_COPY = /\bneeds? attention\b/i;
+
+/**
+ * @param {string} s
+ * @returns {boolean}
+ */
+export function countCopyIn(s) {
+  return COUNT_COPY.test(s);
+}
+
+// The problem with a wait's target when it names count-dependent copy, else none.
+/**
+ * @param {unknown} target
+ * @param {string} where
+ * @returns {string[]}
+ */
+function countCopyProblems(target, where) {
+  if (!isObj(target)) return [];
+  const named = [target.text, target.selector, target.name].find((v) => typeof v === 'string' && countCopyIn(v));
+  if (named === undefined) return [];
+  const hit = /** @type {string} */ (named).match(COUNT_COPY)?.[0] ?? named;
+  return [`${where} waits on copy that changes with a count ("${hit}"): wait on a data-testid, an attribute or a role, not on a number's wording`];
+}
+
 // Validates one step; returns [normalized step | null, problems].
 /**
  * @param {unknown} raw
@@ -272,7 +316,7 @@ function validateStep(raw, n) {
       if (timeout !== undefined && !(Number.isInteger(timeout) && timeout > 0 && timeout <= MAX_WAIT_MS)) {
         problems.push(`${where}: timeout must be whole milliseconds, 1 to ${MAX_WAIT_MS}`);
       }
-      problems.push(...targetProblems(target, where, true));
+      problems.push(...targetProblems(target, where, true), ...countCopyProblems(target, where));
       step.target = /** @type {Target} */ (target);
       step.timeout = timeout ?? DEFAULT_WAIT_MS;
       break;
@@ -280,6 +324,9 @@ function validateStep(raw, n) {
   }
   return [step, problems];
 }
+
+// MAX_UNTIL_MS is the longest a setup's until waits for its read to hold.
+const MAX_UNTIL_MS = 300_000;
 
 // Validates a walkthrough's setup; returns [normalized items, problems].
 /**
@@ -299,17 +346,39 @@ function validateSetup(raw) {
       problems.push(`${at} must be a mapping`);
       return;
     }
-    const unknown = Object.keys(item).filter((k) => k !== 'post' && k !== 'body');
+    const unknown = Object.keys(item).filter((k) => !['post', 'put', 'body', 'until', 'pause'].includes(k));
     problems.push(...unknown.map((k) => `${at} has unknown key "${k}"`));
-    if (!('post' in item)) {
+    if ('until' in item) {
+      const where = `${at} (until)`;
+      const u = item.until;
+      const before = problems.length;
+      if (!isObj(u)) {
+        problems.push(`${where} must be { get, contains, timeout? }`);
+        return;
+      }
+      if (!isStr(u.get) || !u.get.startsWith('/')) problems.push(`${where} needs get: an API path starting with "/"`);
+      if (!isStr(u.contains) || !u.contains) problems.push(`${where} needs contains: the text the read must hold`);
+      const timeout = u.timeout ?? 120000;
+      if (!(Number.isInteger(timeout) && timeout > 0 && timeout <= MAX_UNTIL_MS)) problems.push(`${where} timeout must be 1 to ${MAX_UNTIL_MS} ms`);
+      if (problems.length === before) items.push({ method: 'UNTIL', path: /** @type {string} */ (u.get), contains: /** @type {string} */ (u.contains), timeout: /** @type {number} */ (timeout) });
+      return;
+    }
+    if ('pause' in item) {
+      if (!(Number.isInteger(item.pause) && /** @type {number} */ (item.pause) >= 1 && /** @type {number} */ (item.pause) <= 300)) problems.push(`${at} (pause) must be 1 to 300 seconds`);
+      else items.push({ method: 'PAUSE', seconds: /** @type {number} */ (item.pause) });
+      return;
+    }
+    const verb = 'put' in item ? 'put' : 'post';
+    if (!(verb in item)) {
       if (!unknown.length) problems.push(`${at} needs post: an API path`);
       return;
     }
-    const where = `${at} (post)`;
+    const where = `${at} (${verb})`;
     const before = problems.length;
-    if (!isStr(item.post) || !item.post.startsWith('/')) problems.push(`${where} must be an API path starting with "/"`);
+    const target = item[verb];
+    if (!isStr(target) || !target.startsWith('/')) problems.push(`${where} must be an API path starting with "/"`);
     if (!isObj(item.body)) problems.push(`${where} needs a body`);
-    if (problems.length === before) items.push({ method: 'POST', path: item.post, body: item.body });
+    if (problems.length === before) items.push({ method: verb === 'put' ? 'PUT' : 'POST', path: /** @type {string} */ (target), body: /** @type {Record<string, unknown>} */ (item.body) });
   });
   return [items, problems];
 }
@@ -335,7 +404,7 @@ function validateReady(raw) {
   if (timeout !== undefined && !(Number.isInteger(timeout) && timeout > 0 && timeout <= MAX_READY_MS)) {
     problems.push(`ready (wait): timeout must be whole milliseconds, 1 to ${MAX_READY_MS}`);
   }
-  problems.push(...targetProblems(target, 'ready (wait)', true));
+  problems.push(...targetProblems(target, 'ready (wait)', true), ...countCopyProblems(target, 'ready (wait)'));
   return [{ path: raw.goto, target: /** @type {Target} */ (target), timeout: timeout ?? DEFAULT_WAIT_MS }, problems];
 }
 
@@ -385,21 +454,65 @@ export function validateWalkthrough(doc, file) {
 // both stage the same scene.
 /**
  * @param {SetupItem[]} setup
- * @param {{ base: string, token: string | undefined, fetch: (url: string, init: RequestInit) => Promise<Response> }} at
+ * @param {{ base: string, token: string | undefined, fetch: (url: string, init: RequestInit) => Promise<Response>, sleep?: (ms: number) => Promise<void>, now?: () => number }} at
  */
-export async function runSetup(setup, { base, token, fetch }) {
+export async function runSetup(setup, { base, token, fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   if (!setup.length) return;
   if (!token) throw new Error('walkthrough setup needs the owner token in OG_TOKEN (run via make walkthroughs)');
+  const auth = { Authorization: `Bearer ${token}` };
   for (const [i, item] of setup.entries()) {
+    if (item.method === 'PAUSE') {
+      await sleep(item.seconds * 1000);
+      continue;
+    }
+    if (item.method === 'UNTIL') {
+      const until = now() + item.timeout;
+      for (;;) {
+        const res = await fetch(`${base}/api/v1${item.path}`, { method: 'GET', headers: auth });
+        if (res.ok && (await res.text()).includes(item.contains)) break;
+        if (now() >= until) throw new Error(`walkthrough setup ${i + 1}: GET ${item.path} never held "${item.contains}" in ${Math.round(item.timeout / 1000)}s`);
+        await sleep(2000);
+      }
+      continue;
+    }
     const res = await fetch(`${base}/api/v1${item.path}`, {
       method: item.method,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(item.body),
     });
-    if (res.ok || res.status === 409) continue;
+    if (res.ok || (item.method === 'POST' && res.status === 409)) continue;
     const text = (await res.text().catch(() => '')).slice(0, 300);
     throw new Error(`walkthrough setup ${i + 1}: ${item.method} ${item.path} answered ${res.status}${text ? `: ${text}` : ''}`);
   }
+}
+
+// The longest runSetup can take, in ms: each pause in full, each wait for a
+// state up to its timeout, and a request budget for each write. An upper bound,
+// not a forecast: a run that finds its state early spends less. The probe's
+// test timeout is built on it (probeTimeout), since a setup that pauses for
+// minutes (the timeline's display is unplugged for four) is time the test
+// spends before its first step.
+/**
+ * @param {SetupItem[]} setup
+ * @returns {number}
+ */
+export function setupBudget(setup) {
+  const REQUEST_MS = 10_000;
+  return setup.reduce((total, item) => total + (item.method === 'PAUSE' ? item.seconds * 1000 : item.method === 'UNTIL' ? item.timeout : REQUEST_MS), 0);
+}
+
+// How long the probe lets one walkthrough run before the runner kills it (#3077):
+// its setup in full, its ready wait, every step's own wait (stepMs where a step
+// names none), and a margin. A test killed mid-setup records nothing, and its
+// setup keeps running after it, so the next walkthrough starts on a stack still
+// being changed. The margin is for the page loads and the settle after each step.
+/**
+ * @param {{ setup: SetupItem[], ready: Ready | null, steps: { timeout?: number }[] }} w
+ * @param {number} stepMs
+ * @returns {number}
+ */
+export function probeTimeout(w, stepMs) {
+  return 30_000 + setupBudget(w.setup) + (w.ready?.timeout ?? 0) + w.steps.reduce((t, s) => t + (s.timeout ?? stepMs), 0);
 }
 
 // What a setup item claims (#1404): a component it creates, or an alarm it
@@ -409,7 +522,9 @@ export async function runSetup(setup, { base, token, fetch }) {
  * @param {SetupItem} item
  * @returns {{ key: string, what: string } | null}
  */
-function setupClaim({ path, body }) {
+function setupClaim(item) {
+  if (item.method !== 'POST') return null;
+  const { path, body } = item;
   if (path === '/components' && isStr(body.name)) return { key: `component:${body.name}`, what: `component "${body.name}"` };
   const on = /^\/components\/([^/]+)\/alarms$/.exec(path)?.[1];
   if (on && isStr(body.dedup_key)) return { key: `alarm:${on}/${body.dedup_key}`, what: `alarm "${body.dedup_key}" on ${on}` };

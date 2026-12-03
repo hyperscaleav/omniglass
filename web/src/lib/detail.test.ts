@@ -94,11 +94,11 @@ describe("a system's components as rows", () => {
       { componentId: "c-pow", name: "device-1", down: false, shared: [], slots: [], noSlot: true },
     ],
     groups: [
-      { name: "mic", label: "Room Microphone", quorum: 2, satisfying: 1, short: 1, spare: 1, impact: "degraded", members: ["mic-1"], memberCards: [
+      { name: "mic", label: "Room Microphone", quorum: 2, satisfying: 1, short: 1, spare: 1, impact: "degraded", members: ["mic-1"], hidden: 0, memberCards: [
         { componentId: "c-mic", name: "mic-1", down: true, shared: [], slots: [{ label: "Room Microphone", position: "Left" }], noSlot: false },
         { componentId: "c-bar2", name: "bar-2", down: false, shared: [], slots: [{ label: "Room Microphone" }, { label: "Conferencing Bar" }], noSlot: false },
       ] },
-      { name: "disp", label: "Main Display", quorum: 1, satisfying: 0, short: 1, spare: 0, impact: "outage", members: [], memberCards: [] },
+      { name: "disp", label: "Main Display", quorum: 1, satisfying: 0, short: 1, spare: 0, impact: "outage", members: [], hidden: 0, memberCards: [] },
     ],
   };
   const ctx = {
@@ -123,12 +123,22 @@ describe("a system's components as rows", () => {
   // one device had dropped off the network.
   it("draws an empty slot only for a seat nobody staffs, never for a down occupant", () => {
     const m = memberModel({ cards: [], groups: [
-      { name: "dsp", label: "DSP", quorum: 1, satisfying: 0, short: 1, spare: 0, impact: "degraded", members: ["dsp-1"], memberCards: [
+      { name: "dsp", label: "DSP", quorum: 1, satisfying: 0, short: 1, spare: 0, impact: "degraded", members: ["dsp-1"], hidden: 0, memberCards: [
         { componentId: "c-dsp", name: "dsp-1", down: true, shared: [], slots: [{ label: "DSP" }], noSlot: false },
       ] },
     ] }, ctx);
     expect(m.groups[0].empty).toBe(0);
     expect(m.groups[0].tone).toBe("degraded");
+  });
+
+  it("counts a hidden occupant as a held seat, never an empty slot, and says how many", () => {
+    const m = memberModel({ cards: [], groups: [
+      { name: "mic", label: "Mic", quorum: 3, satisfying: 3, short: 0, spare: 0, impact: "degraded", members: ["mic-1"], hidden: 2, memberCards: [
+        { componentId: "c-mic", name: "mic-1", down: false, shared: [], slots: [{ label: "Mic" }], noSlot: false },
+      ] },
+      { name: "disp", label: "Display", quorum: 1, satisfying: 1, short: 0, spare: 0, impact: "outage", members: [], hidden: 1, memberCards: [] },
+    ] }, ctx);
+    expect(m.groups.map((g) => [g.empty, g.hidden, g.tone])).toEqual([[0, 2, null], [0, 1, null]]);
   });
 
   it("groups a slot only where it says something a column cannot, with its arithmetic and its gap", () => {

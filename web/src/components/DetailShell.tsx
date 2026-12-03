@@ -24,8 +24,10 @@ export function RelatedList(props: {
   onOpen?: (item: RelatedItem) => void;
   // Present -> each row carries a remove (Trash) button.
   onRemove?: (item: RelatedItem) => void;
-  // Present -> an add-a-member picker under the list.
-  add?: { placeholder: string; options: { id: string; label: string }[]; onAdd: (id: string) => void; canAdd: boolean };
+  // Present -> an add picker under the list: a select over options, or, with
+  // no options, a free-text entry (a value typed, not picked: an identity
+  // provider's group name).
+  add?: { placeholder: string; options?: { id: string; label: string }[]; onAdd: (id: string) => void; canAdd: boolean };
 }): JSX.Element {
   const [toAdd, setToAdd] = createSignal("");
   const rowBase = "flex items-center justify-between gap-2 rounded-field border border-base-300 bg-base-100 px-2.5 py-1.5";
@@ -35,7 +37,7 @@ export function RelatedList(props: {
       <span class="min-w-0 truncate">
         <span class="font-data text-sm">{p.item.name}</span>
         <Show when={p.item.badge}><span class="ml-1.5 badge badge-ghost badge-xs">{p.item.badge}</span></Show>
-        <Show when={p.item.sub}><span class="ml-1.5 text-xs text-base-content/40">{p.item.sub}</span></Show>
+        <Show when={p.item.sub}><span class="ml-1.5 text-xs text-faint">{p.item.sub}</span></Show>
       </span>
       <span class="flex flex-none items-center gap-1">
         <Show when={props.onRemove}>
@@ -45,7 +47,7 @@ export function RelatedList(props: {
             icon={Trash}
             title="Remove"
             label="Remove"
-            class="text-base-content/50"
+            class="text-faint"
             onClick={(e) => { e.stopPropagation(); props.onRemove!(p.item); }}
           />
         </Show>
@@ -58,7 +60,7 @@ export function RelatedList(props: {
     <div class="flex flex-col gap-1.5">
       <div class="eyebrow">{props.label}</div>
       <div class="flex flex-col gap-1.5">
-        <For each={props.items} fallback={<p class="text-sm text-base-content/40">{props.empty}</p>}>
+        <For each={props.items} fallback={<p class="text-sm text-faint">{props.empty}</p>}>
           {(item) => (
             <Show
               when={props.onOpen}
@@ -73,11 +75,25 @@ export function RelatedList(props: {
       </div>
       <Show when={props.add?.canAdd}>
         <div class="mt-1 flex items-center gap-2">
-          <select class="select select-bordered select-sm min-w-0 flex-1 font-data" value={toAdd()} onChange={(e) => setToAdd(e.currentTarget.value)}>
-            <option value="">{props.add!.placeholder}</option>
-            <For each={props.add!.options}>{(o) => <option value={o.id}>{o.label}</option>}</For>
-          </select>
-          <Button intent="action" icon={Plus} disabled={!toAdd()} onClick={() => { props.add!.onAdd(toAdd()); setToAdd(""); }}>Add</Button>
+          <Show
+            when={props.add!.options}
+            fallback={
+              <input
+                class="input input-bordered input-sm min-w-0 flex-1 font-data"
+                aria-label={props.add!.placeholder}
+                placeholder={props.add!.placeholder}
+                value={toAdd()}
+                onInput={(e) => setToAdd(e.currentTarget.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && toAdd().trim()) { e.preventDefault(); props.add!.onAdd(toAdd().trim()); setToAdd(""); } }}
+              />
+            }
+          >
+            <select class="select select-bordered select-sm min-w-0 flex-1 font-data" value={toAdd()} onChange={(e) => setToAdd(e.currentTarget.value)}>
+              <option value="">{props.add!.placeholder}</option>
+              <For each={props.add!.options}>{(o) => <option value={o.id}>{o.label}</option>}</For>
+            </select>
+          </Show>
+          <Button intent="action" icon={Plus} disabled={!toAdd().trim()} onClick={() => { props.add!.onAdd(toAdd().trim()); setToAdd(""); }}>Add</Button>
         </div>
       </Show>
     </div>

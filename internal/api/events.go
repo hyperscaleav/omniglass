@@ -23,18 +23,44 @@ const (
 )
 
 type eventBody struct {
-	TS              time.Time       `json:"ts" doc:"When the occurrence happened"`
-	Key             string          `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
-	EventTypeID     string          `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
-	Origin          string          `json:"origin" doc:"How the occurrence arrived (caught/caused/derived/scheduled)"`
-	Instance        string          `json:"instance,omitempty" doc:"The series discriminator (e.g. the endpoint), when set"`
-	Message         string          `json:"message" doc:"The occurrence message"`
-	Attributes      json.RawMessage `json:"attributes,omitempty" doc:"Structured attributes, when the occurrence carried a JSON payload"`
-	Provenance      string          `json:"provenance" doc:"The lineage of the occurrence (observed for direct collection)"`
-	Source          string          `json:"source,omitempty" doc:"The transport that produced the occurrence"`
-	DerivedByRule   string          `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
-	DerivedByRuleID string          `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
-	AlarmID         string          `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
+	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
+	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
+	EventTypeID     string           `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
+	Origin          string           `json:"origin" doc:"How the occurrence arrived (caught/caused/derived/scheduled)"`
+	Instance        string           `json:"instance,omitempty" doc:"The series discriminator (e.g. the endpoint), when set"`
+	Message         string           `json:"message" doc:"The occurrence message"`
+	Attributes      json.RawMessage  `json:"attributes,omitempty" doc:"Structured attributes, when the occurrence carried a JSON payload"`
+	Provenance      string           `json:"provenance" doc:"The lineage of the occurrence (observed for direct collection)"`
+	Source          string           `json:"source,omitempty" doc:"The transport that produced the occurrence"`
+	DerivedByRule   string           `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
+	DerivedByRuleID string           `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
+	AlarmID         string           `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
+	ValueOrigin     *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"`
+}
+
+// The event reads take a narrowing (#2437), applied by the read itself so the
+// capped window holds only what matches. Spelled out per route rather than
+// embedded: Huma does not flatten an embedded input struct's parameters.
+type componentEventsInput struct {
+	Name   string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
+	Key    string `query:"key" maxLength:"100" doc:"Only occurrences of this event type, by name"`
+	Source string `query:"source" maxLength:"100" doc:"Only occurrences from this transport"`
+	Q      string `query:"q" maxLength:"200" doc:"Only occurrences whose message contains this text, case-insensitively"`
+}
+
+func (in *componentEventsInput) filter() storage.EventFilter {
+	return storage.EventFilter{Key: in.Key, Source: in.Source, Text: in.Q}
+}
+
+type systemEventsInput struct {
+	Name   string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Key    string `query:"key" maxLength:"100" doc:"Only occurrences of this event type, by name"`
+	Source string `query:"source" maxLength:"100" doc:"Only occurrences from this transport"`
+	Q      string `query:"q" maxLength:"200" doc:"Only occurrences whose message contains this text, case-insensitively"`
+}
+
+func (in *systemEventsInput) filter() storage.EventFilter {
+	return storage.EventFilter{Key: in.Key, Source: in.Source, Text: in.Q}
 }
 
 type eventsOutput struct {
@@ -53,15 +79,18 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/events",
 		Summary:     "List a component's recent events",
-		Description: "Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
-	}, "component", "read"), func(ctx context.Context, in *componentPathInput) (*eventsOutput, error) {
+		Description: "Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+	}, "component", "read"), func(ctx context.Context, in *componentEventsInput) (*eventsOutput, error) {
 		comp, err := gw.GetComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		rows, err := gw.ListComponentEvents(ctx, comp.ID, eventHistoryWindow, eventReadLimit)
+		rows, err := gw.ListComponentEvents(ctx, comp.ID, eventHistoryWindow, eventReadLimit, in.filter())
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read events")
+		}
+		if err := a.redactOrigins(ctx, gw, eventOriginPtrs(rows)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
 		}
 		out := &eventsOutput{}
 		out.Body.Component = comp.Name
@@ -77,6 +106,7 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 				Provenance:    e.Provenance,
 				Source:        e.Source,
 				DerivedByRule: e.DerivedByRule, DerivedByRuleID: derefOr(e.DerivedByRuleID), AlarmID: derefOr(e.AlarmID),
+				ValueOrigin: toValueOriginBody(e.ValueOrigin),
 			})
 		}
 		return out, nil
@@ -89,21 +119,22 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 // not flatten an embedded struct, so the embed would serve flattened JSON
 // while the published schema hid the fields, which is drift by construction.
 type systemEventBody struct {
-	TS              time.Time       `json:"ts" doc:"When the occurrence happened"`
-	Key             string          `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
-	EventTypeID     string          `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
-	Origin          string          `json:"origin" doc:"How the occurrence arrived (caught/caused/derived/scheduled)"`
-	Instance        string          `json:"instance,omitempty" doc:"The series discriminator (e.g. the endpoint), when set"`
-	Message         string          `json:"message" doc:"The occurrence message"`
-	Attributes      json.RawMessage `json:"attributes,omitempty" doc:"Structured attributes, when the occurrence carried a JSON payload"`
-	Provenance      string          `json:"provenance" doc:"The lineage of the occurrence (observed for direct collection)"`
-	Source          string          `json:"source,omitempty" doc:"The transport that produced the occurrence"`
-	OwnerKind       string          `json:"owner_kind" doc:"Which arc raised the occurrence: system or component"`
-	Owner           string          `json:"owner" doc:"The owning row's name (the system's, or the member component's)"`
-	OwnerID         string          `json:"owner_id" doc:"The owning row's uuid, the stable form of owner (names repeat across members)"`
-	DerivedByRule   string          `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
-	DerivedByRuleID string          `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
-	AlarmID         string          `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
+	TS              time.Time        `json:"ts" doc:"When the occurrence happened"`
+	Key             string           `json:"key" doc:"The event_type name of the occurrence (e.g. call-started)"`
+	EventTypeID     string           `json:"event_type_id" doc:"The event_type's uuid, the stable form of key"`
+	Origin          string           `json:"origin" doc:"How the occurrence arrived (caught/caused/derived/scheduled)"`
+	Instance        string           `json:"instance,omitempty" doc:"The series discriminator (e.g. the endpoint), when set"`
+	Message         string           `json:"message" doc:"The occurrence message"`
+	Attributes      json.RawMessage  `json:"attributes,omitempty" doc:"Structured attributes, when the occurrence carried a JSON payload"`
+	Provenance      string           `json:"provenance" doc:"The lineage of the occurrence (observed for direct collection)"`
+	Source          string           `json:"source,omitempty" doc:"The transport that produced the occurrence"`
+	OwnerKind       string           `json:"owner_kind" doc:"Which arc raised the occurrence: system or component"`
+	Owner           string           `json:"owner" doc:"The owning row's name (the system's, or the member component's)"`
+	OwnerID         string           `json:"owner_id" doc:"The owning row's uuid, the stable form of owner (names repeat across members)"`
+	DerivedByRule   string           `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
+	DerivedByRuleID string           `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
+	AlarmID         string           `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
+	ValueOrigin     *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"`
 }
 
 type systemEventsOutput struct {
@@ -120,15 +151,18 @@ func registerSystemEventRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/events",
 		Summary:     "List a system's recent events, members included",
-		Description: "Returns the system's own events and its members', newest first, bounded to the last 24 hours, each row labeled by the owner that raised it. A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
-	}, "system", "read"), func(ctx context.Context, in *systemPathInput) (*systemEventsOutput, error) {
+		Description: "Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+	}, "system", "read"), func(ctx context.Context, in *systemEventsInput) (*systemEventsOutput, error) {
 		sys, err := gw.GetSystem(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		rows, err := gw.ListSystemEvents(ctx, sys.ID, eventHistoryWindow, eventReadLimit)
+		rows, err := gw.ListSystemEvents(ctx, sys.ID, eventHistoryWindow, eventReadLimit, in.filter(), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read system events")
+		}
+		if err := a.redactOrigins(ctx, gw, eventOriginPtrs(rows)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
 		}
 		out := &systemEventsOutput{}
 		out.Body.System = sys.Name
@@ -138,6 +172,7 @@ func registerSystemEventRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 				TS: e.TS, Key: e.Key, EventTypeID: e.EventTypeID, Origin: e.Origin, Instance: e.Instance,
 				Message: e.Message, Attributes: e.Attributes, Provenance: e.Provenance, Source: e.Source,
 				OwnerKind: e.OwnerKind, Owner: e.Owner, OwnerID: e.OwnerID, DerivedByRule: e.DerivedByRule, DerivedByRuleID: derefOr(e.DerivedByRuleID), AlarmID: derefOr(e.AlarmID),
+				ValueOrigin: toValueOriginBody(e.ValueOrigin),
 			})
 		}
 		return out, nil

@@ -3,10 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
+import IdentityFields from "../components/IdentityFields";
 import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
 import KVStacked from "../components/KVStacked";
 import DriverSpecMenu from "../components/DriverSpecMenu";
+import { CollectedByDriver, DriverUsedBy } from "../components/CatalogUsage";
 import { useFormActions } from "../lib/formactions";
 import { Plus } from "../components/icons";
 import {
@@ -22,6 +24,7 @@ import { catalogLock } from "../lib/catalog";
 import { createIdentity, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
+import { confirmDelete } from "../lib/confirm";
 
 // Drivers: the driver catalog (the driver picker on the product form), on the
 // flat FlatList surface. A driver is addressed by its kebab name (ADR-0062:
@@ -37,7 +40,7 @@ function officialBadge(official: boolean): JSX.Element {
 
 const columns: FlatColumn<Driver>[] = [
   identityColumn<Driver>(),
-  { key: "version", label: "Version", width: "110px", sortVal: (d) => d.version ?? "", cell: (d) => <span class="font-data text-xs text-base-content/60">{d.version || "—"}</span> },
+  { key: "version", label: "Version", width: "110px", sortVal: (d) => d.version ?? "", cell: (d) => <span class="font-data text-xs text-muted">{d.version || "—"}</span> },
   { key: "official", label: "Origin", width: "100px", sortVal: (d) => String(d.official), cell: (d) => officialBadge(d.official) },
 ];
 
@@ -113,7 +116,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
   async function removeDriver() {
     const r = row();
     if (!r) return;
-    if (!confirm(`Delete driver "${r.name}"?`)) return;
+    if (!(await confirmDelete({ kind: "driver", name: r.name }))) return;
     setErr(null);
     try {
       await deleteDriver(r);
@@ -152,7 +155,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Driver not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Driver not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -161,7 +164,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <BladeField
             bind="label"
@@ -179,7 +182,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
           />
           <Show
             when={r().spec}
-            fallback={<p class="text-xs text-base-content/40">A stub: no spec authored yet, so nothing can attach it. The spec is authored over the API (a driver's body is data, not code).</p>}
+            fallback={<p class="text-xs text-faint">A stub: no spec authored yet, so nothing can attach it. The spec is authored over the API (a driver's body is data, not code).</p>}
           >
             {(spec) => (
               <div class="border-t border-base-300 pt-3">
@@ -187,6 +190,8 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
               </div>
             )}
           </Show>
+          <CollectedByDriver driver={r().name} title="Collects and offers" />
+          <DriverUsedBy name={r().name} />
         </div>
       )}
     </Show>
@@ -198,7 +203,8 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
 // takes the name over by hand. Version is optional.
 export function CreateDriverForm(p: { onCreated: (d: Driver) => void }): JSX.Element {
   const qc = useQueryClient();
-  const { display, setDisplay, name, setName, nameDerived } = createIdentity();
+  const identity = createIdentity();
+  const { display, name } = identity;
   const [version, setVersion] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [formErr, setFormErr] = createSignal<string | null>(null);
@@ -234,12 +240,7 @@ export function CreateDriverForm(p: { onCreated: (d: Driver) => void }): JSX.Ele
       <Show when={formErr()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
-      <FieldRow bind="label">
-        <input class="input input-bordered w-full" value={display()} placeholder="Generic SNMP" onInput={(e) => setDisplay(e.currentTarget.value)} />
-      </FieldRow>
-      <FieldRow bind="name" hint={nameDerived() ? "Derived from the label. Edit to set your own." : "A kebab name, e.g. snmp-generic."}>
-        <input class="input input-bordered w-full font-data" value={name()} placeholder="snmp-generic" onInput={(e) => setName(e.currentTarget.value)} />
-      </FieldRow>
+      <IdentityFields identity={identity} labelPlaceholder="Generic SNMP" namePlaceholder="snmp-generic" />
       <FieldRow label="Version" hint="A version string, e.g. 1.0.0. Optional.">
         <input class="input input-bordered w-full font-data" value={version()} placeholder="1.0.0" onInput={(e) => setVersion(e.currentTarget.value)} />
       </FieldRow>

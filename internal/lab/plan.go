@@ -1,7 +1,7 @@
 // Package lab is `omniglass lab run`: one command that brings up a working
 // omniglass on Docker, as one compose project of three containers (Postgres,
 // the server, and an edge outpost running the simulator in process) serving the
-// seeded dev fleet, and tears it down on Ctrl-C.
+// simulated world, and tears it down on Ctrl-C.
 //
 // It has two parts. The planner (this file) is pure: it turns the options
 // into a project spec, every service, image, network, volume, capability,
@@ -15,26 +15,63 @@ package lab
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/settings"
-	"github.com/hyperscaleav/omniglass/internal/simoutpost"
 	"github.com/hyperscaleav/omniglass/internal/sso"
+	"github.com/hyperscaleav/omniglass/sim/simoutpost"
 )
+
+// retiredScenarios are the names the hand-seeded dev fleet carried; they were
+// removed, not aliased (#2935, ADR-2863).
+var retiredScenarios = []string{"dev", "large", "degraded", "storm"}
+
+// Scenarios lists every scenario a lab or seed-dev accepts: the shipped scale
+// worlds, then the empty install.
+func Scenarios() []string {
+	return append(scenario.Names(), EmptyScenario)
+}
+
+// CheckScenario refuses a scenario name no lab knows, naming the ones it does.
+// The four names of the retired dev fleet say so, so a script that still passes
+// one finds what to use instead.
+func CheckScenario(name string) error {
+	if _, err := scenario.Shipped(name); err == nil || name == EmptyScenario {
+		return nil
+	}
+	msg := fmt.Sprintf("unknown scenario %q (known: %s)", name, strings.Join(Scenarios(), ", "))
+	if slices.Contains(retiredScenarios, name) {
+		msg += fmt.Sprintf("; %s retired with the hand-seeded dev fleet (ADR-2863): use %s, sized by --systems", strings.Join(retiredScenarios, ", "), DefaultScenario)
+	}
+	return errors.New(msg)
+}
 
 // Defaults for the options a user does not set.
 const (
-	DefaultProject  = "omniglass-lab"
-	DefaultPort     = 8080
-	DefaultListen   = "127.0.0.1"
-	DefaultScenario = "dev"
+	DefaultProject = "omniglass-lab"
+	DefaultPort    = 8080
+	DefaultListen  = "127.0.0.1"
+	// The learner's lab (ADR-2863): the one simulated world, the corporate
+	// scenario, at the smoke rung's size with the training scene layered on.
+	// `lab run`, `make lab`, `seed-dev` and the recorders' lab (web/e2e/lib/lab.sh)
+	// all read these, so the default is stated once.
+	DefaultScenario = MeasureScenario
+	DefaultSystems  = SmokeSystems
+	DefaultScene    = "training"
+	// EmptyScenario is the one scenario that is no world: a fresh install's
+	// first run, nothing beyond the boot seed.
+	EmptyScenario = "empty"
 	// The outpost the dev seed places every simulated component on.
 	OutpostName = "edge-hq"
 	// ServerName is the server's fixed identity: a container's hostname is
@@ -100,7 +137,7 @@ const (
 )
 
 // Fleet is the fleet a lab seeded: its scenario, and the size a scale lab
-// was resolved at (0 for a dev scenario, which has no size).
+// was resolved at (0 for the empty scenario, which has no size).
 type Fleet struct {
 	Scenario string
 	Systems  int
@@ -257,7 +294,8 @@ type Options struct {
 	Port   int
 	// Image is the omniglass image the server, outpost and seed run.
 	Image string
-	// Scenario is the dev seed's fleet.
+	// Scenario is the fleet the seed lays down: a scale lab scenario's world
+	// (the default, ADR-2863) or EmptyScenario.
 	Scenario string
 	// OutpostToken is the outpost's enrollment token, minted per run: the lab
 	// re-enrolls its outpost every time, so it stores no outpost secret.
@@ -278,8 +316,9 @@ type Options struct {
 	Ephemeral bool
 	// NoOutpost makes a lab whose pages hold still, for a script that
 	// photographs them (the docs screenshots, #1267): the seed lays the scenario's fleet down without the
-	// simulated fleet's wiring and enrolls no outpost, so no outpost runs and
-	// nothing collects. Only a throwaway lab may run without one.
+	// simulated fleet's wiring, so no outpost runs and nothing collects (a
+	// scale lab enrolls its first site's outpost, which reads silent, #2934).
+	// Only a throwaway lab may run without one.
 	NoOutpost bool
 	// PlatformHistory seeds an hour of the server's own platform figures
 	// before the lab comes up (#1790), so a capture of platform health draws
@@ -288,6 +327,18 @@ type Options struct {
 	// throwaway lab takes it, and never a scale lab, whose figures are the
 	// measurement.
 	PlatformHistory bool
+	// SimClockOffset runs the simulated world's clock this far ahead of real
+	// time (#2800): each outpost's simulator reads it, so a lab test can stand
+	// the lab calendar's "now" inside a chosen meeting. Zero is real time. It
+	// moves what the simulated world reads, never the node's collection
+	// cadence or a timestamp Omniglass stamps.
+	SimClockOffset time.Duration
+	// HealthHistory seeds the scale scenario's health storyline (#2728,
+	// ADR-2726): 30 days of health behind every system and the past alarms
+	// that explain the showcase rooms' stretches, so a capture reads a fleet
+	// that had been running. Made up, so only a throwaway lab takes it, and
+	// only a scale lab has a scenario storyline; the perf labs never ask.
+	HealthHistory bool
 	// SSO runs an identity provider beside the lab (#2362), Dex with the
 	// lab's demo client and person (sso.go), and has the seed configure
 	// single sign-on against it and link the demo person, so a walkthrough
@@ -319,6 +370,17 @@ type Options struct {
 	// each site's outpost with its token's hash.
 	Systems      int
 	SiteOutposts []SiteOutpost
+	// Scene names a scene to seed beside a scale lab's plan (#2932, ADR-2863):
+	// content layered onto the scenario's world, such as the training scene's
+	// people, rules, faults, method zoo and worked telemetry a learner's lab
+	// carries. A perf or scale lab names none, so it measures the fleet.
+	Scene string
+	// Learner marks the learner's lab (ADR-2863): a lab run with no --systems,
+	// the default world at the default size, kept unless it is a script's
+	// throwaway. It is a scale lab in shape (a plan, an outpost per site), but
+	// it comes back with a bare `omniglass lab run` and points at the
+	// walkthroughs recorded on it.
+	Learner bool
 	// InduceUnregistered makes one simulated device of a scale lab answer a
 	// property key no driver registers (#1698), so the delivery table reads
 	// a property loss caused by refused-unregistered. Off by default; the
@@ -396,12 +458,13 @@ func postgresCmd(buffersMiB int64) []string {
 }
 
 // Scale reports whether the options make a scale lab.
-func (o Options) Scale() bool { return len(o.SiteOutposts) > 0 }
+func (o Options) Scale() bool { return o.Systems > 0 || len(o.SiteOutposts) > 0 }
 
 // Mount is a named volume mounted into a container.
 type Mount struct {
-	Volume string
-	Target string
+	Volume   string
+	Target   string
+	ReadOnly bool
 }
 
 // Publish is the one port the lab publishes on the host.
@@ -561,8 +624,15 @@ func Plan(o Options) (Spec, error) {
 	if err != nil {
 		return Spec{}, err
 	}
-	if o.Scale() && (o.NoOutpost || o.Systems <= 0) {
-		return Spec{}, fmt.Errorf("a scale lab runs an outpost per site at a size: it needs --systems and cannot run with --no-outpost")
+	switch {
+	case o.Scale() && o.Systems <= 0:
+		return Spec{}, fmt.Errorf("a scale lab runs at a size: it needs --systems")
+	case o.Scale() && o.NoOutpost && len(o.SiteOutposts) > 0:
+		return Spec{}, fmt.Errorf("a scale lab with --no-outpost runs no outpost, so it plans none per site")
+	case o.Scale() && !o.NoOutpost && len(o.SiteOutposts) == 0:
+		return Spec{}, fmt.Errorf("a scale lab runs an outpost per site: plan them, or run with --no-outpost")
+	case o.Scene != "" && !o.Scale():
+		return Spec{}, fmt.Errorf("--scene layers a scene onto a scale lab scenario's world: it needs --systems")
 	}
 	if err := checkPusherOutposts(o); err != nil {
 		return Spec{}, err
@@ -570,11 +640,11 @@ func Plan(o Options) (Spec, error) {
 	if o.InduceUnregistered && !o.Scale() {
 		return Spec{}, fmt.Errorf("--induce-unregistered is a scale lab's: it needs --systems")
 	}
-	if o.PlatformHistory && o.Scale() {
-		return Spec{}, fmt.Errorf("a scale lab's platform figures are its measurement, so it cannot take --platform-history")
+	if o.HealthHistory && !o.Scale() {
+		return Spec{}, fmt.Errorf("--health-history seeds a scale scenario's storyline, so it needs --systems")
 	}
-	if o.SSO && o.Scale() {
-		return Spec{}, fmt.Errorf("--sso is a seeded fleet's: a scale lab runs no identity provider")
+	if o.HealthHistory && !o.Ephemeral {
+		return Spec{}, fmt.Errorf("--health-history seeds made-up health history for a capture, so it needs a throwaway (--ephemeral) lab: a lab you keep reads its own")
 	}
 	for _, e := range o.ServerEnv {
 		if name, _, _ := strings.Cut(e, "="); !strings.HasPrefix(name, settings.EnvPrefix) && !strings.HasPrefix(name, secret.EnvPrefix) {
@@ -669,7 +739,7 @@ func Plan(o Options) (Spec, error) {
 	}
 	replay := o.OmnibotReplay
 	if replay == "" {
-		replay = OmnibotReplayFor(o.Scenario)
+		replay = OmnibotReplayFor(o.Scenario, o.Scene)
 	}
 	seedCmd = append(seedCmd, "--omnibot-replay", replay)
 	pusherTokens := PusherTokensEnv + "=" + FormatPusherTokens(o.Pushers)
@@ -679,6 +749,24 @@ func Plan(o Options) (Spec, error) {
 			"--user", LoginUser, "--password", LoginPassword}
 		if o.InduceUnregistered {
 			seedCmd = append(seedCmd, "--induce-unregistered")
+		}
+		if o.HealthHistory {
+			seedCmd = append(seedCmd, "--health-history")
+		}
+		// The dev lab's options, on the one world (#2932).
+		if o.NoOutpost {
+			seedCmd = append(seedCmd, "--no-outpost")
+		} else if cadence.ReportSeconds > 0 {
+			seedCmd = append(seedCmd, "--report-seconds", strconv.Itoa(cadence.ReportSeconds))
+		}
+		if o.PlatformHistory {
+			seedCmd = append(seedCmd, "--platform-history")
+		}
+		if o.SSO {
+			seedCmd = append(seedCmd, "--sso")
+		}
+		if o.Scene != "" {
+			seedCmd = append(seedCmd, "--scene", o.Scene)
 		}
 		seedCmd = append(seedCmd, "--omnibot-replay", replay)
 		if !o.Ephemeral {
@@ -734,18 +822,33 @@ func Plan(o Options) (Spec, error) {
 	}
 	outpostCmd := []string{"outpost", "run", "--simulate", "--impairments", "--heartbeat", cadence.Heartbeat,
 		"--probe-every", cadence.ProbeEvery, "--worklist-every", cadence.WorklistEvery, "--poll", cadence.SimPoll}
+	// A scale lab's simulator holds the world its plan resolves to (#2773):
+	// the seed writes one world file per site outpost into the data volume,
+	// and each outpost reads its own through a read-only mount of it. The
+	// lab without a plan has no world: its simulator holds no calendar and
+	// no rooms.
 	outpostService := func(service, name, token string, components int, role string) Service {
+		var worldEnv []string
+		var worldMounts []Mount
+		if o.Scale() {
+			worldEnv = []string{simoutpost.WorldEnv + "=" + WorldFile(name)}
+			worldMounts = []Mount{{Volume: volData, Target: dataDir, ReadOnly: true}}
+		}
+		if o.SimClockOffset != 0 {
+			worldEnv = append(worldEnv, simoutpost.ClockOffsetEnv+"="+o.SimClockOffset.String())
+		}
 		memory := OutpostMemoryLimit(components)
 		return Service{
 			Name: service, Container: o.Project + "-" + service + "-1", Image: o.Image,
 			Cmd: outpostCmd,
-			Env: []string{
+			Env: append([]string{
 				"OMNIGLASS_SERVER=http://server:" + strconv.Itoa(consolePort),
 				"OMNIGLASS_OUTPOST_NAME=" + name,
 				"OMNIGLASS_OUTPOST_TOKEN=" + token,
 				simoutpost.PushersEnv + "=" + simoutpost.FormatPushers(outpostPushers(o.Pushers, name)),
 				GoMemLimitEnv(memory),
-			},
+			}, worldEnv...),
+			Mounts: worldMounts,
 			// Distroless grants an added capability to root only, so the outpost
 			// runs as root inside its own container, to hold NET_ADMIN for the
 			// impairments; it reaches that container's namespace, never the
@@ -778,7 +881,10 @@ func Plan(o Options) (Spec, error) {
 		}
 		services = append(services, &spec.IdP)
 	}
-	if o.Scale() {
+	switch {
+	case o.Scale() && o.NoOutpost:
+		// A scale lab with no outpost runs none (#2932): its fleet holds still.
+	case o.Scale():
 		// One outpost per site, each its own container with its own loopback,
 		// where its simulator serves that site's components.
 		spec.Outposts = make([]Service, len(o.SiteOutposts))
@@ -788,7 +894,7 @@ func Plan(o Options) (Spec, error) {
 				n.Name, n.Components))
 			services = append(services, &spec.Outposts[i])
 		}
-	} else {
+	default:
 		spec.Outpost = outpostService("outpost", OutpostName, o.OutpostToken, 0,
 			"The edge outpost "+OutpostName+" with the simulator in its own process: the simulated components "+
 				"sit on its loopback, and it collects from them for real. NET_ADMIN, for the impairments, "+
@@ -951,10 +1057,28 @@ func SortedKeys[V any](m map[string]V) []string {
 // kept scale lab (#1633) needs its own scenario, size and --keep (and its
 // cadence, when not the lab's own, and its project, when not the scale lab's
 // own, since the data lives in that project's volumes), or a bare run would
-// start the dev fleet.
+// start the learner's lab (ADR-2863), which names only what it changed of
+// the default.
 func RestartCommand(o Options) string {
 	cmd := "omniglass lab run"
 	if !o.Scale() {
+		// The empty install's lab names its scenario, or a bare run would start
+		// the default world on its volumes.
+		if o.Scenario != "" && o.Scenario != DefaultScenario {
+			cmd += " --scenario " + o.Scenario
+		}
+		return cmd
+	}
+	if o.Learner {
+		if o.Scenario != DefaultScenario {
+			cmd += " --scenario " + o.Scenario
+		}
+		if o.Scene != "" && o.Scene != DefaultScene {
+			cmd += " --scene " + o.Scene
+		}
+		if o.Project != "" && o.Project != DefaultProject {
+			cmd += " --project " + o.Project
+		}
 		return cmd
 	}
 	cmd += " --scenario " + o.Scenario + " --systems " + strconv.Itoa(o.Systems)
@@ -963,6 +1087,9 @@ func RestartCommand(o Options) string {
 	}
 	if o.Project != "" && o.Project != ScaleProject {
 		cmd += " --project " + o.Project
+	}
+	if o.Scene != "" {
+		cmd += " --scene " + o.Scene
 	}
 	if !o.Ephemeral {
 		cmd += " --keep"

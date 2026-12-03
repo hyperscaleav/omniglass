@@ -1,13 +1,16 @@
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useNavigate } from "@solidjs/router";
 import TemplateNotice from "../components/TemplateNotice";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
+import IdentityFields from "../components/IdentityFields";
 import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
 import KVStacked from "../components/KVStacked";
+import CatalogRef from "../components/CatalogRef";
+import { StandardUsedBy } from "../components/CatalogUsage";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import ContractEditor from "../components/ContractEditor";
@@ -27,6 +30,7 @@ import { catalogLock } from "../lib/catalog";
 import { createIdentity, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
+import { confirmDelete } from "../lib/confirm";
 
 // Standards: the catalog of contracts a system is built to ("Meeting room",
 // "Huddle space"), on the flat FlatList surface beside Products. A standard is the
@@ -48,7 +52,7 @@ function officialBadge(official: boolean): JSX.Element {
 }
 
 function refCell(id?: string): JSX.Element {
-  return <span class="font-data text-xs text-base-content/60">{id || "—"}</span>;
+  return <span class="font-data text-xs text-muted">{id || "—"}</span>;
 }
 
 const columns: FlatColumn<Standard>[] = [
@@ -59,16 +63,11 @@ const columns: FlatColumn<Standard>[] = [
 
 export default function Standards() {
   const me = useMe();
-  const [params] = useSearchParams();
   const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
 
   const rows = createMemo(() => standards.data ?? []);
-  // ?open=<name> opens a standard's blade: a standard created from a template lands here
-  // (#1329), its ?from= carried to the notice above the list.
-  const openId = () => {
-    const v = params.open;
-    return (Array.isArray(v) ? v[0] : v) || undefined;
-  };
+  // ?open=<name> opens a standard's blade (the list's drawer address): a standard
+  // created from a template lands here (#1329), its ?from= carried to the notice.
 
   return (
     <div class="og-stack flex flex-col">
@@ -90,7 +89,6 @@ export default function Standards() {
           // Address a row by its kebab name: globally unique, and what the API
           // and CLI accept (the write paths resolve either form).
           rowId: (s) => s.name,
-          openId,
           blades: { registry: { standard: standardBlade }, rootKind: "standard" },
           create: can(me.data, "standard", "create")
             ? { label: "New standard", can: () => can(me.data, "standard", "create"), body: (ctx) => <CreateStandardBody onCreated={ctx.select} close={ctx.close} /> }
@@ -141,7 +139,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
   async function removeStandard() {
     const r = row();
     if (!r) return;
-    if (!confirm(`Delete standard "${r.name}"?`)) return;
+    if (!(await confirmDelete({ kind: "standard", name: r.name }))) return;
     setErr(null);
     try {
       await deleteStandard(r);
@@ -177,7 +175,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Standard not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Standard not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -186,7 +184,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <BladeField
             bind="label"
@@ -198,12 +196,14 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
             label="Variant of"
             mono
             value={() => r().parent_standard ?? ""}
+            read={r().parent_standard ? <CatalogRef kind="standard" name={r().parent_standard} /> : undefined}
             hint="A standard this one specializes. Leave empty for a standalone standard."
           >
             <ParentStandardSelect value={parentId()} exclude={r().name} onChange={setParentId} />
           </BladeField>
           <ContractEditor classifier="standard" namespace={r().namespace} id={r().name} official={r().official} />
           <ContractEditor classifier="standard" lane="metric" namespace={r().namespace} id={r().name} official={r().official} />
+          <StandardUsedBy name={r().name} label={entityLabel(r())} />
           <SlotEditor namespace={r().namespace} id={r().id} official={r().official} />
         </div>
       )}
@@ -237,7 +237,8 @@ export function CreateStandardForm(p: { onCreated: (s: Standard) => void }): JSX
   const qc = useQueryClient();
   // Label leads and the handle follows it, stopping the moment the
   // operator edits the handle by hand (lib/entities).
-  const { display, setDisplay, name, setName, nameDerived } = createIdentity();
+  const identity = createIdentity();
+  const { display, name } = identity;
   const [parentId, setParentId] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [formErr, setFormErr] = createSignal<string | null>(null);
@@ -273,12 +274,7 @@ export function CreateStandardForm(p: { onCreated: (s: Standard) => void }): JSX
       <Show when={formErr()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
-      <FieldRow bind="label" hint="What an operator reads.">
-        <input class="input input-bordered w-full" value={display()} placeholder="Meeting room" onInput={(e) => setDisplay(e.currentTarget.value)} />
-      </FieldRow>
-      <FieldRow bind="name" hint={nameDerived() ? "Derived from the label. Edit to set your own." : "A kebab name, e.g. meeting-room."}>
-        <input class="input input-bordered w-full font-data" value={name()} placeholder="meeting-room" onInput={(e) => setName(e.currentTarget.value)} />
-      </FieldRow>
+      <IdentityFields identity={identity} labelPlaceholder="Meeting room" namePlaceholder="meeting-room" />
       <FieldRow label="Variant of" hint="A standard this one specializes. Optional.">
         <ParentStandardSelect value={parentId()} onChange={setParentId} />
       </FieldRow>

@@ -37,7 +37,7 @@ metric_types:
   - name: poll-held-count
     data_type: int
     label: Held Polls
-    description: The endpoint's due driver polls its gate held in the report window because its probe reads it unreachable, a disruptive command (a reboot) holds it, or a component it is reached through is down (which holds its probes too, counted here); never sent, so not failures; reported only when nonzero.
+    description: The endpoint's due driver polls its gate held in the report window because its probe reads it unreachable, a disruptive command (a reboot) holds it, or a component it is reached through is down (which holds its probes too, counted here), and the polls that found its held session still making its first connection; never sent, so not failures; reported only when nonzero.
   - name: hold-expiry-count
     data_type: int
     label: Hold Expiries
@@ -497,6 +497,20 @@ metric_types:
     data_type: int
     label: Occupancy Count
     description: People detected in the space by the room's occupancy source.
+  # What a people counter itself reports: the component's reading, which the
+  # room's occupancy-count is derived from by a calc rule (#2757).
+  - name: people-count
+    data_type: int
+    label: People Count
+    description: People a counter detects in its field of view, as the device reports them.
+  # What a room's control processor reads off the room's sensor: the component's
+  # reading, which the room's room-temperature is derived from by a calc rule
+  # (#2757). A rule cannot read the key it writes, so the two are two types.
+  - name: room-sensor-temperature
+    data_type: float
+    unit: "C"
+    label: Room Sensor Temperature
+    description: Ambient temperature a device reads off its room's sensor, in degrees Celsius, as the device reports it.
   # A space's bookings, as its scheduling service pushes them (#1370): the
   # lab's simulated booking service pushes them to a system.
   - name: booking-count
@@ -568,6 +582,35 @@ metric_types:
     precision: 2
     label: Current
     description: The total current a component reports drawing, in amperes.
+  # A switch's ports, one instance per port named by its ifName (#2892,
+  # ADR-2877 point 3): port ge3's PoE draw is port-poe-power[ge3].
+  - name: link-speed
+    data_type: int
+    unit: Mbps
+    label: Link Speed
+    description: The rate a link reports it negotiated, in megabits per second (a switch port's, one instance per port); 0 when the link is down.
+  - name: port-poe-power
+    data_type: float
+    unit: W
+    precision: 1
+    label: Port PoE Power
+    description: The power a network switch reports delivering to the component on one of its ports, in watts, one instance per port; 0 when nothing is powered.
+  - name: port-error-count
+    data_type: int
+    label: Port Errors
+    description: The frames one port of a network switch reports received in error and sent in error since it started, one instance per port, a counter that only rises until the switch restarts.
+  - name: poe-power
+    data_type: float
+    unit: W
+    precision: 1
+    label: PoE Power
+    description: The total power a network switch reports delivering to its ports, in watts.
+  - name: poe-power-budget-ratio
+    data_type: float
+    unit: ratio
+    precision: 3
+    label: PoE Budget Used
+    description: The share of its power budget a network switch reports delivering to its ports, as a fraction (0 to 1); above 1 is over budget.
   # A PTZ camera's position and a codec's plugged-in peripherals (#897).
   - name: pan-angle
     data_type: float
@@ -595,6 +638,59 @@ metric_types:
     data_type: int
     label: Peripheral Count
     description: How many peripherals (cameras, microphones, touch panels) a component reports attached to it.
+  # A codec's call quality, read off its API while a call is up (#2754): the
+  # numbers a conferencing engineer reads first when a room sounds wrong.
+  # Each is 0 when no call is up. Loss is a ratio (0 is healthy), the uniform
+  # convention every loss figure in the catalog follows.
+  - name: packet-loss-ratio
+    data_type: float
+    unit: ratio
+    precision: 4
+    label: Packet Loss
+    description: The share of a call's media packets a component reports lost, as a fraction (0 to 1); 0 is healthy, and 0 when no call is up.
+  - name: jitter
+    data_type: float
+    unit: ms
+    precision: 1
+    label: Jitter
+    description: The variation in a call's media packet arrival a component reports, in milliseconds; 0 when no call is up.
+  - name: bitrate
+    data_type: float
+    unit: kbps
+    label: Bitrate
+    description: The rate a component reports sending a call's video at, in kilobits per second; 0 when no call is up.
+  - name: frame-rate
+    data_type: float
+    unit: fps
+    label: Frame Rate
+    description: The frames per second a component reports sending a call's video at; 0 when no call is up.
+  # A speaker's output against its range, a ratio like volume: the level the
+  # room hears, which moves with the far end talking.
+  - name: speaker-level
+    data_type: float
+    unit: ratio
+    precision: 3
+    label: Speaker Level
+    description: The output level a component reports at its speakers, as a fraction of its range (0 to 1); 0 when it plays nothing.
+  # A component's own processor and memory (#2754), ratios like
+  # storage-utilization: a codec in a call, a DSP running its design.
+  - name: cpu-utilization
+    data_type: float
+    unit: ratio
+    precision: 3
+    label: CPU Utilization
+    description: How busy a component reports its processor (its CPU or its DSP engine), as a fraction of its capacity (0 to 1).
+  - name: memory-utilization
+    data_type: float
+    unit: ratio
+    precision: 3
+    label: Memory Utilization
+    description: How much of its memory a component reports in use, as a fraction of its capacity (0 to 1).
+  # An audio processor's channels carrying signal (#2754).
+  - name: active-channel-count
+    data_type: int
+    label: Active Channel Count
+    description: The channels a component reports active (carrying signal) of those it has.
   # A media player's local storage filling as content syncs down (#893).
   # Dimensionless, so stored as a ratio (0..1) and shown as a percentage.
   - name: storage-utilization

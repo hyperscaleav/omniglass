@@ -58,3 +58,19 @@ func TestAMalformedReasonIsSkipped(t *testing.T) {
 		t.Fatalf("malformed entries parsed as reasons: %+v", others)
 	}
 }
+
+// A reason a command added names it as command-<id> (#1651), and the server
+// reads the command back out of it (#2927); any other source names none.
+func TestACommandSourceNamesItsCommand(t *testing.T) {
+	if s := CommandSource(42); s != "command-42" {
+		t.Fatalf("CommandSource(42) = %q", s)
+	}
+	if id, ok := CommandOf(CommandSource(42)); !ok || id != 42 {
+		t.Fatalf("CommandOf(command-42) = %d, %v", id, ok)
+	}
+	for _, src := range []string{"", "task-1", "command-", "command-x", "command-0", "command--3", "4d3c1e0a"} {
+		if id, ok := CommandOf(src); ok {
+			t.Errorf("CommandOf(%q) = %d, want none", src, id)
+		}
+	}
+}

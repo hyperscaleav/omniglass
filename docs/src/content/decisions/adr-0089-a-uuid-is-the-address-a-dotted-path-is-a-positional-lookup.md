@@ -7,7 +7,7 @@ summary: "A uuid is the address the platform generates; a dotted path (location 
 
 - **Date:** 2026-08-08 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
   [storage](/architecture/storage/), [identity and access](/architecture/identity-access/),
-  [API](/architecture/api/), [glossary](/architecture/glossary/)
+  [API](/architecture/api/), [glossary](/reference/glossary/)
 - **Decision:** An entity has two resolvable references, different guarantees, both legitimate and
   labelled as such. The **uuid is the address**: immutable, surviving rename and move, the only
   reference the platform itself ever generates or persists. The **dotted path is a positional
@@ -173,3 +173,7 @@ summary: "A uuid is the address the platform generates; a dotted path (location 
   Task 14's name generation ([ADR-0090](#adr-0090-a-derived-value-is-a-default-that-tracks-until-touched))
   are what make a platform-owned segment of a path trustworthy rather than merely typeable.
 - **Tracked under** epic [#627](https://github.com/hyperscaleav/omniglass/issues/627).
+- **Amended (#3040):** point 3 no longer holds as written: `?system=` now resolves within the
+  caller's `system:read`, so an ambiguity is judged among systems it may read and names them, and a
+  caller with no `system:read` learns nothing of systems it cannot read
+  ([ADR-3040](#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).

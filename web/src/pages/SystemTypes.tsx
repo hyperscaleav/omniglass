@@ -4,10 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
+import IdentityFields from "../components/IdentityFields";
 import BladeField, { EMPTY_VALUE } from "../components/BladeField";
 import InheritedField from "../components/InheritedField";
 import InheritedCell from "../components/InheritedCell";
 import KVStacked from "../components/KVStacked";
+import CatalogRef from "../components/CatalogRef";
 import { useFormActions } from "../lib/formactions";
 import SystemTypeSelect from "../components/SystemTypeSelect";
 import { Plus, resolveIcon } from "../components/icons";
@@ -26,6 +28,7 @@ import { ROOT_STEM_HINT, TYPE_PARENT_HINT, inheritedFact, catalogLock } from "..
 import { createIdentity, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
+import { confirmDelete } from "../lib/confirm";
 
 // System Types (Catalog > Systems: Types): what a system is for
 // (ADR-0096). It classifies the SYSTEM (`system.system_type_id`) by what it
@@ -52,7 +55,7 @@ function NameCell(p: { row: SystemType & { depth: number } }): JSX.Element {
     <span class="flex min-w-0 items-center gap-1.5 py-0.5" style={{ "padding-left": `${p.row.depth * 14}px` }}>
       <span class="flex min-w-0 flex-col gap-0.5">
         <span class="truncate" style={{ "font-weight": 500 }}>{p.row.label}</span>
-        <span class="truncate font-data text-[11px] text-base-content/40">{p.row.name}</span>
+        <span class="truncate font-data text-[11px] text-faint">{p.row.name}</span>
       </span>
     </span>
   );
@@ -88,7 +91,7 @@ export default function SystemTypes() {
     { key: "name", label: "Name", cell: (r) => <NameCell row={r} /> },
     // Parent is the row's own fact and never inherits: it IS the edge the other
     // three facts inherit along.
-    { key: "parent", label: "Parent", width: "140px", cell: (r) => <span class="font-data text-xs text-base-content/60">{r.parent ?? EMPTY_VALUE}</span> },
+    { key: "parent", label: "Parent", width: "140px", cell: (r) => <span class="font-data text-xs text-muted">{r.parent ?? EMPTY_VALUE}</span> },
     // Stem and Abbrev show what the row TAKES when it states nothing, and show
     // it undifferentiated (#743), the same treatment the component catalog
     // gives the same three facts. Provenance is the blade's answer.
@@ -175,7 +178,7 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
   async function removeType() {
     const r = row();
     if (!r) return;
-    if (!confirm(`Delete system type "${r.name}"?`)) return;
+    if (!(await confirmDelete({ kind: "system type", name: r.name }))) return;
     setErr(null);
     try {
       await deleteSystemType(r);
@@ -228,7 +231,7 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">System type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">System type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -236,10 +239,10 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
             <KVStacked
               label="Parent"
-              value={r().parent ? <span class="font-data">{r().parent}</span> : <span class="text-base-content/50">Root</span>}
+              value={r().parent ? <CatalogRef kind="system_type" name={r().parent} /> : <span class="text-faint">Root</span>}
             />
           </div>
           <BladeField
@@ -295,7 +298,8 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
 export function CreateSystemTypeForm(p: { onCreated: (t: SystemType) => void }): JSX.Element {
   const qc = useQueryClient();
   const types = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
-  const { display, setDisplay, name, setName, nameDerived } = createIdentity();
+  const identity = createIdentity();
+  const { display, name } = identity;
   const [parentId, setParentId] = createSignal("");
   const [stem, setStem] = createSignal("");
   const [abbrev, setAbbrev] = createSignal("");
@@ -337,12 +341,7 @@ export function CreateSystemTypeForm(p: { onCreated: (t: SystemType) => void }):
       <Show when={formErr()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
-      <FieldRow bind="label" hint="What an operator reads.">
-        <input class="input input-bordered w-full" value={display()} placeholder="Huddle" onInput={(e) => setDisplay(e.currentTarget.value)} />
-      </FieldRow>
-      <FieldRow bind="name" hint={nameDerived() ? "Derived from the label. Edit to set your own." : "Globally unique address, used by the API and CLI."}>
-        <input class="input input-bordered w-full font-data" value={name()} placeholder="huddle" onInput={(e) => setName(e.currentTarget.value)} />
-      </FieldRow>
+      <IdentityFields identity={identity} labelPlaceholder="Huddle" namePlaceholder="huddle" />
       <FieldRow label="Parent" hint={TYPE_PARENT_HINT}>
         <SystemTypeSelect types={types.data ?? []} value={parentId()} onChange={setParentId} emptyLabel="Root (no parent)" />
       </FieldRow>

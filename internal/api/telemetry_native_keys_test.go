@@ -139,8 +139,8 @@ func TestTelemetryPushRefusesNativeKeys(t *testing.T) {
 			events = append(events, item("events", key, "ssh", nil))
 		}
 	}
-	metrics = append(metrics, map[string]any{"name": "uptime", "instance": "ssh", "value": 4242})
-	properties = append(properties, map[string]any{"name": "video-input", "instance": "ssh", "value": "hdmi2"})
+	metrics = append(metrics, map[string]any{"name": "uptime", "value": 4242})
+	properties = append(properties, map[string]any{"name": "video-input", "value": "hdmi2"})
 	r := push(map[string]any{"metrics": metrics, "properties": properties, "events": events})
 	if r.Accepted.Metrics != 1 || r.Accepted.Properties != 1 || r.Accepted.Events != 0 {
 		t.Fatalf("batch accepted = %+v, want only uptime and video-input", r.Accepted)
@@ -172,10 +172,10 @@ func TestTelemetryPushRefusesNativeKeys(t *testing.T) {
 	// The batch's accepted rows landing is the watermark: the batch was
 	// processed, so a native key absent now was never written.
 	waitFor(t, "the pushed uptime", func() bool {
-		m, err := gw.LatestMetricInstance(ctx, "bar-1", "uptime", "ssh")
+		m, err := gw.LatestMetricInstance(ctx, "bar-1", "uptime", "")
 		return err == nil && m != nil && m.Value == 4242
 	})
-	evs, err := gw.ListComponentEvents(ctx, "bar-1", 0, 100)
+	evs, err := gw.ListComponentEvents(ctx, "bar-1", 0, 100, storage.EventFilter{})
 	if err != nil {
 		t.Fatalf("events: %v", err)
 	}
@@ -220,7 +220,7 @@ func pushHarness(t *testing.T, ctx context.Context) (storage.Gateway, *apiClient
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	// bar-1's ssh endpoint, so a push naming the instance "ssh" names an

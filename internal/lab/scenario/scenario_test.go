@@ -111,10 +111,20 @@ func TestResolveAtScale(t *testing.T) {
 			for _, r := range a.Systems {
 				sumR += r.Weight
 			}
+			// A one_each room (#2932) is one, taken from the largest share,
+			// so the ratios split what is left and the donor may be short
+			// by up to one a one_each standard.
+			once := 0
+			for _, st := range a.OneEach {
+				if have := countOf(sp.Totals.Standards, st.Name); have != 1 {
+					t.Errorf("size %d: site %s has %d %s, want one", size, sp.Name, have, st.Name)
+				}
+				once++
+			}
 			for _, r := range a.Systems {
-				siteQuota := float64(got) * float64(r.Weight) / float64(sumR)
+				siteQuota := float64(got-once) * float64(r.Weight) / float64(sumR)
 				have := countOf(sp.Totals.Standards, r.Standard.Name)
-				if diff := float64(have) - siteQuota; diff <= -1 || diff >= 1 {
+				if diff := float64(have) - siteQuota; diff <= -1-float64(once) || diff >= 1+float64(once) {
 					t.Errorf("size %d: site %s has %d %s, quota %.2f", size, sp.Name, have, r.Standard.Name, siteQuota)
 				}
 				exact[r.Standard.Name] += quota * float64(r.Weight) / float64(sumR)
@@ -189,8 +199,11 @@ func TestResolveCorporateAt100(t *testing.T) {
 	if want := []Count{{"hq", 69}, {"regional-01", 23}, {"branch-01", 8}}; !reflect.DeepEqual(perSite, want) {
 		t.Fatalf("systems per site = %v, want %v", perSite, want)
 	}
-	// hq's 69 split 30:20:12:6:4:8 (sum 80) is 26, 17, 10, 5, 4, 7.
-	want := []Count{{"huddle-room", 26}, {"mr65", 17}, {"mr75", 10}, {"mr86", 5}, {"divisible-conference", 4}, {"ds55", 7}}
+	// hq's 69 split 30:20:12:6:4:8 (sum 80) is 26, 17, 10, 5, 4, 7, and its
+	// one room of each of four standards (#2932) comes out of the largest,
+	// the huddle rooms.
+	want := []Count{{"huddle-room", 22}, {"mr65", 17}, {"mr75", 10}, {"mr86", 5}, {"divisible-conference", 4}, {"ds55", 7},
+		{"auditorium", 1}, {"training-room", 1}, {"classroom", 1}, {"mr55", 1}}
 	if got := p.Sites[0].Totals.Standards; !reflect.DeepEqual(got, want) {
 		t.Fatalf("hq per standard = %v, want %v", got, want)
 	}
@@ -235,6 +248,9 @@ func TestResolveComponentsFollowTheManifest(t *testing.T) {
 	for _, st := range m.Standards {
 		named[st.Name.Name] = map[string]bool{}
 		for _, ref := range st.Products {
+			named[st.Name.Name][ref.Name] = true
+		}
+		for _, ref := range st.Members {
 			named[st.Name.Name][ref.Name] = true
 		}
 		types[st.Name.Name] = st.SystemType.Name
@@ -310,19 +326,30 @@ func TestResolveKeepsEachSystemsSlotFills(t *testing.T) {
 	}
 }
 
-func TestResolvePlacesEverySystemInAUniqueRoom(t *testing.T) {
+func TestResolvePlacesEverySystemInARoomOfItsOwnButASharer(t *testing.T) {
 	m, cat := corporate(t)
 	p, err := Resolve(m, cat, 3000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, labels, rooms := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	// A name and an address are unique across the plan; a label (the room's name,
+	// as a company gives it) is unique within its site, as two buildings may
+	// each have a "Huddle 1" (#2757). A room holds a second system only as a
+	// standard shares it (#2934): a sign at a conference room's door.
+	names, rooms := map[string]bool{}, map[string]string{}
+	shares := map[string]string{}
+	for _, st := range m.Standards {
+		shares[st.Name.Name] = st.SharesRoomWith.Name
+	}
 	for _, s := range p.allSystems() {
-		for what, seen := range map[string]map[string]bool{s.Name: names, s.Label: labels, s.Room: rooms} {
-			if seen[what] {
-				t.Fatalf("%q is planned twice", what)
-			}
-			seen[what] = true
+		if names[s.Name] {
+			t.Fatalf("%q is planned twice", s.Name)
+		}
+		names[s.Name] = true
+		if first, ok := rooms[s.Room]; ok && shares[s.Standard] != first {
+			t.Fatalf("room %q holds a %s and a %s, which does not share it", s.Room, first, s.Standard)
+		} else if !ok {
+			rooms[s.Room] = s.Standard
 		}
 		if !strings.HasPrefix(s.Room, s.Floor+"-") || !strings.HasPrefix(s.Floor, s.Building+"-") {
 			t.Fatalf("system %s sits in room %s, floor %s, building %s: not one path", s.Name, s.Room, s.Floor, s.Building)
@@ -505,6 +532,26 @@ standards:
     products:
       panel: t-panel-55
 ` + oneArchetype, `leaves slot "player" unfilled`},
+		{"control of an unfilled slot", `
+name: t
+standards:
+  - name: sign-55
+    system_type: sign
+    products:
+      panel: t-panel-55
+      player: t-player
+    control: [speaker]
+` + oneArchetype, `t.yaml:8: standard "sign-55" controls slot "speaker", which it fills with no product`},
+		{"control named twice", `
+name: t
+standards:
+  - name: sign-55
+    system_type: sign
+    products:
+      panel: t-panel-55
+      player: t-player
+    control: [panel, panel]
+` + oneArchetype, `t.yaml:8: standard "sign-55" names slot "panel" under control twice`},
 		{"misspelt field", `
 name: t
 standards:
@@ -711,6 +758,9 @@ func TestResolveStaffsEverySlotWithItsProduct(t *testing.T) {
 		for slot, ref := range st.Products {
 			fills[st.Name.Name][slot] = ref.Name
 		}
+		for member, ref := range st.Members {
+			fills[st.Name.Name][member] = ref.Name
+		}
 	}
 	for _, s := range p.allSystems() {
 		perProduct := map[string]int{}
@@ -765,7 +815,7 @@ func TestCorporateDeclaresABookingServiceASite(t *testing.T) {
 	for _, s := range p.Sites {
 		var booking []PusherPlan
 		for _, ps := range s.Pushers {
-			if !ps.Webhook {
+			if !ps.IsComponent() {
 				booking = append(booking, ps)
 			}
 		}
@@ -791,7 +841,7 @@ func TestCorporateDeclaresABookingServiceASite(t *testing.T) {
 			seen[sys] = true
 		}
 	}
-	if want := []Count{{"booking-service", len(p.Sites)}, {declaredProfile(t, m, "ucc"), len(p.Sites)}}; !reflect.DeepEqual(p.Pushers, want) {
+	if want := []Count{{"booking-service", len(p.Sites)}, {m.Services[0].Profile.Name, 1}, {m.Services[1].Profile.Name, 1}, {m.Services[2].Profile.Name, 1}}; !reflect.DeepEqual(p.Pushers, want) {
 		t.Errorf("plan pushers = %v, want %v", p.Pushers, want)
 	}
 	var b bytes.Buffer
@@ -803,54 +853,88 @@ func TestCorporateDeclaresABookingServiceASite(t *testing.T) {
 	}
 }
 
-// declaredProfile is the emulator profile a manifest's pusher of that name
-// declares. A test reads the profile from the manifest rather than naming it,
-// since a meeting platform's profile shares its name with a seeded product.
-func declaredProfile(t *testing.T, m *Manifest, name string) string {
-	t.Helper()
-	for _, d := range m.Pushers {
-		if d.Name.Name == name {
-			return d.Profile.Name
-		}
-	}
-	t.Fatalf("the manifest declares no pusher %s", name)
-	return ""
-}
-
-// The corporate scenario declares one meeting platform account a site
-// (#1747): its profile's webhook face makes it a signed-webhook sender, not
-// a token pusher, and with systems omitted its rooms are every system of its
-// site.
-func TestCorporateDeclaresAMeetingPlatformASite(t *testing.T) {
+// The corporate scenario declares one meeting platform account for the whole
+// fleet (#2790), a polled service that is also a signed-webhook sender: its
+// profile's webhook face makes it one, and it is placed once at the
+// headquarters covering every system of every site, none anywhere else.
+func TestCorporateDeclaresOneMeetingPlatformForTheWholeFleet(t *testing.T) {
 	m, cat := corporate(t)
 	p, err := Resolve(m, cat, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	platform := declaredProfile(t, m, "ucc")
-	if cat.Sender == nil || !cat.Sender(platform) {
-		t.Fatalf("the corporate manifest's ucc pusher declares profile %s, which the catalog names no webhook sender", platform)
+	var platform string
+	for _, d := range m.Services {
+		if d.Name.Name == "meeting" {
+			platform = d.Profile.Name
+		}
 	}
-	for _, s := range p.Sites {
-		var platforms []PusherPlan
+	if platform == "" {
+		t.Fatal("the corporate manifest declares no meeting service")
+	}
+	if cat.Sender == nil || !cat.Sender(platform) {
+		t.Fatalf("the corporate manifest's meeting service declares profile %s, which the catalog names no webhook sender", platform)
+	}
+	var found []PusherPlan
+	for i, s := range p.Sites {
 		for _, ps := range s.Pushers {
 			if ps.Webhook {
-				platforms = append(platforms, ps)
+				if i != 0 {
+					t.Errorf("site %s carries the webhook sender %s, want the headquarters only", s.Name, ps.Name)
+				}
+				found = append(found, ps)
 			}
 		}
-		if len(platforms) != 1 {
-			t.Fatalf("site %s has %d webhook senders, want one meeting platform", s.Name, len(platforms))
+	}
+	if len(found) != 1 {
+		t.Fatalf("the plan places %d webhook senders, want the one meeting platform", len(found))
+	}
+	ps := found[0]
+	if ps.Name != p.Sites[0].Name+"-meeting-1" || ps.Profile != platform || !ps.Service {
+		t.Errorf("sender = %s (%s, service %v), want %s-meeting-1 (%s), a polled service as well", ps.Name, ps.Profile, ps.Service, p.Sites[0].Name, platform)
+	}
+	if got, want := len(ps.Systems), roomsOf(p); got != want {
+		t.Errorf("the platform speaks for %d rooms, want all %d of the fleet", got, want)
+	}
+}
+
+// The corporate scenario declares one recording service for the whole fleet
+// (#2757), a polled cloud service like the scheduling and meeting platforms:
+// placed once at the headquarters covering every system of every site, and no
+// standard carries a recorder of its own.
+func TestCorporateDeclaresOneRecordingServiceForTheWholeFleet(t *testing.T) {
+	m, cat := corporate(t)
+	p, err := Resolve(m, cat, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile string
+	for _, d := range m.Services {
+		if d.Name.Name == "recording" {
+			profile = d.Profile.Name
 		}
-		ps := platforms[0]
-		if ps.Name != s.Name+"-ucc-1" || ps.Profile != platform {
-			t.Errorf("site %s sender = %s (%s), want %s-ucc-1 (%s)", s.Name, ps.Name, ps.Profile, s.Name, platform)
+	}
+	if profile == "" {
+		t.Fatal("the corporate manifest declares no recording service")
+	}
+	var placed []PusherPlan
+	for i, s := range p.Sites {
+		for _, ps := range s.Pushers {
+			if ps.Profile != profile {
+				continue
+			}
+			if i != 0 || !ps.Service || ps.Webhook {
+				t.Errorf("site %s carries %s (service %v, webhook %v), want one polled service at the headquarters", s.Name, ps.Name, ps.Service, ps.Webhook)
+			}
+			placed = append(placed, ps)
 		}
-		var want []string
-		for _, sys := range s.Systems {
-			want = append(want, sys.Name)
-		}
-		if !reflect.DeepEqual(ps.Systems, want) {
-			t.Errorf("sender %s rooms = %d systems, want every one of the site's %d", ps.Name, len(ps.Systems), len(want))
+	}
+	if len(placed) != 1 || len(placed[0].Systems) != roomsOf(p) {
+		t.Fatalf("recording services placed %v, want one covering all %d rooms", placed, roomsOf(p))
+	}
+	for _, st := range m.Standards {
+		if _, ok := st.Products["recorder"]; ok {
+			t.Errorf("standard %s names a recorder product, want the recording service to be the account's one component", st.Name.Name)
 		}
 	}
 }
@@ -865,9 +949,13 @@ func TestASiteSimulatesItsWebhookSendersBesideItsComponents(t *testing.T) {
 		t.Fatal(err)
 	}
 	total := 0
-	for _, s := range p.Sites {
-		if got, want := s.Simulated(), s.Totals.Components+1; got != want {
-			t.Errorf("site %s simulates %d components, want its %d and its one meeting platform", s.Name, got, s.Totals.Components)
+	for i, s := range p.Sites {
+		want := s.Totals.Components - s.Totals.Passive // a passive product is placed, never simulated (#2932)
+		if i == 0 {
+			want += 3 // the headquarters also runs the fleet's scheduling service (#2765), its meeting platform (#2790) and its recording service (#2757)
+		}
+		if got := s.Simulated(); got != want {
+			t.Errorf("site %s simulates %d components, want %d: its %d and the fleet's services if it is the headquarters", s.Name, got, want, s.Totals.Components)
 		}
 		total += s.Simulated()
 	}
@@ -986,5 +1074,306 @@ standards:
 				t.Fatalf("got %v, want an error containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// The corporate lab's second faces (#2649, #2754): every mr86 system's
+// main-display fill is marked for its control face (the boardroom display
+// takes commands), every divisible-conference system's video-bar fill for
+// its control socket (the bar talks over two protocols), every people-counter
+// fill for its raw-TCP head-count band (#2757), every conference PDU for its
+// switching face (#2915, so a console reboots an outlet), and no other fill
+// of any system is.
+func TestCorporateControlsOnlyTheBoardroomDisplaysAndConferenceBars(t *testing.T) {
+	m, cat := corporate(t)
+	p, err := Resolve(m, cat, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boardrooms, conferences := 0, 0
+	for _, s := range p.allSystems() {
+		for _, f := range s.Slots {
+			display := s.Standard == "mr86" && f.Slot == "main-display"
+			bar := s.Standard == "divisible-conference" && f.Slot == "video-bar"
+			counter := s.Standard == "divisible-conference" && f.Slot == "people-counter"
+			pdu := s.Standard == "divisible-conference" && f.Slot == "power"
+			if f.Control != (display || bar || counter || pdu) {
+				t.Fatalf("system %s (%s) slot %s: control = %v, want %v", s.Name, s.Standard, f.Slot, f.Control, display || bar || counter || pdu)
+			}
+			if display {
+				boardrooms++
+			}
+			if bar {
+				conferences++
+			}
+		}
+	}
+	if boardrooms == 0 || conferences == 0 {
+		t.Fatalf("at 100 systems %d boardroom displays and %d conference bars are controlled, want some of each", boardrooms, conferences)
+	}
+}
+
+// #2728: a scenario may declare a health storyline, the past a lab seeded with
+// --health-history carries: a window of days, and the stretches its showcase
+// rooms spent away from healthy, each with the alarm that explained it.
+func TestValidateChecksHealthHistory(t *testing.T) {
+	base := `name: t
+standards:
+  - name: sign-55
+    system_type: sign
+    products:
+      panel: t-panel-55
+      player: t-player
+` + oneArchetype
+	stretch := func(system string, daysAgo, minutes int, health string) string {
+		return fmt.Sprintf("    - system: %s\n      component: panel-1\n      rule: reachability-lost\n      instance: snmp\n      severity: high\n      message: Reachability lost\n      health: %s\n      days_ago: %d\n      minutes: %d\n",
+			system, health, daysAgo, minutes)
+	}
+	block := func(days int, stretches ...string) string {
+		return fmt.Sprintf("health_history:\n  days: %d\n  stretches:\n%s", days, strings.Join(stretches, ""))
+	}
+	good := base + block(30, stretch("hq-sign-1", 12, 40, "degraded"), stretch("hq-sign-1", 4, 15, "outage"))
+	m, err := Parse("t.yaml", []byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(m, fakeCatalog()); err != nil {
+		t.Fatalf("a health storyline is refused: %v", err)
+	}
+	if m.HealthHistory == nil || m.HealthHistory.Days != 30 || len(m.HealthHistory.Stretches) != 2 {
+		t.Fatalf("parsed storyline = %+v, want 30 days and two stretches", m.HealthHistory)
+	}
+	if s := m.HealthHistory.Stretches[0]; s.System.Name != "hq-sign-1" || s.Component.Name != "panel-1" || s.Rule.Name != "reachability-lost" ||
+		s.Instance != "snmp" || s.Severity != "high" || s.Health != "degraded" || s.DaysAgo != 12 || s.Minutes != 40 {
+		t.Errorf("first stretch = %+v", s)
+	}
+	for _, tc := range []struct{ name, yaml, want string }{
+		{"no days", base + block(0, stretch("hq-sign-1", 1, 5, "degraded")), "health_history days 0"},
+		{"past the window the health read serves", base + block(31, stretch("hq-sign-1", 1, 5, "degraded")), "health_history days 31"},
+		{"healthy is not a stretch", base + block(30, stretch("hq-sign-1", 2, 5, "healthy")), `health "healthy"`},
+		{"not a health", base + block(30, stretch("hq-sign-1", 2, 5, "broken")), `health "broken"`},
+		{"before the window", base + block(30, stretch("hq-sign-1", 30, 5, "degraded")), "days_ago 30"},
+		{"no length", base + block(30, stretch("hq-sign-1", 2, 0, "degraded")), "minutes 0"},
+		{"past the window's end", base + block(30, stretch("hq-sign-1", 1, 24*60, "degraded")), "past the end of the window"},
+		{"overlapping", base + block(30, stretch("hq-sign-1", 2, 60*30, "degraded"), stretch("hq-sign-1", 1, 5, "outage")), "overlaps"},
+		{"no system", base + block(30, stretch("", 2, 5, "degraded")), "names no system"},
+		{"unknown field", base + block(30, stretch("hq-sign-1", 2, 5, "degraded")+"      colour: red\n"), `unknown field "colour"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := Parse("t.yaml", []byte(tc.yaml))
+			if err == nil {
+				err = Validate(m, fakeCatalog())
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want an error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// The shipped corporate storyline names rooms its plan has at the sizes the
+// marketing shots and the perf labs run, so a lab seeded with it never names a
+// room that is not there.
+func TestShippedCorporateHealthHistoryNamesItsRooms(t *testing.T) {
+	m, err := Shipped("corporate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.HealthHistory == nil || len(m.HealthHistory.Stretches) == 0 {
+		t.Fatal("corporate declares no health storyline")
+	}
+	cat, err := ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Resolve(m, cat, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing := plan.MissingStorylineSystems(m.HealthHistory); len(missing) > 0 {
+		t.Errorf("the storyline names systems a 1000-system plan lacks: %v", missing)
+	}
+}
+
+// The storyline holds at the learner's size (#2932): a stretch on a room a
+// small lab has not says from which size it is told (from_systems), and is
+// the smallest size that places its room, so --health-history resolves at 20
+// with the stretches its plan can hold.
+func TestShippedCorporateHealthHistoryHoldsAtEverySize(t *testing.T) {
+	m, cat := corporate(t)
+	plan := func(n int) *Plan {
+		t.Helper()
+		p, err := Resolve(m, cat, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, n := range []int{20, 300} {
+		if missing := plan(n).MissingStorylineSystems(m.HealthHistory.At(n)); len(missing) > 0 {
+			t.Errorf("at %d the storyline names systems the plan lacks: %v", n, missing)
+		}
+	}
+	if got := len(m.HealthHistory.At(20).Stretches); got == 0 || got == len(m.HealthHistory.Stretches) {
+		t.Errorf("at 20 the storyline tells %d of its %d stretches, want the ones a 20-system lab holds", got, len(m.HealthHistory.Stretches))
+	}
+	scoped := 0
+	for _, s := range m.HealthHistory.Stretches {
+		if s.FromSystems == 0 {
+			continue
+		}
+		scoped++
+		one := &HealthHistory{Days: m.HealthHistory.Days, Stretches: []Stretch{s}}
+		if missing := plan(s.FromSystems).MissingStorylineSystems(one); len(missing) > 0 {
+			t.Errorf("the stretch on %s is told from %d systems, which places no %v", s.System.Name, s.FromSystems, missing)
+		}
+		if missing := plan(s.FromSystems - 1).MissingStorylineSystems(one); len(missing) == 0 {
+			t.Errorf("the stretch on %s is told from %d systems, but %d already places it", s.System.Name, s.FromSystems, s.FromSystems-1)
+		}
+	}
+	if scoped == 0 {
+		t.Error("no stretch is scoped to a size, so the storyline cannot hold at 20")
+	}
+}
+
+// A scenario's polled service is one account for the whole fleet (#2765): one
+// component at the headquarters, however many sites, covering every system of
+// every site, and no other site carries one.
+func TestCorporatePlacesOneSchedulingServiceForTheWholeFleet(t *testing.T) {
+	m, cat := corporate(t)
+	p, err := Resolve(m, cat, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Sites) < 3 {
+		t.Fatalf("a 300-system plan has %d sites", len(p.Sites))
+	}
+	var found []PusherPlan
+	for i, s := range p.Sites {
+		for _, ps := range s.Pushers {
+			if !ps.Service {
+				continue
+			}
+			if i != 0 {
+				t.Errorf("site %s carries the polled service %s, want the headquarters only", s.Name, ps.Name)
+			}
+			if ps.Profile == m.Services[0].Profile.Name {
+				found = append(found, ps)
+			}
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("the plan places %d scheduling services, want one", len(found))
+	}
+	if got, want := len(found[0].Systems), roomsOf(p); got != want {
+		t.Errorf("the service covers %d systems, want all %d", got, want)
+	}
+	w, err := SiteWorld(m, cat, p, p.Sites[0].Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var covers int
+	for _, svc := range w.Services {
+		if svc.Name == found[0].Name {
+			covers = len(svc.Covers)
+		}
+	}
+	if covers != roomsOf(p) {
+		t.Errorf("the headquarters' world covers %d rooms for the service, want %d", covers, roomsOf(p))
+	}
+	other, err := SiteWorld(m, cat, p, p.Sites[1].Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, svc := range other.Services {
+		if svc.Name == found[0].Name {
+			t.Errorf("site %s's world holds the account's service", p.Sites[1].Name)
+		}
+	}
+}
+
+// A service entry may carry the label its component reads as (#2757); the plan
+// hands it on, and the shipped corporate account-wide services each declare one.
+func TestServicesCarryTheirLabelIntoThePlan(t *testing.T) {
+	m, err := Shipped("corporate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Resolve(m, cat, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, s := range m.Services {
+		if s.Label == "" {
+			t.Errorf("service %s declares no label", s.Name.Name)
+		}
+		want[fmt.Sprintf("%s-%s-1", plan.Sites[0].Name, s.Name.Name)] = s.Label
+	}
+	got := map[string]string{}
+	for _, p := range plan.Sites[0].Pushers {
+		if p.Service {
+			got[p.Name] = p.Label
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("plan has services %v, manifest has %v", got, want)
+	}
+	for n, l := range want {
+		if got[n] != l {
+			t.Errorf("service %s planned with label %q, want %q", n, got[n], l)
+		}
+	}
+}
+
+// roomsOf is how many rooms a plan places: a room two systems share is one.
+func roomsOf(p *Plan) int {
+	rooms := map[string]bool{}
+	for _, s := range p.allSystems() {
+		rooms[s.Room] = true
+	}
+	return len(rooms)
+}
+
+// A room a sign shares is one room to the fleet's polled services (#2934): the
+// scheduling, meeting and recording accounts list it once, by the system the
+// plan put there first, so a shared room's bookings and recordings are not
+// counted twice and the sign carries none of its own.
+func TestServicesCoverASharedRoomOnce(t *testing.T) {
+	m, cat := corporate(t)
+	p, err := Resolve(m, cat, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roomOf := map[string]string{}
+	for _, s := range p.allSystems() {
+		roomOf[s.Name] = s.Room
+	}
+	if roomOf["hq-ds55-1"] == "" || roomOf["hq-ds55-1"] != roomOf["hq-divisible-conference-1"] {
+		t.Fatalf("the sign is in %q and the conference room in %q, want one room", roomOf["hq-ds55-1"], roomOf["hq-divisible-conference-1"])
+	}
+	services := 0
+	for _, ps := range p.Sites[0].Pushers {
+		if !ps.Service {
+			continue
+		}
+		services++
+		seen := map[string]string{}
+		for _, sys := range ps.Systems {
+			if other, ok := seen[roomOf[sys]]; ok {
+				t.Errorf("%s covers the room %s twice, as %s and %s", ps.Name, roomOf[sys], other, sys)
+			}
+			seen[roomOf[sys]] = sys
+		}
+		if seen[roomOf["hq-ds55-1"]] != "hq-divisible-conference-1" {
+			t.Errorf("%s covers the shared room as %q, want the conference room's system", ps.Name, seen[roomOf["hq-ds55-1"]])
+		}
+	}
+	if services == 0 {
+		t.Fatal("the plan places no polled service")
 	}
 }

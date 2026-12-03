@@ -29,7 +29,7 @@ roles:
       variables, the property, metric, event, command and notification
       catalogs, issue
       commands in scope, preview a driver spec through an outpost, and impair
-      simulated devices.
+      simulated components.
       Sees, reveals and binds the device secrets in its scope (never the
       admin-sensitive platform credentials). Inherits Viewer.
     inherits: ["viewer"]
@@ -88,19 +88,27 @@ roles:
     label: Deploy
     description: >-
       Integrator or field tech: create, update, rename, and move on locations,
-      systems, and components, and no delete. Granted at a location with the
-      "under only" operator, it builds out and edits the rooms under that
-      location, never the location itself, plus the secrets those locations own.
-      The same grant reads the systems and components placed in that location and
-      creates new ones there, but does not edit, rename, or move them: that takes
-      a system-scoped or component-scoped grant of this role, until a location
-      grant's scope spans the modify actions too. Inherits Viewer, whose read
-      floor is scoped the same way.
+      systems, and components, create and update their endpoints, and no delete.
+      Granted at a location with the "under only" operator, it builds out and
+      edits the rooms under that location, never the location itself, plus the
+      secrets those locations own. The same grant reads the systems and
+      components placed in that location and creates new ones there, and attaches
+      the endpoint that makes a device it placed collect, but does not edit,
+      rename, or move them: that takes a system-scoped or component-scoped grant
+      of this role, until a location grant's scope spans the modify actions too.
+      Inherits Viewer, whose read floor is scoped the same way.
     inherits: ["viewer"]
     permissions:
       - "location:create,update,rename,move"
       - "system:create,update,rename,move"
       - "component:create,update,rename,move"
+      # endpoint:create,update commissions a device (#2687): building out a
+      # room means the devices placed in it collect, and an endpoint is what
+      # makes one collect. Not retry or run (operating a running endpoint is
+      # operator's), and not delete (the role deletes nothing). At a location
+      # the create reaches the components placed under it (ADR-2687); the
+      # update stays on the component tier, as the component's own does (#10).
+      - "endpoint:create,update"
       - "secret:read,reveal,bind,create,update"
       - "file:create"
   - id: admin

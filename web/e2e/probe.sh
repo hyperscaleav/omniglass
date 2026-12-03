@@ -5,7 +5,7 @@
 # it saw to web/e2e/probe/out/digest.json (web/e2e/digest.mjs). The raw events
 # stay beside it as raw.jsonl. The lab is torn down on every exit path.
 #
-#   probe.sh                probe a lab seeded with STACK_SCENARIO (default dev)
+#   probe.sh                probe a lab seeded with STACK_SCENARIO (default: the lab's default world)
 #   probe.sh hold           probe it, then keep it up for an explorer (#966): the
 #                           console is published on a 127.0.0.1 port and
 #                           web/e2e/probe/out/stack.env says how to reach it, with a
@@ -71,7 +71,7 @@ replay)
   mkdir -p "$rep"
   : >"$rep/raw.jsonl"
   (cd web && OG_TOKEN="$OG_OWNER_TOKEN" OG_PROBE_OUT="$ROOT/$rep/raw.jsonl" OG_PROBE_DIR="$dir" OG_PROBE_ONLY="$id" OG_PROBE_STILLS=1 \
-    npx playwright test e2e/probe.spec.ts --workers=1 --reporter=line --output="$ROOT/$rep/test-results") || true
+    node_modules/.bin/playwright test e2e/probe.spec.ts --workers=1 --reporter=line --output="$ROOT/$rep/test-results") || true
   node web/e2e/digest.mjs "$rep/raw.jsonl" "$rep/digest.json" >/dev/null
   echo "probe: replay of $id in $rep"
   if grep -q '"kind":"walkthrough","surface":"walkthrough:'"$id"'","ok":true' "$rep/raw.jsonl"; then
@@ -117,16 +117,16 @@ lab_init ogprobe
 # The probe replays every walkthrough, the single sign-on one among them
 # (#2362), so its lab runs the identity provider.
 lab_up --sso
-# The walkthroughs were written against the example fleet; a fresh install
+# The walkthroughs were written against the default world; a fresh install
 # has none of the places they drill into.
 walk=1
-[ "${STACK_SCENARIO:-dev}" != empty ] || walk=0
+[ "${STACK_SCENARIO:-}" != empty ] || walk=0
 # The spec's own pass or fail is not the result: every surface is recorded as
 # events whatever it did, so its exit status is reported and the digest is
 # written regardless.
 rc=0
 lab_pw env OG_PROBE_OUT="/w/$OUT/raw.jsonl" OG_PROBE_WALKTHROUGHS="$walk" \
-  npx playwright test e2e/probe.spec.ts --workers=1 --reporter=line || rc=$?
+  node_modules/.bin/playwright test e2e/probe.spec.ts --workers=1 --reporter=line || rc=$?
 lab_assert_intact
 [ "$rc" -eq 0 ] || echo "probe: the probe spec exited $rc; the digest still records every surface it reached" >&2
 [ -s "$OUT/raw.jsonl" ] || { echo "probe: no events recorded" >&2; exit 1; }

@@ -26,6 +26,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **health** | What a system, a location or a component is, one of healthy, incomplete, degraded or outage (unknown when nothing says), and the one thing an operator reads first. |  |  | verdict |
 | **healthy** | The health of a system whose components are all present and well. |  |  |  |
 | **incomplete** | The health of a system still missing a component its standard requires, shown as Commissioning. |  |  |  |
+| **instance** | One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own. |  |  |  |
 | **label** | The optional friendly string a person reads in place of a name. |  |  | display name, label template |
 | **location** | A place the fleet occupies, from a campus down to a room, nested under the location it sits in. | `/locations` | `location` |  |
 | **notification** | One message about an alarm sent on one channel, such as a webhook, an email or the inbox. | `/notifications` | `notification` |  |
@@ -40,6 +41,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 
 | Term | Meaning | API | Permission | Formerly |
 | --- | --- | --- | --- | --- |
+| **UCC platform** | A unified-communications cloud service (a meeting platform) that registers rooms and the components in them and reports, over one account, each room's status, health and issues and each managed component's state. |  |  |  |
 | **action rule** | A rule that decides when a notification about an alarm is sent, and to which targets. | `/action-rules` | `rule` |  |
 | **audit event** | One recorded privileged action or sign-in, with who did it, when and to what. | `/audit-log` | `audit` |  |
 | **calc rule** | A rule that derives a new value from other signals on each owner it applies to. | `/calc-rules` | `rule` |  |
@@ -49,7 +51,9 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **driver** | The declared recipe that collects from a product, what to fetch, how to read it and what it can set. | `/drivers` | `driver` |  |
 | **event rule** | A rule that watches signals and fires when its criteria hold, raising an alarm if it carries a severity. | `/event-rules` | `rule` |  |
 | **event type** | A kind of discrete occurrence in the catalog, what an event is typed by. | `/event-types` | `event_type` |  |
+| **family** | The Go package that simulates one wire API, its models the rows of a table, so every product it answers for is one row. |  |  |  |
 | **firing** | One stretch of a rule's criteria holding on a component, from the moment it fires until it clears. |  |  | condition |
+| **lab calendar** | The meetings every simulated room holds, derived from the scenario and a seed rather than stored, so every simulator and the server compute the same one. |  |  |  |
 | **location type** | What kind of location a location is, and which kinds it may sit under. | `/location-types` | `location_type` |  |
 | **metric type** | A numeric signal in the catalog, the series a sample measures, with its unit and precision. | `/metric-types` | `metric_type` |  |
 | **notification target** | Where a notification goes, a webhook, a mailbox, a user group or a person. | `/notification-targets` | `notification_target` |  |
@@ -58,12 +62,16 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **product** | A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under. | `/products` | `product` |  |
 | **property type** | A categorical signal in the catalog, a value a component reports or is declared to have. | `/property-types` | `property_type` |  |
 | **role** | A named bundle of permissions granted to users, which may inherit another role's. | `/roles` | `role` |  |
+| **row noun** | The word a table read gives its rows, such as outlet or port, which the console shows in place of instance. |  |  |  |
+| **scene** | Content layered onto a scenario's world, such as the training scene's people, rules and planted faults, which a lab asks for by name. |  |  |  |
 | **secret type** | A shape a secret can take, such as a password or an API key, built into Omniglass. | `/secret-types` | `secret` |  |
 | **setting** | A platform or user preference, resolved from the user up to the platform default. | `/settings` | `settings` |  |
 | **severity level** | How bad an alarm is, ranked, with its color and whether it takes its component out. | `/severity-levels` | `severity_level` |  |
+| **simulated component** | A fictional component the lab simulator serves on a loopback address, speaking its product's real protocols from one live state so collection, alarms and the console run against it. |  |  | simulated device |
 | **standard** | The contract a system is built to, declaring the slots it fills and the properties every conforming system exposes. | `/standards` | `standard` | blueprint |
 | **system slot** | A position in a system a component fills, such as a main display or a table microphone, with how many it wants and what losing it means. |  |  | system role |
 | **system type** | What a system is for, such as meeting, teaching or signage, never the space it sits in. | `/system-types` | `system_type` |  |
+| **table read** | A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing. |  |  |  |
 | **task** | An outpost's unit of collection, a poll it runs or a listener it holds on one endpoint. | `/tasks` | `task` |  |
 | **transport** | The wire an endpoint speaks over, such as ssh, https or snmp, built into Omniglass. | `/transports` | `endpoint` |  |
 | **unclaimed source** | A device an outpost heard from that no endpoint claims yet, waiting to be adopted or ignored. | `/unclaimed-sources` | `outpost` |  |

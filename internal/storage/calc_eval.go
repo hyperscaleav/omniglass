@@ -30,7 +30,9 @@ import (
 // order), then the series and health locks its samples' judging takes. An
 // ingest batch, which writes several lanes in one transaction, takes every
 // lane's rule rows and then every lane's marks before any lane writes
-// (LandBatch, lockGroups), so the order holds for the batch as a whole. The
+// (LandBatch, lockGroups), so the order holds for the batch as a whole; the
+// instance-cap locks a landing takes ahead of all of them (lockInstanceCaps)
+// are taken by nothing else, so they add no edge to the order. The
 // tick takes a mark first (FOR UPDATE SKIP LOCKED, deleting it), then the
 // calc rule's row FOR SHARE SKIP LOCKED, then, in its output write, the
 // order above. A rule write takes its calc_rule row FOR UPDATE, then the
@@ -39,7 +41,11 @@ import (
 // that next mark while it waits on the deleted one. Postgres breaks that
 // cycle with a deadlock error (40P01), and the ingest retries its whole
 // transaction (sampleWriteAttempts), so a batch is never lost to it; a tick
-// that loses defers its mark.
+// that loses defers its mark. A retype (UpdateComponent's product change,
+// UpdateProduct's type change) enters the same order: the event rules it
+// re-judges FOR UPDATE (lockReselect), then its marks, then the series and
+// health locks its judging takes (applyReselect). It crosses the tick the
+// way an ingest does, and retries whole on the abort (retryDeadlock).
 
 // calcMarks is a write's owners and the keys each sample on them carried,
 // each key as lane:name (a property and a metric may share a name).
@@ -591,7 +597,7 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			}
 			values[i] = vs
 			if len(vs) == 0 {
-				out.missing = append(out.missing, in.Key)
+				out.missing = append(out.missing, in.Name())
 			}
 			continue
 		}
@@ -606,13 +612,13 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			}
 			out.stale = append(out.stale, stale...)
 			if len(vs) == 0 && owner.kind == rules.OwnerSystem {
-				out.skipped = append(out.skipped, skippedMember{Key: in.Key, Component: m.id})
+				out.skipped = append(out.skipped, skippedMember{Key: in.Name(), Component: m.id})
 			}
 			values[i] = append(values[i], vs...)
 			read[j].Values[i], read[j].Record[i] = vs, own
 		}
 		if len(values[i]) == 0 {
-			out.missing = append(out.missing, in.Key)
+			out.missing = append(out.missing, in.Name())
 		}
 	}
 	if len(out.missing) > 0 {
@@ -690,13 +696,18 @@ func calcSeries(lane rules.Lane) (table, typeCol, value string) {
 // rules.MaxCalcWindow. The window is in the samples' own time (ts) against
 // the server's now. ts leads the order, not id (#712): the lane is observed
 // and calculated, whose ts a caller supplies, so insertion order is not their
-// order. days is the metric lane's days (metricLane).
+// order. days is the metric lane's days (metricLane). An input holding an
+// instance reads that instance's samples alone.
 func readCalcWindow(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, days string) (samples []any, due *time.Time, err error) {
 	table, typeCol, value := calcSeries(in.Lane)
+	held := ""
+	if in.Instance != "" {
+		held = `and instance = $5`
+	}
 	sql := fmt.Sprintf(`select instance, %[3]s, ts from %[1]s
-		where %[4]s = $1::uuid and %[2]s = $2::uuid and provenance in ('observed', 'calculated')
+		where %[4]s = $1::uuid and %[2]s = $2::uuid and provenance in ('observed', 'calculated') %[5]s
 			and ts > now() - make_interval(secs => $3)
-		order by ts desc, id desc limit $4`, table, typeCol, value, owner.col())
+		order by ts desc, id desc limit $4`, table, typeCol, value, owner.col(), held)
 	if in.Lane == rules.LaneMetric {
 		// The owner's series of the key, observed and calculated, and their
 		// samples inside the window through the series read (ADR-1530), so a
@@ -704,13 +715,20 @@ func readCalcWindow(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Ty
 		// instant's samples order by series, then as the read orders them
 		// (metricLineageOrder), never by a raw row's id, which a block
 		// does not keep.
+		if held != "" {
+			held = `and s.instance = $5`
+		}
 		sql = `select s.instance, r.value::text, r.ts from metric_series s
 			cross join lateral (` + metricReadSQL("s.id", "now() - make_interval(secs => $3)", "'infinity'::timestamptz", days) + `) r
-			where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated')
+			where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + held + `
 				and r.ts > now() - make_interval(secs => $3)
 			order by r.ts desc, s.id desc, ` + metricLineageOrder("r", true) + ` limit $4`
 	}
-	rows, err := tx.Query(ctx, sql, owner.id, in.KeyID, in.Window, rules.MaxCalcWindowSamples)
+	args := []any{owner.id, in.KeyID, in.Window, rules.MaxCalcWindowSamples}
+	if held != "" {
+		args = append(args, in.Instance)
+	}
+	rows, err := tx.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: read calc window %s: %w", in.Key, err)
 	}
@@ -765,12 +783,26 @@ func readCalcWindow(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Ty
 // must not become current by being written last. Only the declared and intended lanes order
 // by insertion (seriesOrderSQL). With
 // aggregateOnly it reads the aggregate instance alone, as own (an output's
-// current value). days is the metric lane's days (metricLane).
+// current value). An input holding an instance (#2905) reads that instance
+// alone, its newest value the list's one value (left out as stale like any
+// other) and own. days is the metric lane's days (metricLane).
 func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, aggregateOnly bool, days string) (values []any, own any, stale []staleInstance, err error) {
 	table, typeCol, value := calcSeries(in.Lane)
 	col := owner.col()
+	one := ""
+	switch {
+	case aggregateOnly:
+		in.Instance = ""
+		one = "''"
+	case in.Instance != "":
+		one = "$3"
+	}
+	args := []any{owner.id, in.KeyID}
+	if one == "$3" {
+		args = append(args, in.Instance)
+	}
 	var sql string
-	if !aggregateOnly {
+	if one == "" {
 		sql = fmt.Sprintf(`with recursive inst(instance) as (
 				(select instance from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid order by instance limit 1)
 				union all
@@ -781,16 +813,16 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n
 			where i.instance is not null`, table, typeCol, value, col)
 	} else {
-		sql = fmt.Sprintf(`select ''::text, n.v, n.ts from
-				lateral (select %[3]s as v, ts from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = ''
-					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n`, table, typeCol, value, col)
+		sql = fmt.Sprintf(`select %[5]s::text, n.v, n.ts from
+				lateral (select %[3]s as v, ts from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = %[5]s
+					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n`, table, typeCol, value, col, one)
 	}
 	if in.Lane == rules.LaneMetric {
 		// Each instance's newest observed or calculated sample, across the
 		// instance's series (one per provenance, source and collecting outpost).
 		only := ""
-		if aggregateOnly {
-			only = `and s.instance = ''`
+		if one != "" {
+			only = `and s.instance = ` + one
 		}
 		sql = `select x.instance, x.v, x.ts from (
 				select distinct on (s.instance) s.instance, n.value::text as v, n.ts
@@ -799,7 +831,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 				order by s.instance, n.ts desc, n.id desc) x
 			order by x.instance`
 	}
-	rows, err := tx.Query(ctx, sql, owner.id, in.KeyID)
+	rows, err := tx.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
 	}
@@ -829,11 +861,13 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	}
 	var named []row
 	for _, x := range got {
-		if x.instance == "" {
+		if x.instance == in.Instance {
 			if own, err = read(x.raw); err != nil {
 				return nil, nil, nil, err
 			}
-			continue
+			if in.Instance == "" {
+				continue
+			}
 		}
 		named = append(named, x)
 	}

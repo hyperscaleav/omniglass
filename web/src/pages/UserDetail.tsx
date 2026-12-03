@@ -25,12 +25,15 @@ import {
 } from "../lib/users";
 import { useMe, can } from "../lib/auth";
 import { useEditParam } from "../lib/editurl";
+import { firstParam } from "../lib/drawer_address";
 import { impersonate } from "../lib/impersonation";
 import { describeError } from "../lib/format";
 import { handleError, emailError, passwordError, isPasswordPolicyMessage } from "../lib/validate";
 import { listLocations } from "../lib/locations";
 import { listSystems } from "../lib/systems";
 import { listComponents } from "../lib/components";
+import { confirmAction, confirmDelete } from "../lib/confirm";
+import Tooltip from "../components/ui/Tooltip";
 
 // UserDetail is a user's blade body under the read -> Edit -> Save contract.
 // Read mode shows the profile facts, the user groups the user belongs to (a drill to the
@@ -198,13 +201,13 @@ export function UserDetail(props: { id: string }) {
     },
   });
 
-  // The blade's edit mode composes with its id deep link (#759): ?u=<id>&edit=1
+  // The blade's edit mode composes with its id deep link (#759): ?open=<id>&edit=1
   // opens this blade already editing once its data has loaded (and the caller can
   // update it), which is also how the create flow hands off. Gated on the URL
   // naming THIS blade: a stale ?edit=1 beside another user's id (or none) must not
   // flip a blade the operator merely clicked open into edit.
   const [searchParams] = useSearchParams();
-  const linked = () => (Array.isArray(searchParams.u) ? searchParams.u[0] : searchParams.u) === props.id;
+  const linked = () => (firstParam(searchParams.open) ?? firstParam(searchParams.u)) === props.id;
   useEditParam(edit, { ready: () => !!user.data && linked(), canUpdate });
 
   async function toggleActive(pr: User) {
@@ -219,7 +222,7 @@ export function UserDetail(props: { id: string }) {
 
   async function doArchive() {
     const pr = p();
-    if (!pr || !confirm(`Archive "${userName(pr)}"? They will be hidden and cannot sign in, reversibly. You can then purge them.`)) return;
+    if (!pr || !(await confirmDelete({ kind: "user", name: userName(pr), verb: "Archive", consequence: "They will be hidden and cannot sign in, reversibly. You can then purge them." }))) return;
     setActErr(null);
     try {
       await archiveUser(pr.id);
@@ -246,7 +249,7 @@ export function UserDetail(props: { id: string }) {
 
   async function doPurge() {
     const pr = p();
-    if (!pr || !confirm(`Purge "${userName(pr)}"? This permanently deletes the account and its grants and memberships. It cannot be undone. The audit trail is kept.`)) return;
+    if (!pr || !(await confirmDelete({ kind: "user", name: userName(pr), verb: "Purge", consequence: "This permanently deletes the account and its grants and memberships. It cannot be undone. The audit trail is kept." }))) return;
     setActErr(null);
     try {
       await purgeUser(pr.id);
@@ -273,7 +276,7 @@ export function UserDetail(props: { id: string }) {
   // touches the other, then the Sessions section refetches from the invalidated query.
   async function doRevokeAll(purpose: "session" | "token") {
     const noun = purpose === "session" ? "sessions" : "API tokens";
-    if (!confirm(`Revoke all ${noun} for this user? They are signed out of every ${purpose} at once.`)) return;
+    if (!(await confirmAction({ title: `Revoke all ${noun} for this user?`, body: `They are signed out of every ${purpose} at once.`, confirmLabel: `Revoke ${noun}`, tone: "danger" }))) return;
     setActErr(null);
     const r = await revokeAllSessions(purpose);
     if (!r.ok) setActErr(r.message);
@@ -305,7 +308,7 @@ export function UserDetail(props: { id: string }) {
   }
 
   return (
-    <Show when={p()} fallback={<p class="py-8 text-center text-sm text-base-content/40">This user is no longer available.</p>}>
+    <Show when={p()} fallback={<p class="py-8 text-center text-sm text-faint">This user is no longer available.</p>}>
       {(pr) => (
         <div class="flex flex-col gap-4">
           <div class="flex items-center gap-3">
@@ -363,7 +366,7 @@ export function UserDetail(props: { id: string }) {
               <div class="grid grid-cols-2 gap-3 text-sm">
                 <Show when={pr().person}>
                   <KVStacked label="Username" value={<span class="font-data">{pr().person!.username}</span>} />
-                  <KVStacked label="Email" value={pr().person!.email || <span class="text-base-content/40">not set</span>} />
+                  <KVStacked label="Email" value={pr().person!.email || <span class="text-faint">not set</span>} />
                 </Show>
                 <Show when={pr().machine}>
                   <KVStacked bind="name" value={<span class="font-data">{pr().machine!.name}</span>} />
@@ -483,7 +486,7 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
   const sessionRows = () => (sessions.data ?? []).filter((s) => s.kind === "session");
   const tokenRows = () => (sessions.data ?? []).filter((s) => s.kind === "token");
   async function revoke(s: Session) {
-    if (!confirm("Revoke this credential? The user is signed out of it immediately.")) return;
+    if (!(await confirmAction({ title: "Revoke this credential?", body: "The user is signed out of it immediately.", confirmLabel: "Revoke credential", tone: "danger" }))) return;
     setRevoking(s.id);
     setErr(null);
     const r = await revokeSession(s.id);
@@ -499,11 +502,11 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
       <Show when={!props.revocable}>
-        <p class="text-xs text-base-content/40">An owner's sessions and tokens cannot be revoked. You can see where the account is signed in, but not end it.</p>
+        <p class="text-xs text-faint">An owner's sessions and tokens cannot be revoked. You can see where the account is signed in, but not end it.</p>
       </Show>
       <div class="flex flex-col gap-2">
         <div class="eyebrow">Sessions</div>
-        <p class="text-xs text-base-content/50">
+        <p class="text-xs text-faint">
           Where this account is signed in. Revoke a <span class="font-data text-base-content/70">session</span> to sign
           it out at once. The credential secret is never shown, only its <span class="font-data text-base-content/70">ogp_</span> locator.
         </p>
@@ -511,7 +514,7 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
       </div>
       <div class="flex flex-col gap-2">
         <div class="eyebrow">API tokens</div>
-        <p class="text-xs text-base-content/50">
+        <p class="text-xs text-faint">
           Tokens this account minted for the CLI or API. Revoke any that should no longer work. The token secret is never
           shown, only its <span class="font-data text-base-content/70">ogp_</span> locator.
         </p>
@@ -543,7 +546,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
     setBusy(false);
   }
   async function onUnlink(l: IdentityLink) {
-    if (!confirm("Unlink this identity? Every session and token signed in through it ends now.")) return;
+    if (!(await confirmAction({ title: "Unlink this identity?", body: "Every session and token signed in through it ends now.", confirmLabel: "Unlink identity", tone: "danger" }))) return;
     setUnlinking(l.id);
     setErr(null);
     const r = await unlink(l.id);
@@ -553,7 +556,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
   return (
     <div class="flex flex-col gap-2">
       <div class="eyebrow">Single sign-on</div>
-      <p class="text-xs text-base-content/50">
+      <p class="text-xs text-faint">
         The identities at the identity provider this person signs in through. Each is the provider's issuer and the
         person's subject there, <span class="font-data text-base-content/70">iss|sub</span>, exactly as its tokens carry
         them. An email address never links: whoever controls an address at a provider is not necessarily this person.
@@ -567,7 +570,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
       <IdentityLinksList links={links.data ?? []} unlinking={unlinking()} onUnlink={props.linkable ? onUnlink : undefined} emptyLabel="Not linked: this person signs in with a password only." />
       <Show
         when={props.linkable}
-        fallback={<p class="text-xs text-base-content/40">An owner, and you yourself, link an identity from your own profile, which confirms your password.</p>}
+        fallback={<p class="text-xs text-faint">An owner, and you yourself, link an identity from your own profile, which confirms your password.</p>}
       >
         <div class="flex items-end gap-2">
           <div class="min-w-0 flex-1">
@@ -583,7 +586,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
           </div>
           <Button size="sm" intent="action" loading={busy()} disabled={!identifier().includes("|")} onClick={onLink}>Link</Button>
         </div>
-        <p class="text-[11px] text-base-content/40">
+        <p class="text-[11px] text-faint">
           The subject is in the provider's admin console, and an unlinked sign-in logs the whole identifier on the server's `sso: sign-in refused` line.
         </p>
       </Show>
@@ -653,14 +656,14 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
           <div class="flex flex-wrap gap-1.5">
             <For each={inherited()}>
               {(g) => (
-                <span
+                <Tooltip as="span" tabIndex={0}
                   class="inline-flex items-center gap-1 rounded-field border border-dashed border-base-300 bg-base-100 py-[3px] pl-2.5 pr-2 text-xs"
-                  title={`Inherited from the user group "${g.group_label ?? g.group}". Edit the user group to change it.`}
+                  content={`Inherited from the user group "${g.group_label ?? g.group}". Edit the user group to change it.`}
                 >
                   <span class="font-data">{g.role} @ {g.scope_kind === "all" ? "all" : nameOf().get(g.scope_id ?? "") ?? g.scope_id}</span>
-                  <span class="text-base-content/40">from</span>
-                  <button class="text-primary hover:underline" title="Open this user group" onClick={() => g.group_id && blades.push({ kind: "group", id: g.group_id })}>{g.group_label ?? g.group}</button>
-                </span>
+                  <span class="text-faint">from</span>
+                  <Tooltip class="text-primary hover:underline" content="Open this user group" onClick={() => g.group_id && blades.push({ kind: "group", id: g.group_id })}>{g.group_label ?? g.group}</Tooltip>
+                </Tooltip>
               )}
             </For>
           </div>

@@ -8,8 +8,9 @@ import { LEAF_POLL_MS } from "./component_leaf";
 // client, plus the pure derivations the commands panel renders. A COMMAND is
 // what a component was told: the issue records it, an outpost takes it from its
 // queue and actuates it over an endpoint, the component answers, and the
-// command settles from that reply or from the next observation of what it set,
-// or fails, or times out when its settle window closes on no evidence. Every
+// command settles from that reply or from the next observation of what it set
+// (a fire-and-forget one, from its outpost's execution report), or fails, or times
+// out when its window closes on no evidence. Every
 // field read here is the API's (status, phase, the evidence and the reason);
 // the words and the steps are derived from them, never invented.
 
@@ -37,7 +38,7 @@ export async function getCommand(name: string, id: number): Promise<Command> {
   return data as Command;
 }
 
-export type IssueCommand = { command_type: string; value?: unknown };
+export type IssueCommand = { command_type: string; value?: unknown; params?: Record<string, unknown> };
 
 export async function issueCommand(name: string, body: IssueCommand): Promise<Command> {
   const { data, error } = await api.POST("/components/{name}/commands:issue", { params: { path: { name } }, body });
@@ -87,6 +88,58 @@ export function intendedText(c: Pick<Command, "intended">): string {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
+// askedText is what an operator asked of a command whose type carries its
+// value in a param (a value_param, with or without a value_map): that param's
+// value as given, then the instance param's by the row noun of the table it
+// names ("reboot, outlet 1"), so a reboot reads as the power cycle it was and
+// not as its intended value, "on" (the architect's ruling of 2026-11-30 on
+// #2915). noun is the target's row noun, the instance param's name standing in
+// when none is known. Empty for a type with no value param, or a command whose
+// params lack it: such a command reads "to" its intended value.
+export function askedText(
+  c: Pick<Command, "params">,
+  ct: { value_param?: string; instance_param?: string } | undefined,
+  noun?: string,
+): string {
+  if (!ct?.value_param) return "";
+  const p = (c.params ?? {}) as Record<string, unknown>;
+  const given = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+  const value = p[ct.value_param];
+  if (value === undefined || value === null) return "";
+  const at = ct.instance_param ? p[ct.instance_param] : undefined;
+  if (at === undefined || at === null) return given(value);
+  return `${given(value)}, ${noun || ct.instance_param} ${given(at)}`;
+}
+
+// askedWait is what a command whose value param maps to a cycle waits to see,
+// in its own terms (the architect's ruling of 2026-11-30 on #2915): the
+// instance seen through the cycle's value, then at the value it intends after
+// its delay ("outlet 1 off, then on after 10 s"), the delay the value's own,
+// else the type's. It reads the type as it is now: the gate the server stamped
+// on the command at issue is not on the command's read, so an edit to the type
+// while a command is in flight rewords its wait. Empty for any other command
+// (no value_map entry for the value given), whose tooltip keeps its own words.
+export function askedWait(
+  c: Pick<Command, "params">,
+  ct: { value_param?: string; instance_param?: string; value_map?: unknown; settle_after_seconds?: number } | undefined,
+  noun?: string,
+): string {
+  if (!ct?.value_param) return "";
+  const p = (c.params ?? {}) as Record<string, unknown>;
+  const given = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+  const value = p[ct.value_param];
+  if (value === undefined || value === null) return "";
+  const entry = ((ct.value_map ?? {}) as Record<string, { intended?: unknown; through?: unknown; settle_after_seconds?: number }>)[given(value)];
+  if (!entry) return "";
+  const at = ct.instance_param ? p[ct.instance_param] : undefined;
+  const who = at === undefined || at === null ? "" : `${noun || ct.instance_param} ${given(at)} `;
+  const delay = entry.settle_after_seconds ?? ct.settle_after_seconds;
+  const after = delay ? ` after ${delay} s` : "";
+  const intended = given(entry.intended);
+  if (entry.through === undefined || entry.through === null) return `${who}${intended}${after}`;
+  return `${who}${given(entry.through)}, then ${intended}${after}`;
+}
+
 export function observedText(c: Pick<Command, "observed">): string {
   const v = c.observed?.value as unknown;
   if (v === undefined || v === null) return "";
@@ -95,7 +148,9 @@ export function observedText(c: Pick<Command, "observed">): string {
 
 // What the phase means for this command, in words: the teaching line its
 // pill's tooltip carries.
-export function phaseHint(c: Command): string {
+// wait is what a value-param command waits to see (askedWait), which the
+// awaiting-observation line says in place of the value it intends.
+export function phaseHint(c: Command, wait?: string): string {
   const outpost = c.outpost ? `outpost ${c.outpost}` : "its outpost";
   const target = c.target ?? "its target";
   const want = intendedText(c);
@@ -103,10 +158,12 @@ export function phaseHint(c: Command): string {
     case "queued":
       return `Waiting in the queue for ${outpost} to take it.`;
     case "delivered":
+      if (c.settle_mode === "none") return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its report of carrying it out settles it, or fails it if it could not.`;
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its reply decides nothing here: the next observation of ${target} does.`;
     case "awaiting-reply":
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} sent it to the component; the component's reply settles it.`;
     case "awaiting-observation":
+      if (wait) return `Waiting to see ${wait} before its settle window closes.`;
       return want
         ? `Waiting for an observation of ${target} that reads ${want} before its settle window closes.`
         : `Waiting for an observation of ${target} before its settle window closes.`;
@@ -115,33 +172,43 @@ export function phaseHint(c: Command): string {
     case "failed":
       return "It did not take effect: " + (c.reason ?? "its evidence contradicted what it set.");
     case "timed-out":
+      if (c.settle_mode === "none") return "Its delivery window closed with no report from its outpost: " + (c.reason ?? "nothing reported.");
       return "Its settle window closed with no evidence either way: " + (c.reason ?? "nothing answered.");
   }
 }
 
 // One step of a command's arc, as the detail renders it: reached steps carry
-// their time, a step the command skips (no endpoint carries it, or it set
-// nothing so it settled at its issue) is left out. A note says what the time
-// alone hides: the delivered step's time is its latest delivery, so a
-// redelivered command notes how many times an outpost took it and when the first
-// came.
+// their time, a step the command skips (no endpoint carries it) is left out. A note says what the time
+// alone hides: the delivered step is anchored on the first delivery, so the
+// arc reads in time order, and a redelivered command notes how many times an
+// outpost took it and when the last came.
 export type CommandStep = { key: "issued" | "delivered" | "executed" | "terminal"; label: string; at?: string; reached: boolean; note?: string };
 
 // deliveryNote is a redelivered command's history in words: how many times a
-// outpost took it, and the first delivery as an offset from the issue. A command
+// outpost took it, and the last delivery as an offset from the issue. A command
 // taken once, or not yet, has nothing the step's own time does not say.
-export function deliveryNote(c: Pick<Command, "delivery_count" | "first_delivered_at" | "issued_at">): string | undefined {
+export function deliveryNote(c: Pick<Command, "delivery_count" | "delivered_at" | "issued_at">): string | undefined {
   if (!c.delivery_count || c.delivery_count < 2) return undefined;
   const times = `delivered ${c.delivery_count} times`;
-  return c.first_delivered_at ? `${times}, first ${offsetWords(c.issued_at, c.first_delivered_at)}` : times;
+  return c.delivered_at ? `${times}, last ${offsetWords(c.issued_at, c.delivered_at)}` : times;
 }
 
 export function commandSteps(c: Command): CommandStep[] {
   const steps: CommandStep[] = [{ key: "issued", label: "Issued", at: c.issued_at, reached: true }];
-  const carried = !!c.endpoint && c.settled_by !== "issue";
+  const carried = !!c.endpoint;
   if (carried) {
-    steps.push({ key: "delivered", label: c.outpost ? `Delivered to ${c.outpost}` : "Delivered", at: c.delivered_at, reached: !!c.delivered_at, note: deliveryNote(c) });
-    steps.push({ key: "executed", label: "Answered", at: c.executed_at, reached: !!c.executed_at });
+    steps.push({ key: "delivered", label: c.outpost ? `Delivered to ${c.outpost}` : "Delivered", at: c.first_delivered_at ?? c.delivered_at, reached: !!c.delivered_at, note: deliveryNote(c) });
+    // A report can land after the command settled (a timeout, then the outpost's
+    // late answer): the step is anchored on the settle so the arc reads in time
+    // order, and notes when the report came.
+    const late = !!c.executed_at && !!c.settled_at && !inFlight(c) && new Date(c.executed_at) > new Date(c.settled_at);
+    steps.push({
+      key: "executed",
+      label: c.settle_mode === "none" ? "Carried out" : "Answered",
+      at: late ? c.settled_at : c.executed_at,
+      reached: !!c.executed_at,
+      note: late ? `reported ${offsetWords(c.issued_at, c.executed_at!)}, after it settled` : undefined,
+    });
   }
   const terminal = !inFlight(c);
   steps.push({
@@ -166,12 +233,53 @@ export function offsetWords(from: string, to: string): string {
   return `+${m}m ${Math.round(s - m * 60)}s`;
 }
 
-// The settle window, in words, for an in-flight command: how long it has left
-// to settle, or that it has closed and the next sweep will judge it.
-export function windowWords(c: Pick<Command, "deadline" | "status">, now: number = Date.now()): string {
+// The window, in words, for an in-flight command: how long it has left to
+// settle, or that it has closed and the next sweep will judge it. A
+// fire-and-forget command's window is its delivery window.
+export function windowWords(c: Pick<Command, "deadline" | "status" | "settle_mode">, now: number = Date.now()): string {
   if (!inFlight(c)) return "";
   const left = Math.round((new Date(c.deadline).getTime() - now) / 1000);
-  return left > 0 ? `window closes in ${left}s` : "window closed, judging";
+  const window = c.settle_mode === "none" ? "delivery window" : "window";
+  return left > 0 ? `${window} closes in ${left}s` : `${window} closed, judging`;
+}
+
+// durationWords is a span of whole seconds as the card's Window reads it: bare
+// seconds under a minute, then minutes with the seconds left over ("10m",
+// "1m 30s").
+export function durationWords(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rest = s - m * 60;
+  return rest ? `${m}m ${rest}s` : `${m}m`;
+}
+
+// The opened card's "Settles from" and "Window" rows (#2975). A command that
+// sets a value reads the binding's settle mode and the window its evidence has
+// to arrive in. A fire-and-forget command (settle_mode "none") sets no value
+// and has no settle window: its outpost's report of carrying it out settles it,
+// within the delivery window that runs from its issue to its deadline.
+export type SettleRows = { settlesFrom: { value: string; hint: string }; window: { label: string; value: string; hint: string } };
+
+export function settleRows(c: Pick<Command, "settle_mode" | "settle_window_seconds" | "issued_at" | "deadline">): SettleRows {
+  if (c.settle_mode === "none") {
+    const delivery = (new Date(c.deadline).getTime() - new Date(c.issued_at).getTime()) / 1000;
+    return {
+      settlesFrom: {
+        value: "its outpost's report",
+        hint: "It sets no value, so no observation decides it: its outpost's report of carrying it out settles it, or fails it if it could not.",
+      },
+      window: {
+        label: "Delivery window",
+        value: durationWords(delivery),
+        hint: "How long its outpost has, from the issue, to take it and report it carried out before it times out.",
+      },
+    };
+  }
+  return {
+    settlesFrom: { value: c.settle_mode, hint: "How its driver binding says it settles: the component's reply, or the next observation of what it sets." },
+    window: { label: "Window", value: `${c.settle_window_seconds}s`, hint: "How long it waits for its evidence before it times out." },
+  };
 }
 
 // The command types an operator can issue to a component: the ones a driver

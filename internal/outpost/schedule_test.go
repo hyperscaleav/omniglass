@@ -140,3 +140,39 @@ func TestForgetOccurrencesLandsThemAgain(t *testing.T) {
 		t.Fatalf("after forgetting, the event did not land again: %+v", got)
 	}
 }
+
+// A table row's event is remembered by its row's instance, not its position
+// in the read (review of #2853): a row leaving the table shifts the others'
+// positions, and a changed row must not be judged against the row that held
+// its position before.
+func TestATableRowsEventIsRememberedByItsRow(t *testing.T) {
+	t.Parallel()
+	s := newPollSchedule()
+	ev := func(record int, instance, text string) collection.Sample {
+		return collection.Sample{Lane: driver.LaneEvent, Name: "link-changed", Instance: instance, Text: text, Emit: 0, Record: record}
+	}
+	s.commitChanged("t-1", []collection.Sample{ev(0, "Gi1/0/1", "down"), ev(1, "Gi1/0/2", "up")})
+	// Gi1/0/1 left the table; Gi1/0/2, now the first row, went down.
+	if got := s.changed("t-1", []collection.Sample{ev(0, "Gi1/0/2", "down")}); len(got) != 1 {
+		t.Fatalf("a row that changed was judged against the row before it in the read: %+v", got)
+	}
+}
+
+// Two rows of one owner's identified table (ADR-2865) are remembered apart: an
+// unchanged event of each lands once, not on every run because the other row
+// took their shared slot.
+func TestAnIdentifiedRowsEventIsRememberedByItsRow(t *testing.T) {
+	t.Parallel()
+	s := newPollSchedule()
+	id := &driver.Identity{Key: "ucc-room-id", Value: "r1"}
+	run := func() []collection.Sample {
+		return []collection.Sample{
+			{Lane: driver.LaneEvent, Name: "peripheral-changed", Text: "cam-a Online", Instance: "cam-a", Identity: id, Record: 0},
+			{Lane: driver.LaneEvent, Name: "peripheral-changed", Text: "cam-b Offline", Instance: "cam-b", Identity: id, Record: 1},
+		}
+	}
+	s.commitChanged("t-1", run())
+	if got := s.changed("t-1", run()); len(got) != 0 {
+		t.Fatalf("an unchanged run landed %d events again: %+v", len(got), got)
+	}
+}

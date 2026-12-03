@@ -74,7 +74,7 @@ func TestStandardSlotWriteRefusedBySystemsOwnSlotOfTheName(t *testing.T) {
 	r := newCollisionRig(t)
 	all := scope.Set{All: true}
 	std := "seed-std"
-	if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "seed-room", StandardID: &std}, all, all); err != nil {
+	if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "seed-room", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "seed-room", storage.SystemSlotSpec{Name: "room-display", AcceptedTypes: []string{"display"}}); err != nil {
@@ -88,7 +88,7 @@ func TestStandardSlotWriteRefusedBySystemsOwnSlotOfTheName(t *testing.T) {
 	if n := r.count(`select count(*) from system_slot where name = 'room-display' and standard_id = (select id from standard where name = 'seed-std')`); n != 0 {
 		t.Fatalf("the standard's slot landed over the room's own (%d rows), want it refused", n)
 	}
-	slots, err := r.gw.EffectiveSlots(r.ctx, "seed-room", all)
+	slots, err := r.gw.EffectiveSlots(r.ctx, "seed-room", all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestStaffingRefusesACollisionWrittenBeforeTheRule(t *testing.T) {
 	r := newCollisionRig(t)
 	all := scope.Set{All: true}
 	std := "seed-std"
-	if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "legacy-room", StandardID: &std}, all, all); err != nil {
+	if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "legacy-room", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `
@@ -116,7 +116,7 @@ func TestStaffingRefusesACollisionWrittenBeforeTheRule(t *testing.T) {
 		t.Fatalf("legacy collision: %v", err)
 	}
 	bar := storagetest.MintProduct(t, r.ctx, r.gw, "video-bar").Name
-	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "legacy-bar", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "legacy-bar", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	err := r.gw.AssignSlot(r.ctx, "", "legacy-room", "table-mic", "legacy-bar", all, all, all, all)

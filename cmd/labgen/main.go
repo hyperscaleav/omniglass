@@ -9,6 +9,9 @@
 // The collection-method table (docs/src/generated/methods.json) comes from
 // internal/devseed's fixture and MethodGaps, for the simulation page and the
 // lab guide to render (#1419).
+// The scenes' tables (docs/src/generated/scenes.json) come from each shipped
+// scene (internal/lab/scenario/scenes), each item's role resolved on its
+// scenario at the learner's size (#2932).
 // The driver cost table (docs/src/generated/drivercost.json) joins the
 // committed driver sweep with the shipped plan, so a driver added since the
 // sweep ran renders as not yet measured.
@@ -30,6 +33,7 @@ const (
 	perfDst   = "docs/src/generated/perfgate.json"
 	methDst   = "docs/src/generated/methods.json"
 	driverDst = "docs/src/generated/drivercost.json"
+	sceneDst  = "docs/src/generated/scenes.json"
 )
 
 func main() {
@@ -53,6 +57,14 @@ func main() {
 		log.Fatalf("labgen: write %s: %v", perfDst, err)
 	}
 	log.Printf("wrote the perf gate's tables to %s", perfDst)
+	scene, err := devseed.SceneFactsJSON()
+	if err != nil {
+		log.Fatalf("labgen: %v", err)
+	}
+	if err := os.WriteFile(sceneDst, scene, 0o644); err != nil {
+		log.Fatalf("labgen: write %s: %v", sceneDst, err)
+	}
+	log.Printf("wrote the scenes' tables to %s", sceneDst)
 	methods, err := devseed.MethodFactsJSON()
 	if err != nil {
 		log.Fatalf("labgen: %v", err)

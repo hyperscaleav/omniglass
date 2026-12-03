@@ -63,7 +63,7 @@ func TestMillicores(t *testing.T) {
 // The database counters come back from one psql row, pipe-separated, in the
 // order DBCountersQuery selects them.
 func TestParseDBCounters(t *testing.T) {
-	c, err := ParseDBCounters("1798545600.5|1200|30|81920|16384|9000000|4096|123456789|77\n")
+	c, err := ParseDBCounters("1798545600.5|1200|30|81920|16384|9000000|4096|123456789|77|16:1000,17:200|18:30|16:100,17:50|18:5\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,19 +73,23 @@ func TestParseDBCounters(t *testing.T) {
 		MetricBytes: 81920, PropertyBytes: 16384, DatabaseBytes: 9000000, ReceiptBytes: 4096,
 		WALBytes: 123456789, ReceiptsInserted: 77,
 	}
-	if c != want {
+	want.MetricParts = map[uint32]int64{16: 1000, 17: 200}
+	want.PropertyParts = map[uint32]int64{18: 30}
+	want.MetricSizes = map[uint32]int64{16: 100, 17: 50}
+	want.PropertySizes = map[uint32]int64{18: 5}
+	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("counters %+v, want %+v", c, want)
 	}
 	if _, err := ParseDBCounters("1|2|3"); err == nil {
 		t.Fatal("a short row parsed")
 	}
-	if _, err := ParseDBCounters("1798545600.5|1200|30|81920|16384|9000000|4096|123456789"); err == nil {
+	if _, err := ParseDBCounters("1798545600.5|1200|30|81920|16384|9000000|4096|123456789||||"); err == nil {
 		t.Fatal("a row without the receipt count parsed")
 	}
-	if _, err := ParseDBCounters("1798545600.5|1200|30|81920|16384|9000000|4096|123456789|x"); err == nil {
+	if _, err := ParseDBCounters("1798545600.5|1200|30|81920|16384|9000000|4096|123456789|x||||"); err == nil {
 		t.Fatal("a non-numeric receipt count parsed")
 	}
-	if _, err := ParseDBCounters("x|1|2|3|4|5|6|7|8"); err == nil {
+	if _, err := ParseDBCounters("x|1|2|3|4|5|6|7|8||||"); err == nil {
 		t.Fatal("a non-numeric row parsed")
 	}
 }
@@ -281,7 +285,7 @@ func TestFoldOutposts(t *testing.T) {
 }
 
 // The footprint brings its lab up at the stated size (#1719): a scale
-// scenario passes --systems, and a dev scenario, which has no size, does not.
+// scenario passes --systems, and the empty scenario, which has no size, does not.
 func TestLabRunArgs(t *testing.T) {
 	cfg := Config{Project: "ogfoot-1", Scenario: "corporate", Systems: 20, Cadence: "default"}
 	want := []string{"lab", "run", "--ephemeral", "--project", "ogfoot-1", "--port", "0",
@@ -289,15 +293,15 @@ func TestLabRunArgs(t *testing.T) {
 	if got := labRunArgs(cfg, "/r/lab.env", 7); !reflect.DeepEqual(got, want) {
 		t.Fatalf("args %q, want %q", got, want)
 	}
-	cfg.Scenario, cfg.Systems = "dev", 0
+	cfg.Scenario, cfg.Systems = "empty", 0
 	if got := labRunArgs(cfg, "/r/lab.env", 7); slices.Contains(got, "--systems") {
-		t.Fatalf("a dev scenario passed a size: %q", got)
+		t.Fatalf("the empty scenario passed a size: %q", got)
 	}
 }
 
 // The footprint's report names the size the lab was brought up at, read from
 // its labels like its scenario (#1719), so a figure is quoted at its ladder
-// size; a dev lab has no stated size and reports the systems it seeded.
+// size; the empty lab has no stated size and reports the systems it seeded.
 func TestFootprintSystems(t *testing.T) {
 	for _, c := range []struct {
 		name          string
@@ -306,10 +310,46 @@ func TestFootprintSystems(t *testing.T) {
 	}{
 		{"corporate at its label", lab.Fleet{Scenario: "corporate", Systems: 20}, 20, 20},
 		{"the label over a drifted count", lab.Fleet{Scenario: "corporate", Systems: 20}, 23, 20},
-		{"dev, which has no size", lab.Fleet{Scenario: "dev"}, 7, 7},
+		{"empty, which has no size", lab.Fleet{Scenario: "empty"}, 7, 7},
 	} {
 		if got := footprintSystems(c.fleet, c.counted); got != c.want {
 			t.Errorf("%s: footprintSystems = %d, want %d", c.name, got, c.want)
 		}
+	}
+}
+
+// A partition dropped inside the window (retention rolling) takes its stats
+// row with it: the window counts what the surviving and new partitions took
+// and is not read as a restart (#1956). A partition's own counter going
+// backwards still is.
+func TestWindowOfAcrossDroppedPartition(t *testing.T) {
+	t0 := time.Date(2026, 11, 14, 23, 57, 0, 0, time.UTC)
+	// Partition 1 (6 GiB) is dropped, 3 (1 GiB) is new; 2 grows 4 GiB to 4 GiB + 1 MiB.
+	db0 := DBCounters{At: t0, MetricRows: 1500, MetricParts: map[uint32]int64{1: 1000, 2: 500},
+		MetricSizes: map[uint32]int64{1: 6 << 30, 2: 4 << 30},
+		MetricBytes: 10 << 30, PropertyBytes: 1 << 20, DatabaseBytes: 12 << 30, WALBytes: 100 << 20}
+	db1 := DBCounters{At: t0.Add(5 * time.Minute), MetricRows: 900,
+		MetricBytes: 5<<30 + 1<<20, PropertyBytes: 1 << 20, DatabaseBytes: 7<<30 + 1<<20, WALBytes: 110 << 20,
+		MetricParts: map[uint32]int64{2: 600, 3: 300},
+		MetricSizes: map[uint32]int64{2: 4<<30 + 1<<20, 3: 1 << 30}}
+	w, err := WindowOf(db0, db1, nil, nil)
+	if err != nil {
+		t.Fatalf("a dropped partition failed the window: %v", err)
+	}
+	if w.SamplesLanded != 400 {
+		t.Fatalf("landed %d, want 400", w.SamplesLanded)
+	}
+	// 1 MiB over five minutes, a day: only partition 2 was there at both reads.
+	want := float64(1<<20) * 24 * 12
+	if !w.PartitionDropped || w.MetricBytesPerDay != want || w.DatabaseBytesPerDay != want {
+		t.Errorf("size rates across a drop: metric %v database %v, want %v (the surviving partition's growth)",
+			w.MetricBytesPerDay, w.DatabaseBytesPerDay, want)
+	}
+	if w.PropertyBytesPerDay < 0 || w.WALBytesPerDay <= 0 {
+		t.Errorf("property %v WAL %v a day, want no negative rate and the WAL kept", w.PropertyBytesPerDay, w.WALBytesPerDay)
+	}
+	reset := DBCounters{At: db1.At, MetricRows: 10, MetricParts: map[uint32]int64{2: 10}}
+	if _, err := WindowOf(db0, reset, nil, nil); err == nil {
+		t.Fatal("a partition counter going backwards passed")
 	}
 }

@@ -39,7 +39,7 @@ func newSettleRig(t *testing.T, settle string) *settleRig {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "switcher"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
@@ -119,7 +119,7 @@ func TestCommandSettlesFromItsResponse(t *testing.T) {
 	if got := r.status(t, id); got != "settled" {
 		t.Fatalf("status = %q, want settled from the reply", got)
 	}
-	latest, err := r.gw.LatestProperty(r.ctx, "switcher", "video-input", "tcp")
+	latest, err := r.gw.LatestProperty(r.ctx, "switcher", "video-input", "")
 	if err != nil || latest == nil || latest.Value != "hdmi3" || latest.Provenance != "observed" {
 		t.Fatalf("observed video-input on the endpoint = %+v (%v), want hdmi3", latest, err)
 	}
@@ -180,7 +180,7 @@ func TestCommandSettlesOnTheNextObservation(t *testing.T) {
 		t.Fatalf("status after the reply = %q, want issued (observe decides)", got)
 	}
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{
-		OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: "tcp", Value: "hdmi3", Source: "tcp",
+		OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: "", Value: "hdmi3", Source: "tcp",
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestALateReplyDoesNotOverwriteANewerObservation(t *testing.T) {
 	if got := r.status(t, id); got != "settled" {
 		t.Fatalf("status = %q, want settled from its reply", got)
 	}
-	latest, err := r.gw.LatestProperty(r.ctx, "switcher", "video-input", "tcp")
+	latest, err := r.gw.LatestProperty(r.ctx, "switcher", "video-input", "")
 	if err != nil || latest == nil || latest.Value != "dp1" {
 		t.Fatalf("latest video-input = %+v (%v), want the newer push dp1", latest, err)
 	}
@@ -309,7 +309,7 @@ func TestALateReplyAfterARedeliveryDoesNotOverwriteANewerObservation(t *testing.
 	if got := r.status(t, id); got != "settled" {
 		t.Fatalf("status = %q, want settled from its reply", got)
 	}
-	latest, err := r.gw.LatestProperty(r.ctx, "switcher", "video-input", "tcp")
+	latest, err := r.gw.LatestProperty(r.ctx, "switcher", "video-input", "")
 	if err != nil || latest == nil || latest.Value != "dp1" {
 		t.Fatalf("latest video-input = %+v (%v), want the newer push dp1", latest, err)
 	}
@@ -325,7 +325,7 @@ func TestAReplyIsRecordedOverAnObservationOlderThanTheExchange(t *testing.T) {
 	if err := r.gw.RecordCommandExecution(r.ctx, "edge", id, "", "INPUT hdmi3"); err != nil {
 		t.Fatal(err)
 	}
-	latest, err := r.gw.LatestProperty(r.ctx, "switcher", "video-input", "tcp")
+	latest, err := r.gw.LatestProperty(r.ctx, "switcher", "video-input", "")
 	if err != nil || latest == nil || latest.Value != "hdmi3" {
 		t.Fatalf("latest video-input = %+v (%v), want the reply hdmi3", latest, err)
 	}
@@ -360,8 +360,8 @@ func TestNonEvidenceLeavesACommandPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []storage.PropertySampleWrite{
-		{OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: "tcp", Value: "hdmi1", Source: "tcp"},
-		{OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: "tcp", Value: "hdmi3", Source: "tcp", TS: issuedAt.Add(-time.Minute)},
+		{OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: "", Value: "hdmi1", Source: "tcp"},
+		{OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: "", Value: "hdmi3", Source: "tcp", TS: issuedAt.Add(-time.Minute)},
 	} {
 		if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{s}); err != nil {
 			t.Fatal(err)
@@ -383,17 +383,18 @@ func (r *settleRig) issueQueued(t *testing.T, input string) int64 {
 	return cmd.ID
 }
 
-// observeOn lands an observation of video-input on one instance: on the
+// observeOn lands an observation of video-input on one instance: from the
 // rig's endpoint (tcp) through the outpost lane, as the consumer does for a task
-// on it; on any other instance as a push that names it.
+// on it, at the empty instance with tcp its source (#2885); on any other
+// instance as a push that names it.
 func (r *settleRig) observeOn(t *testing.T, instance, value string) {
 	t.Helper()
-	w := storage.PushWriter()
+	w, at := storage.PushWriter(), instance
 	if instance == "tcp" {
-		w = storage.OutpostWriter("switcher", instance)
+		w, at = storage.OutpostWriter("switcher", instance), ""
 	}
 	if err := r.gw.InsertPropertySamples(r.ctx, w, []storage.PropertySampleWrite{{
-		OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: instance, Value: value, Source: "tcp",
+		OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Instance: at, Value: value, Source: "tcp",
 	}}); err != nil {
 		t.Fatalf("observe %s on %s: %v", value, instance, err)
 	}
@@ -461,7 +462,7 @@ func TestAQueuedCommandNoOutpostTookTimesOut(t *testing.T) {
 func (r *settleRig) ownerLevelDisplay(t *testing.T) {
 	t.Helper()
 	all := scope.Set{All: true}
-	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "display"}, all, all, all, all); err != nil {
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "display"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `update command_type set settle_window_seconds = 1 where name = 'set-input'`); err != nil {
@@ -609,7 +610,7 @@ func TestADriverThatStoppedEmittingDoesNotSettleAnOwnerLevelCommand(t *testing.T
 		t.Fatal(err)
 	}
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.OutpostWriter("display", "tcp"), []storage.PropertySampleWrite{{
-		OwnerKind: "component", OwnerID: "display", Key: "video-input", Instance: "tcp", Value: "hdmi3", Source: "tcp",
+		OwnerKind: "component", OwnerID: "display", Key: "video-input", Instance: "", Value: "hdmi3", Source: "tcp",
 	}}); err != nil {
 		t.Fatalf("observe on tcp: %v", err)
 	}

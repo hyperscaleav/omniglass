@@ -54,7 +54,13 @@ func (r *streakRig) open(t *testing.T) int {
 
 func openRuleAlarms(t *testing.T, f *healthFixture, rule string) int {
 	t.Helper()
-	alarms, err := f.gw.ListAlarms(context.Background(), "bar-1", storage.AlarmFilter{})
+	return openRuleAlarmsOn(t, f, "bar-1", rule)
+}
+
+// openRuleAlarmsOn counts the open alarms a rule raised on one component.
+func openRuleAlarmsOn(t *testing.T, f *healthFixture, component, rule string) int {
+	t.Helper()
+	alarms, err := f.gw.ListAlarms(context.Background(), component, storage.AlarmFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

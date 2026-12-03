@@ -15,6 +15,8 @@ import {
   trustOfferedKey,
   trustRefusal,
   KEY_CHANGE_CAUSES,
+  silentDatagram,
+  portClosedDatagram,
 } from "./session";
 import { uuidFor } from "./testids";
 
@@ -352,5 +354,47 @@ describe("trustOfferedKey", () => {
   it("names the permission a caller lacks", () => {
     expect(trustRefusal({ permissions: ["*:read"] } as never)).toMatch(/endpoint:retry/);
     expect(trustRefusal({ permissions: ["endpoint:retry"] } as never)).toBeNull();
+  });
+});
+
+describe("a silent datagram rung (#2296)", () => {
+  const ep = (transport: string) =>
+    ({ endpoint: "e", transport, reachability: { value: "down", ts: "2026-01-01T00:00:00Z" }, responsive: { value: "down", ts: "2026-01-01T00:00:00Z" }, layers: [], history: [] }) as unknown as Parameters<typeof ladder>[0];
+  it("says no answer and lists the causes for snmp and udp", () => {
+    for (const t of ["snmp", "udp"]) {
+      const hint = rungHint(ladder(ep(t))[1]);
+      expect(hint).toMatch(/no answer/i);
+      expect(hint).toMatch(/community/i);
+      expect(hint).toMatch(/filtered/i);
+    }
+  });
+  it("leaves a tcp connect's hint unchanged", () => {
+    expect(rungHint(ladder(ep("tcp"))[1])).not.toMatch(/no answer/i);
+  });
+});
+
+describe("a closed datagram port (#2567)", () => {
+  const withReason = (transport: string, reason?: string) =>
+    ({ endpoint: "e", transport, reachability: { value: "down", ts: "2026-01-01T00:00:00Z" }, responsive: { value: "down", ts: "2026-01-01T00:00:00Z", ...(reason ? { reason } : {}) }, layers: [], history: [] }) as unknown as Parameters<typeof ladder>[0];
+  it("reads the affirmative port closed for a refused reason, never no answer", () => {
+    for (const t of ["snmp", "udp"]) {
+      const iface = withReason(t, "refused");
+      expect(silentDatagram(iface)).toBe(false);
+      expect(portClosedDatagram(iface)).toBe(true);
+      const hint = rungHint(ladder(iface)[1]);
+      expect(hint).toMatch(/port closed/i);
+      expect(hint).not.toMatch(/no answer/i);
+    }
+  });
+  it("keeps a timeout, and a reading with no stored reason, as no answer", () => {
+    for (const reason of ["timeout", undefined]) {
+      const iface = withReason("udp", reason);
+      expect(silentDatagram(iface)).toBe(true);
+      expect(portClosedDatagram(iface)).toBe(false);
+      expect(rungHint(ladder(iface)[1])).toMatch(/no answer/i);
+    }
+  });
+  it("is never a tcp endpoint's reading", () => {
+    expect(portClosedDatagram(withReason("tcp", "refused"))).toBe(false);
   });
 });

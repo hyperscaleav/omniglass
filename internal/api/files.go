@@ -159,14 +159,14 @@ func registerFileRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return out, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-file",
 		Method:        http.MethodDelete,
 		Path:          "/files/{file}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a file",
 		Description:   "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete.",
-	}, "file", "delete"), func(ctx context.Context, in *fileIDInput) (*struct{}, error) {
+	}), "file", "delete"), func(ctx context.Context, in *fileIDInput) (*struct{}, error) {
 		if err := gw.DeleteFile(ctx, actorID(ctx), in.File, a.canFileAdmin(ctx, "delete")); err != nil {
 			return nil, mapFileErr(err)
 		}

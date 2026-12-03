@@ -37,12 +37,22 @@ func Step(prev Streak, action Action, now time.Time, fire, clear time.Duration) 
 	if action == Hold {
 		return Streak{}, Hold
 	}
-	s := Streak{Pending: action, Since: now}
-	if prev.Pending == action && prev.Since.Before(now) {
-		s.Since = prev.Since
-	}
+	s := Continued(prev, action, now)
 	if s.Due(now, fire, clear) {
 		return Streak{}, action
 	}
 	return s, Hold
+}
+
+// Continued is the streak an action makes at now: prev carried on when it
+// already pointed at the action, else one begun at now. It is also the streak
+// an action keeps when it is due but held back from taking effect (a planned
+// disruption holding a fire, #2927), so it takes effect the moment nothing
+// holds it, on a later sample or the sweep. action is never Hold.
+func Continued(prev Streak, action Action, now time.Time) Streak {
+	s := Streak{Pending: action, Since: now}
+	if prev.Pending == action && prev.Since.Before(now) {
+		s.Since = prev.Since
+	}
+	return s
 }

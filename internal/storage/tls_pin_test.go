@@ -47,7 +47,7 @@ func newTLSFixture(t *testing.T) *tlsFixture {
 		t.Fatal(err)
 	}
 	f := &tlsFixture{ctx: ctx, gw: gw, dsn: dsn, all: scope.Set{All: true}, outpost: "edge-t", component: "panel-t"}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: f.component}, f.all, f.all, f.all, f.all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: f.component}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: f.outpost}, f.all, f.all); err != nil {
@@ -255,7 +255,7 @@ func TestABareTLSEndpointsModeIsCheckedAtWrite(t *testing.T) {
 	}
 	// Another transport's params never carry a tls mode worth checking.
 	comp := "panel-u"
-	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: comp}, f.all, f.all, f.all, f.all); err != nil {
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: comp}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Params: []byte(`{"target":"10.0.0.9:1","tls-mode":"anything"}`)}, f.all); err != nil {

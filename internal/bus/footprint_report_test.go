@@ -38,7 +38,7 @@ func reportBatch(task footprint.Task, window int, end time.Time) *ogv1.Telemetry
 
 // TestCollectionReportFootprint holds what the collection telemetry costs
 // (#1369): one report batch per endpoint per window, delivered through the
-// real handler over the dev scenario's fleet, costs a fixed number of
+// real handler over the corporate world at 20 systems, costs a fixed number of
 // statements and lands exactly its three rows. At the platform's one-minute
 // window that is three rows per endpoint per minute beside the standard mix's
 // checks, logged against them.
@@ -74,7 +74,7 @@ func TestCollectionReportFootprint(t *testing.T) {
 		}
 	}
 	perMinute := float64(checkRows) * float64(time.Minute) / float64(30*time.Second)
-	t.Logf("collection report footprint, dev scenario, %d endpoints x %d windows = %d batches", len(f.tasks), windows, batches)
+	t.Logf("collection report footprint, corporate scenario, 20 systems, %d endpoints x %d windows = %d batches", len(f.tasks), windows, batches)
 	t.Logf("  statements per report batch %6.2f", float64(statements)/float64(batches))
 	t.Logf("  metric rows per window      %6.2f per endpoint (%d rows)", float64(rows)/float64(batches), rows)
 	t.Logf("  beside the standard mix     %6.1f%% at most: an endpoint that both polls and listens, against %d metric rows a check at 30 s (%.0f a minute)", 100*3/perMinute, checkRows, perMinute)

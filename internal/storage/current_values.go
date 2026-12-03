@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 )
@@ -17,13 +18,15 @@ import (
 // owner arc, instance, provenance), read from the series itself (#591 retired
 // the maintained cache). Value is the row's jsonb form, TS the value's own
 // time (the sample time for observed, the effect time for intended), and
-// Instance the series it was read from (ADR-0456: for an observed row, the
-// endpoint or sender that observed it).
+// Instance and Source the series it was read from (ADR-2877: which value of
+// the key it is, and for an observed row who observed it, a fanned row's
+// conduit by its current name).
 type CurrentValue struct {
 	Value      json.RawMessage
 	TS         time.Time
 	Provenance string
 	Instance   string
+	Source     string
 }
 
 // PropertyReconciliation is one property's want/told/is pivot for an owner, the
@@ -33,7 +36,8 @@ type CurrentValue struct {
 // observed value (is). All three are series reads, and an owner-level question
 // (ADR-0456): want is the owner's declaration, told the newest intended value on
 // any instance, and is resolved across every live observed instance worst-case,
-// IsInstance naming the instance it came from. Drift is config-drift: some
+// IsInstance and IsSource naming the instance it came from and its observer
+// (two observers of one instance are two perspectives, ADR-2877). Drift is config-drift: some
 // observed instance differs from want, so it is false when nothing is declared.
 // The windowed form (is vs told within a settle window) is command settlement.
 type PropertyReconciliation struct {
@@ -41,7 +45,16 @@ type PropertyReconciliation struct {
 	Told       json.RawMessage
 	Is         json.RawMessage
 	IsInstance string
+	IsSource   string
 	Drift      bool
+	// Observers lists every live observer's latest of every live instance,
+	// newest first, only when some instance has more than one (ADR-2877): Is
+	// is their worst case, and the list is what each one saw.
+	Observers []ObserverSample
+	// IsOrigin is where the observed value (is) came from (#2864): the
+	// driver poll or listener and the conduit that read it; the zero Origin
+	// when nothing observes the key.
+	IsOrigin valueorigin.Origin
 }
 
 // reconcileProperties folds the reconciliation into the declared resolution
@@ -111,13 +124,59 @@ func (p *PG) reconcileKey(ctx context.Context, q querier, ownerKind, col, arc, k
 	rec := &PropertyReconciliation{Want: want}
 	is, drift := worstCaseValue(want, observed)
 	if is != nil {
-		rec.Is, rec.IsInstance = is.Value, is.Instance
+		rec.Is, rec.IsInstance, rec.IsSource = is.Value, is.Instance, is.Source
 	}
 	if len(intended) > 0 {
 		rec.Told = intended[0].Value
 	}
 	rec.Drift = drift
+	if rec.Observers, err = p.observerSamples(ctx, q, ownerKind, arc, observed); err != nil {
+		return nil, err
+	}
 	return rec, nil
+}
+
+// observerSamples is the per-observer list of a key's live observed values
+// (newest first, as read), nil unless some instance has more than one
+// observer: a key with one observer per instance reads as its instances.
+// Endpoint marks a source naming one of the owner's own endpoints, read only
+// when the list is.
+func (p *PG) observerSamples(ctx context.Context, q querier, ownerKind, arc string, observed []CurrentValue) ([]ObserverSample, error) {
+	if !severalObservers(observed) {
+		return nil, nil
+	}
+	own := map[string]bool{}
+	if ownerKind == "component" {
+		rows, err := q.Query(ctx, `select name from endpoint where component = $1`, arc)
+		if err != nil {
+			return nil, fmt.Errorf("storage: owner endpoints %s: %w", arc, err)
+		}
+		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return nil, fmt.Errorf("storage: owner endpoints %s: %w", arc, err)
+		}
+		for _, n := range names {
+			own[n] = true
+		}
+	}
+	out := make([]ObserverSample, len(observed))
+	for i, v := range observed {
+		out[i] = ObserverSample{Instance: v.Instance, Source: v.Source, Value: v.Value, TS: v.TS, Endpoint: own[v.Source]}
+	}
+	return out, nil
+}
+
+// severalObservers is whether some instance among values has more than one
+// observer. Pure.
+func severalObservers(values []CurrentValue) bool {
+	seen := make(map[string]bool, len(values))
+	for _, v := range values {
+		if seen[v.Instance] {
+			return true
+		}
+		seen[v.Instance] = true
+	}
+	return false
 }
 
 // seriesKeysSQL lists the catalog rows of every property key an owner arc ($1
@@ -184,7 +243,7 @@ func (p *PG) LatestValue(ctx context.Context, ownerKind, ownerID, key, instance,
 	if !inScope {
 		return nil, oc.notFound
 	}
-	return p.latestValue(ctx, p.pool, ownerKind, ownerID, key, instance, provenance, read)
+	return p.latestValue(ctx, p.pool, ownerKind, ownerID, key, instance, "", provenance, read)
 }
 
 // latestValue is the unguarded series lookup, so a caller that has already
@@ -222,7 +281,7 @@ func (p *PG) LatestValue(ctx context.Context, ownerKind, ownerID, key, instance,
 // the old inline subquery's silent no-match; a future caller that has not
 // already scope-checked the owner must not start hard-erroring on a check
 // this function never used to perform.
-func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key, instance, provenance string, s scope.Set) (*CurrentValue, error) {
+func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key, instance, source, provenance string, s scope.Set) (*CurrentValue, error) {
 	col, err := ownerColumn(ownerKind)
 	if err != nil {
 		return nil, err
@@ -241,14 +300,14 @@ func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key
 	sql := fmt.Sprintf(`select `+valueExpr+`, ts, provenance from property
 		where owner_kind = $1 and %s = $2
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $3)
-		  and instance = $4 and provenance = $5
+		  and instance = $4 and provenance = $5 and ($6 = '' or source = $6)
 		order by `+seriesOrderSQL(provenance)+`
 		limit 1`, col)
 	var (
 		cv    CurrentValue
 		value []byte
 	)
-	err = q.QueryRow(ctx, sql, ownerKind, arc, key, instance, provenance).Scan(&value, &cv.TS, &cv.Provenance)
+	err = q.QueryRow(ctx, sql, ownerKind, arc, key, instance, provenance, source).Scan(&value, &cv.TS, &cv.Provenance)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

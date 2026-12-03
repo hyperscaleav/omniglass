@@ -185,14 +185,14 @@ func registerNotificationTypeRoutes(api huma.API, a *authenticator, gw storage.G
 		return &notificationTypeOutput{Body: toNotificationTypeBody(t)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-notification-type",
 		Method:        http.MethodDelete,
 		Path:          "/notification-types/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a notification type",
 		Description:   "Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete.",
-	}, "notification_type", "delete"), func(ctx context.Context, in *notificationTypeRefInput) (*struct{}, error) {
+	}), "notification_type", "delete"), func(ctx context.Context, in *notificationTypeRefInput) (*struct{}, error) {
 		if err := gw.DeleteNotificationType(ctx, actorID(ctx), in.Name); err != nil {
 			return nil, mapNotificationTypeErr(err)
 		}

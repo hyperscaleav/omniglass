@@ -167,8 +167,8 @@ type resolvedSecretBody struct {
 	SecretType   string            `json:"secret_type" doc:"The secret_type name"`
 	SecretTypeID string            `json:"secret_type_id" doc:"The secret_type's uuid"`
 	OwnerKind    string            `json:"owner_kind"`
-	OwnerID      *string           `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a platform owner"`
-	OwnerName    string            `json:"owner_name,omitempty"`
+	OwnerID      *string           `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades"`
+	OwnerName    string            `json:"owner_name,omitempty" doc:"The owning entity's name; absent where owner_id is"`
 	Band         int               `json:"band" doc:"Cascade tier: 0 platform, 1 location, 3 component"`
 	Depth        int               `json:"depth" doc:"Distance up the tier's tree from the component (0 nearest)"`
 	Winner       bool              `json:"winner" doc:"True for the resolved secret; false for a shadowed candidate"`
@@ -201,6 +201,14 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSecretErr(err)
 		}
+		kinds, ids := make([]string, len(resolved)), make([]*string, len(resolved))
+		for i := range resolved {
+			kinds[i], ids[i] = resolved[i].OwnerKind, resolved[i].OwnerID
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, ownerRefs(kinds, ids))
+		if err != nil {
+			return nil, mapSecretErr(err)
+		}
 		out := &effectiveSecretsOutput{}
 		out.Body.Secrets = make([]resolvedSecretBody, 0, len(resolved))
 		for i := range resolved {
@@ -209,11 +217,13 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			for _, f := range r.Fields {
 				fields = append(fields, secretFieldBody{Name: f.Name, Value: f.Value, Secret: f.Secret})
 			}
-			out.Body.Secrets = append(out.Body.Secrets, resolvedSecretBody{
+			b := resolvedSecretBody{
 				ID: r.ID, Name: r.Name, Label: r.Label, SecretType: r.SecretType, SecretTypeID: r.SecretTypeID,
 				OwnerKind: r.OwnerKind, OwnerID: r.OwnerID, OwnerName: r.OwnerName,
 				Band: r.Band, Depth: r.Depth, Winner: r.Winner, Fields: fields,
-			})
+			}
+			rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName)
+			out.Body.Secrets = append(out.Body.Secrets, b)
 		}
 		return out, nil
 	})
@@ -269,7 +279,7 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/secrets",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a secret",
-		Description:   "Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).",
+		Description:   "Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).",
 	}, "secret", "create"), "create"), func(ctx context.Context, in *createSecretInput) (*secretOutput, error) {
 		// The body says which tier the write lands at, so the tier gate runs here.
 		if in.Body.OwnerKind == platformTier {
@@ -285,6 +295,7 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			OwnerName:      in.Body.Owner,
 			AdminSensitive: in.Body.AdminSensitive,
 			Fields:         in.Body.Fields,
+			OwnerRead:      a.ownerReadFor(ctx, in.Body.OwnerKind),
 		}, a.scopeFor(ctx, "secret", "create"), a.canSecretAdmin(ctx, "create"))
 		if err != nil {
 			return nil, mapSecretErr(err)
@@ -311,14 +322,14 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &secretOutput{Body: toSecretBody(s)}, nil
 	})
 
-	huma.Register(api, a.platformGated(a.gated(huma.Operation{
+	huma.Register(api, a.platformGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-secret",
 		Method:        http.MethodDelete,
 		Path:          "/secrets/{secret}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a secret",
 		Description:   "Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split.",
-	}, "secret", "delete"), "delete"), func(ctx context.Context, in *secretIDInput) (*struct{}, error) {
+	}), "secret", "delete"), "delete"), func(ctx context.Context, in *secretIDInput) (*struct{}, error) {
 		if err := gw.DeleteSecret(ctx, actorID(ctx), in.Secret,
 			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "delete"),
 			a.canSecretAdmin(ctx, "delete"), a.canPlatform(ctx, "delete")); err != nil {

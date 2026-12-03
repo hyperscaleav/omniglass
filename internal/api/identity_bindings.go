@@ -131,7 +131,7 @@ func registerIdentityBindingRoutes(api huma.API, a *authenticator, gw storage.Ga
 		return &identityBindingOutput{Body: toIdentityBindingBody(*b)}, nil
 	})
 
-	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-identity-binding",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodDelete,
@@ -139,7 +139,7 @@ func registerIdentityBindingRoutes(api huma.API, a *authenticator, gw storage.Ga
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unbind an identity a conduit reports",
 		Description:   "Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either.",
-	}, "component", "update"), "system", "update"), func(ctx context.Context, in *identityBindingPathInput) (*struct{}, error) {
+	}), "component", "update"), "system", "update"), func(ctx context.Context, in *identityBindingPathInput) (*struct{}, error) {
 		if err := gw.DeleteIdentityBinding(ctx, actorID(ctx), in.Name, in.Key, in.Value, identityBindingScopes(ctx, a)); err != nil {
 			return nil, mapIdentityBindingErr(err)
 		}

@@ -231,6 +231,9 @@ func TestTheUDPRequestRungIsTheTransportRung(t *testing.T) {
 	if r := got[collection.SignalEndpointResponsive]; r.Text != "down" || r.Labels[collection.ReasonLabel] != string(collection.Timedout) {
 		t.Fatalf("silent responsive = %+v, want down, timeout", r)
 	}
+	if r := got[collection.SignalEndpointResponsiveReason]; r.Text != string(collection.Timedout) {
+		t.Fatalf("silent responsive reason = %+v, want the text timeout", r)
+	}
 	if _, ok := got[collection.SignalUDPResponseTime]; ok {
 		t.Fatal("a lost request landed a timing")
 	}
@@ -252,6 +255,11 @@ func TestTheUDPRequestRungReadsAClosedPortRefused(t *testing.T) {
 	}
 	if r := samplesByName(dps)[collection.SignalEndpointResponsive]; r.Text != "down" || r.Labels[collection.ReasonLabel] != string(collection.Refused) {
 		t.Fatalf("closed port responsive = %+v, want down, refused", r)
+	}
+	// The reason is stored beside the verdict (#2567), so the console reads a
+	// closed port apart from silence.
+	if r := samplesByName(dps)[collection.SignalEndpointResponsiveReason]; r.Text != string(collection.Refused) || !r.IsText {
+		t.Fatalf("closed port responsive reason = %+v, want the text refused", r)
 	}
 }
 
@@ -505,7 +513,7 @@ func TestAUDPSocketRebindsOnlyWhenWhatItDependsOnChanges(t *testing.T) {
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(patience(3 * time.Second))
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

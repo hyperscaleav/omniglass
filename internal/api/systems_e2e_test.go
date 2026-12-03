@@ -206,8 +206,11 @@ func TestSystemRenameAndCheckName(t *testing.T) {
 // checkName now reports availability against the SAME placement bucket a
 // create would land in, named by the Parent field, not a single global fact.
 // A name taken under one parent is reported free under another (the exact
-// false-positive that used to block a legal create), and the advisory stays
-// blind to the caller's OWN grant scope, same as before. Skipped under -short.
+// false-positive that used to block a legal create). The availability stays
+// blind to the caller's OWN grant scope, but the parent that names the bucket
+// resolves within the caller's system:read (#3008): a parent it cannot GET
+// answers exactly what a parent that does not exist answers. Skipped under
+// -short.
 func TestSystemCheckNameIsScopedToPlacement(t *testing.T) {
 	t.Parallel()
 	dsn := seededDSN(t)
@@ -239,6 +242,7 @@ func TestSystemCheckNameIsScopedToPlacement(t *testing.T) {
 	}
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "scope-lab"}, http.StatusCreated)
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sub-1", "parent": "scope-av"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "sub-wing", "parent": "scope-av"}, http.StatusCreated)
 
 	// A deploy user (system:update) scoped ONLY to scope-av.
 	deployTok := setupScopedViewer(t, ctx, dsn, "deploy-av", "deploy", "system", av.ID)
@@ -261,15 +265,21 @@ func TestSystemCheckNameIsScopedToPlacement(t *testing.T) {
 	if valid, available := check(map[string]any{"name": "sub-1", "parent": "scope-av"}); !valid || available {
 		t.Fatalf("checkName(sub-1, parent=scope-av) = valid=%v available=%v, want true,false", valid, available)
 	}
-	// The identical name is FREE under scope-lab: this is the false positive
-	// #627 fixes. The caller cannot even GET scope-lab, and the check still
-	// answers correctly (blind to the caller's own grant, aware of the
-	// placement bucket named in the request).
-	if valid, available := check(map[string]any{"name": "sub-1", "parent": "scope-lab"}); !valid || !available {
-		t.Fatalf("checkName(sub-1, parent=scope-lab) = valid=%v available=%v, want true,true", valid, available)
+	// The identical name is FREE under sub-wing: this is the false positive
+	// #627 fixes, a name taken in one bucket reported free in another.
+	if valid, available := check(map[string]any{"name": "sub-1", "parent": "sub-wing"}); !valid || !available {
+		t.Fatalf("checkName(sub-1, parent=sub-wing) = valid=%v available=%v, want true,true", valid, available)
 	}
-	// scope-lab is taken at ROOT (no parent, no location): the advisory
-	// remains scope-blind to the caller's own grant for this bucket too.
+	// scope-lab exists but the caller cannot GET it, so naming it as the
+	// parent answers what naming nothing answers, byte for byte (#3008).
+	unreadStatus, unreadBody := c.send(deployTok, http.MethodPost, "/systems:checkName", map[string]any{"name": "sub-1", "parent": "scope-lab"})
+	missingStatus, missingBody := c.send(deployTok, http.MethodPost, "/systems:checkName", map[string]any{"name": "sub-1", "parent": "nowhere"})
+	if unreadStatus != http.StatusNotFound || missingStatus != http.StatusNotFound || problemDetail(t, unreadBody) != problemDetail(t, missingBody) {
+		t.Fatalf("checkName under an unreadable parent = %d %s, under a nonexistent one = %d %s, want the same 404",
+			unreadStatus, unreadBody, missingStatus, missingBody)
+	}
+	// scope-lab is taken at ROOT (no parent, no location): no reference names
+	// the root bucket, so its availability stays blind to the caller's grant.
 	if valid, available := check(map[string]any{"name": "scope-lab"}); !valid || available {
 		t.Fatalf("checkName(scope-lab, root) = valid=%v available=%v, want true,false", valid, available)
 	}

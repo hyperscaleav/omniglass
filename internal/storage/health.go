@@ -2,9 +2,11 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/health"
@@ -93,6 +95,37 @@ type HealthReport struct {
 	Slots       []HealthSlot   // system reports: the slots that contributed
 	Systems     []HealthSystem // location reports: the systems beneath it
 	Transitions []HealthTransition
+	// CarriedIn is the verdict in force when the range opened (#2425): the
+	// last recorded edge before an explicit Since, empty when the range has no
+	// Since or nothing was recorded before it. A timeline draws the stretch
+	// before the first edge in range from it.
+	CarriedIn string
+	// FirstRecorded is when the owner's health was first recorded (nil if
+	// never): how long it has been watched, whatever the range.
+	FirstRecorded *time.Time
+	// Reason (system reports) is the verdict in words, computed by
+	// health.SystemReason from the same slots as the verdict: the slots behind
+	// it, worst first. It never names a member outside a slot (ADR-2459).
+	Reason string
+	// Members (system reports) is every component bound into the system with
+	// its own health, its open alarms, and the slot it fills, so a reader sees
+	// every alarm in the system, the ones that move nothing above their
+	// component included (#2459).
+	Members []HealthMember
+}
+
+// HealthMember is one member of a system as its health report carries it.
+// OutsideSlot is true when it fills no slot in this system: its alarms are
+// shown on the system and move nothing above the component (ADR-2459).
+type HealthMember struct {
+	Name        string
+	ID          string
+	Health      string
+	OutsideSlot bool
+	// Slot is the name of the slot the member fills here; empty when
+	// OutsideSlot.
+	Slot   string
+	Alarms []Alarm
 }
 
 // HealthSlot is one contributing slot, with the causing chain when it is
@@ -121,6 +154,7 @@ type HealthSlot struct {
 	Spare      int // how many occupants the slot has beyond quorum
 	Impaired   bool
 	AssignedTo []string
+	Hidden     int      // assignees the caller may not read: counted, never named (#3033)
 	Down       []string // assigned components whose own verdict is outage
 	Alarms     []Alarm  // the active alarms on those down components
 	Choice     string   // the choice this slot belongs to; empty when unconditional
@@ -131,8 +165,44 @@ type HealthSlot struct {
 // HealthSystem is one system under a location, with its recorded verdict. It is
 // the location report's drill-down: the system health read explains the rest.
 type HealthSystem struct {
+	ID      string
 	Name    string
+	Label   string
 	Verdict string
+	// Path is the system's dotted address, the unique handle GET /systems/{name}
+	// resolves: Name alone repeats across rooms (#1775). Location is the dotted
+	// path of the location the system is placed at, empty for an unplaced one.
+	Path     string
+	Location string
+}
+
+// HealthRange bounds the transitions a health read returns. Since and Until are
+// instants the caller named (a request's own query parameters); a zero value
+// is no bound on that side. With Since zero, Window is the trailing window
+// measured on the database's clock (tsSince, #719), so the default boundary is
+// never an instant the server process computed. The zero HealthRange is the
+// whole history.
+type HealthRange struct {
+	Since  time.Time
+	Until  time.Time
+	Window time.Duration
+}
+
+// predicate renders the range as a where fragment on col, appending its
+// arguments after args (the fragment's first placeholder follows them).
+func (r HealthRange) predicate(col string, args ...any) (string, []any) {
+	var bound string
+	if r.Since.IsZero() {
+		bound, args = tsSince(col, r.Window, args...)
+	} else {
+		args = append(args, r.Since)
+		bound = fmt.Sprintf("%s >= $%d", col, len(args))
+	}
+	if !r.Until.IsZero() {
+		args = append(args, r.Until)
+		bound += fmt.Sprintf(" and %s <= $%d", col, len(args))
+	}
+	return bound, args
 }
 
 // HealthTransition is one recorded edge: the moment the verdict changed and what
@@ -227,13 +297,14 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		if err := lockHealthOwner(ctx, q, "component", c.ID); err != nil {
 			return err
 		}
-		ranks, err := p.activeAlarmRanks(ctx, q, c.ID)
+		effects, err := p.activeAlarmEffects(ctx, q, c.ID)
 		if err != nil {
 			return err
 		}
-		if err := recordHealth(ctx, q, "component", c.ID, health.ComponentValue(ranks)); err != nil {
+		if err := recordHealth(ctx, q, "component", c.ID, health.ComponentValue(effects)); err != nil {
 			return err
 		}
+		p.noteChange(q, "component", c.ID)
 		staffed, err := p.systemsStaffedBy(ctx, q, c.ID)
 		if err != nil {
 			return err
@@ -254,6 +325,10 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		if err := recordHealth(ctx, q, "system", s.ID, health.SystemValueWith(unconditional, choices)); err != nil {
 			return err
 		}
+		// Every write that moves a system's health, slots or members
+		// recomputes it here, so the recompute is the system's change
+		// notice, whether or not its verdict moved (#2731).
+		p.noteChange(q, "system", s.ID)
 	}
 
 	// A location's verdict reads its children's RECORDED values: its own
@@ -590,21 +665,22 @@ func ownerArcExprN(ownerKind string, n int) string {
 	return fmt.Sprintf("$%d::text", n)
 }
 
-// activeAlarmRanks lists the severity ranks of a component's active alarms,
+// activeAlarmEffects lists the declared health effects of a component's active
+// alarms' severity levels (#2558),
 // the only input its own verdict takes. Takes the component's id directly (every
 // caller already has it, recomputeChain's ownerRef included): binding it
 // avoids re-deriving an id from a name that #627 no longer guarantees is
 // unique.
-func (p *PG) activeAlarmRanks(ctx context.Context, q txQuerier, componentID string) ([]int, error) {
-	var ranks []int
+func (p *PG) activeAlarmEffects(ctx context.Context, q txQuerier, componentID string) ([]string, error) {
+	var effects []string
 	if err := q.QueryRow(ctx, `
-		select coalesce(array_agg(l.rank), '{}')
+		select coalesce(array_agg(l.health_effect), '{}')
 		from alarm a join severity_level l on l.name = a.severity
 		where a.component_id = $1::uuid and a.cleared_at is null`,
-		componentID).Scan(&ranks); err != nil {
-		return nil, fmt.Errorf("storage: active alarm ranks %q: %w", componentID, err)
+		componentID).Scan(&effects); err != nil {
+		return nil, fmt.Errorf("storage: active alarm effects %q: %w", componentID, err)
 	}
-	return ranks, nil
+	return effects, nil
 }
 
 // ComponentHealth is one component's own current verdict, by its id, the
@@ -636,13 +712,13 @@ func (p *PG) ComponentHealth(ctx context.Context, componentID string) (string, e
 // not just run), but the same live computation the recompute makes. It is the
 // only input a slot it occupies takes now: an alarm impairs a component
 // wholesale, not by name capability, so there is nothing else to resolve.
-// Takes the component's id (see activeAlarmRanks).
+// Takes the component's id (see activeAlarmEffects).
 func (p *PG) componentHealth(ctx context.Context, q txQuerier, componentID string) (health.Value, error) {
-	ranks, err := p.activeAlarmRanks(ctx, q, componentID)
+	effects, err := p.activeAlarmEffects(ctx, q, componentID)
 	if err != nil {
 		return health.Healthy, err
 	}
-	return health.ComponentValue(ranks), nil
+	return health.ComponentValue(effects), nil
 }
 
 // systemsStaffedBy lists the systems this component fills a slot in, the systems
@@ -772,7 +848,7 @@ func (p *PG) locationsOver(ctx context.Context, q txQuerier, systems, named []ow
 // children held this location's lock until it committed. A child with no
 // recorded row has never been unhealthy and is skipped, which is
 // health.RollUp's own reading of nothing. Takes the location's id directly
-// (see activeAlarmRanks).
+// (see activeAlarmEffects).
 func (p *PG) locationHealth(ctx context.Context, q txQuerier, locationID string) (health.Value, error) {
 	rows, err := q.Query(ctx, `
 		with health as (
@@ -1078,7 +1154,18 @@ func splitHealthSlots(rs []resolvedSlot) (unconditional []health.Slot, choices [
 // (each with Active false, HealthSlot), so the verdict can be healthy while
 // the list beside it shows impaired rows, and Active is what tells the two
 // apart rather than that being a disagreement.
-func (p *PG) SystemHealth(ctx context.Context, systemName string, window time.Duration, read scope.Set) (*HealthReport, error) {
+//
+// read admits the system; compRead decides which components the report may
+// name. Every component name, id and alarm it carries, in the members and in
+// each slot's assigned_to, down and alarms, is one compRead admits (#458,
+// #3021). The verdict, the reason and each slot's counts are the system's own,
+// over every assignee whether the caller may read it or not, so they are the
+// same for everyone who may read the system: the rule a location's report
+// follows for the systems beneath it (#2487).
+func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRange, read, compRead scope.Set) (*HealthReport, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	// Resolved once, here, rather than through ownerInScope (which does the
 	// same lookup but discards the id): every read below, including
 	// healthTransitions, binds sys.ID, never re-derived from systemName once
@@ -1099,6 +1186,10 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, window time.Du
 	}
 	unconditional, choices, choicesByID := splitHealthSlots(slots)
 	rep.Verdict = health.SystemValueWith(unconditional, choices).String()
+	rep.Reason = health.SystemReason(unconditional, choices)
+	if rep.Members, err = p.healthMembers(ctx, p.pool, sys.ID, compRead); err != nil {
+		return nil, err
+	}
 	// The same choices splitHealthSlots just grouped for the verdict name
 	// which alternate is active in each, so explainSlot can mark every slot
 	// with whether it is the reason the verdict reads what it does or a
@@ -1115,17 +1206,146 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, window time.Du
 			activeAlt[cid] = active.Name
 		}
 	}
+	// The slots name only the assignees compRead admits (#3021), as the
+	// members do (#458): one statement over every assignee, never a check per
+	// name. The counts and the verdict above stay over every assignee.
+	readable, err := readableAssignees(ctx, p.pool, slots, compRead)
+	if err != nil {
+		return nil, err
+	}
 	for i := range slots {
-		row, err := p.explainSlot(ctx, p.pool, slots[i], activeAlt)
+		row, err := p.explainSlot(ctx, p.pool, slots[i], activeAlt, readable)
 		if err != nil {
 			return nil, err
 		}
 		rep.Slots = append(rep.Slots, row)
 	}
-	if rep.Transitions, err = healthTransitions(ctx, p.pool, "system", sys.ID, window); err != nil {
+	var carried string
+	if rep.Transitions, carried, err = healthTransitions(ctx, p.pool, "system", sys.ID, rng); err != nil {
+		return nil, err
+	}
+	if rep.CarriedIn, err = healthCarriedIn(ctx, p.pool, "system", sys.ID, rng); err != nil {
+		return nil, err
+	}
+	if rep.CarriedIn == "" {
+		rep.CarriedIn = carried
+	}
+	if rep.FirstRecorded, err = healthFirstRecorded(ctx, p.pool, "system", sys.ID); err != nil {
 		return nil, err
 	}
 	return rep, nil
+}
+
+// systemMember is one member row of a system and the slot it fills there.
+type systemMember struct {
+	id, name string
+	slot     string // the name of the slot it fills here; empty when none
+}
+
+// systemMembersOf lists the members of a system the caller may read, ordered by
+// name, each with the slot it fills in this system (a component fills at most
+// one per system, #626). The component scope is injected into the query through
+// the same read filter every derived component read uses, never filtered in Go
+// afterwards: a member the caller cannot read is never fetched (#458).
+func systemMembersOf(ctx context.Context, q txQuerier, systemID string, read scope.Set) ([]systemMember, error) {
+	if read.Empty() {
+		return nil, nil
+	}
+	cols := `select c.id, c.name,
+		       coalesce((select r.name from system_slot_assignment ra join system_slot r on r.id = ra.slot_id
+		                 where ra.system_id = m.system_id and ra.component_id = m.component_id
+		                 order by r.name limit 1), '')
+		from system_member m join component c on c.id = m.component_id
+		where m.system_id = $1::uuid`
+	order := ` order by c.name, c.id`
+	sql, args := cols+order, []any{systemID}
+	if !read.All {
+		f := newReadFilter(componentTable, read, 2)
+		if f.With == "" {
+			return nil, nil // every scope root is malformed: nothing is in scope
+		}
+		sql = f.With + ` ` + cols + ` and ` + f.Pred("c.id") + order
+		args = append(args, f.Args...)
+	}
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: system members %q: %w", systemID, err)
+	}
+	defer rows.Close()
+	var out []systemMember
+	for rows.Next() {
+		var m systemMember
+		if err := rows.Scan(&m.id, &m.name, &m.slot); err != nil {
+			return nil, fmt.Errorf("storage: scan system member: %w", err)
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// healthMembers is every member of a system the caller may read, for its health report: its own
+// health (unknown for a component nothing has observed, as the members read and
+// the fleet view's dots say), the slot it fills, and its open alarms, slotted or
+// not (#2459). A read: it records nothing.
+func (p *PG) healthMembers(ctx context.Context, q txQuerier, systemID string, read scope.Set) ([]HealthMember, error) {
+	members, err := systemMembersOf(ctx, q, systemID, read)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HealthMember, 0, len(members))
+	if len(members) == 0 {
+		return out, nil
+	}
+	ids := make([]string, len(members))
+	for i, m := range members {
+		ids[i] = m.id
+	}
+	// Two set-based reads keyed by the in-scope member ids, not two per member.
+	type rankObs struct {
+		effects  []string
+		observed bool
+	}
+	byID := make(map[string]rankObs, len(members))
+	rows, err := q.Query(ctx, `
+		select i.id::text,
+		       coalesce((select array_agg(l.health_effect) from alarm a join severity_level l on l.name = a.severity
+		                 where a.component_id = i.id and a.cleared_at is null), '{}'),
+		       `+componentObservedSQL("i.id")+`
+		from unnest($1::uuid[]) as i(id)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: member health %q: %w", systemID, err)
+	}
+	for rows.Next() {
+		var id string
+		var ro rankObs
+		if err := rows.Scan(&id, &ro.effects, &ro.observed); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("storage: scan member health: %w", err)
+		}
+		byID[id] = ro
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: member health %q: %w", systemID, err)
+	}
+	alarmsByID, err := p.activeAlarmsFor(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range members {
+		ro := byID[m.id]
+		v := health.ComponentValue(ro.effects)
+		h := v.String()
+		if v == health.Healthy && !ro.observed {
+			h = "unknown"
+		}
+		alarms := alarmsByID[m.id]
+		if alarms == nil {
+			alarms = []Alarm{}
+		}
+		out = append(out, HealthMember{Name: m.name, ID: m.id, Health: h, OutsideSlot: m.slot == "", Slot: m.slot, Alarms: alarms})
+	}
+	return out, nil
 }
 
 // LocationHealth reports a location's current verdict, the systems beneath it
@@ -1133,10 +1353,24 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, window time.Du
 // degraded location names which system is at fault, and the system health read
 // names the slot, which occupant is down, and the alarm.
 //
-// The verdict is the rollup of exactly those systems, so the headline and the
-// drill-down can never disagree: a location cannot read healthy over a system it
-// itself lists as an outage.
-func (p *PG) LocationHealth(ctx context.Context, locationName string, window time.Duration, read scope.Set) (*HealthReport, error) {
+// read is the caller's location read scope, which admits the location; sysRead
+// is its system read scope, which decides the drill-down (#2487). A system
+// beneath the location that the caller cannot list or open is never fetched,
+// so the drill-down names exactly what the system list and get would serve,
+// whatever grant shape admitted the location (a self location grant reaches no
+// system placed in it).
+//
+// The verdict is the location's own health, folded live over every system
+// beneath it whether the caller may open it or not (ADR-2487), the health its
+// recorded transitions trace: a location the caller may read reports its own
+// health truthfully, as a system's report does over members the caller cannot
+// open (#458). So the verdict is never better than a system the drill-down
+// shows, and may be worse when the system at fault is one the caller cannot
+// open.
+func (p *PG) LocationHealth(ctx context.Context, locationName string, rng HealthRange, read, sysRead scope.Set) (*HealthReport, error) {
+	if err := checkScopeWiring(sysRead, "system"); err != nil {
+		return nil, err
+	}
 	// Resolved once via scopedByNameInScope, not scopedByName-then-
 	// inScopeTree (see SystemHealth's comment; ruling 2, #627); rep.OwnerID
 	// keeps echoing the caller's own reference, unchanged.
@@ -1145,25 +1379,65 @@ func (p *PG) LocationHealth(ctx context.Context, locationName string, window tim
 		return nil, err
 	}
 	rep := &HealthReport{OwnerKind: "location", OwnerID: locationName, Systems: []HealthSystem{}}
-	systems, err := p.subtreeSystemHealth(ctx, p.pool, loc.ID)
+	verdict, systems, err := p.subtreeSystemHealth(ctx, p.pool, loc.ID, sysRead)
 	if err != nil {
 		return nil, err
 	}
-	rep.Systems = systems
-	rep.Verdict = health.RollUp(systemHealthValues(systems)).String()
-	if rep.Transitions, err = healthTransitions(ctx, p.pool, "location", loc.ID, window); err != nil {
+	rep.Verdict, rep.Systems = verdict.String(), systems
+	var carried string
+	if rep.Transitions, carried, err = healthTransitions(ctx, p.pool, "location", loc.ID, rng); err != nil {
+		return nil, err
+	}
+	if rep.CarriedIn, err = healthCarriedIn(ctx, p.pool, "location", loc.ID, rng); err != nil {
+		return nil, err
+	}
+	if rep.CarriedIn == "" {
+		rep.CarriedIn = carried
+	}
+	if rep.FirstRecorded, err = healthFirstRecorded(ctx, p.pool, "location", loc.ID); err != nil {
 		return nil, err
 	}
 	return rep, nil
 }
 
-// systemHealthValues projects the reported systems onto the pure rollup's input.
-func systemHealthValues(systems []HealthSystem) []health.Value {
-	out := make([]health.Value, 0, len(systems))
-	for _, s := range systems {
-		out = append(out, health.ParseValue(s.Verdict))
+// ComponentHealthReport reports one component's own current verdict (the live
+// read ComponentHealth makes, "unknown" for a device nothing has observed) and
+// its recorded transitions inside rng. Resolved once through
+// scopedByNameInScope, as SystemHealth does: an out-of-scope or absent name is
+// the same non-disclosing ErrComponentNotFound.
+func (p *PG) ComponentHealthReport(ctx context.Context, componentName string, rng HealthRange, read scope.Set) (*HealthReport, error) {
+	c, err := scopedByNameInScope(ctx, p.pool, componentConfig, componentName, "component", read)
+	if err != nil {
+		return nil, err
 	}
-	return out
+	rep := &HealthReport{OwnerKind: "component", OwnerID: componentName, Slots: []HealthSlot{}, Systems: []HealthSystem{}}
+	if rep.Verdict, err = p.ComponentHealth(ctx, c.ID); err != nil {
+		return nil, err
+	}
+	var carried string
+	if rep.Transitions, carried, err = healthTransitions(ctx, p.pool, "component", c.ID, rng); err != nil {
+		return nil, err
+	}
+	if rep.CarriedIn, err = healthCarriedIn(ctx, p.pool, "component", c.ID, rng); err != nil {
+		return nil, err
+	}
+	if rep.CarriedIn == "" {
+		rep.CarriedIn = carried
+	}
+	if rep.FirstRecorded, err = healthFirstRecorded(ctx, p.pool, "component", c.ID); err != nil {
+		return nil, err
+	}
+	return rep, nil
+}
+
+// readableAssignees is the set of component ids, among every slot's assignees,
+// that read admits, in one statement (inScopeIDs).
+func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, read scope.Set) (map[string]bool, error) {
+	var ids []string
+	for _, r := range slots {
+		ids = append(ids, r.AssignedIDs...)
+	}
+	return inScopeIDs(ctx, q, componentTable, ids, read)
 }
 
 // explainSlot turns a resolved slot into the report row, adding the causing chain
@@ -1175,7 +1449,13 @@ func systemHealthValues(systems []HealthSystem) []health.Value {
 // can never disagree with what actually decided the verdict. Keyed by id, not
 // name: two distinct choices (a system's own and its standard's) can share a
 // name, and a name-keyed lookup would answer for the wrong one.
-func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activeAlt map[string]string) (HealthSlot, error) {
+//
+// readable is the assignee ids the caller may read: AssignedTo, Down and Alarms
+// name only those, and an unreadable assignee's alarms are never read (#3021).
+// Satisfying, Short, Spare and Impaired count every assignee, so the row agrees
+// with the verdict whoever reads it: a reader told of fewer names than the
+// counts imply learns that an assignee is outside its scope, never which.
+func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activeAlt map[string]string, readable map[string]bool) (HealthSlot, error) {
 	slot := health.Slot{Name: r.Name, Quorum: r.Quorum, Impact: r.Impact, Assigned: r.Assigned}
 	var choiceName, altName string
 	active := true // unconditional: always counts
@@ -1199,15 +1479,18 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 		Alternate:  altName,
 		Active:     active,
 	}
-	for _, c := range r.Assigned {
-		row.AssignedTo = append(row.AssignedTo, c.Name)
+	for i, c := range r.Assigned {
+		if readable[r.AssignedIDs[i]] {
+			row.AssignedTo = append(row.AssignedTo, c.Name)
+		}
 	}
+	row.Hidden = len(r.Assigned) - len(row.AssignedTo)
 	if !row.Impaired {
 		return row, nil
 	}
 
 	for i, c := range r.Assigned {
-		if c.Occupies() {
+		if c.Occupies() || !readable[r.AssignedIDs[i]] {
 			continue
 		}
 		row.Down = append(row.Down, c.Name)
@@ -1225,40 +1508,115 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 	return row, nil
 }
 
-// subtreeSystemHealth lists the systems placed anywhere under a location with
-// their recorded verdicts, ordered by name. Takes the location's id directly
-// (see activeAlarmSeverities).
-func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID string) ([]HealthSystem, error) {
+// subtreeSystemHealth reads, in one statement, the verdict of every system
+// placed anywhere under a location and the systems among them that read
+// admits, ordered by name, each with its recorded verdict. It returns the fold
+// of every verdict, worst wins (the location's own health, read live), and the
+// admitted systems (the drill-down). One statement, so the fold and the
+// drill-down are one snapshot: the location never reads better than a system
+// it lists.
+//
+// The fold is over every system on purpose (ADR-2487), and only the verdicts
+// leave the database for it. The system read scope is injected into the query
+// through the same read filter every derived system read uses, never filtered
+// in Go afterwards: a system the caller cannot read is never fetched (#2487, as
+// systemMembersOf holds for #458). Takes the location's id directly (see
+// activeAlarmSeverities).
+func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID string, read scope.Set) (health.Value, []HealthSystem, error) {
+	with, shown, args := "", "true", []any{locationID, healthKey}
+	switch {
+	case read.All:
+	case read.Empty():
+		shown = "false"
+	default:
+		f := newReadFilter(systemTable, read, 3)
+		if f.cte == "" {
+			shown = "false" // every scope root is malformed: nothing is in scope
+			break
+		}
+		with = `, ` + f.cte
+		shown = f.Pred("s.id")
+		args = append(args, f.Args...)
+	}
 	rows, err := q.Query(ctx, `
 		with recursive subtree as (
 			select id from location where id = $1::uuid
 			union
 			select c.id from location c join subtree s on c.parent_id = s.id
+		)`+with+`,
+		subtree_system as (
+			select s.id, s.name, s.label, s.location_id, coalesce((
+				select sd.value #>> '{}' from property sd
+				where sd.system_id = s.id and sd.property_type_id = (select id from property_type_in_effect() property_type where name = $2) and sd.instance = ''
+				  and sd.provenance = 'calculated'
+				order by sd.id desc
+				limit 1
+			), 'healthy') as verdict, `+shown+` as shown
+			from system s
+			where s.location_id in (select id from subtree)
 		)
-		select s.name, coalesce((
-			select sd.value #>> '{}' from property sd
-			where sd.system_id = s.id and sd.property_type_id = (select id from property_type_in_effect() property_type where name = $2) and sd.instance = ''
-			  and sd.provenance = 'calculated'
-			order by sd.id desc
-			limit 1
-		), 'healthy')
-		from system s
-		where s.location_id in (select id from subtree)
-		order by s.name`, locationID, healthKey)
+		select f.verdicts, s.id, s.name, s.label, s.location_id, s.verdict
+		from (select coalesce(array_agg(verdict), '{}') as verdicts from subtree_system) f
+		left join subtree_system s on s.shown
+		order by s.name`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("storage: subtree system health %q: %w", locationID, err)
+		return health.Healthy, nil, fmt.Errorf("storage: subtree system health %q: %w", locationID, err)
 	}
 	defer rows.Close()
 
 	out := []HealthSystem{}
+	var locIDs []*string
+	var verdicts []string
 	for rows.Next() {
-		var s HealthSystem
-		if err := rows.Scan(&s.Name, &s.Verdict); err != nil {
-			return nil, fmt.Errorf("storage: scan subtree system health %q: %w", locationID, err)
+		var id, name, label, verdict, loc *string
+		if err := rows.Scan(&verdicts, &id, &name, &label, &loc, &verdict); err != nil {
+			return health.Healthy, nil, fmt.Errorf("storage: scan subtree system health %q: %w", locationID, err)
+		}
+		if id == nil {
+			continue // the one fold row, with no system shown beside it
+		}
+		s := HealthSystem{ID: *id, Name: *name, Verdict: *verdict}
+		if label != nil {
+			s.Label = *label
 		}
 		out = append(out, s)
+		locIDs = append(locIDs, loc)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return health.Healthy, nil, err
+	}
+	rows.Close()
+	values := make([]health.Value, 0, len(verdicts))
+	for _, v := range verdicts {
+		values = append(values, health.ParseValue(v))
+	}
+	fold := health.RollUp(values)
+	if len(out) == 0 {
+		return fold, out, nil
+	}
+	sysIDs := make([]string, 0, len(out))
+	var placeIDs []string
+	for i, s := range out {
+		sysIDs = append(sysIDs, s.ID)
+		if locIDs[i] != nil {
+			placeIDs = append(placeIDs, *locIDs[i])
+		}
+	}
+	sysPaths, err := PathsOf(ctx, q, systemTable, sysIDs)
+	if err != nil {
+		return health.Healthy, nil, err
+	}
+	locPaths, err := PathsOf(ctx, q, locationTable, placeIDs)
+	if err != nil {
+		return health.Healthy, nil, err
+	}
+	for i := range out {
+		out[i].Path = strings.Join(sysPaths[out[i].ID], ".")
+		if locIDs[i] != nil {
+			out[i].Location = strings.Join(locPaths[*locIDs[i]], ".")
+		}
+	}
+	return fold, out, nil
 }
 
 // healthTransitions reads an owner's recorded edges inside window, oldest-first:
@@ -1266,31 +1624,104 @@ func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID st
 // rather than the component-and-instance one. ownerID follows recordHealth's
 // contract (see ownerArcExprN): an id for component/system/location, a name for
 // outpost. The window's boundary is the database's own (tsSince, #719).
-func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID string, window time.Duration) ([]HealthTransition, error) {
+func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID string, rng HealthRange) ([]HealthTransition, string, error) {
 	col, err := ownerColumn(ownerKind)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	bound, args := tsSince("ts", window, ownerID, healthKey)
-	sql := fmt.Sprintf(`select ts, value #>> '{}' from property
-		where %s = %s and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = ''
-		  and provenance = 'calculated' and %s
-		order by ts asc, id asc`, col, ownerArcExprN(ownerKind, 1), bound)
+	owner := fmt.Sprintf(`%s = %s and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = ''
+		  and provenance = 'calculated'`, col, ownerArcExprN(ownerKind, 1))
+	var sql string
+	var args []any
+	if rng.Since.IsZero() && rng.Window > 0 {
+		// The default window (#2735): one statement decides its start on the
+		// database's clock and reads both the edges inside it and the newest
+		// edge before it, the health carried in, so the two can never disagree
+		// about where the window opened. The carried-in row is flagged.
+		args = []any{ownerID, healthKey, rng.Window.Seconds()}
+		until := ""
+		if !rng.Until.IsZero() {
+			args = append(args, rng.Until)
+			until = fmt.Sprintf(" and ts <= $%d", len(args))
+		}
+		sql = fmt.Sprintf(`with b as (select now() - make_interval(secs => $3) as since)
+			(select ts, value #>> '{}', false as carried, id from property, b where %[1]s and ts >= b.since%[2]s)
+			union all
+			(select ts, value #>> '{}', true, id from property, b where %[1]s and ts < b.since order by ts desc, id desc limit 1)
+			order by carried desc, ts asc, id asc`, owner, until)
+	} else {
+		var bound string
+		bound, args = rng.predicate("ts", ownerID, healthKey)
+		sql = fmt.Sprintf(`select ts, value #>> '{}', false, id from property where %s and %s order by ts asc, id asc`, owner, bound)
+	}
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, fmt.Errorf("storage: health transitions %s/%s: %w", ownerKind, ownerID, err)
+		return nil, "", fmt.Errorf("storage: health transitions %s/%s: %w", ownerKind, ownerID, err)
 	}
 	defer rows.Close()
 
 	out := []HealthTransition{}
+	carried := ""
 	for rows.Next() {
 		var t HealthTransition
-		if err := rows.Scan(&t.TS, &t.Value); err != nil {
-			return nil, fmt.Errorf("storage: scan health transition %s/%s: %w", ownerKind, ownerID, err)
+		var isCarried bool
+		var id int64
+		if err := rows.Scan(&t.TS, &t.Value, &isCarried, &id); err != nil {
+			return nil, "", fmt.Errorf("storage: scan health transition %s/%s: %w", ownerKind, ownerID, err)
+		}
+		if isCarried {
+			carried = t.Value
+			continue
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	return out, carried, rows.Err()
+}
+
+// healthFirstRecorded is the timestamp of the owner's first recorded edge, nil
+// when none exists: one aggregate on the same index the transitions read.
+func healthFirstRecorded(ctx context.Context, q txQuerier, ownerKind, ownerID string) (*time.Time, error) {
+	col, err := ownerColumn(ownerKind)
+	if err != nil {
+		return nil, err
+	}
+	sql := fmt.Sprintf(`select min(ts) from property
+		where %s = %s and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = ''
+		  and provenance = 'calculated'`, col, ownerArcExprN(ownerKind, 1))
+	var first *time.Time
+	if err := q.QueryRow(ctx, sql, ownerID, healthKey).Scan(&first); err != nil {
+		return nil, fmt.Errorf("storage: first health %s/%s: %w", ownerKind, ownerID, err)
+	}
+	return first, nil
+}
+
+// healthCarriedIn is the health in force at an explicit rng.Since (#2425): the
+// newest recorded edge strictly before it, or "" when the range has no
+// explicit Since or nothing was recorded before it. The default window's
+// carried-in health comes with its transitions, from the one statement that
+// decides that window's start on the database's clock (healthTransitions,
+// #2735). One indexed row, however long ago.
+func healthCarriedIn(ctx context.Context, q txQuerier, ownerKind, ownerID string, rng HealthRange) (string, error) {
+	if rng.Since.IsZero() {
+		return "", nil
+	}
+	col, err := ownerColumn(ownerKind)
+	if err != nil {
+		return "", err
+	}
+	sql := fmt.Sprintf(`select value #>> '{}' from property
+		where %s = %s and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = ''
+		  and provenance = 'calculated' and ts < $3
+		order by ts desc, id desc limit 1`, col, ownerArcExprN(ownerKind, 1))
+	var v string
+	err = q.QueryRow(ctx, sql, ownerID, healthKey, rng.Since).Scan(&v)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("storage: health carried in %s/%s: %w", ownerKind, ownerID, err)
+	}
+	return v, nil
 }
 
 // refSet is the small dedupe-and-order helper the recompute leans on: the

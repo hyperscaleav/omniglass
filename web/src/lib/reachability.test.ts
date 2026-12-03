@@ -126,6 +126,20 @@ describe("reason", () => {
     expect(reason(iface, now)).toMatch(/request goes unanswered/i);
     expect(reason(iface, now)).toMatch(/cannot be detected/i);
   });
+  // The reason the rung stored tells a closed port from silence (#2567).
+  it("explains a refused datagram port as closed, not as an unanswered request", () => {
+    for (const transport of ["udp", "snmp"]) {
+      const iface: ReachEndpoint = {
+        ...base,
+        endpoint: transport,
+        transport,
+        responsive: { value: "down", ts: ago(5_000), reason: "refused" },
+        layers: [{ layer: "ping", check: "icmp-reachable", value: "up", ts: ago(5_000) }],
+      };
+      expect(reason(iface, now)).toMatch(/port is closed/i);
+      expect(reason(iface, now)).not.toMatch(/unanswered|does not answer/i);
+    }
+  });
   // An snmp endpoint's rung is a get (#821): the why names the get and the
   // v2c limit, never a control port.
   it("explains a ping-up snmp endpoint whose get goes unanswered", () => {
@@ -221,7 +235,7 @@ describe("pendingNotice", () => {
   it("sends an endpoint awaiting its first probe to its outpost's blade", () => {
     const n = pendingNotice(ep({ pending: "awaiting-probe", outpost: "edge 1" }));
     expect(n?.text).toContain("edge 1");
-    expect(n?.href).toBe("/outposts?n=edge%201");
+    expect(n?.href).toBe("/outposts?open=edge+1");
   });
   it("says nothing of a row with a state or no reason", () => {
     expect(pendingNotice(ep({}))).toBeNull();

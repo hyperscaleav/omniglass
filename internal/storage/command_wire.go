@@ -88,6 +88,20 @@ type CommandDelivery struct {
 	QuietSeconds  int
 	HoldSeconds   int
 	HoldEndpoints []string
+	// Watch is the command's settle watch (#2891): each task that reads its
+	// target on the component's endpoints on this outpost, which the outpost
+	// reads every EveryMs for ForMs (the settle window left, issue plus the
+	// window less now, on the server's clock) beside its own cadence, so a
+	// change as short as a reboot's off is seen. Empty for a command with no
+	// target or no window, or whose window has closed.
+	Watch []CommandWatch
+}
+
+// CommandWatch is one task a settle watch reads.
+type CommandWatch struct {
+	TaskID  string
+	EveryMs int64
+	ForMs   int64
 }
 
 // commandCandidates is the one resolution of which outpost actuates a command
@@ -126,7 +140,7 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 		select distinct on (c.id)
 			c.id, c.ts, c.status, c.dispatched_at, c.first_dispatched_at, c.delivery_count, ct.name as command_type, c.params,
 			i.id as endpoint_id, i.transport, i.params as endpoint_params, i.outpost_id, d.spec,
-			ct.disruptive, ct.quiet_seconds, ct.hold_seconds,
+			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when,
 			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param
 		from ` + from + `
 		join command_type ct on ct.id = c.command_type_id
@@ -179,7 +193,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		select k.id, k.command_type, k.params, k.endpoint_id, k.transport, k.endpoint_params, k.spec,
 			(select pr.value from property pr where pr.command_id = k.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 			(select m.value from metric_declared m where m.command_id = k.id order by m.id desc limit 1),
-			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, k.outpost_id::text, k.power_outlet_param
+			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, k.outpost_id::text, k.power_outlet_param, k.disruptive_when
 		from candidate k
 		where k.outpost_id = (select user_id from outpost where name = $1)
 		  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')`, outpost)
@@ -203,12 +217,13 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		targetID       string
 		outpostName    string
 		outletParam    string
+		when           []byte
 	}
 	var pending []pendingRow
 	for rows.Next() {
 		var r pendingRow
 		if err := rows.Scan(&r.id, &r.commandType, &r.params, &r.endpointID, &r.transport, &r.endpointParams, &r.spec, &r.intendedProp, &r.intendedMetric,
-			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostName, &r.outletParam); err != nil {
+			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostName, &r.outletParam, &r.when); err != nil {
 			return nil, fmt.Errorf("storage: scan pending command: %w", err)
 		}
 		pending = append(pending, r)
@@ -219,6 +234,14 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 
 	var out []CommandDelivery
 	var delivered []dispatch
+	ids := make([]int64, len(pending))
+	for i, r := range pending {
+		ids[i] = r.id
+	}
+	watches, err := p.settleWatches(ctx, ids, outpost)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range pending {
 		sp, err := driver.Parse(r.spec)
 		if err != nil {
@@ -256,7 +279,9 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			SessionOnly: r.transport != "udp" && (sp.Session != nil || r.transport != "tcp"),
 			Retries:     req.RetriesOr(driver.DefaultCommandRetries),
 		}
-		if r.disruptive {
+		// A disruptive type with a hold condition holds only for the issues
+		// whose param meets it (#2891); one with none holds on every issue.
+		if r.disruptive && disruptsWith(r.when, r.params) {
 			hold, err := p.holdSet(ctx, r.targetID, r.outpostName, r.outletParam != "", OutletParam(r.params, r.outletParam))
 			if err != nil {
 				return nil, err
@@ -281,6 +306,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			}
 			d.Line = frame
 		}
+		d.Watch = watches[r.id]
 		out = append(out, d)
 		delivered = append(delivered, dispatch{r.id, r.endpointID})
 	}
@@ -612,9 +638,12 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 	if err != nil {
 		return nil, fmt.Errorf("storage: command type %s: %w", commandType, err)
 	}
-	series := instance
+	// An un-instanced command's reply is the endpoint's observation of the
+	// component's own value: the empty instance, the endpoint its source
+	// (ADR-2877, #2885), the series commandSeriesSQL names `@<endpoint>`.
+	series, at, observer := instance, instance, transport
 	if series == "" {
-		series = epName
+		series, observer = "@"+epName, epName
 	}
 	// The reply is an observation of a property target, recorded where the
 	// driver's polls of it land: held to the property's validation like any
@@ -644,7 +673,7 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 			if err != nil {
 				return nil, err
 			}
-			if err := writeReplyObservation(ctx, tx, ownerKind, arc, ct.TargetPropertyType, series, verdict.Value, transport, now); err != nil {
+			if err := writeReplyObservation(ctx, tx, ownerKind, arc, ct.TargetPropertyType, at, verdict.Value, observer, now); err != nil {
 				return nil, fmt.Errorf("storage: record command %d reply as an observation: %w", commandID, err)
 			}
 		}
@@ -847,4 +876,67 @@ func (p *PG) holdSet(ctx context.Context, target, outpostName string, power bool
 		return nil, fmt.Errorf("storage: hold-set endpoints for %s: %w", target, err)
 	}
 	return ResolveHoldSet(in), nil
+}
+
+// DefaultWatchEvery is how often a settle watch reads, unless the poll
+// declares a slower min_interval (#2891).
+const DefaultWatchEvery = time.Second
+
+// settleWatches is each command's settle watch (#2891), read for a whole
+// pull in one statement so a pull's round trips stay flat: every task of the
+// command's component's endpoints on its delivering outpost whose poll emits
+// the command's target (by its bare key, so a static instance's `key[x]` emit
+// counts), read every second or at the poll's min_interval when slower, until
+// the window's end, issue plus the settle window, delivered as the time left
+// at the read (a duration, never a timestamp the outpost would compare to its
+// own clock, #2912). A command with no target or no window, or whose window
+// has closed, has none.
+func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (map[int64][]CommandWatch, error) {
+	out := map[int64][]CommandWatch{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := p.pool.Query(ctx, `with c as (
+			select c.id, c.ts, c.component_id, ct.settle_window_seconds as window,
+				coalesce((select pt.name from property_type pt where pt.id = ct.target_property_type_id),
+					(select mt.name from metric_type mt where mt.id = ct.target_metric_type_id), '') as target
+			from command c join command_type ct on ct.id = c.command_type_id
+			where c.id = any($1::bigint[]) and ct.settle_window_seconds > 0)
+		select c.id, (extract(epoch from (c.ts + make_interval(secs => c.window) - clock_timestamp())) * 1000)::bigint,
+			t.id::text, coalesce(t.spec->>'function', ''), coalesce(dr.spec, '{}'::jsonb)
+		from c join endpoint e on e.component = c.component_id
+			and e.outpost_id = (select user_id from outpost where name = $2)
+		join task t on t.endpoint_id = e.id
+		join driver dr on dr.id = e.driver_id
+		where c.target <> '' and t.enabled
+		  and jsonb_path_exists(t.spec, '$.emits[*] ? (@.name == $k || @.name starts with $p)',
+			jsonb_build_object('k', c.target, 'p', c.target || '['))
+		order by c.id, t.id`, ids, outpost)
+	if err != nil {
+		return nil, fmt.Errorf("storage: settle watches: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var left int64
+		var task, function string
+		var spec []byte
+		if err := rows.Scan(&id, &left, &task, &function, &spec); err != nil {
+			return nil, err
+		}
+		if left <= 0 {
+			continue
+		}
+		every := DefaultWatchEvery
+		var sp driver.Spec
+		if json.Unmarshal(spec, &sp) == nil {
+			for _, pl := range sp.Polls {
+				if pl.Name == function && pl.MinIntervalOr() > every {
+					every = pl.MinIntervalOr()
+				}
+			}
+		}
+		out[id] = append(out[id], CommandWatch{TaskID: task, EveryMs: every.Milliseconds(), ForMs: left})
+	}
+	return out, rows.Err()
 }

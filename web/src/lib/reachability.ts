@@ -1,5 +1,6 @@
+import { drawerHref } from "./drawer_address";
 import { api } from "../api/client";
-import type { EndpointWebhookBody, ReachRejectionBody, ReachSessionBody, ReachTLSBody } from "../api/api.gen";
+import type { EndpointWebhookBody, ReachGateReasonBody, ReachRejectionBody, ReachSessionBody, ReachTLSBody } from "../api/api.gen";
 import { share, spans } from "./timeline";
 
 // The reachability data layer: a thin typed wrapper over the generated client
@@ -46,7 +47,10 @@ export type ReachEndpoint = {
   reachability: ReachState | null;
   // The layer-7 rungs (#812): responds (the protocol itself answered) and,
   // only when a credential was tried, auth. Absent until a probe climbs them.
-  responsive?: ReachState | null;
+  // The transport rung's reading, with the reason it landed down when one was
+  // stored (#2567): refused (a datagram port that answered ICMP port-unreachable)
+  // or timeout (silence).
+  responsive?: (ReachState & { reason?: string }) | null;
   authenticated?: ReachState | null;
   // The held session, when the endpoint has held one (#1059): its latest
   // state, when it changed, and why (lib/session reads it).
@@ -55,6 +59,9 @@ export type ReachEndpoint = {
   // rung and class (ADR-0158), for a changed key the pinned and offered keys
   // (#1035), and why it holds and since when (#1110).
   rejection?: ReachRejectionBody;
+  // Every other reason the gate holds (#1650, #1657): a disruptive command, an
+  // unreachable probe, an upstream gateway. Absent when none holds.
+  gate_reasons?: ReachGateReasonBody[];
   // A tls endpoint's handshake and certificate (#1035): lib/tls reads it.
   tls?: ReachTLSBody;
   // A webhook endpoint's block (#1024): a push endpoint, no ladder, read by
@@ -102,7 +109,7 @@ export function pendingNotice(iface: ReachEndpoint): PendingNotice | null {
     case "awaiting-probe":
       return {
         text: `Waiting for outpost ${iface.outpost}'s first probe of this endpoint.`,
-        href: `/outposts?n=${encodeURIComponent(iface.outpost ?? "")}`,
+        href: drawerHref("outpost", iface.outpost ?? ""),
         linkLabel: "Open outpost",
       };
     default:
@@ -162,6 +169,11 @@ export function reason(iface: ReachEndpoint, now: number = Date.now()): string {
     // retrying cannot fix, and the outpost sends nothing more under it.
     return `The component refused the endpoint's request in a way retrying cannot fix (${iface.rejection?.class ?? "refused"}): nothing is sent to it until the endpoint changes or someone retries it.`;
   }
+  if (ping && layerUp(ping) && !port && iface.responsive?.value === "down" && iface.responsive.reason === "refused" && (iface.transport === "udp" || iface.transport === "snmp")) {
+    // A datagram port that answered ICMP port-unreachable (#2567): the host is up
+    // and nothing listens on the port, which silence cannot say.
+    return "Host answers ping, but the port is closed: the host answered the request with an ICMP port-unreachable, so nothing is listening on it. The service is stopped or listens on another port.";
+  }
   if (ping && layerUp(ping) && !port && iface.responsive?.value === "down" && iface.transport === "snmp") {
     // An snmp endpoint (#821): its rung is a get, and v2c drops a wrong
     // community silently, so the cause cannot be narrowed.
@@ -169,7 +181,7 @@ export function reason(iface: ReachEndpoint, now: number = Date.now()): string {
   }
   if (ping && layerUp(ping) && !port && iface.responsive?.value === "down") {
     // A udp endpoint (#1037): no port to open, so the rung is the request.
-    return "Host answers ping, but the endpoint's request goes unanswered: an open udp port cannot be detected, so a request answered is the transport rung. The service is down, the port is closed, or the datagrams are lost.";
+    return "Host answers ping, but the endpoint's request goes unanswered: an open udp port cannot be detected, so a request answered is the transport rung. The service is down, the port is filtered, or the datagrams are lost.";
   }
   if (ping && !layerUp(ping)) {
     return "Host does not answer ping: unreachable on the network.";

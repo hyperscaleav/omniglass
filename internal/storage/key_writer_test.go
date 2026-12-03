@@ -63,7 +63,7 @@ func newWriterFixtureAt(t *testing.T, at time.Time) writerFixture {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "outpost-a"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -369,6 +369,13 @@ func TestWriterMismatchRefused(t *testing.T) {
 		"recordHealth": {
 			{"the process writing a collected key", func() error { return f.gw.AdmitWrite(f.ctx, "property", writerclass.Process, "video-input", "") }},
 			{"the process writing a probe key", func() error {
+				return f.gw.AdmitWrite(f.ctx, "property", writerclass.Process, "endpoint-reachable", "ssh")
+			}},
+		},
+		// The lab seed lands health as the process does (#2727), held to the same class.
+		"landOwnerHistory": {
+			{"a seed as the process writing a collected key", func() error { return f.gw.AdmitWrite(f.ctx, "property", writerclass.Process, "video-input", "") }},
+			{"a seed as the process writing a probe key", func() error {
 				return f.gw.AdmitWrite(f.ctx, "property", writerclass.Process, "endpoint-reachable", "ssh")
 			}},
 		},
@@ -730,7 +737,7 @@ func TestHealthReadsServeOnlyTheRollup(t *testing.T) {
 	}
 	f := newWriterFixture(t)
 	all := scope.Set{All: true}
-	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-1"}, all, all)
+	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-1"}, all, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,7 +767,7 @@ func TestHealthReadsServeOnlyTheRollup(t *testing.T) {
 			t.Errorf("the fleet projection serves %q, want the rollup's outage", s.Verdict)
 		}
 	}
-	rep, err := f.gw.SystemHealth(f.ctx, sys.ID, 0, all)
+	rep, err := f.gw.SystemHealth(f.ctx, sys.ID, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

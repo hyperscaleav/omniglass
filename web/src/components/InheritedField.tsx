@@ -122,7 +122,7 @@ export default function InheritedField(props: {
             // value the row states itself. It is one signal with the mark, not
             // two: a quieter value, and a dot beside the label saying where it
             // came from.
-            <span class="text-base-content/50">{inherited().value}</span>
+            <span class="text-faint">{inherited().value}</span>
           )
           : undefined
       }

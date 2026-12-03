@@ -151,7 +151,7 @@ func TestSecretOwnerScope(t *testing.T) {
 	ctx := context.Background()
 	// campus is the official type allowed at root; the type is incidental
 	// here, only the name (rm) is asserted below.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "rm", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "rm", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("seed location: %v", err)
 	}
 
@@ -210,12 +210,12 @@ func TestSecretCascadeResolve(t *testing.T) {
 	mustLoc(t, gw, "campus", "campus", nil)
 	mustLoc(t, gw, "bldg", "building", strptr("campus"))
 	mustLoc(t, gw, "room", "room", strptr("bldg"))
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys"}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "codec-1", SystemName: strptr("sys"), LocationName: strptr("room"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component: %v", err)
 	}
@@ -290,7 +290,7 @@ func TestSecretCascadeResolve(t *testing.T) {
 
 func mustLoc(t *testing.T, gw storage.Gateway, name, typ string, parent *string) {
 	t.Helper()
-	if _, err := gw.CreateLocation(context.Background(), "", storage.LocationSpec{Name: name, LocationType: typ, ParentName: parent}, all); err != nil {
+	if _, err := gw.CreateLocation(context.Background(), "", storage.LocationSpec{Name: name, LocationType: typ, ParentName: parent}, all, all); err != nil {
 		t.Fatalf("location %s: %v", name, err)
 	}
 }

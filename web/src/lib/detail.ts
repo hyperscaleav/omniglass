@@ -34,7 +34,11 @@ export function landingFor(view: FleetView, locationId: string): Landing {
 const locationCrumbs = (view: FleetView, locationId: string): Crumb[] =>
   ancestors(locationId, locationIndex(view)).map((l) => ({ kind: "location" as const, id: l.id, label: entityLabel(l) }));
 
-// A system's path. A sole system's view is titled by its location, so the path
+// A component's location path for the header's second line: the chain down to
+// where it sits (its primary system rides the first line instead).
+export const locationPath = (view: FleetView, locationId: string | null | undefined): Crumb[] => (locationId ? locationCrumbs(view, locationId) : []);
+
+// A system's path. A sole system's view carries its location as the address in its title, so the path
 // ends at the location's parent; a location shared by several systems has a view of
 // its own, so the path keeps it. An unplaced system has no path.
 export function systemCrumbs(view: FleetView, systemId: string): Crumb[] {
@@ -101,7 +105,11 @@ export type MemberGroup = {
   arithmetic: string;
   tone: "incomplete" | "degraded" | "outage" | null;
   members: MemberRow[];
+  // The seats nobody staffs.
   empty: number;
+  // The occupants this reader may not open (#3033): held seats, counted and
+  // never named, so neither an empty slot nor a member row.
+  hidden: number;
 };
 export type MemberContext = {
   health: (id: string) => HealthState | null;
@@ -126,7 +134,7 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
   });
   const rows = body.cards.map((c) => row(c, c.slots.map((r) => (r.position ? `${r.label} (${r.position})` : r.label)).join(", ")));
   const groups = body.groups.map((g) => {
-    const tone: MemberGroup["tone"] = g.short === 0 ? null : g.members.length === 0 ? "incomplete" : g.impact === "outage" ? "outage" : "degraded";
+    const tone: MemberGroup["tone"] = g.short === 0 ? null : g.members.length + g.hidden === 0 ? "incomplete" : g.impact === "outage" ? "outage" : "degraded";
     return {
       key: g.name,
       label: g.label,
@@ -141,7 +149,8 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
       ].filter(Boolean).join(", "))),
       // Seats nobody staffs: a down occupant still holds its seat, and its
       // failure is the alarms' to explain, not a gap.
-      empty: Math.max(0, g.quorum - g.members.length),
+      empty: Math.max(0, g.quorum - g.members.length - g.hidden),
+      hidden: g.hidden,
     };
   });
   return { rows, groups };

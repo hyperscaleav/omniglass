@@ -77,7 +77,7 @@ func newCommandStatusRig(t *testing.T) *commandStatusRig {
 	}
 	all := scope.Set{All: true}
 	for _, name := range []string{"disp-1", "other-1"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}

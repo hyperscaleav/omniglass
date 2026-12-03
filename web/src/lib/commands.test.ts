@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   COMMANDS_IDLE_POLL_MS,
+  askedText,
+  askedWait,
   COMMANDS_IN_FLIGHT_POLL_MS,
   boundCommandTypes,
   commandSteps,
@@ -11,6 +13,8 @@ import {
   phaseBadge,
   phaseHint,
   readCommandValue,
+  durationWords,
+  settleRows,
   windowWords,
   type Command,
 } from "./commands";
@@ -79,6 +83,17 @@ describe("phaseHint", () => {
     expect(phaseHint(command({ phase: "delivered", settle_mode: "observation" }))).toMatch(/next observation of volume/);
     expect(phaseHint(command({ phase: "awaiting-observation" }))).toMatch(/reads 42/);
   });
+  it("words a delivered fire-and-forget command as waiting on its outpost's report, never an observation", () => {
+    const hint = phaseHint(command({ phase: "delivered", settle_mode: "none", target_kind: undefined, target: undefined }));
+    expect(hint).toMatch(/report/);
+    expect(hint).not.toMatch(/observation/);
+  });
+  it("names the delivery window, not the settle window, when a fire-and-forget command times out", () => {
+    const hint = phaseHint(command({ status: "timed-out", phase: "timed-out", settle_mode: "none", reason: "delivered to outpost edge-hq, which sent no report" }));
+    expect(hint).toMatch(/delivery window/);
+    expect(hint).not.toMatch(/settle window/);
+    expect(hint).toMatch(/sent no report/);
+  });
   it("carries the reason once terminal", () => {
     expect(phaseHint(command({ status: "timed-out", phase: "timed-out", reason: "queued for outpost edge-dark" }))).toMatch(/edge-dark/);
   });
@@ -92,7 +107,27 @@ describe("commandSteps", () => {
     expect(steps[1].label).toBe("Delivered to edge-hq");
     expect(steps[3].label).toMatch(/settles, fails or times out/i);
   });
-  it("notes a redelivery on the delivered step: how many times, and when the first came", () => {
+  it("anchors a redelivered command's delivered step on the first delivery and notes the last", () => {
+    const steps = commandSteps(
+      command({
+        status: "failed",
+        phase: "failed",
+        issued_at: "2026-10-25T10:00:00Z",
+        first_delivered_at: "2026-10-25T10:00:06Z",
+        delivered_at: "2026-10-25T10:00:47Z",
+        executed_at: "2026-10-25T10:00:50Z",
+        settled_at: "2026-10-25T10:00:16Z",
+        delivery_count: 2,
+      }),
+    );
+    expect(steps[1].at).toBe("2026-10-25T10:00:06Z");
+    expect(steps[1].note).toBe("delivered 2 times, last +47s");
+    expect(steps[2].at).toBe("2026-10-25T10:00:16Z");
+    expect(steps[2].note).toBe("reported +50s, after it settled");
+    const ats = steps.filter((s) => s.reached).map((s) => new Date(s.at!).getTime());
+    expect(ats).toEqual([...ats].sort((a, b) => a - b));
+  });
+  it("notes a redelivery on the delivered step: how many times, and when the last came", () => {
     const steps = commandSteps(
       command({
         phase: "awaiting-reply",
@@ -101,7 +136,7 @@ describe("commandSteps", () => {
         delivery_count: 3,
       }),
     );
-    expect(steps[1]).toMatchObject({ at: "2026-10-25T10:01:05Z", note: "delivered 3 times, first +2.0s" });
+    expect(steps[1]).toMatchObject({ at: "2026-10-25T10:00:02Z", note: "delivered 3 times, last +1m 5s" });
   });
   it("leaves a single delivery, or none, unnoted", () => {
     expect(commandSteps(command({ delivered_at: "2026-10-25T10:00:01Z", first_delivered_at: "2026-10-25T10:00:01Z", delivery_count: 1 }))[1].note).toBeUndefined();
@@ -111,9 +146,14 @@ describe("commandSteps", () => {
     const steps = commandSteps(command({ status: "timed-out", phase: "timed-out", settled_at: "2026-10-25T10:00:20Z" }));
     expect(steps[3]).toMatchObject({ label: "Timed out", reached: true, at: "2026-10-25T10:00:20Z" });
   });
-  it("skips the wire for a command no endpoint carries, or one that settled at its issue", () => {
+  it("skips the wire for a command no endpoint carries", () => {
     expect(commandSteps(command({ endpoint: undefined })).map((s) => s.key)).toEqual(["issued", "terminal"]);
-    expect(commandSteps(command({ status: "settled", phase: "settled", settled_by: "issue" })).map((s) => s.key)).toEqual(["issued", "terminal"]);
+  });
+  it("walks a delivered fire-and-forget command through issued, delivered, carried out and its outcome", () => {
+    const steps = commandSteps(command({ settle_mode: "none", phase: "delivered", delivered_at: "2026-10-25T10:00:01Z" }));
+    expect(steps.map((s) => s.key)).toEqual(["issued", "delivered", "executed", "terminal"]);
+    expect(steps[2].label).toBe("Carried out");
+    expect(commandSteps(command({ settle_mode: "reply" }))[2].label).toBe("Answered");
   });
 });
 
@@ -133,6 +173,33 @@ describe("windowWords", () => {
     expect(windowWords(command(), at)).toBe("window closes in 10s");
     expect(windowWords(command(), at + 20_000)).toBe("window closed, judging");
     expect(windowWords(command({ status: "settled" }), at)).toBe("");
+  });
+  it("calls a fire-and-forget command's window its delivery window", () => {
+    const at = new Date("2026-10-25T10:00:05Z").getTime();
+    expect(windowWords(command({ settle_mode: "none" }), at)).toBe("delivery window closes in 10s");
+    expect(windowWords(command({ settle_mode: "none" }), at + 20_000)).toBe("delivery window closed, judging");
+  });
+});
+
+describe("durationWords", () => {
+  it("reads seconds under a minute, then minutes with the seconds left", () => {
+    expect(durationWords(45)).toBe("45s");
+    expect(durationWords(600)).toBe("10m");
+    expect(durationWords(90)).toBe("1m 30s");
+  });
+});
+
+describe("settleRows", () => {
+  it("reads a value-setting command's settle mode and settle window as they are", () => {
+    const rows = settleRows(command({ settle_mode: "reply", settle_window_seconds: 15 }));
+    expect(rows.settlesFrom.value).toBe("reply");
+    expect(rows.window).toMatchObject({ label: "Window", value: "15s" });
+  });
+  it("reads a fire-and-forget command by its outpost's report and its delivery window", () => {
+    const issued = "2026-10-25T10:00:00.000Z";
+    const rows = settleRows(command({ settle_mode: "none", settle_window_seconds: 0, issued_at: issued, deadline: "2026-10-25T10:10:00.000Z" }));
+    expect(rows.settlesFrom.value).toBe("its outpost's report");
+    expect(rows.window).toMatchObject({ label: "Delivery window", value: "10m" });
   });
 });
 
@@ -169,5 +236,56 @@ describe("readCommandValue", () => {
   });
   it("takes nothing for a fire-and-forget command", () => {
     expect(readCommandValue("ignored", undefined)).toEqual({});
+  });
+});
+
+// The architect's ruling of 2026-11-30 on #2915: a command whose type carries
+// its value in a param reads as what was asked, the value param's given value
+// and the instance by its row noun, so a reboot is not read as "to on".
+describe("askedText", () => {
+  const outlet = { value_param: "state", instance_param: "outlet" };
+  it("reads a reboot as asked: the value given, then the instance by its row noun", () => {
+    expect(askedText({ params: { outlet: 1, state: "reboot" } }, outlet, "outlet")).toBe("reboot, outlet 1");
+  });
+  it("names the instance by the instance param when no row noun is known", () => {
+    expect(askedText({ params: { outlet: 3, state: "off" } }, outlet, "")).toBe("off, outlet 3");
+  });
+  it("reads a value param alone when the type has no instance param", () => {
+    expect(askedText({ params: { level: "high" } }, { value_param: "level" })).toBe("high");
+  });
+  it("is empty for a type with no value param, or a command whose params lack it", () => {
+    expect(askedText({ params: { outlet: 1 } }, {}, "outlet")).toBe("");
+    expect(askedText({ params: { outlet: 1 } }, outlet, "outlet")).toBe("");
+    expect(askedText({ params: { outlet: 1, state: "on" } }, undefined)).toBe("");
+  });
+});
+
+// The architect's ruling of 2026-11-30 on #2915: the phase tooltip of a
+// command whose value param maps to a cycle says that cycle in its own terms,
+// not the value it intends; a plain command keeps its words.
+describe("askedWait", () => {
+  const setOutlet = {
+    value_param: "state",
+    instance_param: "outlet",
+    value_map: { reboot: { intended: "on", through: "off", settle_after_seconds: 10 } },
+  };
+  it("words a mapped value's cycle: the instance seen through, then the intended after its delay", () => {
+    expect(askedWait({ params: { outlet: 1, state: "reboot" } }, setOutlet, "outlet")).toBe("outlet 1 off, then on after 10 s");
+  });
+  it("is empty for a value the map does not name, so its tooltip keeps its own words", () => {
+    expect(askedWait({ params: { outlet: 2, state: "off" } }, setOutlet, "outlet")).toBe("");
+  });
+  it("is empty for a type with no value param, or a value param with no map", () => {
+    expect(askedWait({ params: { level: 1 } }, {}, "")).toBe("");
+    expect(askedWait({ params: { level: 0.4 } }, { value_param: "level" }, "")).toBe("");
+  });
+  it("takes the type's own delay when the mapped value names none, as the server does", () => {
+    const own = { ...setOutlet, settle_after_seconds: 20, value_map: { reboot: { intended: "on", through: "off" } } };
+    expect(askedWait({ params: { outlet: 1, state: "reboot" } }, own, "outlet")).toBe("outlet 1 off, then on after 20 s");
+  });
+  it("feeds the awaiting-observation tooltip, a plain command keeping its words", () => {
+    const c = command({ phase: "awaiting-observation" });
+    expect(phaseHint(c, "outlet 1 off, then on after 10 s")).toBe("Waiting to see outlet 1 off, then on after 10 s before its settle window closes.");
+    expect(phaseHint(c)).toMatch(/reads 42/);
   });
 });

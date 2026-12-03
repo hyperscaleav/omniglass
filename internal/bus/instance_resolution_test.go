@@ -17,11 +17,11 @@ import (
 )
 
 // TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement is
-// ADR-0456 end to end: an outpost publishes a reading with no instance over the
-// real bus, ingest stamps it with the endpoint whose task collected it, and
-// the two readers that ask the owner-level question (reconciliation's is, and
-// the settlement of an un-instanced command no endpoint carried) resolve that
-// same row rather than looking for an instance-less one.
+// ADR-0456 and ADR-2877 end to end: an outpost publishes a reading with no
+// instance over the real bus, ingest lands it at the empty instance with the
+// endpoint whose task collected it in source (#2885), and the two readers
+// that ask the owner-level question (reconciliation's is, and the settlement
+// of an un-instanced command no endpoint carried) resolve that same row.
 func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server")
@@ -44,7 +44,7 @@ func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testin
 	if _, err := gw.SetEnrollmentToken(ctx, "", "outpost-a", hashHex(token), all); err != nil {
 		t.Fatalf("mint token: %v", err)
 	}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -90,16 +90,17 @@ func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testin
 	}
 	defer nc.Close()
 
-	// The outpost's reading names no instance: ingest stamps the endpoint.
+	// The outpost's reading names no instance: ingest lands it at the empty
+	// instance, its endpoint the source.
 	publishEvent(t, nc, "outpost-a", bus.AsTick(&ogv1.TelemetryBatch{
 		TaskId:     "t-panel",
 		OutpostId:  "outpost-a",
 		Properties: []*ogv1.PropertySample{{Name: "video-input", ValueJson: `"hdmi2"`}},
 	}))
-	waitProperty(t, ctx, gw, "panel-1", "video-input", "panel-ip", func(d *storage.PropertySample) bool { return d != nil && d.Value == "hdmi2" })
+	waitProperty(t, ctx, gw, "panel-1", "video-input", "", func(d *storage.PropertySample) bool { return d != nil && d.Value == "hdmi2" })
 
-	// The properties read's reconciliation reads that row as is, names its
-	// endpoint, and judges it against want (#1297).
+	// The properties read's reconciliation reads that row as is, at the
+	// empty instance, and judges it against want (#1297).
 	props, err := gw.EffectiveProperties(ctx, "component", "panel-1", all)
 	if err != nil {
 		t.Fatalf("properties: %v", err)
@@ -111,9 +112,9 @@ func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testin
 		}
 		found = true
 		r := p.Reconciliation
-		if string(r.Is) != `"hdmi2"` || r.IsInstance != "panel-ip" || !r.Drift || string(r.Told) != `"hdmi2"` {
-			t.Fatalf("video-input pivot: want is=hdmi2 from panel-ip, told=hdmi2, drift; got is=%s from %q told=%s drift=%v",
-				r.Is, r.IsInstance, r.Told, r.Drift)
+		if string(r.Is) != `"hdmi2"` || r.IsInstance != "" || r.IsSource != "panel-ip" || !r.Drift || string(r.Told) != `"hdmi2"` {
+			t.Fatalf("video-input pivot: want is=hdmi2 at the empty instance from panel-ip, told=hdmi2, drift; got is=%s at %q from %q told=%s drift=%v",
+				r.Is, r.IsInstance, r.IsSource, r.Told, r.Drift)
 		}
 	}
 	if !found {

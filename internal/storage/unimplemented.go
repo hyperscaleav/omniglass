@@ -11,8 +11,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/settings"
-	"github.com/hyperscaleav/omniglass/internal/sim/impair"
 	"github.com/hyperscaleav/omniglass/internal/tail"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
 // UnimplementedGateway is a no-op Gateway for tests and codegen stubs that must
@@ -45,13 +45,13 @@ func (UnimplementedGateway) PreviewLabelRecompute(context.Context, string, scope
 func (UnimplementedGateway) RecomputeLabels(context.Context, string, string, scope.Set, scope.Set) ([]LabelChange, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenderComponentDraftLabel(context.Context, ComponentLabelDraft, scope.Set, scope.Set, scope.Set, scope.Set) (DraftLabel, error) {
+func (UnimplementedGateway) RenderComponentDraftLabel(context.Context, ComponentLabelDraft, scope.Set, scope.Set, scope.Set, scope.Set, scope.Set) (DraftLabel, error) {
 	return DraftLabel{}, nil
 }
-func (UnimplementedGateway) RenderSystemDraftLabel(context.Context, SystemLabelDraft, scope.Set, scope.Set) (DraftLabel, error) {
+func (UnimplementedGateway) RenderSystemDraftLabel(context.Context, SystemLabelDraft, scope.Set, scope.Set, scope.Set) (DraftLabel, error) {
 	return DraftLabel{}, nil
 }
-func (UnimplementedGateway) RenderLocationDraftLabel(context.Context, LocationLabelDraft, scope.Set) (DraftLabel, error) {
+func (UnimplementedGateway) RenderLocationDraftLabel(context.Context, LocationLabelDraft, scope.Set, scope.Set) (DraftLabel, error) {
 	return DraftLabel{}, nil
 }
 func (UnimplementedGateway) UpsertRole(context.Context, Role) error { return nil }
@@ -116,7 +116,7 @@ func (UnimplementedGateway) GetGroup(context.Context, string, scope.Set) (*Group
 func (UnimplementedGateway) UpdateGroup(context.Context, string, string, GroupPatch, scope.Set) (*Group, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenameGroup(context.Context, string, string, string, scope.Set) (*Group, error) {
+func (UnimplementedGateway) RenameGroup(context.Context, string, string, string, scope.Set, bool) (*Group, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) DeleteGroup(context.Context, string, string, scope.Set) error { return nil }
@@ -140,6 +140,15 @@ func (UnimplementedGateway) RevokeGroupGrant(context.Context, string, string, st
 }
 func (UnimplementedGateway) ListGroupGrants(context.Context, string, scope.Set) ([]Grant, error) {
 	return nil, nil
+}
+func (UnimplementedGateway) ListGroupIdPMappings(context.Context, string, scope.Set) ([]GroupIdPMapping, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) CreateGroupIdPMapping(context.Context, string, string, string, string, scope.Set) (*GroupIdPMapping, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteGroupIdPMapping(context.Context, string, string, string, scope.Set) error {
+	return nil
 }
 func (UnimplementedGateway) SetUserActive(context.Context, string, string, bool, scope.Set) error {
 	return nil
@@ -243,13 +252,13 @@ func (UnimplementedGateway) ListLocations(context.Context, scope.Set) ([]Locatio
 func (UnimplementedGateway) GetLocation(context.Context, string, scope.Set) (*Location, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) CreateLocation(context.Context, string, LocationSpec, scope.Set) (*Location, error) {
+func (UnimplementedGateway) CreateLocation(context.Context, string, LocationSpec, scope.Set, scope.Set) (*Location, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) UpdateLocation(context.Context, string, string, LocationPatch, scope.Set, scope.Set) (*Location, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenameLocation(context.Context, string, string, string, scope.Set, scope.Set) (*Location, error) {
+func (UnimplementedGateway) RenameLocation(context.Context, string, string, string, scope.Set, scope.Set, bool) (*Location, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) MoveLocation(context.Context, string, string, LocationMove, scope.Set, scope.Set) (*Location, error) {
@@ -258,7 +267,7 @@ func (UnimplementedGateway) MoveLocation(context.Context, string, string, Locati
 func (UnimplementedGateway) ResetLocationName(context.Context, string, string, scope.Set, scope.Set) (*Location, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) LocationNameTaken(context.Context, string, *string) (bool, error) {
+func (UnimplementedGateway) LocationNameTaken(context.Context, string, *string, scope.Set) (bool, error) {
 	return false, nil
 }
 func (UnimplementedGateway) DeleteLocation(context.Context, string, string, scope.Set, scope.Set) error {
@@ -287,13 +296,13 @@ func (UnimplementedGateway) ListSystems(context.Context, scope.Set) ([]System, e
 func (UnimplementedGateway) GetSystem(context.Context, string, scope.Set) (*System, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) CreateSystem(context.Context, string, SystemSpec, scope.Set, scope.Set) (*System, error) {
+func (UnimplementedGateway) CreateSystem(context.Context, string, SystemSpec, scope.Set, scope.Set, scope.Set) (*System, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) UpdateSystem(context.Context, string, string, SystemPatch, scope.Set, scope.Set) (*System, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenameSystem(context.Context, string, string, string, scope.Set, scope.Set) (*System, error) {
+func (UnimplementedGateway) RenameSystem(context.Context, string, string, string, scope.Set, scope.Set, bool) (*System, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) MoveSystem(context.Context, string, string, SystemMove, scope.Set, scope.Set, scope.Set) (*System, error) {
@@ -302,7 +311,7 @@ func (UnimplementedGateway) MoveSystem(context.Context, string, string, SystemMo
 func (UnimplementedGateway) ResetSystemName(context.Context, string, string, scope.Set, scope.Set) (*System, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) SystemNameTaken(context.Context, string, *string, *string) (bool, error) {
+func (UnimplementedGateway) SystemNameTaken(context.Context, string, *string, *string, scope.Set, scope.Set) (bool, error) {
 	return false, nil
 }
 func (UnimplementedGateway) DeleteSystem(context.Context, string, string, scope.Set, scope.Set) error {
@@ -317,13 +326,13 @@ func (UnimplementedGateway) GetComponent(context.Context, string, scope.Set) (*C
 func (UnimplementedGateway) ListComponentEndpoints(context.Context, string) ([]ComponentEndpoint, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) CreateComponent(context.Context, string, ComponentSpec, scope.Set, scope.Set, scope.Set, scope.Set) (*Component, error) {
+func (UnimplementedGateway) CreateComponent(context.Context, string, ComponentSpec, scope.Set, scope.Set, scope.Set, scope.Set, scope.Set) (*Component, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) UpdateComponent(context.Context, string, string, ComponentPatch, scope.Set, scope.Set) (*Component, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenameComponent(context.Context, string, string, string, scope.Set, scope.Set) (*Component, error) {
+func (UnimplementedGateway) RenameComponent(context.Context, string, string, string, scope.Set, scope.Set, bool) (*Component, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) MoveComponent(context.Context, string, string, ComponentMove, scope.Set, scope.Set, scope.Set) (*Component, error) {
@@ -332,8 +341,11 @@ func (UnimplementedGateway) MoveComponent(context.Context, string, string, Compo
 func (UnimplementedGateway) ResetComponentName(context.Context, string, string, scope.Set, scope.Set) (*Component, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ComponentNameTaken(context.Context, string, *string, *string) (bool, error) {
+func (UnimplementedGateway) ComponentNameTaken(context.Context, string, *string, *string, scope.Set, scope.Set) (bool, error) {
 	return false, nil
+}
+func (UnimplementedGateway) DeleteBlockersOf(context.Context, string, string, func(string) scope.Set) (*DeleteBlockers, error) {
+	return &DeleteBlockers{}, nil
 }
 func (UnimplementedGateway) DeleteComponent(context.Context, string, string, scope.Set, scope.Set) error {
 	return nil
@@ -479,7 +491,7 @@ func (UnimplementedGateway) ComponentHealth(context.Context, string) (string, er
 func (UnimplementedGateway) InsertEvents(context.Context, KeyWriter, []EventWrite) error {
 	return nil
 }
-func (UnimplementedGateway) ListComponentEvents(context.Context, string, time.Duration, int) ([]Event, error) {
+func (UnimplementedGateway) ListComponentEvents(context.Context, string, time.Duration, int, EventFilter) ([]Event, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) InsertLogLines(context.Context, []LogLineWrite) error {
@@ -569,19 +581,22 @@ func (UnimplementedGateway) CreateSimSystem(context.Context, string, SimSystemSp
 func (UnimplementedGateway) CreatePlan(context.Context, string, Plan, PlanScopes) (*Planned, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) BatchCreateLocations(context.Context, string, []LocationSpec, scope.Set, bool) ([]*Location, error) {
+func (UnimplementedGateway) BatchCreateLocations(context.Context, string, []LocationSpec, scope.Set, scope.Set, bool) ([]*Location, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) BatchCreateSystems(context.Context, string, []SystemSpec, scope.Set, scope.Set, bool) ([]*System, error) {
+func (UnimplementedGateway) BatchCreateSystems(context.Context, string, []SystemSpec, scope.Set, scope.Set, scope.Set, bool) ([]*System, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) BatchCreateComponents(context.Context, string, []ComponentSpec, scope.Set, scope.Set, scope.Set, scope.Set, bool) ([]*Component, error) {
+func (UnimplementedGateway) BatchCreateComponents(context.Context, string, []ComponentSpec, scope.Set, scope.Set, scope.Set, scope.Set, scope.Set, bool) ([]*Component, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) WithSimAddressLock(_ context.Context, fn func() error) error {
 	return fn()
 }
 func (UnimplementedGateway) OutpostSimDevices(context.Context, string, scope.Set) ([]SimDevice, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ComponentPlaces(context.Context, []string, scope.Set, scope.Set) (map[string]ComponentPlace, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) WorklistChanges(context.Context) (<-chan string, error) {
@@ -675,6 +690,9 @@ func (UnimplementedGateway) ResolveSystemTypeFacts(context.Context, uuid.UUID) (
 
 func (UnimplementedGateway) UpsertProduct(context.Context, Product) error    { return nil }
 func (UnimplementedGateway) ListProducts(context.Context) ([]Product, error) { return nil, nil }
+func (UnimplementedGateway) ListProductsDeclaring(context.Context, string, string) ([]Product, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) GetProduct(context.Context, string) (*Product, error) {
 	return nil, nil
 }
@@ -854,6 +872,15 @@ func (UnimplementedGateway) AgentSettings(context.Context) (settings.AgentSettin
 func (UnimplementedGateway) RecordPlatformMetrics(context.Context, []PlatformMetric) error {
 	return nil
 }
+func (UnimplementedGateway) LandSeededHealth(context.Context, string, []SeededHealthEdge) (int, error) {
+	return 0, nil
+}
+func (UnimplementedGateway) LandSeededAlarms(context.Context, string, []SeededAlarm) (int, error) {
+	return 0, nil
+}
+func (UnimplementedGateway) PlatformMetricInstancesAt(context.Context, string, string, float64) ([]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) StampRuleSweep(context.Context, string) error   { return nil }
 func (UnimplementedGateway) MarkServerSeen(context.Context, string) error   { return nil }
 func (UnimplementedGateway) ReleaseRuleSweep(context.Context, string) error { return nil }
@@ -900,7 +927,7 @@ func (UnimplementedGateway) DeleteTagBinding(context.Context, string, string, st
 func (UnimplementedGateway) ListEntityTags(context.Context, string, *string, scope.Set) ([]TagBinding, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ResolveTags(context.Context, string, string, scope.Set) ([]ResolvedTag, error) {
+func (UnimplementedGateway) ResolveTags(context.Context, string, string, scope.Set, scope.Set) ([]ResolvedTag, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) EffectiveTags(context.Context, string, []string) (map[string]map[string]string, error) {
@@ -959,13 +986,13 @@ func (UnimplementedGateway) DeleteLocationTypeProperty(context.Context, string, 
 	return nil
 }
 
-func (UnimplementedGateway) EffectiveSlots(context.Context, string, scope.Set) ([]EffectiveSlot, error) {
+func (UnimplementedGateway) EffectiveSlots(context.Context, string, scope.Set, scope.Set) ([]EffectiveSlot, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListMembers(context.Context, string, scope.Set) ([]Member, error) {
+func (UnimplementedGateway) ListMembers(context.Context, string, scope.Set, scope.Set) ([]Member, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ComponentMemberships(context.Context, string, scope.Set) ([]Member, error) {
+func (UnimplementedGateway) ComponentMemberships(context.Context, string, scope.Set, scope.Set) ([]Member, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) AddMember(context.Context, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
@@ -1001,7 +1028,7 @@ func (UnimplementedGateway) AssignSlot(context.Context, string, string, string, 
 func (UnimplementedGateway) UnassignSlot(context.Context, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) SwapPositions(context.Context, string, string, string, int, int, scope.Set, scope.Set) error {
+func (UnimplementedGateway) SwapPositions(context.Context, string, string, string, int, int, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
 func (UnimplementedGateway) ListSystemSlots(context.Context, string, string) ([]SystemSlot, error) {
@@ -1042,18 +1069,25 @@ func (UnimplementedGateway) EndExpiredSnoozes(context.Context, int) (int, error)
 func (UnimplementedGateway) ListAlarms(context.Context, string, AlarmFilter) ([]Alarm, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) SystemHealth(context.Context, string, time.Duration, scope.Set) (*HealthReport, error) {
+func (UnimplementedGateway) SystemHealth(context.Context, string, HealthRange, scope.Set, scope.Set) (*HealthReport, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ComponentHealthReport(context.Context, string, HealthRange, scope.Set) (*HealthReport, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) SystemHealths(context.Context, scope.Set) ([]SystemHealthEntry, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) LocationHealth(context.Context, string, time.Duration, scope.Set) (*HealthReport, error) {
+func (UnimplementedGateway) LocationHealth(context.Context, string, HealthRange, scope.Set, scope.Set) (*HealthReport, error) {
 	return nil, nil
 }
 
 func (UnimplementedGateway) FleetProjection(context.Context, scope.Set, scope.Set, scope.Set) (*FleetView, error) {
 	return nil, nil
+}
+
+func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set, scope.Set, scope.Set) (*FleetSearchResult, error) {
+	return &FleetSearchResult{}, nil
 }
 
 func (UnimplementedGateway) PlatformView(context.Context, scope.Set, scope.Set, scope.Set) (*PlatformView, error) {
@@ -1074,11 +1108,11 @@ func (UnimplementedGateway) RecordServerIdentity(context.Context, string, string
 	return nil
 }
 
-func (UnimplementedGateway) ListSystemEvents(context.Context, string, time.Duration, int) ([]Event, error) {
+func (UnimplementedGateway) ListSystemEvents(context.Context, string, time.Duration, int, EventFilter, scope.Set) ([]Event, error) {
 	return nil, nil
 }
 
-func (UnimplementedGateway) ListSystemAlarms(context.Context, string, time.Duration, int) ([]Alarm, error) {
+func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set) ([]Alarm, error) {
 	return nil, nil
 }
 
@@ -1089,7 +1123,7 @@ func (UnimplementedGateway) ListFleetAlarms(context.Context, scope.Set, scope.Se
 func (UnimplementedGateway) ListSystemLogSources(context.Context, string, time.Duration) ([]string, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListSystemLogs(context.Context, string, time.Duration, int, LogFilter) ([]LogLine, error) {
+func (UnimplementedGateway) ListSystemLogs(context.Context, string, time.Duration, int, LogFilter, scope.Set) ([]LogLine, error) {
 	return nil, nil
 }
 
@@ -1178,6 +1212,15 @@ func (UnimplementedGateway) DeleteCalcRule(context.Context, string, string, scop
 func (UnimplementedGateway) SweepEventRules(context.Context, time.Time) error { return nil }
 func (UnimplementedGateway) ReconcileEventRules(context.Context, *RuleReconcileState) error {
 	return nil
+}
+func (UnimplementedGateway) EndTableInstances(context.Context, time.Time) (TableInstanceEnds, error) {
+	return TableInstanceEnds{}, nil
+}
+func (UnimplementedGateway) EndInstance(context.Context, string, string, string, *InstanceTableRef, scope.Set, scope.Set) (*EndedInstance, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ComponentInstances(context.Context, string, string, scope.Set) ([]KeyInstances, error) {
+	return nil, nil
 }
 func (UnimplementedGateway) UpsertEventRule(context.Context, EventRuleSpec) error { return nil }
 func (UnimplementedGateway) ResolveSampleKey(context.Context, string) (SampleKeyRef, error) {
@@ -1359,7 +1402,7 @@ func (UnimplementedGateway) SignInByIdentity(context.Context, SSOSignIn) (*User,
 func (UnimplementedGateway) LinksToRecheck(context.Context, string) ([]LinkRecheck, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) AcceptLinkRefresh(context.Context, string, string, time.Duration) error {
+func (UnimplementedGateway) AcceptLinkRefresh(context.Context, string, string, time.Duration, *IdPGroups) error {
 	return nil
 }
 func (UnimplementedGateway) RevokeLink(context.Context, string, string) (int, error) { return 0, nil }
@@ -1400,8 +1443,14 @@ func (UnimplementedGateway) ClaimAssistantRun(context.Context, string, string, A
 func (UnimplementedGateway) ReleaseAssistantRun(context.Context, string, string, string) error {
 	return nil
 }
+func (UnimplementedGateway) TakeAssistantCall(context.Context, string, string, string, string, string, bool) error {
+	return ErrAssistantConversationNotFound
+}
 func (UnimplementedGateway) DeleteAssistantConversation(context.Context, string, string, string) error {
 	return ErrAssistantConversationNotFound
+}
+func (UnimplementedGateway) PruneEndedInstances(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
 }
 func (UnimplementedGateway) PruneAssistantConversations(context.Context, time.Time, int) (int64, error) {
 	return 0, nil

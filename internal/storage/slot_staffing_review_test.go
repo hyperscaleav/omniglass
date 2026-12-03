@@ -102,7 +102,7 @@ func TestSlotWithdrawalWaitsForAStandardChange(t *testing.T) {
 	if err := f.gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-2", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.gw.SwapPositions(ctx, "", "hq-huddle", "table-mic", 1, 2, f.all, f.all); err != nil {
+	if err := f.gw.SwapPositions(ctx, "", "hq-huddle", "table-mic", 1, 2, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{Name: "other", Label: "Other", Quorum: 1})
@@ -285,7 +285,7 @@ func TestDeletingAStandardCannotNullANewSystem(t *testing.T) {
 	go func() { deleted <- f.gw.DeleteStandard(ctx, "", "huddle-next") }()
 	waitForWaiters(t, ctx, z, 1, nil)
 	std, room := "huddle-next", "hq-r1"
-	_, createErr := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fresh-room", StandardID: &std, LocationName: &room}, f.all, all)
+	_, createErr := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fresh-room", StandardID: &std, LocationName: &room}, f.all, f.all, all)
 	_ = z.Rollback(ctx)
 	deleteErr := <-deleted
 	if createErr == nil && deleteErr == nil {

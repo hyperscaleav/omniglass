@@ -126,7 +126,7 @@ func TestOutpostGateway(t *testing.T) {
 	}
 
 	// Worklist: seed a component + interface + enabled task bound to outpost-a.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -287,11 +287,11 @@ func TestOutpostIdentityAndEdit(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	closet, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-closet", LocationType: "campus"}, all)
+	closet, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq-closet", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("create location: %v", err)
 	}
-	other, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "east-rack", LocationType: "campus"}, all)
+	other, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "east-rack", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("create other location: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestDeleteOutpost(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	outpost, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-del"}, all, all)

@@ -2,7 +2,8 @@ import { test, type BrowserContext, type Page } from "@playwright/test";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROUTE_MANIFEST } from "../src/lib/routemanifest";
-import { locate, parseWalkthrough, runSetup } from "./walkthroughlib.mjs";
+import { locate, parseWalkthrough, probeTimeout, runSetup } from "./walkthroughlib.mjs";
+import { loadShift } from "./digestlib.mjs";
 import { settle as quiet, trackRequests } from "./settle.mjs";
 
 // The probe (#965): drive every console route and replay every walkthrough at
@@ -36,14 +37,17 @@ const SCRIPTS = process.env.OG_PROBE_WALKTHROUGHS === "0" ? [] : readdirSync(WAL
 const SETTLE_MS = 300;
 
 // Web vitals, observed from the first paint: the largest contentful paint and
-// the cumulative layout shift, read back when the surface is done.
+// every layout-shift entry, read back when a page load is done. The shift is
+// scored from load only (digestlib.mjs loadShift, #1973): entries are kept
+// with their times and the first input on the document is marked, so a change
+// the replay's own action caused is not read as the page jumping while loading.
 const VITALS = `(() => {
-  const v = { lcp: 0, cls: 0 };
+  const v = { lcp: 0, entries: [], inputAt: null };
   window.__ogVitals = v;
   try {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) v.lcp = Math.max(v.lcp, e.startTime); })
       .observe({ type: 'largest-contentful-paint', buffered: true });
-    new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) v.cls += e.value; })
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) v.entries.push({ t: e.startTime, v: e.value, r: e.hadRecentInput }); })
       .observe({ type: 'layout-shift', buffered: true });
   } catch {}
 })();`;
@@ -77,13 +81,27 @@ function watch(page: Page, surface: string, miss = false) {
 }
 
 // The surface's vitals and its accessibility violations, once it settled.
-async function settle(page: Page, surface: string) {
+type Vitals = { lcp: number; entries: { t: number; v: number; r?: boolean }[]; inputAt: number | null };
+
+// The vitals of the document the page is on now, emitted as one event: the
+// load shift of one page load, labelled with the step that loaded it.
+async function emitVitals(page: Page, surface: string, step?: number) {
+  const vitals = await page.evaluate(() => {
+    const v = (window as unknown as { __ogVitals?: Vitals }).__ogVitals;
+    return v ? { lcp: v.lcp, entries: v.entries, inputAt: v.inputAt } : null;
+  }).catch(() => null);
+  if (vitals) emit({ kind: "vitals", surface, ...(step === undefined ? {} : { step }), lcp: Math.round(vitals.lcp), cls: Number(loadShift(vitals.entries, vitals.inputAt).toFixed(4)) });
+}
+
+// Mark the first input on this document, before the action that makes it.
+const markInput = (page: Page) => page.evaluate(() => { const v = (window as unknown as { __ogVitals?: Vitals }).__ogVitals; if (v && v.inputAt === null) v.inputAt = performance.now(); }).catch(() => {});
+
+async function settle(page: Page, surface: string, step?: number) {
   // Not networkidle: a page bound to live data holds its views stream open.
   await quiet(page, { timeout: STEP_TIMEOUT }).catch(() =>
     emit({ kind: "console", surface, text: `never settled: the network was still busy after ${STEP_TIMEOUT / 1000}s` }),
   );
-  const vitals = await page.evaluate(() => (window as unknown as { __ogVitals?: { lcp: number; cls: number } }).__ogVitals ?? null).catch(() => null);
-  if (vitals) emit({ kind: "vitals", surface, lcp: Math.round(vitals.lcp), cls: Number(vitals.cls.toFixed(4)) });
+  await emitVitals(page, surface, step);
   try {
     await page.addScriptTag({ path: AXE });
     const violations = await page.evaluate(async () => {
@@ -103,6 +121,9 @@ test.describe("probe", () => {
   test.skip(!OUT || !USER || !PASSWORD, "set OG_PROBE_OUT, OG_E2E_USER and OG_E2E_PASSWORD (run via web/e2e/probe.sh)");
 
   let ctx: BrowserContext;
+  // The owner's session as sign-in left it, before any surface ran: each
+  // walkthrough starts a context from this, never from the routes' shared one.
+  let signedIn: Awaited<ReturnType<BrowserContext["storageState"]>>;
   test.beforeAll(async ({ browser }) => {
     ctx = await browser.newContext();
     const page = await ctx.newPage();
@@ -110,9 +131,10 @@ test.describe("probe", () => {
     await page.goto("/web/login");
     await page.locator("#login-username").fill(USER as string);
     await page.locator("#login-password").fill(PASSWORD as string);
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.waitForURL((url) => !url.pathname.endsWith("/login"));
     await page.close();
+    signedIn = await ctx.storageState();
     await ctx.addInitScript(VITALS);
   });
 
@@ -146,16 +168,20 @@ test.describe("probe", () => {
     test(`walkthrough ${id}`, async ({ browser }) => {
       const surface = `walkthrough:${id}`;
       const w = parseWalkthrough(readFileSync(join(WALKTHROUGHS, file), "utf8"), file);
-      // Room for every step's own wait, so a slow step is the walkthrough's
-      // recorded failure rather than the test runner's timeout.
-      test.setTimeout(30_000 + (w.ready?.timeout ?? 0) + w.steps.reduce((t: number, s: { timeout?: number }) => t + (s.timeout ?? STEP_TIMEOUT), 0));
-      // A walkthrough on the identity provider's lab signs in through it
-      // (#2362), as someone other than the owner, so it plays in a context of
-      // its own, started from the owner's session: the walkthroughs after it
-      // still play as the owner.
-      const own = w.lab.includes("sso") ? await browser.newContext({ storageState: await ctx.storageState() }) : null;
-      if (own) await own.addInitScript(VITALS);
-      const page = await (own ?? ctx).newPage();
+      // Room for its setup and every step's own wait, so a slow step is the
+      // walkthrough's recorded failure rather than the test runner's timeout
+      // (a test killed mid-setup records nothing and its setup runs on, #3077).
+      test.setTimeout(probeTimeout(w, STEP_TIMEOUT));
+      // Every walkthrough plays in a browser context of its own, started from
+      // the owner's sign-in, as the recorder gives each a browser of its own
+      // (#3077): the console keeps what a person last did in the browser (a
+      // tree left expanded, a recent search), so one walkthrough's leftovers
+      // are not the next one's start. The identity provider's walkthrough
+      // signs in through it (#2362), as someone other than the owner, and so
+      // cannot share a context either.
+      const own = await browser.newContext({ storageState: signedIn });
+      await own.addInitScript(VITALS);
+      const page = await own.newPage();
       trackRequests(page);
       watch(page, surface);
       emit({ kind: "visit", surface });
@@ -173,8 +199,25 @@ test.describe("probe", () => {
           failed = { step: 0, reason: `not ready: ${(e as Error).message.split("\n")[0]}`, still: "" };
         }
       }
+      // The page the walkthrough is on has its load scored when the next load
+      // replaces it (a goto step) or the walkthrough ends; the step is the one
+      // that loaded it (0 for the ready page).
+      let loadedBy = 0;
+      // A load is over when the page settles, not a beat after it started: the
+      // first input on a document waits for quiet, so a slow read growing the
+      // page is still the load's shift (the budget keeps detecting a real jump).
+      let loadSettled = false;
       for (const step of failed ? [] : w.steps) {
         try {
+          if (step.kind === "goto") {
+            await emitVitals(page, surface, loadedBy);
+            loadedBy = step.n;
+            loadSettled = false;
+          } else if (step.kind !== "wait") {
+            if (!loadSettled) await quiet(page, { timeout: STEP_TIMEOUT }).catch(() => {});
+            loadSettled = true;
+            await markInput(page);
+          }
           await replay(page, step);
           if (step.kind !== "wait") await page.waitForTimeout(SETTLE_MS);
           // A replay keeps a still per step, so a passing script still shows
@@ -191,13 +234,23 @@ test.describe("probe", () => {
           break;
         }
       }
-      if (!failed) await settle(page, surface);
+      if (!failed) await settle(page, surface, loadedBy);
       emit({ kind: "walkthrough", surface, ok: !failed, ...(failed ?? {}) });
       await page.close();
-      await own?.close();
+      await own.close();
     });
   }
 });
+
+// Move the pointer to the middle of a target, scrolled into view, in the steps
+// the recorder glides in. A target with no box (hidden) is left to the action's
+// own wait to report.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function glide(page: Page, el: any) {
+  await el.scrollIntoViewIfNeeded({ timeout: STEP_TIMEOUT });
+  const box = await el.boundingBox();
+  if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+}
 
 // One walkthrough step at machine speed: the recorder's actions without its
 // pacing, cursor or captions.
@@ -215,6 +268,11 @@ async function replay(page: Page, step: any) {
       return;
   }
   const el = locate(page, step.target);
+  // The pointer goes to the target first, as the recorder's cursor does: what
+  // the pointer rested on (a tooltip over the button just pressed) closes as it
+  // leaves, where a click that waits for its target to be uncovered would wait
+  // on a tooltip the still pointer keeps open (#3077).
+  if (step.kind === "click" || step.kind === "hover") await glide(page, el);
   if (step.kind === "click") await el.click({ timeout: STEP_TIMEOUT });
   else if (step.kind === "hover") await el.hover({ timeout: STEP_TIMEOUT });
   else if (step.kind === "type") {

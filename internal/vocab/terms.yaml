@@ -111,6 +111,19 @@ terms:
     schema: ComponentTypeBody
     permission: component_type
     nav: /component-types
+  - word: simulated component
+    plural: simulated components
+    definition: A fictional component the lab simulator serves on a loopback address, speaking its product's real protocols from one live state so collection, alarms and the console run against it.
+    audience: admin
+    retired:
+      - word: simulated device
+        pattern: '(?i)\bsimulated devices?\b'
+        origin: "#2860"
+        replacement: simulated component (the simulator says component everywhere, as the fleet does)
+  - word: family
+    plural: families
+    definition: The Go package that simulates one wire API, its models the rows of a table, so every product it answers for is one row.
+    audience: admin
   - word: product
     plural: products
     definition: A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under.
@@ -127,6 +140,10 @@ terms:
     schema: VendorBody
     permission: vendor
     nav: /vendors
+  - word: UCC platform
+    plural: UCC platforms
+    definition: A unified-communications cloud service (a meeting platform) that registers rooms and the components in them and reports, over one account, each room's status, health and issues and each managed component's state.
+    audience: admin
   - word: driver
     plural: drivers
     definition: The declared recipe that collects from a product, what to fetch, how to read it and what it can set.
@@ -135,6 +152,18 @@ terms:
     schema: DriverBody
     permission: driver
     nav: /drivers
+  - word: instance
+    plural: instances
+    definition: One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own.
+    audience: operator
+  - word: table read
+    plural: table reads
+    definition: A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing.
+    audience: admin
+  - word: row noun
+    plural: row nouns
+    definition: The word a table read gives its rows, such as outlet or port, which the console shows in place of instance.
+    audience: admin
   - word: endpoint
     plural: endpoints
     definition: A connection to a component over one transport, the API Omniglass reaches it through.
@@ -174,6 +203,14 @@ terms:
         origin: ADR-2031
         replacement: outpost (the collecting process; OMNIGLASS_OUTPOST_, /outposts, outpost:read, omniglass outpost)
         allow: '(?i)\bnode_modules\b|\bnode:(?:fs|path|url|os|crypto|child_process|test|assert|util|https?|net|stream|events|readline|process|buffer|zlib|module|timers|worker_threads|perf_hooks)\b|[?&]node=|\bnode\.?js\b|\bnode (?:--?[\w-]+(?:=\S+)? )*\S+\.(?:m?js|cjs|ts)\b|\bclass: node\b|\bnode: \{ style\b|\b(?:tree|leaf|root|child|parent|ancestor|descendant|sibling|dom|text|deepest|interior|ast|jsx|forest|element|graph|focusable|scan|plan) nodes?\b|\bthis node only\b'
+  - word: lab calendar
+    plural: lab calendars
+    definition: The meetings every simulated room holds, derived from the scenario and a seed rather than stored, so every simulator and the server compute the same one.
+    audience: admin
+  - word: scene
+    plural: scenes
+    definition: Content layered onto a scenario's world, such as the training scene's people, rules and planted faults, which a lab asks for by name.
+    audience: admin
   - word: unclaimed source
     plural: unclaimed sources
     definition: A device an outpost heard from that no endpoint claims yet, waiting to be adopted or ignored.
@@ -377,8 +414,6 @@ terms:
     plural: declared values
     definition: The state an operator declares a component or system should hold, which reconcile compares with what the device reports.
     audience: operator
-    nav: /config
-    nav_label: Declared
     retired:
       - word: declared config
         pattern: '(?i)\bdeclared[- ]config\b'
@@ -560,8 +595,12 @@ not_terms:
     reason: sign-in and tokens, a mechanism rather than a thing an operator manages
   - collection: healthz
     reason: the liveness probe
+  - collection: lab
+    reason: the lab calendar a lab server serves for its simulators' ground truth, a read of the lab's own world rather than a thing an operator manages
   - collection: views
     reason: the read side that backs the console's pages
+  - collection: search
+    reason: the command palette's name search across the fleet and the catalog, a read verb rather than a thing
   - collection: expressions
     reason: the expression engine's evaluate and explain verbs
   - collection: telemetry
@@ -576,13 +615,7 @@ not_terms:
     reason: Home
   - nav: /explore
     reason: Explore, the fleet's outline
-  - nav: /dashboards
-    reason: Dashboards, not yet built
-  - nav: /learn
-    reason: Learn, the teaching surface
   - nav: /simulation
     reason: the lab simulator
   - nav: /platform
-    reason: Status, the platform's own health page
-  - nav: /log-types
-    reason: a stub, the log lane is untyped today
+    reason: Platform health, the platform's own health page (one name, ADR-2446)

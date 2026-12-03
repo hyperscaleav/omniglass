@@ -113,12 +113,13 @@ func (j *ruleJudges) firstFault(r EventRule) bool {
 }
 
 // decide is what one sample means for a rule on its owner, by the rule's
-// compiled criteria. An error (the rule cannot judge the sample) is logged
+// compiled criteria: the sample of one instance, from the observer source
+// names (ADR-2877). An error (the rule cannot judge the sample) is logged
 // once per rule version and decides Hold, which breaks any streak the
 // series held; the sample itself always lands. h is the series' window and
 // age (ruleHistory), empty for a rule that reads neither.
-func (p *PG) decide(r EventRule, o *ruleOwner, instance string, value any, h ruleHistory) (rules.Action, bool) {
-	s := rules.Sample{Value: value, Key: r.SampleKey, Instance: instance,
+func (p *PG) decide(r EventRule, o *ruleOwner, instance, source string, value any, h ruleHistory) (rules.Action, bool) {
+	s := rules.Sample{Value: value, Key: r.SampleKey, Instance: instance, Source: source,
 		Component: rules.Component{Name: o.comp.Name, Type: o.typeName}, Window: h.window, Age: h.age}
 	action, err := p.decideSample(r, s)
 	if err != nil {
@@ -129,6 +130,48 @@ func (p *PG) decide(r EventRule, o *ruleOwner, instance string, value any, h rul
 		return rules.Hold, false
 	}
 	return action, true
+}
+
+// observerValue is one observer's newest sample of an instance: who
+// observed it (its source) and its value.
+type observerValue struct {
+	source string
+	value  any
+}
+
+// decideObservers judges each observer's newest sample of one instance and
+// reduces them the worst-case way (ADR-2877 point 6, as reconciliation's is
+// reduces): Fire when any observer's sample fires, else Hold when any holds
+// (a value between its fire and clear criteria), else Clear. So one
+// observer's healthy reading never clears what another reports, and the
+// instance clears once every observer does. decided is false when no
+// sample could be judged; value is the sample that decided the action.
+func (p *PG) decideObservers(r EventRule, o *ruleOwner, instance string, obs []observerValue, h ruleHistory) (action rules.Action, decided bool, value any) {
+	action = rules.Hold
+	rank := -1
+	for _, ov := range obs {
+		a, ok := p.decide(r, o, instance, ov.source, ov.value, h)
+		if !ok {
+			continue
+		}
+		decided = true
+		if n := actionRank(a); n > rank {
+			rank, action, value = n, a, ov.value
+		}
+	}
+	return action, decided, value
+}
+
+// actionRank orders decisions worst first for decideObservers: a fire over
+// a hold over a clear.
+func actionRank(a rules.Action) int {
+	switch a {
+	case rules.Fire:
+		return 2
+	case rules.Hold:
+		return 1
+	}
+	return 0
 }
 
 func (p *PG) decideSample(r EventRule, s rules.Sample) (rules.Action, error) {

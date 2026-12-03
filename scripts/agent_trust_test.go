@@ -274,3 +274,67 @@ func TestAgentTrustVerdictBlocksOnACommentThatCarriesBlockingFindings(t *testing
 		}
 	}
 }
+
+// A label that asks for no review re-reads the verdict (#2839). Opened and
+// labeled within seconds of each other, the label's run reads the PR's reviews
+// minutes before the first review exists and fails the check, and that red run
+// stays on the head after the real review goes green. settle decides, before the
+// verdict is read, whether to wait for the review run already in flight.
+func settleFacts(reviews, runs string) string {
+	return `{"app_bot":"hyperscale-agent[bot]","head_sha":"h2","run_id":200,"reviews":[` + reviews + `],"runs":[` + runs + `]}`
+}
+
+func TestAgentTrustSettleWaitsForTheReviewInFlightOnAHeadWithNoReview(t *testing.T) {
+	cases := []string{
+		`{"id":100,"status":"in_progress"}`,
+		`{"id":100,"status":"queued"}`,
+		`{"id":100,"status":"waiting"}`,
+		`{"id":100,"status":"completed"},{"id":150,"status":"queued"}`,
+	}
+	for _, runs := range cases {
+		if got, _ := agentTrust(t, "settle", settleFacts(``, runs)); !strings.HasPrefix(got, "wait") {
+			t.Fatalf("%s: got %q, want wait", runs, got)
+		}
+	}
+	// A review on an older head, or by someone else, is no review of this one.
+	for _, review := range []string{
+		`{"user":"hyperscale-agent[bot]","state":"COMMENTED","commit_id":"h1"}`,
+		`{"user":"fred","state":"APPROVED","commit_id":"h2"}`,
+	} {
+		if got, _ := agentTrust(t, "settle", settleFacts(review, `{"id":100,"status":"in_progress"}`)); !strings.HasPrefix(got, "wait") {
+			t.Fatalf("%s: got %q, want wait", review, got)
+		}
+	}
+}
+
+func TestAgentTrustSettleReadsAtOnceWhenTheHeadHasItsReview(t *testing.T) {
+	review := `{"user":"Hyperscale-Agent[bot]","state":"CHANGES_REQUESTED","commit_id":"h2"}`
+	// Even with a run in flight: the label re-reads the verdict as before.
+	for _, runs := range []string{``, `{"id":100,"status":"in_progress"}`} {
+		if got, _ := agentTrust(t, "settle", settleFacts(review, runs)); !strings.HasPrefix(got, "read") {
+			t.Fatalf("runs %q: got %q, want read", runs, got)
+		}
+	}
+}
+
+func TestAgentTrustSettleStillFailsAHeadNobodyReviewed(t *testing.T) {
+	// No run in flight, no review: settle reads, and the verdict blocks.
+	for _, runs := range []string{``, `{"id":100,"status":"completed"}`} {
+		if got, _ := agentTrust(t, "settle", settleFacts(``, runs)); !strings.HasPrefix(got, "read") {
+			t.Fatalf("runs %q: got %q, want read", runs, got)
+		}
+	}
+	if got, _ := agentTrust(t, "verdict", verdictFacts(``)); got != "block: the reviewer posted no review on this head" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAgentTrustSettleNeverWaitsForItselfOrALaterRun(t *testing.T) {
+	// Two plain labels in a row: each would wait for the other and neither
+	// would ever read. Only a run that started earlier can be the review.
+	for _, runs := range []string{`{"id":200,"status":"in_progress"}`, `{"id":201,"status":"in_progress"}`} {
+		if got, _ := agentTrust(t, "settle", settleFacts(``, runs)); !strings.HasPrefix(got, "read") {
+			t.Fatalf("runs %q: got %q, want read", runs, got)
+		}
+	}
+}

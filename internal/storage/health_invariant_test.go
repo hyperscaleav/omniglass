@@ -102,7 +102,7 @@ func TestHealthRecordsOneRowPerChange(t *testing.T) {
 	std := "meeting-room"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "hq-boardroom", StandardID: &std,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if got := f.healthSeries(t, ctx, "system", "hq-boardroom"); !sameSeq(got, []string{"incomplete"}) {
@@ -119,7 +119,7 @@ func TestHealthRecordsOneRowPerChange(t *testing.T) {
 		product := c.product
 		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{
 			Name: c.name, ProductName: &product,
-		}, f.all, all, all, all); err != nil {
+		}, f.all, f.all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c.name, err)
 		}
 	}
@@ -195,7 +195,7 @@ func TestUnbuiltAlternateDoesNotImpair(t *testing.T) {
 	room := "hq-r1"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "choice-room", StandardID: &std, LocationName: &room,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	// Before anything is staffed, both alternates are at zero: the choice
@@ -204,7 +204,7 @@ func TestUnbuiltAlternateDoesNotImpair(t *testing.T) {
 	f.mustAgreeWithRecord(t, ctx, "choice-room", "incomplete")
 
 	bar := f.bar.Name
-	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "choice-bar-1", ProductName: &bar}, f.all, all, all, all); err != nil {
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "choice-bar-1", ProductName: &bar}, f.all, f.all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := f.gw.AssignSlot(ctx, "", "choice-room", "conf-bar", "choice-bar-1", f.all, f.all, f.all, f.all); err != nil {
@@ -262,7 +262,7 @@ func TestAlternateTieBreaksByPosition(t *testing.T) {
 	room := "hq-r1"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "tie-room", StandardID: &std, LocationName: &room,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 
@@ -278,7 +278,7 @@ func TestAlternateTieBreaksByPosition(t *testing.T) {
 	// slots' OWN active flags instead, which is the tie-break decision
 	// stated directly rather than through its verdict.
 	for i := 0; i < 8; i++ {
-		rep, err := f.gw.SystemHealth(ctx, "tie-room", 0, f.all)
+		rep, err := f.gw.SystemHealth(ctx, "tie-room", storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system health read %d: %v", i, err)
 		}
@@ -311,7 +311,7 @@ func TestHealthRecordsEveryRealChange(t *testing.T) {
 	std := "meeting-room"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "hq-boardroom", StandardID: &std,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	bar := f.bar.Name
@@ -324,7 +324,7 @@ func TestHealthRecordsEveryRealChange(t *testing.T) {
 		product := c.product
 		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{
 			Name: c.name, ProductName: &product,
-		}, f.all, all, all, all); err != nil {
+		}, f.all, f.all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c.name, err)
 		}
 	}
@@ -377,7 +377,7 @@ func (f *healthFixture) staffPair(t *testing.T, ctx context.Context, standard, s
 	room := "hq-r1"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: system, StandardID: &standard, LocationName: &room,
-	}, f.all, all); err != nil {
+	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system %s: %v", system, err)
 	}
 	bar := f.bar.Name
@@ -385,7 +385,7 @@ func (f *healthFixture) staffPair(t *testing.T, ctx context.Context, standard, s
 		product := bar
 		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{
 			Name: c, ProductName: &product,
-		}, f.all, all, all, all); err != nil {
+		}, f.all, f.all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c, err)
 		}
 		if err := f.gw.AssignSlot(ctx, "", system, "pair", c, f.all, f.all, f.all, f.all); err != nil {
@@ -643,12 +643,12 @@ func TestHealthInvariantAcrossEveryTrigger(t *testing.T) {
 		}},
 		{"create a second conforming system in the same room", func() error {
 			_, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
-				Name: "sweep-sys-2", StandardID: &std, LocationName: &room2}, f.all, all)
+				Name: "sweep-sys-2", StandardID: &std, LocationName: &room2}, f.all, f.all, all)
 			return err
 		}},
 		{"open a second building for the room to move into", func() error {
 			_, err := f.gw.CreateLocation(ctx, "", storage.LocationSpec{
-				Name: "hq-b2", LocationType: "building", ParentName: ptrStr("hq")}, f.all)
+				Name: "hq-b2", LocationType: "building", ParentName: ptrStr("hq")}, f.all, f.all)
 			return err
 		}},
 		{"move the room holding both systems, which recomputes both ancestor chains", func() error {
@@ -709,7 +709,7 @@ func TestHealthRecordsDeleteRipple(t *testing.T) {
 // recorded value stopped tracking the verdict.
 func (f *healthFixture) mustAgreeWithRecord(t *testing.T, ctx context.Context, systemName, want string) {
 	t.Helper()
-	rep, err := f.gw.SystemHealth(ctx, systemName, 0, f.all)
+	rep, err := f.gw.SystemHealth(ctx, systemName, storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health %s: %v", systemName, err)
 	}

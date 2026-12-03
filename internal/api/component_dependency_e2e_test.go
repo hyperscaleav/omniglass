@@ -173,7 +173,7 @@ func TestDependencyMarkersOverHTTP(t *testing.T) {
 		OutOfBand bool   `json:"out_of_band"`
 	}
 	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/endpoints", map[string]any{
-		"transport": "http", "component": "codec-1", "out_of_band": true,
+		"transport": "http", "component": "codec-1", "out_of_band": true, "params": map[string]any{"target": "127.0.0.1:1"},
 	}, http.StatusCreated), &ep); err != nil {
 		t.Fatalf("decode endpoint: %v", err)
 	}

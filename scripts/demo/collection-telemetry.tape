@@ -13,10 +13,10 @@ Type `omniglass setting list | jq -c '.values.collection'`
 Enter
 Wait
 
-Type "# The huddle's Kestrel bar: the shipped driver polls it and holds its event stream"
+Type "# Huddle 1's Kestrel bar: the shipped driver polls it and holds its event stream"
 Enter
 Wait
-Type `bar='hq.west.level-2.huddle.$comp.videobar-1'`
+Type `bar='hq-huddle-room-1-conf-bar-1'`
 Enter
 Wait
 Type "# Turn its volume up: the bar pushes the change down its event stream"

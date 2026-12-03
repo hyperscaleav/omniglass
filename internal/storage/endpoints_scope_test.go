@@ -40,15 +40,15 @@ func TestInterfaceScopeCRUD(t *testing.T) {
 
 	// Owner (all) creates a tcp interface on A, on B, and a component-less icmp one.
 	// The interface is named by its transport, so its Name is its Type.
-	ifA, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-a")}, all)
+	ifA, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-a"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create tcp on comp-a: %v", err)
 	}
-	ifB, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-b")}, all)
+	ifB, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-b"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create tcp on comp-b: %v", err)
 	}
-	ifNull, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp"}, all)
+	ifNull, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Params: []byte(`{"target":"127.0.0.1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create component-less icmp: %v", err)
 	}
@@ -75,15 +75,16 @@ func TestInterfaceScopeCRUD(t *testing.T) {
 	}
 
 	// Cascade CREATE: A-scope creates a second (different-transport) interface on A,
-	// is forbidden under B and component-less.
-	ifA2, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: strptr("comp-a")}, readA)
+	// is refused under B (which it cannot read, so as a missing component is,
+	// #3022) and forbidden component-less.
+	ifA2, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: strptr("comp-a"), Params: []byte(`{"target":"127.0.0.1"}`)}, readA)
 	if err != nil {
 		t.Errorf("create under A with A-scope = %v, want ok", err)
 	}
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: strptr("comp-b")}, readA); !errors.Is(err, storage.ErrEndpointForbidden) {
-		t.Errorf("create under B with A-scope = %v, want ErrEndpointForbidden", err)
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: strptr("comp-b"), Params: []byte(`{"target":"127.0.0.1:1"}`), ComponentRead: readA}, readA); !errors.Is(err, storage.ErrEndpointComponentNotFound) {
+		t.Errorf("create under B with A-scope = %v, want ErrEndpointComponentNotFound", err)
 	}
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http"}, readA); !errors.Is(err, storage.ErrEndpointForbidden) {
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Params: []byte(`{"target":"127.0.0.1:1"}`)}, readA); !errors.Is(err, storage.ErrEndpointForbidden) {
 		t.Errorf("create component-less with A-scope = %v, want ErrEndpointForbidden", err)
 	}
 
@@ -116,7 +117,7 @@ func TestInterfaceScopeCRUD(t *testing.T) {
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "galaxy"}, all); !errors.Is(err, storage.ErrUnknownTransport) {
 		t.Errorf("unknown type = %v, want ErrUnknownTransport", err)
 	}
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("nope")}, all); !errors.Is(err, storage.ErrEndpointComponentNotFound) {
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("nope"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all); !errors.Is(err, storage.ErrEndpointComponentNotFound) {
 		t.Errorf("unknown component = %v, want ErrEndpointComponentNotFound", err)
 	}
 
@@ -157,11 +158,11 @@ func TestInterfaceProtocolNamed(t *testing.T) {
 
 	// The same transport on two different components: both succeed, both named by
 	// the protocol, distinct rows (distinct surrogate ids).
-	onX, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-x")}, all)
+	onX, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-x"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create tcp on comp-x: %v", err)
 	}
-	onY, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-y")}, all)
+	onY, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-y"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create tcp on comp-y (same transport, different component): %v", err)
 	}
@@ -173,7 +174,7 @@ func TestInterfaceProtocolNamed(t *testing.T) {
 	}
 
 	// A second interface of the SAME transport on the SAME component is refused.
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-x")}, all); !errors.Is(err, storage.ErrEndpointExists) {
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: strptr("comp-x"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, all); !errors.Is(err, storage.ErrEndpointExists) {
 		t.Errorf("dup tcp on comp-x = %v, want ErrEndpointExists (409)", err)
 	}
 }

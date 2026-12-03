@@ -429,6 +429,10 @@ describe("the manifest a passing recording carries", () => {
 
 // Every tape in the tree is held to the rules here, so a malformed one fails in
 // make test-web before a stack or a recorder starts.
+// A tape line typing an omniglass call whose stderr goes to /dev/null before jq (#3026).
+const discardsRefusal = (l: string) =>
+  /^Type\s+[`'"]/.test(l) && /omniglass (?!mcp )[^|]*2>\/dev\/null\s*\|\s*jq/.test(l) && !/__complete/.test(l);
+
 describe("the tapes in the tree", () => {
   const dir = join(__dirname, "../../scripts/demo");
   const tapes = readdirSync(dir).filter((f) => f.endsWith(".tape"));
@@ -444,6 +448,24 @@ describe("the tapes in the tree", () => {
   it.each(tapes)("%s fits the budget at the least it can run (#1247)", (f) => {
     const t = parseTape(f.slice(0, -".tape".length), readFileSync(join(dir, f), "utf8"), `scripts/demo/${f}`);
     expect(tapeMinSeconds(t)).toBeLessThan(MAX_SECONDS);
+  });
+
+  // The CLI writes a non-OK response's problem body to stderr (#2954), so a tape that
+  // sends stderr to /dev/null before jq records a refusal blank (#3026). `mcp call` is
+  // exempt: it prints a tool error to stdout. The tapes' replacement idiom,
+  // `2>&1 >/dev/null | sed '/^error:/,$d' | jq`, is pinned in Go by internal/cli
+  // TestTheErrorSummaryCutLeavesOnlyTheBodyOnAnAmbiguousName (body first, then the
+  // summary) and TestTheErrorSummaryStartsWithErrorAfterAnyBody (reportError, the line Execute prints).
+  it.each(tapes)("%s never discards a refused call's stderr into jq (#3026)", (f) => {
+    const lines = readFileSync(join(dir, f), "utf8").split("\n");
+    expect(lines.filter(discardsRefusal)).toEqual([]);
+  });
+
+  it("the stderr guard flags a known-bad Type line in each quote style (#3026)", () => {
+    const bad = "omniglass system create --parent x 2>/dev/null | jq -c .";
+    for (const q of ["`", "'", '"']) expect(discardsRefusal(`Type ${q}${bad}${q}`)).toBe(true);
+    expect(discardsRefusal("Type `omniglass mcp call t 2>/dev/null | jq -c .`")).toBe(false);
+    expect(discardsRefusal("Type `omniglass system create 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c .`")).toBe(false);
   });
 
   it("names no demo twice: a tape's id is never a walkthrough's", () => {

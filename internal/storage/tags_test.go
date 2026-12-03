@@ -205,7 +205,7 @@ func TestTagCascadeResolve(t *testing.T) {
 	mustBind(t, gw, "asset-id", "location", strptr("campus"), "LOC-1")
 	mustBind(t, gw, "asset-id", "component", strptr("codec-1"), "A-42")
 
-	resolved, err := gw.ResolveTags(ctx, comp.ID, "", all)
+	resolved, err := gw.ResolveTags(ctx, comp.ID, "", all, all)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestTagCascadeResolve(t *testing.T) {
 	if err := gw.DeleteTagBinding(ctx, "", "environment", "component", strptr("codec-1"), all, all); err != nil {
 		t.Fatalf("delete env component binding: %v", err)
 	}
-	resolved, _ = gw.ResolveTags(ctx, comp.ID, "", all)
+	resolved, _ = gw.ResolveTags(ctx, comp.ID, "", all, all)
 	for _, r := range resolved {
 		if r.Key == "environment" && r.Winner && (r.OwnerKind != "location" || r.Value != "staging") {
 			t.Errorf("environment winner after drop = %+v, want staging on location", r)
@@ -244,7 +244,7 @@ func TestTagCascadeResolve(t *testing.T) {
 	}
 
 	// A component outside the read scope does not disclose its cascade.
-	if _, err := gw.ResolveTags(ctx, comp.ID, "", scope.Set{IDs: []string{"00000000-0000-0000-0000-000000000000"}}); !errors.Is(err, storage.ErrComponentNotFound) {
+	if _, err := gw.ResolveTags(ctx, comp.ID, "", scope.Set{IDs: []string{"00000000-0000-0000-0000-000000000000"}}, all); !errors.Is(err, storage.ErrComponentNotFound) {
 		t.Errorf("out-of-scope resolve = %v, want ErrComponentNotFound", err)
 	}
 }
@@ -274,12 +274,12 @@ func seedTree(t *testing.T, gw storage.Gateway) *storage.Component {
 	mustLoc(t, gw, "campus", "campus", nil)
 	mustLoc(t, gw, "bldg", "building", strptr("campus"))
 	mustLoc(t, gw, "room", "room", strptr("bldg"))
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys"}, all, all, all); err != nil {
 		t.Fatalf("system: %v", err)
 	}
 	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "codec-1", SystemName: strptr("sys"), LocationName: strptr("room"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component: %v", err)
 	}

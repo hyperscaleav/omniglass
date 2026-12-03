@@ -23,6 +23,7 @@ const slot = (over: Partial<HealthSlot>): HealthSlot => ({
   spare: 0,
   down: [],
   assigned_to: [],
+  hidden: 0,
   alarms: [],
   active: true,
   ...over,
@@ -118,6 +119,6 @@ describe("healthHue", () => {
   it("lets a known health win over down, and falls back to down or grey when unknown", () => {
     expect(healthHue("healthy", true)).toBe("text-healthy");
     expect(healthHue(null, true)).toBe("text-error");
-    expect(healthHue(null)).toBe("text-base-content/35");
+    expect(healthHue(null)).toBe("text-faint");
   });
 });

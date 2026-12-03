@@ -16,7 +16,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/nettest"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
 )
 
 // runOutpostReporting starts the outpost with its own collection report window, as
@@ -48,7 +47,7 @@ func (s *gateStack) runOutpostProbing(name string, every, probeEvery time.Durati
 // waitMetric waits for the endpoint's latest key to satisfy ok.
 func (s *gateStack) waitMetric(comp, instance, key string, ok func(float64) bool, what string) float64 {
 	s.t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(patience(20 * time.Second))
 	for time.Now().Before(deadline) {
 		if v, landed := s.metric(comp, instance, key); landed && ok(v) {
 			return v
@@ -64,7 +63,7 @@ func (s *gateStack) waitMetric(comp, instance, key string, ok func(float64) bool
 // window (one stamp), so two means read together describe the same runs.
 func (s *gateStack) sameWindow(comp, instance, a, b string) (float64, float64) {
 	s.t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(patience(20 * time.Second))
 	for time.Now().Before(deadline) {
 		ma, errA := s.gw.LatestMetricInstance(s.ctx, comp, a, instance)
 		mb, errB := s.gw.LatestMetricInstance(s.ctx, comp, b, instance)
@@ -91,7 +90,7 @@ func TestEveryEndpointReportsItsOwnCollection(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var barProfile string
-	s := newHTTPStack(t, "edge-report", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-report", nil, func(store *fleetShape) []string {
 		barProfile = driverProfile(t, store, "kestrel-api")
 		return []string{barProfile}
 	})
@@ -184,7 +183,7 @@ func TestAGatedPollAndARunNowCountInTheReport(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var barProfile string
-	s := newHTTPStack(t, "edge-gate-report", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-gate-report", nil, func(store *fleetShape) []string {
 		barProfile = driverProfile(t, store, "kestrel-api")
 		return []string{barProfile}
 	})

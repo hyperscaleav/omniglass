@@ -38,7 +38,7 @@ func pathTestServer(t *testing.T) (*apiClient, string) {
 	return &apiClient{t: t, ctx: ctx, base: srv.URL}, ownerTok
 }
 
-// TestGetComponentAlarmsByAmbiguousNameIs404 is the task brief's own required
+// TestGetComponentAlarmsByAmbiguousNameIs409 is the task brief's own required
 // regression (Step 4): before mapAlarmErr delegated to the shared mapRefErr
 // (#627 Task 11), it sat on its own `default: 500` branch, so a duplicate-name
 // GET on a component-scoped nested route (not just the bare GET /components/
@@ -46,7 +46,7 @@ func pathTestServer(t *testing.T) (*apiClient, string) {
 // error the moment two rooms held the same name. Proves the wiring reaches a
 // SECOND route through the same mapper, not just the one every prior task
 // happened to test.
-func TestGetComponentAlarmsByAmbiguousNameIs404(t *testing.T) {
+func TestGetComponentAlarmsByAmbiguousNameIs409(t *testing.T) {
 	t.Parallel()
 	c, tok := pathTestServer(t)
 
@@ -55,8 +55,8 @@ func TestGetComponentAlarmsByAmbiguousNameIs404(t *testing.T) {
 	c.do(tok, http.MethodPost, "/components", map[string]any{"name": "dup-alarm", "product": "generic-device", "parent": "holder-alarm"}, http.StatusCreated)
 
 	status, body := c.send(tok, http.MethodGet, "/components/dup-alarm/alarms", nil)
-	if status != http.StatusNotFound {
-		t.Fatalf("GET .../alarms on an ambiguous component status = %d, want 404\nbody: %s", status, body)
+	if status != http.StatusConflict {
+		t.Fatalf("GET .../alarms on an ambiguous component status = %d, want 409\nbody: %s", status, body)
 	}
 	if !strings.Contains(string(body), "dup-alarm") {
 		t.Fatalf("404 body = %s, want it to name the ambiguous reference", body)
@@ -198,21 +198,23 @@ func TestCreateComponentWithDottedMissingLocationIs422(t *testing.T) {
 	}
 }
 
-// TestCreateComponentWithDottedMissingParentIs422 is the "worse than merely
-// inconsistent" variant the review names: a dotted-but-missing parent must
-// still be reported as a parent problem (422), not a 404 naming the
-// component being CREATED, which cannot exist yet.
-func TestCreateComponentWithDottedMissingParentIs422(t *testing.T) {
+// TestCreateComponentWithDottedMissingParentNamesTheParent is the "worse than
+// merely inconsistent" variant the review names: a dotted-but-missing parent
+// must still be reported as a parent problem, not a 404 naming the component
+// being CREATED, which cannot exist yet. The parent's own refusal is a 404
+// since #1964 (the one answer for a parent outside read, too), so what this
+// holds is the body: it names the parent.
+func TestCreateComponentWithDottedMissingParentNamesTheParent(t *testing.T) {
 	t.Parallel()
 	c, tok := pathTestServer(t)
 
 	status, body := c.send(tok, http.MethodPost, "/components",
 		map[string]any{"name": "x", "product": "generic-device", "parent": "$comp.nope"})
-	if status != http.StatusUnprocessableEntity {
-		t.Fatalf("POST /components with a dotted-missing parent status = %d, want 422\nbody: %s", status, body)
+	if status != http.StatusNotFound {
+		t.Fatalf("POST /components with a dotted-missing parent status = %d, want 404\nbody: %s", status, body)
 	}
-	if !strings.Contains(string(body), "parent") {
-		t.Fatalf("422 body = %s, want it to name the parent reference, not the component being created", body)
+	if !strings.Contains(string(body), "parent component not found") {
+		t.Fatalf("404 body = %s, want it to name the parent reference, not the component being created", body)
 	}
 }
 

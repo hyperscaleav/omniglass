@@ -1,14 +1,14 @@
 # A command's status reads from issue to settlement
 #
-# Two simulated Kestrel bars in the depot's Bay 1, one commanded over https by the shipped
+# Two simulated Kestrel bars at headquarters (Bardeen's and Leakey's), one commanded over https by the shipped
 # kestrel-api driver and one over its control socket by kestrel-ws: set-volume with --wait
 # answers settled, the bar's reply its evidence. A third bar, behind an outpost that is powered
 # off, reads queued, then timed out with the reason, and the outcome lands on its timeline (#1155).
 
-Type "# Two Kestrel bars in the depot's Bay 1, by their dotted addresses"
+Type "# Two Kestrel bars at headquarters, Bardeen's and Leakey's, by their names"
 Enter
 Wait
-Type `web='depot.bay-1.$comp.videobar-1' socket='depot.bay-1.$comp.videobar-2'`
+Type `web='hq-mr75-1-video-bar-1' socket='hq-mr75-2-video-bar-1'`
 Enter
 Wait
 
@@ -19,10 +19,10 @@ Wait
 Type `demo_hush 'omniglass endpoint delete "$socket/https"'`
 Enter
 Wait
-Type `demo_hush 'omniglass secret create --name depot-bar-login --owner-kind platform --secret-type basic-auth --fields "{\"username\":\"admin\",\"password\":\"kestrel\"}"'`
+Type `demo_hush 'omniglass secret create --name hq-bar-login --owner-kind platform --secret-type basic-auth --fields "{\"username\":\"admin\",\"password\":\"kestrel\"}"'`
 Enter
 Wait
-Type `demo_hush 'omniglass endpoint create --component "$socket" --driver kestrel-ws --outpost edge-hq --inputs "{\"host\":\"$addr\",\"port\":\"9443\",\"login\":\"depot-bar-login\"}"'`
+Type `demo_hush 'omniglass endpoint create --component "$socket" --driver kestrel-ws --outpost edge-hq --inputs "{\"host\":\"$addr\",\"port\":\"9443\",\"login\":\"hq-bar-login\"}"'`
 Enter
 Wait
 Type `demo_until 120 'omniglass component reachability list "$socket" | jq -e ".endpoints[] | select(.endpoint == \"wss\") | .session.state == \"up\""'`
@@ -61,18 +61,18 @@ Show
 Type "# A third bar, collected by an outpost that is powered off: the command waits in its queue"
 Enter
 Wait
-Type `dark='depot.bay-1.$comp.dark-bar'`
+Type `dark='dark-bar'`
 Enter
 Wait
 
 Hide
-Type `demo_hush 'omniglass outpost create --name edge-depot-dark --label "Depot edge (powered off)"'`
+Type `demo_hush 'omniglass outpost create --name edge-hq-dark --label "HQ edge (powered off)"'`
 Enter
 Wait
-Type `demo_hush 'omniglass component create --name dark-bar --product kestrel-vroom --location depot.bay-1'`
+Type `demo_hush 'omniglass component create --name dark-bar --product kestrel-vroom --location hq-tower-10-01'`
 Enter
 Wait
-Type `demo_hush 'omniglass endpoint create --component "$dark" --driver kestrel-api --outpost edge-depot-dark --inputs "{\"host\":\"127.60.9.250\",\"login\":\"depot-bar-login\"}"'`
+Type `demo_hush 'omniglass endpoint create --component "$dark" --driver kestrel-api --outpost edge-hq-dark --inputs "{\"host\":\"127.60.9.250\",\"login\":\"hq-bar-login\"}"'`
 Enter
 Wait
 Show

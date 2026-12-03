@@ -598,10 +598,20 @@ export interface paths {
       error: og.restoreComponentTypeResponseError["data"];
     };
   };
+  "/component-types/{namespace}/{id}:restoreDefaults": {
+    post: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.restoreComponentTypeDefaultsResponseSuccess["data"];
+      error: og.restoreComponentTypeDefaultsResponseError["data"];
+    };
+  };
   "/components": {
     get: {
       path: never;
-      query: never;
+      query: NonNullable<Parameters<typeof og.listComponents>[0]>;
       body: never;
       bodyRequired: false;
       data: og.listComponentsResponseSuccess["data"];
@@ -801,11 +811,21 @@ export interface paths {
   "/components/{name}/events": {
     get: {
       path: { "name": string };
-      query: never;
+      query: NonNullable<Parameters<typeof og.listComponentEvents>[1]>;
       body: never;
       bodyRequired: false;
       data: og.listComponentEventsResponseSuccess["data"];
       error: og.listComponentEventsResponseError["data"];
+    };
+  };
+  "/components/{name}/health": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.getComponentHealth>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentHealthResponseSuccess["data"];
+      error: og.getComponentHealthResponseError["data"];
     };
   };
   "/components/{name}/identity-bindings": {
@@ -852,6 +872,26 @@ export interface paths {
       bodyRequired: true;
       data: og.setComponentImpairmentResponseSuccess["data"];
       error: og.setComponentImpairmentResponseError["data"];
+    };
+  };
+  "/components/{name}/instances": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentInstances>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentInstancesResponseSuccess["data"];
+      error: og.listComponentInstancesResponseError["data"];
+    };
+  };
+  "/components/{name}/instances/{instance}": {
+    delete: {
+      path: { "name": string; "instance": string };
+      query: NonNullable<Parameters<typeof og.deleteComponentInstance>[2]>;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteComponentInstanceResponseSuccess["data"];
+      error: og.deleteComponentInstanceResponseError["data"];
     };
   };
   "/components/{name}/logs": {
@@ -1424,6 +1464,16 @@ export interface paths {
       error: og.getHealthzResponseError["data"];
     };
   };
+  "/lab/calendar": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.getLabCalendar>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getLabCalendarResponseSuccess["data"];
+      error: og.getLabCalendarResponseError["data"];
+    };
+  };
   "/location-types": {
     get: {
       path: never;
@@ -1536,6 +1586,16 @@ export interface paths {
       error: og.restoreLocationTypeResponseError["data"];
     };
   };
+  "/location-types/{namespace}/{id}:restoreDefaults": {
+    post: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.restoreLocationTypeDefaultsResponseSuccess["data"];
+      error: og.restoreLocationTypeDefaultsResponseError["data"];
+    };
+  };
   "/locations": {
     get: {
       path: never;
@@ -1583,7 +1643,7 @@ export interface paths {
   "/locations/{name}/health": {
     get: {
       path: { "name": string };
-      query: never;
+      query: NonNullable<Parameters<typeof og.getLocationHealth>[1]>;
       body: never;
       bodyRequired: false;
       data: og.getLocationHealthResponseSuccess["data"];
@@ -2024,16 +2084,6 @@ export interface paths {
       error: og.getOutpostSimulationResponseError["data"];
     };
   };
-  "/outposts/{name}/simulation/components": {
-    post: {
-      path: { "name": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.addOutpostSimulationComponent>[1]>;
-      bodyRequired: true;
-      data: og.addOutpostSimulationComponentResponseSuccess["data"];
-      error: og.addOutpostSimulationComponentResponseError["data"];
-    };
-  };
   "/outposts/{name}/simulation/observation": {
     get: {
       path: { "name": string };
@@ -2042,16 +2092,6 @@ export interface paths {
       bodyRequired: false;
       data: og.getOutpostSimulationObservationResponseSuccess["data"];
       error: og.getOutpostSimulationObservationResponseError["data"];
-    };
-  };
-  "/outposts/{name}/simulation/systems": {
-    post: {
-      path: { "name": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.addOutpostSimulationSystem>[1]>;
-      bodyRequired: true;
-      data: og.addOutpostSimulationSystemResponseSuccess["data"];
-      error: og.addOutpostSimulationSystemResponseError["data"];
     };
   };
   "/outposts/{name}:enroll": {
@@ -2094,6 +2134,36 @@ export interface paths {
       error: og.setOutpostTagResponseError["data"];
     };
   };
+  "/outposts/{outpost}/simulation/components": {
+    post: {
+      path: { "outpost": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.addOutpostSimulationComponent>[1]>;
+      bodyRequired: true;
+      data: og.addOutpostSimulationComponentResponseSuccess["data"];
+      error: og.addOutpostSimulationComponentResponseError["data"];
+    };
+  };
+  "/outposts/{outpost}/simulation/components:plan": {
+    get: {
+      path: { "outpost": string };
+      query: NonNullable<Parameters<typeof og.planOutpostSimulationComponent>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.planOutpostSimulationComponentResponseSuccess["data"];
+      error: og.planOutpostSimulationComponentResponseError["data"];
+    };
+  };
+  "/outposts/{outpost}/simulation/systems": {
+    post: {
+      path: { "outpost": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.addOutpostSimulationSystem>[1]>;
+      bodyRequired: true;
+      data: og.addOutpostSimulationSystemResponseSuccess["data"];
+      error: og.addOutpostSimulationSystemResponseError["data"];
+    };
+  };
   "/outposts:claim": {
     post: {
       path: never;
@@ -2107,7 +2177,7 @@ export interface paths {
   "/products": {
     get: {
       path: never;
-      query: never;
+      query: NonNullable<Parameters<typeof og.listProducts>[0]>;
       body: never;
       bodyRequired: false;
       data: og.listProductsResponseSuccess["data"];
@@ -2276,6 +2346,16 @@ export interface paths {
       bodyRequired: false;
       data: og.listRolesResponseSuccess["data"];
       error: og.listRolesResponseError["data"];
+    };
+  };
+  "/search": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.search>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.searchResponseSuccess["data"];
+      error: og.searchResponseError["data"];
     };
   };
   "/secret-types": {
@@ -2653,7 +2733,7 @@ export interface paths {
   "/systems": {
     get: {
       path: never;
-      query: never;
+      query: NonNullable<Parameters<typeof og.listSystems>[0]>;
       body: never;
       bodyRequired: false;
       data: og.listSystemsResponseSuccess["data"];
@@ -2697,7 +2777,7 @@ export interface paths {
   "/systems/{name}/alarms": {
     get: {
       path: { "name": string };
-      query: never;
+      query: NonNullable<Parameters<typeof og.listSystemAlarms>[1]>;
       body: never;
       bodyRequired: false;
       data: og.listSystemAlarmsResponseSuccess["data"];
@@ -2707,7 +2787,7 @@ export interface paths {
   "/systems/{name}/events": {
     get: {
       path: { "name": string };
-      query: never;
+      query: NonNullable<Parameters<typeof og.listSystemEvents>[1]>;
       body: never;
       bodyRequired: false;
       data: og.listSystemEventsResponseSuccess["data"];
@@ -2717,7 +2797,7 @@ export interface paths {
   "/systems/{name}/health": {
     get: {
       path: { "name": string };
-      query: never;
+      query: NonNullable<Parameters<typeof og.getSystemHealth>[1]>;
       body: never;
       bodyRequired: false;
       data: og.getSystemHealthResponseSuccess["data"];
@@ -3224,6 +3304,34 @@ export interface paths {
       error: og.revokeGroupGrantResponseError["data"];
     };
   };
+  "/user-groups/{group}/idp-mappings": {
+    get: {
+      path: { "group": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listGroupIdpMappingsResponseSuccess["data"];
+      error: og.listGroupIdpMappingsResponseError["data"];
+    };
+    post: {
+      path: { "group": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.createGroupIdpMapping>[1]>;
+      bodyRequired: true;
+      data: og.createGroupIdpMappingResponseSuccess["data"];
+      error: og.createGroupIdpMappingResponseError["data"];
+    };
+  };
+  "/user-groups/{group}/idp-mappings/{mappingId}": {
+    delete: {
+      path: { "group": string; "mappingId": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteGroupIdpMappingResponseSuccess["data"];
+      error: og.deleteGroupIdpMappingResponseError["data"];
+    };
+  };
   "/user-groups/{group}/members": {
     get: {
       path: { "group": string };
@@ -3288,6 +3396,14 @@ export interface paths {
       bodyRequired: false;
       data: og.getUserResponseSuccess["data"];
       error: og.getUserResponseError["data"];
+    };
+    delete: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteUserResponseSuccess["data"];
+      error: og.deleteUserResponseError["data"];
     };
     patch: {
       path: { "id": string };
@@ -3474,6 +3590,16 @@ export interface paths {
       bodyRequired: true;
       data: og.setUserAvatarResponseSuccess["data"];
       error: og.setUserAvatarResponseError["data"];
+    };
+  };
+  "/users/{id}:undelete": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.undeleteUserResponseSuccess["data"];
+      error: og.undeleteUserResponseError["data"];
     };
   };
   "/variables": {

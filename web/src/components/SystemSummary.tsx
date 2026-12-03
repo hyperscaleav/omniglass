@@ -1,4 +1,5 @@
 import { For, Show, createMemo } from "solid-js";
+import AlarmInstance from "./AlarmInstance";
 import { useNavigate } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import HealthBadge from "./HealthBadge";
@@ -24,7 +25,9 @@ import { durationText } from "../lib/timeline";
 // fresh fleet read can hand back a new object for the same system, and a
 // list iterating objects would rebuild the card (and refetch its reads) on
 // every one, which is a request storm.
-export default function SystemSummary(props: { systemId: string }) {
+// `onOpen` lets a host open the system in place (a detail body pushes its
+// blade on the ambient stack); without it the card goes to the system's page.
+export default function SystemSummary(props: { systemId: string; onOpen?: (id: string) => void }) {
   const navigate = useNavigate();
   const now = Date.now();
   const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
@@ -46,21 +49,25 @@ export default function SystemSummary(props: { systemId: string }) {
       type="button"
       data-testid={`system-summary-${props.systemId}`}
       class="card flex cursor-pointer flex-col gap-2 border border-base-300 bg-base-200 p-4 text-left text-sm hover:border-primary/50"
-      onClick={() => navigate(`/systems/${props.systemId}`)}
+      onClick={() => (props.onOpen ? props.onOpen(props.systemId) : navigate(`/systems/${props.systemId}`))}
     >
       <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="font-semibold">{system() ? entityLabel(system()!) : ""}</span>
         <HealthBadge health={system()?.health ?? undefined} size="sm" />
         <Show when={health.data && sinceOf(health.data, now)}>
-          {(sc) => <span data-testid="summary-since" class="tabular-nums text-base-content/60">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
+          {(sc) => <span data-testid="summary-since" class="tabular-nums text-muted">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
         </Show>
       </span>
-      <span class="flex flex-wrap items-center gap-x-2 text-base-content/60">
-        <Show when={standard()}><span>{standard()}</span><span class="text-base-content/30">·</span></Show>
+      <span class="flex flex-wrap items-center gap-x-2 text-muted">
+        <Show when={standard()}><span>{standard()}</span><span class="text-faint">·</span></Show>
         <span class="tabular-nums">{count()} {count() === 1 ? "component" : "components"}</span>
         <Show when={strip() && strip()!.empty > 0}>
-          <span class="text-base-content/30">·</span>
+          <span class="text-faint">·</span>
           <span class="tabular-nums text-incomplete">{strip()!.filled} of {strip()!.total} slots filled</span>
+        </Show>
+        <Show when={strip() && strip()!.hidden > 0}>
+          <span class="text-faint">·</span>
+          <span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{strip()!.hiddenNote}</span>
         </Show>
       </span>
       <For each={why()}>
@@ -68,7 +75,7 @@ export default function SystemSummary(props: { systemId: string }) {
           <span class="flex items-baseline gap-2 text-xs">
             <SeverityBadge name={a.severity} size="xs" />
             <span class="font-data text-base-content/80">{a.component}</span>
-            <span class="min-w-0 flex-1 truncate text-base-content/60">{a.message}</span>
+            <span class="min-w-0 flex-1 truncate text-muted">{a.message}<AlarmInstance instance={a.instance} /></span>
           </span>
         )}
       </For>

@@ -13,6 +13,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
@@ -238,12 +239,29 @@ func (s *Server) drainPastPartitions(ctx context.Context, stream jetstream.Strea
 	return nil
 }
 
-// stopLanes stops every lane's pull loop.
+// laneStopWait bounds how long stopLanes waits for the pull loops to let go
+// of their subscriptions.
+const laneStopWait = 10 * time.Second
+
+// stopLanes stops every lane's pull loop and returns once each has let go of
+// its subscription, so no batch lands after it returns. ConsumeContext.Stop
+// only signals the loop, which unsubscribes on its own goroutine; a batch the
+// stream delivered in that gap landed after the stop had returned (#2947).
 func (s *Server) stopLanes() {
 	s.lanesMu.Lock()
 	defer s.lanesMu.Unlock()
 	for _, l := range s.lanes {
 		l.cc.Stop()
+	}
+	expired := make(chan struct{})
+	deadline := time.AfterFunc(laneStopWait, func() { close(expired) })
+	defer deadline.Stop()
+	for _, l := range s.lanes {
+		select {
+		case <-l.cc.Closed():
+		case <-expired:
+			slog.Warn("ingest lane still consuming after its stop", "facility", "ingest", "durable", l.name)
+		}
 	}
 	s.lanes = nil
 }
@@ -479,13 +497,16 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 
 	views := make([]*ogv1.TelemetryBatch, 0, len(ev.GetGroups()))
 	var tasks []string
+	var tables []*storage.TableReadWrite // parallel to views
 	for _, g := range ev.GetGroups() {
 		v := groupView(ev, g)
-		if taskBound(v) == 0 {
+		table := tableReadOf(g, outpost)
+		if taskBound(v) == 0 && table == nil {
 			continue // nothing the group's task owns: no owner to resolve
 		}
 		views = append(views, v)
 		tasks = append(tasks, g.GetTaskId())
+		tables = append(tables, table)
 	}
 	var owners map[string]storage.TaskOwner
 	if len(tasks) > 0 {
@@ -501,11 +522,12 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		view  *ogv1.TelemetryBatch
 		owner storage.TaskOwner
 		bind  ingestBinding
+		table *storage.TableReadWrite
 	}
 	resolved := make([]resolvedGroup, 0, len(views))
 	wants := map[string][]storage.IdentityKey{}
 	var sampled []*ogv1.TelemetryBatch
-	for _, v := range views {
+	for i, v := range views {
 		owner, ok := owners[v.GetTaskId()]
 		if !ok {
 			// The fence drops an orphan group by design, but never silently
@@ -520,7 +542,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 			sampled = append(sampled, v)
 			identityWants(wants, v, bind.Conduit)
 		}
-		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind})
+		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i]})
 	}
 	var reg collection.Catalog
 	var identities map[string]*storage.IdentityResolution
@@ -537,7 +559,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	for _, r := range resolved {
 		v := r.view
 		group := storage.IngestGroup{TaskID: v.GetTaskId(), Writer: r.bind.Writer, LogLines: taskLogWrites(v, r.owner),
-			SeenEndpoint: r.owner.EndpointID}
+			SeenEndpoint: r.owner.EndpointID, TableRead: r.table}
 		if sampleCount(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events
@@ -591,6 +613,37 @@ func declaredShortfall(t *delivery.Tally, stamp delivery.Stamp, ev *ogv1.Telemet
 		}
 	}
 }
+
+// maxTableRows bounds the rows one table read may name: the most records a
+// paged poll may gather (driver.HardMaxPagedRecords), past which no outpost reads.
+const maxTableRows = driver.HardMaxPagedRecords
+
+// tableReadOf is a group's complete table read (#2886) as the gateway
+// records it (at its arrival), or nil when it carries none.
+// A read naming more rows than any read may, or a row name no instance may
+// be (empty, untrimmed, too long, a control character), is not the
+// outpost's word on its table: it is dropped with a warning, its samples
+// still landing, and the table's latest read stands.
+func tableReadOf(g *ogv1.TaskGroup, outpost string) *storage.TableReadWrite {
+	tr := g.GetTableRead()
+	if tr == nil {
+		return nil
+	}
+	rows := tr.GetInstances()
+	if len(rows) > maxTableRows {
+		slog.Warn(tableReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "rows", len(rows), "error", "more rows than a read may hold")
+		return nil
+	}
+	for _, r := range rows {
+		if err := driver.ValidIdentity(driver.Identity{Key: "instance", Value: r}); err != nil {
+			slog.Warn(tableReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "error", "a row's instance "+err.Error())
+			return nil
+		}
+	}
+	return &storage.TableReadWrite{Instances: rows}
+}
+
+const tableReadRefusedLog = "table read refused: the rows it names are not a read's, the table's latest read stands"
 
 // groupView is one task group read as the single-task batch every derivation
 // already takes: the group's task, rows and ts (its observation time, so a
@@ -1122,8 +1175,9 @@ func lineSource(ev *ogv1.TelemetryBatch, l *ogv1.LogLine) string {
 // lane's OWN catalog is dropped, even when another catalog knows the name. The
 // owner is stamped identically on every lane from the binding: the arc it
 // resolved (the task's component on the outpost lane, the authorized component or
-// system on the push lane), source=the endpoint's transport, instance=the
-// endpoint's name where the sample names none;
+// system on the push lane), source=the endpoint's name (its observer,
+// ADR-2877), instance=what the sample names, else the empty instance (the
+// component's own value, #2885), but the endpoint's name for a probe key;
 // provenance is observed (the insert path fixes that). A sample whose type's
 // writer class does not admit the batch's writer is dropped too (ADR-0161; the
 // gateway refuses it again, so this keeps one stray row from failing a whole
@@ -1266,10 +1320,11 @@ func bareInEffect(namespace, resolved, bare string) bool {
 
 // laneInstance resolves a sample's instance discriminator, or refuses the
 // sample, naming the refusal's outcome (#1641); refused is empty for a
-// sample it admits. The wire value wins where supplied, else the task
-// endpoint's name: the outpost lane sets none (its endpoint name IS the
-// discriminator), a driver may name its own (one series per port), and a push
-// has no endpoint, so it must be able to say it.
+// sample it admits. The wire value wins where supplied (a driver naming its
+// own, one series per port; a push naming a value of the key), else the empty
+// instance: an un-instanced driver emit is the component's own value, its
+// observer the endpoint laneSource names (ADR-2877 point 2, #2885). Only an
+// outpost-probe key takes its endpoint as its instance (below).
 //
 // Two refusals come first (ADR-0161). A sample whose type's writer class does
 // not admit the batch's writer is dropped: a push of a calc rule's output, a
@@ -1293,18 +1348,21 @@ func laneInstance(class writerclass.Class, name, instance string, owner storage.
 		}
 		return owner.EndpointName, ""
 	}
-	if instance != "" {
-		return instance, ""
-	}
-	return owner.EndpointName, ""
+	return instance, ""
 }
 
-// laneSource resolves a batch's provenance source: the batch's own wins, else
-// the task interface's type, the same precedence as laneInstance and for the
-// same reason.
+// laneSource resolves a batch's source, the observer of its values
+// (ADR-2877): the batch's own wins (a push sender's, the webhook receiver's
+// endpoint), else the task's endpoint by name, the same precedence as
+// laneInstance and for the same reason. An endpoint is named by its
+// transport (ADR-1133), so this is the transport a task stamped before, now
+// read as the endpoint liveness tests; with no endpoint name, the transport.
 func laneSource(ev *ogv1.TelemetryBatch, owner storage.TaskOwner) string {
 	if s := ev.GetSource(); s != "" {
 		return s
+	}
+	if owner.EndpointName != "" {
+		return owner.EndpointName
 	}
 	return owner.Transport
 }

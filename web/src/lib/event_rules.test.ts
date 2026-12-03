@@ -22,6 +22,7 @@ import {
   toBuilder,
   toExpression,
   validateDraft,
+  conditionWords,
   withLane,
 } from "./event_rules";
 import { uuidFor } from "./testids";
@@ -135,6 +136,8 @@ describe("the form's rules", () => {
     expect(e.sampleKey).toBeTruthy();
     expect(e.fireSustain).toBeTruthy();
     expect(e.fireEventType).toBeTruthy();
+    // The value is asked for even before a key is chosen, so an empty submit names every gap at once (#2432).
+    expect(e.fireValue).toBeTruthy();
     // An edit judges the name too: it may rename the rule (#977).
     expect(validateDraft({ ...draftFromRule(hot), name: "" }).name).toBeTruthy();
     expect(validateDraft({ ...draftFromRule(hot), name: "Hot Room" }).name).toMatch(/Lowercase/);
@@ -351,5 +354,65 @@ describe("criteria that do not compile, and expressions the builder cannot say",
     // One the builder can say is the builder's: switching back lowers the comparison.
     const simple = toBuilder({ ...d, fireExpr: "value >= 45.0" }, "fire");
     expect(toExpression({ ...simple, fireValue: "50" }, "fire").fireExpr).toBe("value >= 50.0");
+  });
+});
+
+describe("conditionWords: the draft's condition in the operator's words (#2432)", () => {
+  const d = (over: object) => ({ ...emptyDraft(), sampleKey: "temperature-c", ...over });
+  it("reads a metric's comparison with its unit", () => {
+    expect(conditionWords(d({ lane: "metric", fireOp: "gt", fireValue: "40" }), "Temperature", "°C")).toBe("Temperature above 40 °C");
+    expect(conditionWords(d({ lane: "metric", fireOp: "le", fireValue: "5" }), "Latency", "ms")).toBe("Latency at or below 5 ms");
+    expect(conditionWords(d({ lane: "metric", fireOp: "eq", fireValue: "0" }), "Loss")).toBe("Loss equals 0");
+  });
+  it("reads a property as is / is anything but", () => {
+    expect(conditionWords(d({ lane: "property", fireOp: "eq", fireValue: "down" }), "Endpoint reachable")).toBe("Endpoint reachable is down");
+    expect(conditionWords(d({ lane: "property", fireOp: "ne", fireValue: "up" }), "Endpoint reachable")).toBe("Endpoint reachable is anything but up");
+  });
+  it("quotes an expression the builder cannot say", () => {
+    expect(conditionWords(d({ fireExpr: "value > 40 && instance != \"aux\"" }), "Temperature")).toBe('Temperature where value > 40 && instance != "aux"');
+  });
+});
+
+// A rule on one instance (#2889, ADR-2877): the criteria name it as
+// `instance == "N" && (...)`, the shape the outlet migration writes, and the
+// form holds the instance beside the comparison it wraps.
+describe("a rule on one instance", () => {
+  const outlet: EventRule = {
+    ...reach, id: uuidFor("rule-outlet-3-off"), name: "outlet-3-off", official: false, sample_key: "outlet-state",
+    fire_criteria: { expr: 'instance == "3" && (value == "off")' }, clear_criteria: undefined,
+  };
+
+  it("opens a wrapped comparison as the instance and the builder's comparison", () => {
+    const d = draftFromRule(outlet);
+    expect(d.instance).toBe("3");
+    expect(d.fireExpr).toBeNull();
+    expect([d.fireOp, d.fireValue]).toEqual(["eq", "off"]);
+    // An expression the builder cannot say opens as the expression inside.
+    const any = draftFromRule({ ...outlet, fire_criteria: { expr: 'instance == "3" && (value == "off" || value == "on")' } });
+    expect([any.instance, any.fireExpr]).toEqual(["3", 'value == "off" || value == "on"']);
+    // Two groups joined are no one wrapped criterion: left as written.
+    const two = draftFromRule({ ...outlet, fire_criteria: { expr: 'instance == "3" && (value == "off") || (value == ")")' } });
+    expect([two.instance, two.fireExpr]).toEqual(["", 'instance == "3" && (value == "off") || (value == ")")']);
+    // An unwrapped criterion names no instance.
+    expect(draftFromRule(reach).instance).toBe("");
+  });
+
+  it("saves the comparison wrapped in its instance, both sides, and sends nothing when unchanged", () => {
+    const d = { ...emptyDraft("high"), name: "outlet-3-off", sampleKey: "outlet-state", fireValue: "off", instance: "3", clearMode: "custom" as const, clearValue: "on" };
+    const b = createBody(d, "string");
+    expect(b.fire_criteria).toEqual({ expr: 'instance == "3" && (value == "off")' });
+    expect(b.clear_criteria).toEqual({ expr: 'instance == "3" && (value == "on")' });
+    expect(previewBody(d, "string").fire_criteria).toEqual({ expr: 'instance == "3" && (value == "off")' });
+    expect(updateBody(draftFromRule(outlet), outlet, "string")).toEqual({});
+    // Every instance again: the comparison goes back to its short form.
+    expect(updateBody({ ...draftFromRule(outlet), instance: "" }, outlet, "string")).toEqual({ fire_criteria: { op: "eq", value: "off" } });
+    // Another instance: the wrapped criterion is sent.
+    expect(updateBody({ ...draftFromRule(outlet), instance: "4" }, outlet, "string")).toEqual({ fire_criteria: { expr: 'instance == "4" && (value == "off")' } });
+  });
+
+  it("says the instance in the condition's words", () => {
+    expect(conditionWords({ lane: "property", fireOp: "eq", fireValue: "off", fireExpr: null, instance: "3" }, "Outlet State")).toBe("Outlet State on instance 3 is off");
+    // The read's row noun names the instance when it declares one (#2889).
+    expect(conditionWords({ lane: "property", fireOp: "eq", fireValue: "off", fireExpr: null, instance: "3" }, "Outlet State", undefined, "outlet")).toBe("Outlet State on outlet 3 is off");
   });
 });

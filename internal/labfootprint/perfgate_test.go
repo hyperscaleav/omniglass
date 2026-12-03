@@ -47,8 +47,10 @@ func cleanRun() ScaleReport {
 			Outposts:  []closedloop.EndpointOutpost{{Outpost: "edge-hq"}},
 			GapTotals: gaps,
 		},
-		Delivery:     []DeliveryRow{{Hop: "ingest", Kind: "metric", In: 10, Out: 10, Loss: &loss}},
-		WorklistLoss: map[string]float64{"edge-hq": 0},
+		Delivery:      []DeliveryRow{{Hop: "ingest", Kind: "metric", In: 10, Out: 10, Loss: &loss}},
+		WorklistLoss:  map[string]float64{"edge-hq": 0},
+		ConsumerLane:  Lane{Measured: true, Lanes: 4, Busiest: "2", BusyFraction: 0.12},
+		IngestBacklog: BacklogTrend{Measured: true, Reads: 5, First: 3, Last: 5, Max: 8, Slack: 1},
 	}
 }
 
@@ -265,8 +267,8 @@ func TestComparePerfInvalidRunIsRefusedBeforeAnyFigure(t *testing.T) {
 		{"an outpost restarted", func(r *ScaleReport) { r.Endpoints.Outposts[0].Restarted = true }, "edge-hq restarted"},
 		{"an outpost impaired", func(r *ScaleReport) { r.Endpoints.Outposts[0].Impaired = true }, "edge-hq carried an impairment"},
 		{"an impaired gap", func(r *ScaleReport) { r.Endpoints.GapTotals[0].Impaired = 3 }, "impaired"},
-		{"another scenario", func(r *ScaleReport) { r.Scenario, r.Systems = "dev", 0 },
-			"the run measured dev at 0 systems; the baseline is corporate at 300"},
+		{"another scenario", func(r *ScaleReport) { r.Scenario, r.Systems = "empty", 0 },
+			"the run measured empty at 0 systems; the baseline is corporate at 300"},
 		{"another size", func(r *ScaleReport) { r.Systems = 1000 },
 			"the run measured corporate at 1000 systems; the baseline is corporate at 300"},
 		{"another window", func(r *ScaleReport) { r.WindowS = 60 }, "1m0s window"},
@@ -379,7 +381,7 @@ func TestGenerateBaselineRoundTripsThroughComparePerf(t *testing.T) {
 		if f.Status != PerfPass {
 			t.Errorf("%s reads %s against its own runs", f.Name, f.Status)
 		}
-		if f.Class != ClassExact {
+		if f.Class != ClassExact && f.Class != ClassCeiling {
 			gated++
 		}
 	}
@@ -496,10 +498,10 @@ func TestPerfVerdictTable(t *testing.T) {
 		t.Errorf("the failed row is not first:\n%s", out)
 	}
 
-	inv := ComparePerf(base, runsWith(1, func(_ int, r *ScaleReport) { r.Scenario, r.Systems = "dev", 0 }), nil)
+	inv := ComparePerf(base, runsWith(1, func(_ int, r *ScaleReport) { r.Scenario, r.Systems = "empty", 0 }), nil)
 	buf.Reset()
 	inv.WriteTable(&buf)
-	if !strings.Contains(buf.String(), "invalid: the run measured dev at 0 systems; the baseline is corporate at 300") {
+	if !strings.Contains(buf.String(), "invalid: the run measured empty at 0 systems; the baseline is corporate at 300") {
 		t.Errorf("invalid table:\n%s", buf.String())
 	}
 	if _, err := json.Marshal(v); err != nil {
@@ -519,15 +521,23 @@ func TestPerfGateFactsAreTheTables(t *testing.T) {
 		}
 		seen[f.Family] = true
 		classes[f.Class]++
-		if f.Class != ClassExact && (f.Tolerance <= 0 || f.Tolerance > 0.25) {
-			t.Errorf("%s gates at %v", f.Family, f.Tolerance)
+		switch f.Class {
+		case ClassExact:
+		case ClassCeiling:
+			if f.Tolerance <= 0 || f.Tolerance >= 1 {
+				t.Errorf("%s has a ceiling of %v", f.Family, f.Tolerance)
+			}
+		default:
+			if f.Tolerance <= 0 || f.Tolerance > 0.25 {
+				t.Errorf("%s gates at %v", f.Family, f.Tolerance)
+			}
 		}
 		if f.About == "" {
 			t.Errorf("%s has no description", f.Family)
 		}
 	}
-	if classes[ClassExact] == 0 || classes[ClassHostIndependent] == 0 || classes[ClassHostDependent] == 0 {
-		t.Fatalf("classes %v, want all three", classes)
+	if classes[ClassExact] == 0 || classes[ClassCeiling] == 0 || classes[ClassHostIndependent] == 0 || classes[ClassHostDependent] == 0 {
+		t.Fatalf("classes %v, want all four", classes)
 	}
 	if len(facts.Sizes) != 2 || facts.Sizes[0].File != "corporate-300.json" {
 		t.Fatalf("sizes %+v", facts.Sizes)
@@ -572,5 +582,97 @@ func TestEachCommittedBaselineIsItsSizes(t *testing.T) {
 			t.Errorf("%s states size %q, %s at %d; want size %q, %s at %d",
 				s.BaselineFile(), in.Size, in.Scenario, in.Systems, s.Name, s.Scenario, s.Systems)
 		}
+	}
+}
+
+// The busiest ingest lane gates against a stated ceiling on every run, on any
+// host and whatever the baseline holds (#1896): a lane past it has less
+// headroom than a fleet needs to absorb a costlier batch, and one not
+// measured cannot show it has any.
+func TestComparePerfLaneBusyGatesAgainstItsCeiling(t *testing.T) {
+	base := baselineOf(t, runsWith(3, nil))
+	cases := []struct {
+		name   string
+		edit   func(r *ScaleReport)
+		status PerfStatus
+		note   string
+	}{
+		{"under the ceiling", func(r *ScaleReport) { r.ConsumerLane.BusyFraction = 0.41 }, PerfPass, ""},
+		{"at the ceiling", func(r *ScaleReport) { r.ConsumerLane.BusyFraction = ConsumerLaneBusyCeiling }, PerfPass, ""},
+		{"past the ceiling", func(r *ScaleReport) { r.ConsumerLane.BusyFraction = 0.85 }, PerfFail, "lane 2"},
+		{"not measured", func(r *ScaleReport) {
+			r.ConsumerLane = Lane{Reason: "the server logged 1 lane tallies in the window"}
+		}, PerfFail, "not measured: the server logged 1 lane tallies"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runs := runsWith(3, func(i int, r *ScaleReport) {
+				r.Host = &otherHost
+				if i == 1 {
+					tc.edit(r)
+				}
+			})
+			v := ComparePerf(base, runs, nil)
+			f := figureNamed(t, v, "consumer_lane_busy")
+			if f.Status != tc.status || f.Class != ClassCeiling || f.Tolerance != ConsumerLaneBusyCeiling {
+				t.Fatalf("consumer_lane_busy reads %s (%s, ceiling %v), want %s against %v", f.Status, f.Class, f.Tolerance, tc.status, ConsumerLaneBusyCeiling)
+			}
+			if !strings.Contains(f.Note, tc.note) {
+				t.Fatalf("note %q, want one naming %q", f.Note, tc.note)
+			}
+			if tc.status == PerfFail && !v.Failed() {
+				t.Fatalf("verdict %s, want the check to fail", v.Status)
+			}
+		})
+	}
+}
+
+// A stream backlog that grows across the window's consecutive reports is an
+// ingest lane behind its arrivals, whatever the lane's busy share read (#1896):
+// it fails as an exact figure, and so does a backlog the run could not read.
+func TestComparePerfGrowingBacklogFails(t *testing.T) {
+	base := baselineOf(t, runsWith(3, nil))
+	cases := []struct {
+		name string
+		edit func(r *ScaleReport)
+		note string
+	}{
+		{"growing", func(r *ScaleReport) {
+			r.IngestBacklog = BacklogTrend{Measured: true, Reads: 6, First: 6500, Last: 10600, Max: 10600, Growth: 4100, Slack: 30}
+		}, "rose at each of 6 reports, from 6,500 to 10,600"},
+		{"not measured", func(r *ScaleReport) {
+			r.IngestBacklog = BacklogTrend{Reason: "the server gauged the stream in 2 reports in the window"}
+		}, "not measured: the server gauged the stream in 2 reports"},
+		{"a report from before the figure", func(r *ScaleReport) { r.IngestBacklog = BacklogTrend{} },
+			"a build before #1896 recorded none"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runs := runsWith(3, func(i int, r *ScaleReport) {
+				if i == 0 {
+					tc.edit(r)
+				}
+			})
+			v := ComparePerf(base, runs, nil)
+			f := figureNamed(t, v, "ingest_backlog_growth")
+			if f.Status != PerfFail || f.Class != ClassExact || !v.Failed() {
+				t.Fatalf("ingest_backlog_growth reads %s (%s), verdict %s; want an exact fail", f.Status, f.Class, v.Status)
+			}
+			if !strings.Contains(f.Note, tc.note) {
+				t.Fatalf("note %q, want one naming %q", f.Note, tc.note)
+			}
+		})
+	}
+	if f := figureNamed(t, ComparePerf(base, runsWith(3, nil), nil), "ingest_backlog_growth"); f.Status != PerfPass {
+		t.Fatalf("a backlog in flight reads %s, want pass", f.Status)
+	}
+}
+
+// A lab whose busiest lane runs past the ceiling is not healthy enough to
+// baseline, as a lab with a nonzero exact figure is not.
+func TestGenerateBaselineRefusesALanePastTheCeiling(t *testing.T) {
+	runs := runsWith(3, func(i int, r *ScaleReport) { r.ConsumerLane.BusyFraction = 0.9 })
+	if _, err := GenerateBaseline(gateInputs(), runs, nil); err == nil || !strings.Contains(err.Error(), "consumer_lane_busy") {
+		t.Fatalf("err %v, want a refusal naming consumer_lane_busy", err)
 	}
 }

@@ -63,7 +63,7 @@ console you need Postgres and the same environment the image uses; see
 running server from the command line, see [the CLI](/developer/cli/).
 
 To try it first, with nothing to set up but Docker, run `omniglass lab run`: it brings up a working
-omniglass, its own Postgres and an edge outpost collecting from a simulated fleet, prints the console's
+omniglass, its own Postgres and an edge outpost per site collecting from a simulated fleet, prints the console's
 address and the login, and removes it all on Ctrl-C. [Your first ten minutes](/start/first-ten-minutes/) walks through it.
 
 To run a simulated fleet beside an outpost, see [running a simulator](/deployment/simulator/).

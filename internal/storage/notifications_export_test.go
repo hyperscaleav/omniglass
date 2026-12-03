@@ -47,7 +47,7 @@ func (p *PG) ExportRuleRaiseAndClear(ctx context.Context, ruleName, componentNam
 	}
 	var id string
 	if clear {
-		id, err = p.clearRuleAlarmTx(ctx, tx, "", *r, c, "")
+		id, err = p.clearRuleAlarmTx(ctx, tx, "", *r, c, "", clearCause{})
 	} else {
 		id, err = p.raiseRuleAlarm(ctx, tx, "", *r, c, "")
 	}

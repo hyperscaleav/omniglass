@@ -294,3 +294,58 @@ func TestAssistantConversationMigrationRoundTrips(t *testing.T) {
 		t.Fatalf("after up, %d run columns, want 2", n)
 	}
 }
+
+// A run takes the call it is about to answer before it runs it (#2132): only
+// the claimant, only the pending call; a decline is checked and leaves the call
+// waiting; an approval spends it, so a second take of the same call is refused.
+func TestARunTakesTheWaitingCallOnce(t *testing.T) {
+	t.Parallel()
+	f := newPeopleFixture(t)
+	bob := f.ids["bob"]
+	if _, err := f.gw.CreateAssistantConversation(f.ctx, bob, bob, "chat"); err != nil {
+		t.Fatal(err)
+	}
+	soon := time.Now().Add(time.Minute)
+	if _, err := f.gw.AppendAssistantMessages(f.ctx, bob, bob, "chat", storage.AssistantAppend{
+		After: 0, Messages: []storage.AssistantMessage{msg("user", "one")}, Pending: json.RawMessage(`{"call_id":"call-2"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.TakeAssistantCall(f.ctx, bob, bob, "chat", "r1", "call-2", true); !errors.Is(err, storage.ErrAssistantConversationBusy) {
+		t.Fatalf("a take with no claim = %v, want busy", err)
+	}
+	if err := f.gw.ClaimAssistantRun(f.ctx, bob, "chat", storage.AssistantRunClaim{Run: "r1", After: 1, Until: soon}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.TakeAssistantCall(f.ctx, bob, bob, "chat", "r2", "call-2", true); !errors.Is(err, storage.ErrAssistantConversationBusy) {
+		t.Fatalf("a take by another run = %v, want busy", err)
+	}
+	if err := f.gw.TakeAssistantCall(f.ctx, bob, bob, "chat", "r1", "call-9", true); !errors.Is(err, storage.ErrAssistantCallNotWaiting) {
+		t.Fatalf("a take of a call that does not wait = %v, want not waiting", err)
+	}
+	// A decline checks and spends nothing, however often.
+	for range 2 {
+		if err := f.gw.TakeAssistantCall(f.ctx, bob, bob, "chat", "r1", "call-2", false); err != nil {
+			t.Fatalf("a check = %v", err)
+		}
+	}
+	if err := f.gw.TakeAssistantCall(f.ctx, bob, bob, "chat", "r1", "call-2", true); err != nil {
+		t.Fatalf("the take = %v", err)
+	}
+	if err := f.gw.TakeAssistantCall(f.ctx, bob, bob, "chat", "r1", "call-2", true); !errors.Is(err, storage.ErrAssistantCallNotWaiting) {
+		t.Fatalf("a second take = %v, want not waiting", err)
+	}
+	if c, _, err := f.gw.GetAssistantConversation(f.ctx, bob, "chat"); err != nil || c.Pending != nil {
+		t.Fatalf("after the take pending = %s, err = %v, want cleared", c.Pending, err)
+	}
+	// The claim is released with the run's failed store: the call stays spent.
+	if err := f.gw.ReleaseAssistantRun(f.ctx, bob, "chat", "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.ClaimAssistantRun(f.ctx, bob, "chat", storage.AssistantRunClaim{Run: "r2", After: 1, Until: soon}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.TakeAssistantCall(f.ctx, bob, bob, "chat", "r2", "call-2", true); !errors.Is(err, storage.ErrAssistantCallNotWaiting) {
+		t.Fatalf("a take after the release = %v, want not waiting", err)
+	}
+}

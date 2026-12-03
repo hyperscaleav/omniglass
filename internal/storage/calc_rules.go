@@ -150,7 +150,7 @@ func invalidCalc(field, format string, a ...any) error {
 const calcRuleSelect = `select c.id, c.name, coalesce(c.label, ''), c.description, c.owner_kind, c.selector,
 	(select coalesce(jsonb_agg(jsonb_build_object('alias', i.alias, 'key', coalesce(ipt.name, imt.name),
 			'key_id', coalesce(i.property_type_id, i.metric_type_id), 'lane', i.lane, 'data_type', coalesce(ipt.data_type, ''),
-			'window_seconds', i.window_seconds)
+			'window_seconds', i.window_seconds, 'instance', i.instance)
 			order by i.position), '[]'::jsonb)
 		from calc_rule_input i left join property_type ipt on ipt.id = i.property_type_id
 		left join metric_type imt on imt.id = i.metric_type_id where i.rule_id = c.id),
@@ -352,7 +352,7 @@ func resolveCalcInputs(ctx context.Context, q querier, r *CalcRule) error {
 		if k.name == healthKey {
 			return invalidCalc(fmt.Sprintf("inputs[%d].key", i), "%s may not be an input: an alarm moves it, so a rule reading it could feed back through an event rule", healthKey)
 		}
-		r.Inputs[i] = rules.CalcInput{Alias: in.Alias, Key: k.name, KeyID: k.id, Lane: k.lane, Window: in.Window}
+		r.Inputs[i] = rules.CalcInput{Alias: in.Alias, Key: k.name, KeyID: k.id, Lane: k.lane, Window: in.Window, Instance: in.Instance}
 		r.inputTypes[i] = k.valueType
 	}
 	return nil
@@ -543,10 +543,12 @@ func checkCalcGraph(ctx context.Context, q txQuerier, r CalcRule, outIDs [2]any)
 	return nil
 }
 
+// inputKeys are a rule's inputs' keys as rules.InputName tells them, so two
+// inputs on one key at two instances are told apart.
 func inputKeys(inputs []rules.CalcInput) []string {
 	out := make([]string, len(inputs))
 	for i, in := range inputs {
-		out[i] = in.Key
+		out[i] = rules.InputName(in.Key, in.Instance)
 	}
 	return out
 }
@@ -573,7 +575,7 @@ func typedInputs(r CalcRule) []rules.TypedInput {
 		if i < len(r.inputTypes) {
 			vt = r.inputTypes[i]
 		}
-		typed[i] = rules.TypedInput{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: in.Lane, ValueType: vt, Window: in.Window}
+		typed[i] = rules.TypedInput{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: in.Lane, ValueType: vt, Window: in.Window, Instance: in.Instance}
 	}
 	return typed
 }
@@ -585,12 +587,14 @@ func writeCalcInputs(ctx context.Context, tx pgx.Tx, r CalcRule) error {
 	}
 	pos, windows := make([]int, len(r.Inputs)), make([]int, len(r.Inputs))
 	aliases, lanes, ids := make([]string, len(r.Inputs)), make([]string, len(r.Inputs)), make([]string, len(r.Inputs))
+	instances := make([]string, len(r.Inputs))
 	for i, in := range r.Inputs {
-		pos[i], aliases[i], lanes[i], ids[i], windows[i] = i, in.Alias, string(in.Lane), in.KeyID, in.Window
+		pos[i], aliases[i], lanes[i], ids[i], windows[i], instances[i] = i, in.Alias, string(in.Lane), in.KeyID, in.Window, in.Instance
 	}
-	if _, err := tx.Exec(ctx, `insert into calc_rule_input (rule_id, position, alias, lane, property_type_id, metric_type_id, window_seconds)
-		select $1::uuid, p, a, l, case when l = 'property' then k end, case when l = 'metric' then k end, nullif(w, 0)
-		from unnest($2::int[], $3::text[], $4::text[], $5::uuid[], $6::int[]) as x(p, a, l, k, w)`, r.ID, pos, aliases, lanes, ids, windows); err != nil {
+	if _, err := tx.Exec(ctx, `insert into calc_rule_input (rule_id, position, alias, lane, property_type_id, metric_type_id, window_seconds, instance)
+		select $1::uuid, p, a, l, case when l = 'property' then k end, case when l = 'metric' then k end, nullif(w, 0), n
+		from unnest($2::int[], $3::text[], $4::text[], $5::uuid[], $6::int[], $7::text[]) as x(p, a, l, k, w, n)`,
+		r.ID, pos, aliases, lanes, ids, windows, instances); err != nil {
 		return mapCalcWriteErr(err, r.Name)
 	}
 	return nil
@@ -602,7 +606,8 @@ func writeCalcInputs(ctx context.Context, tx pgx.Tx, r CalcRule) error {
 // refused before it, by name (prepareCalcRule); this reads the one remaining
 // declaration, never sample history (one hand-posted or simulated sample would
 // otherwise block a key forever): a stored driver whose spec declares the key
-// among a poll's or a listener's emits.
+// among a poll's or a listener's emits, bare or at an instance (`key[intake]`,
+// #1252).
 //
 // A key a command type targets is refused the same way: a command writes its
 // intended value and its reply. The reverse order is held too (ADR-0161): a
@@ -614,7 +619,7 @@ func collectedBy(ctx context.Context, q querier, key string) error {
 	err := q.QueryRow(ctx, `select d.name from driver d
 		cross join lateral jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
 		cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
-		where e->>'name' = $1 order by d.name limit 1`, key).Scan(&driver)
+		where e->>'name' = $1 or left(e->>'name', length($1) + 1) = $1 || '[' order by d.name limit 1`, key).Scan(&driver)
 	switch {
 	case err == nil:
 		return invalidCalc("output_key", "%q is collected: the driver %s emits it, and a calc rule may not write a key a collection writes", key, driver)

@@ -11,6 +11,7 @@
 #   agent-trust.sh build    may this run:dev-gha label start a build?
 #   agent-trust.sh fix      may this comment or review start a fix?
 #   agent-trust.sh verdict  does the reviewer say ship on this PR's head?
+#   agent-trust.sh settle   read the verdict now, or wait for the review in flight?
 #   agent-trust.sh actors   the logins whose comments the model may read
 #   agent-trust.sh open     may this dispatch open a PR from a session's branch?
 #   agent-trust.sh teams O  print {"maintainers":[...],"contributors":[...]} for
@@ -25,7 +26,7 @@
 # ("comment" or "review"), sender, review_state, mentions (bool: the body
 # carries @hyperscale-agent or @claude), fork (bool), app_bot (the agents' App bot login),
 # reviewer_bot (the reviewer App's bot login, empty when there is none),
-# auto_rounds (the Changes-requested reviews on the PR from the reviewer App
+# auto_rounds (the reviewer's rounds, counted from the round marker in its review bodies (#2253), from the reviewer App
 # or the agents' App, this one included), maintainers and contributors. verdict reads app_bot (the login
 # that posts agent-review's reviews), head_sha and reviews ([{user, state,
 # commit_id, body}] in the order GitHub lists them). A COMMENTED review whose
@@ -40,7 +41,13 @@
 #
 # build, fix and open print "run", or "refuse: <reason>" / "skip: <reason>"; fix
 # prints "park: <reason>" when the reviewer's automatic rounds are used up, so
-# the PR waits for a person. verdict prints "ship" or "block: <reason>". actors
+# the PR waits for a person. verdict prints "ship" or "block: <reason>". settle
+# reads app_bot, head_sha, reviews as verdict does, plus run_id (this run) and
+# runs ([{id, status}], the workflow's runs on this head from the API), and
+# prints "wait: <why>" when the head has no review of the reviewer's yet and an
+# earlier run (a lower id) is still in flight, since that run is the review on
+# its way (#2839); otherwise "read: <why>". Only an earlier run counts, so two
+# runs that only re-read the verdict never wait on each other. actors
 # prints the logins, comma-separated, sorted.
 #
 # Exit: 0 decided (a refusal is a decision), 2 unreadable input, 64 bad usage.
@@ -68,8 +75,8 @@ if [ "$mode" = teams ]; then
 fi
 
 case "$mode" in
-  build | fix | verdict | actors | open) [ $# -eq 1 ] || { printf 'usage: agent-trust.sh %s < facts.json\n' "$mode" >&2; exit 64; } ;;
-  *) printf 'usage: agent-trust.sh build|fix|verdict|actors|open < facts.json, or teams <org>\n' >&2; exit 64 ;;
+  build | fix | verdict | settle | actors | open) [ $# -eq 1 ] || { printf 'usage: agent-trust.sh %s < facts.json\n' "$mode" >&2; exit 64; } ;;
+  *) printf 'usage: agent-trust.sh build|fix|verdict|settle|actors|open < facts.json, or teams <org>\n' >&2; exit 64 ;;
 esac
 
 facts=$(cat)
@@ -139,6 +146,24 @@ case "$mode" in
         elif .event == "review" and ((.review_state // "") | ascii_downcase) != "changes_requested" and ((.mentions // false) | not) then
           "skip: a review starts a fix only when it requests changes or mentions @hyperscale-agent (or @claude)"
         else "run" end'
+    ;;
+
+  # A run that only re-reads the verdict (a plain label) can start while the
+  # head's first review is still being written, and would read none and fail
+  # (#2839). It waits for the earlier run instead, and fails only a head that
+  # has no review and no run on the way to one.
+  settle)
+    printf '%s' "$facts" | jq -r '
+      . as $root
+      | ((.app_bot // "") | ascii_downcase) as $bot
+      | ([(.reviews // [])[]
+          | select((.user // "" | ascii_downcase) == $bot and .commit_id == $root.head_sha)
+          | select(.state == "CHANGES_REQUESTED" or .state == "COMMENTED" or .state == "APPROVED")] | length) as $seen
+      | [(.runs // [])[] | select(.status != "completed" and .id < $root.run_id)] as $earlier
+      | if $seen > 0 then "read: the head already has the reviewer'"'"'s review"
+        elif ($earlier | length) > 0 then
+          "wait: the review is still running (run \($earlier | map(.id | tostring) | join(", ")))"
+        else "read: no review run is in flight" end'
     ;;
 
   verdict)

@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
-	"github.com/hyperscaleav/omniglass/internal/sim"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/simtest"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
 // The line protocol over tls end to end (#1035): Postgres, the bus, a real
@@ -23,7 +23,7 @@ import (
 
 // panelKey is the public key fingerprint of the certificate the panel's tls
 // face serves now, computed independently of the code under test.
-func panelKey(t *testing.T, panel *sim.Device) string {
+func panelKey(t *testing.T, panel *sim.Component) string {
 	t.Helper()
 	c := panel.TLSCertificate()
 	if c == nil {
@@ -34,12 +34,10 @@ func panelKey(t *testing.T, panel *sim.Device) string {
 }
 
 // tenDayCertificates gives the panel's tls face a ten-day window.
-func tenDayCertificates(store *profile.Store) {
-	for _, p := range store.Devices {
-		for i := range p.Interfaces {
-			if p.Interfaces[i].TLS && p.Interfaces[i].Protocol == "tcp" {
-				p.Interfaces[i].TLSValidityDays = 10
-			}
+func tenDayCertificates(fam *spec.Spec) {
+	for i := range fam.Interfaces {
+		if fam.Interfaces[i].TLS && fam.Interfaces[i].Protocol == "tcp" {
+			fam.Interfaces[i].TLSValidityDays = 10
 		}
 	}
 }
@@ -59,7 +57,7 @@ func (s *gateStack) attachTLS(comp, outpostName string, port int, extra map[stri
 }
 
 func (s *gateStack) metric(comp, instance, key string) (float64, bool) {
-	m, err := s.gw.LatestMetricInstance(s.ctx, comp, key, instance)
+	m, err := s.gw.LatestMetricInstance(s.ctx, comp, key, observedAt(key, instance))
 	if err != nil || m == nil {
 		return 0, false
 	}
@@ -92,7 +90,7 @@ func TestOutpostTLSSessionPinsTheKeyAndRefusesAChange(t *testing.T) {
 	s.waitFor("panel-1", ep.Name, "video-input", is("hdmi1"), "hdmi1, polled over tls")
 
 	// The worklist delivers the trusted key back as the pin.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(patience(5 * time.Second))
 	for {
 		wl, err := s.gw.OutpostWorklist(s.ctx, "edge-tls")
 		if err != nil {

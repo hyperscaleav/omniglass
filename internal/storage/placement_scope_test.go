@@ -37,7 +37,7 @@ func TestAComponentCreateBindsOnlyAPlacementItCanRead(t *testing.T) {
 	theirs := makeRoomWithLabel(t, gw, ctx, "room-theirs", "Theirs")
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-theirs", SystemTypeID: strptr("board"), LocationName: &theirs.Name,
-	}, all, all); err != nil {
+	}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	narrow := scope.Set{IDs: []string{mine.ID}}
@@ -46,7 +46,7 @@ func TestAComponentCreateBindsOnlyAPlacementItCanRead(t *testing.T) {
 	// fixture is live.
 	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "panel-mine", ProductName: strptr(edge55), LocationName: &mine.Name,
-	}, all, narrow, narrow, narrow)
+	}, all, all, narrow, narrow, narrow)
 	if err != nil {
 		t.Fatalf("create into the readable room: %v", err)
 	}
@@ -59,14 +59,14 @@ func TestAComponentCreateBindsOnlyAPlacementItCanRead(t *testing.T) {
 	// "no such room" from "a room you cannot see".
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "panel-theirs", ProductName: strptr(edge55), LocationName: &theirs.Name,
-	}, all, narrow, narrow, narrow); !errors.Is(err, storage.ErrLocationNotFound) {
+	}, all, all, narrow, narrow, narrow); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("create into the unreadable room = %v, want the non-disclosing ErrLocationNotFound", err)
 	}
 	// The system reference is the map's other placement fact, guarded by the
 	// caller's system:read scope rather than its location one.
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "panel-sys", ProductName: strptr(edge55), SystemName: strptr("board-theirs"),
-	}, all, narrow, narrow, narrow); !errors.Is(err, storage.ErrSystemNotFound) {
+	}, all, all, narrow, narrow, narrow); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Errorf("create into the unreadable system = %v, want the non-disclosing ErrSystemNotFound", err)
 	}
 
@@ -74,7 +74,7 @@ func TestAComponentCreateBindsOnlyAPlacementItCanRead(t *testing.T) {
 	// caller was refused: these are scope refusals, not a broken create.
 	leaked, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "panel-theirs", ProductName: strptr(edge55), LocationName: &theirs.Name,
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("wide create into the same room: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestAComponentCreateBindsOnlyAPlacementItCanRead(t *testing.T) {
 	}
 	leaked, err = gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "panel-sys", ProductName: strptr(edge55), SystemName: strptr("board-theirs"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("wide create into the same system: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestTheSystemBindSaysWhichAuthorityIsMissing(t *testing.T) {
 	room := makeRoomWithLabel(t, gw, ctx, "room-bind", "Bind")
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-bind", SystemTypeID: strptr("board"), LocationName: &room.Name,
-	}, all, all); err != nil {
+	}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	none := scope.Set{}
@@ -120,7 +120,7 @@ func TestTheSystemBindSaysWhichAuthorityIsMissing(t *testing.T) {
 	// Readable and not updatable: the refusal is about authority, and it must not
 	// ALSO satisfy the not-found sentinel, or a mapper keyed on that one would go
 	// on reporting the row as absent.
-	_, err := gw.CreateComponent(ctx, "", spec("panel-authority"), all, all, all, none)
+	_, err := gw.CreateComponent(ctx, "", spec("panel-authority"), all, all, all, all, none)
 	if !errors.Is(err, storage.ErrSystemBindForbidden) {
 		t.Errorf("bind of a readable system outside the update scope = %v, want ErrSystemBindForbidden", err)
 	}
@@ -130,13 +130,13 @@ func TestTheSystemBindSaysWhichAuthorityIsMissing(t *testing.T) {
 
 	// Not readable either: unchanged, the non-disclosing not-found, because that
 	// caller must not learn the row is there.
-	if _, err := gw.CreateComponent(ctx, "", spec("panel-hidden"), all, all, none, none); !errors.Is(err, storage.ErrSystemNotFound) {
+	if _, err := gw.CreateComponent(ctx, "", spec("panel-hidden"), all, all, all, none, none); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Errorf("bind of an unreadable system = %v, want the non-disclosing ErrSystemNotFound", err)
 	}
 
 	// Both sets covering it: served, and the membership is real, so the two
 	// refusals above are scope boundaries rather than a broken bind.
-	c, err := gw.CreateComponent(ctx, "", spec("panel-ok"), all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", spec("panel-ok"), all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("bind with both scopes: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestASystemCreateBindsOnlyALocationItCanRead(t *testing.T) {
 
 	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-mine", SystemTypeID: strptr("board"), LocationName: &mine.Name,
-	}, all, narrow)
+	}, all, all, narrow)
 	if err != nil {
 		t.Fatalf("create into the readable room: %v", err)
 	}
@@ -168,12 +168,12 @@ func TestASystemCreateBindsOnlyALocationItCanRead(t *testing.T) {
 	}
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-theirs", SystemTypeID: strptr("board"), LocationName: &theirs.Name,
-	}, all, narrow); !errors.Is(err, storage.ErrLocationNotFound) {
+	}, all, all, narrow); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Errorf("create into the unreadable room = %v, want the non-disclosing ErrLocationNotFound", err)
 	}
 	leaked, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-theirs", SystemTypeID: strptr("board"), LocationName: &theirs.Name,
-	}, all, all)
+	}, all, all, all)
 	if err != nil {
 		t.Fatalf("wide create into the same room: %v", err)
 	}
@@ -199,12 +199,12 @@ func TestAMoveBindsOnlyADestinationItCanRead(t *testing.T) {
 	narrow := scope.Set{IDs: []string{mine.ID}}
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "panel", ProductName: strptr(edge55), LocationName: &mine.Name,
-	}, all, all, all, all); err != nil {
+	}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board", SystemTypeID: strptr("board"), LocationName: &mine.Name,
-	}, all, all); err != nil {
+	}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 
@@ -253,7 +253,7 @@ func TestTheDraftAndTheCreateRefuseTheSamePlacement(t *testing.T) {
 	theirs := makeRoomWithLabel(t, gw, ctx, "room-theirs", "Theirs")
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-theirs", SystemTypeID: strptr("board"), LocationName: &theirs.Name,
-	}, all, all); err != nil {
+	}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	narrow := scope.Set{IDs: []string{mine.ID}}
@@ -269,7 +269,7 @@ func TestTheDraftAndTheCreateRefuseTheSamePlacement(t *testing.T) {
 	} {
 		_, draftErr := gw.RenderComponentDraftLabel(ctx, storage.ComponentLabelDraft{
 			ProductName: edge55, Name: "panel", LocationName: tc.location, SystemName: tc.system,
-		}, all, narrow, narrow, narrow)
+		}, all, all, narrow, narrow, narrow)
 		spec := storage.ComponentSpec{Name: "panel", ProductName: strptr(edge55)}
 		if tc.location != "" {
 			spec.LocationName = &tc.location
@@ -277,7 +277,7 @@ func TestTheDraftAndTheCreateRefuseTheSamePlacement(t *testing.T) {
 		if tc.system != "" {
 			spec.SystemName = strptr(tc.system)
 		}
-		_, createErr := gw.CreateComponent(ctx, "", spec, all, narrow, narrow, narrow)
+		_, createErr := gw.CreateComponent(ctx, "", spec, all, all, narrow, narrow, narrow)
 		if !errors.Is(draftErr, tc.want) || !errors.Is(createErr, tc.want) {
 			t.Errorf("%s: draft = %v, create = %v, want both %v", tc.what, draftErr, createErr, tc.want)
 		}
@@ -305,7 +305,7 @@ func TestTheDraftResolvesTheSystemInTheScopeTheBindRequires(t *testing.T) {
 	room := makeRoomWithLabel(t, gw, ctx, "room-draft-bind", "Draft Bind")
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "board-draft-bind", SystemTypeID: strptr("board"), LocationName: &room.Name,
-	}, all, all); err != nil {
+	}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	none := scope.Set{}
@@ -316,8 +316,8 @@ func TestTheDraftResolvesTheSystemInTheScopeTheBindRequires(t *testing.T) {
 
 	// Readable and not updatable: the draft refuses by AUTHORITY, the same
 	// sentinel the create raises, and must not also satisfy the not-found one.
-	_, draftErr := gw.RenderComponentDraftLabel(ctx, draft, all, all, all, none)
-	_, createErr := gw.CreateComponent(ctx, "", spec("panel-authority"), all, all, all, none)
+	_, draftErr := gw.RenderComponentDraftLabel(ctx, draft, all, all, all, all, none)
+	_, createErr := gw.CreateComponent(ctx, "", spec("panel-authority"), all, all, all, all, none)
 	if !errors.Is(draftErr, storage.ErrSystemBindForbidden) || !errors.Is(createErr, storage.ErrSystemBindForbidden) {
 		t.Errorf("readable system outside the update scope: draft = %v, create = %v, want both ErrSystemBindForbidden", draftErr, createErr)
 	}
@@ -327,8 +327,8 @@ func TestTheDraftResolvesTheSystemInTheScopeTheBindRequires(t *testing.T) {
 
 	// Not readable either: unchanged on both, the non-disclosing not-found,
 	// because that caller must not learn the row is there.
-	_, draftErr = gw.RenderComponentDraftLabel(ctx, draft, all, all, none, none)
-	_, createErr = gw.CreateComponent(ctx, "", spec("panel-hidden"), all, all, none, none)
+	_, draftErr = gw.RenderComponentDraftLabel(ctx, draft, all, all, all, none, none)
+	_, createErr = gw.CreateComponent(ctx, "", spec("panel-hidden"), all, all, all, none, none)
 	if !errors.Is(draftErr, storage.ErrSystemNotFound) || !errors.Is(createErr, storage.ErrSystemNotFound) {
 		t.Errorf("unreadable system: draft = %v, create = %v, want both the non-disclosing ErrSystemNotFound", draftErr, createErr)
 	}
@@ -336,11 +336,11 @@ func TestTheDraftResolvesTheSystemInTheScopeTheBindRequires(t *testing.T) {
 	// Both sets covering it: the draft renders, and what it renders is the label
 	// the create then stores, so the refusals above are scope boundaries rather
 	// than a draft that never worked.
-	d, err := gw.RenderComponentDraftLabel(ctx, draft, all, all, all, all)
+	d, err := gw.RenderComponentDraftLabel(ctx, draft, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("draft with both scopes: %v", err)
 	}
-	c, err := gw.CreateComponent(ctx, "", spec("panel"), all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", spec("panel"), all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create with both scopes: %v", err)
 	}

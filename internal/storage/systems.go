@@ -31,6 +31,13 @@ var (
 	// would send an operator to the wrong picker.
 	ErrUnknownSystemType = errors.New("storage: unknown system_type")
 
+	// ErrSystemRootForbidden and ErrParentSystemForbidden are the system
+	// tier's twins of ErrComponentRootForbidden and ErrParentComponentForbidden
+	// (#1499): a root create no grant admits, and a parent the caller can read
+	// but not write under. Each wraps ErrSystemForbidden.
+	ErrSystemRootForbidden   = fmt.Errorf("storage: a root system needs an all-scoped create grant or a location the create grants reach: %w", ErrSystemForbidden)
+	ErrParentSystemForbidden = fmt.Errorf("storage: the parent system is readable but outside the write scope: %w", ErrSystemForbidden)
+
 	// ErrSystemBindForbidden is a component create naming a system the caller may
 	// READ but not UPDATE. It is separate from ErrSystemForbidden because it is
 	// about a reference in a create's BODY rather than about the row the request
@@ -651,13 +658,13 @@ func (p *PG) GetSystem(ctx context.Context, name string, read scope.Set) (*Syste
 // for the same reference (#700): create says who may write a system, this says
 // which locations it may be placed at, because the label this stamps reads the
 // location's own. See resolvePlacementRef.
-func (p *PG) CreateSystem(ctx context.Context, actorID string, spec SystemSpec, create, locationRead scope.Set) (*System, error) {
+func (p *PG) CreateSystem(ctx context.Context, actorID string, spec SystemSpec, read, create, locationRead scope.Set) (*System, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin create system: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	s, err := p.createSystemTx(ctx, tx, actorID, spec, create, locationRead, nil)
+	s, err := p.createSystemTx(ctx, tx, actorID, spec, read, create, locationRead, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -667,10 +674,24 @@ func (p *PG) CreateSystem(ctx context.Context, actorID string, spec SystemSpec, 
 	return s, nil
 }
 
+// resolveSystemParent is resolveComponentParent on the system tier:
+// ErrParentSystemForbidden for a readable parent outside write, and
+// ErrParentSystemNotFound for an unreadable or absent one (#1964).
+func resolveSystemParent(ctx context.Context, q querier, ref string, read, write scope.Set) (*System, error) {
+	parent, err := resolveCreateParentRef(ctx, q, systemConfig, ref, "system", read, write)
+	switch {
+	case errors.Is(err, ErrSystemNotFound):
+		return nil, ErrParentSystemNotFound
+	case errors.Is(err, ErrSystemForbidden):
+		return nil, ErrParentSystemForbidden
+	}
+	return parent, err
+}
+
 // createSystemTx is CreateSystem inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once. A composite passes a
 // non-nil deferred to record the opening verdict once, at its own end (#915); nil recomputes here.
-func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec SystemSpec, create, locationRead scope.Set, deferred *healthDeferral) (*System, error) {
+func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec SystemSpec, read, create, locationRead scope.Set, deferred *healthDeferral) (*System, error) {
 
 	// An operator-typed name is validated now, before any other resolve, so a
 	// bad slug fails fast (the existing behavior). A generated name is
@@ -688,18 +709,13 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	var parentID *string
 	if spec.ParentName == nil {
 		// A root is placed by its location alone (see createComponentTx).
-		if !create.All && (spec.LocationName == nil || len(create.LocationIDs) == 0) {
-			return nil, ErrSystemForbidden
+		if !rootPlaceable(create, spec.LocationName != nil) {
+			return nil, ErrSystemRootForbidden
 		}
 	} else {
-		// resolveScopedRef, not systemByName-then-inScopeTree: ruling 2
-		// (#627) requires ambiguity judged inside create, not fleet-wide.
-		// A parent that exists only outside create scope stays
-		// ErrSystemForbidden (preserved, not collapsed into not-found).
-		parent, err := resolveScopedRef(ctx, tx, systemConfig, *spec.ParentName, "system", create)
-		if errors.Is(err, ErrSystemNotFound) {
-			return nil, ErrParentSystemNotFound
-		} else if err != nil {
+		// The three-way split on the parent (#1964), as createComponentTx.
+		parent, err := resolveSystemParent(ctx, tx, *spec.ParentName, read, create)
+		if err != nil {
 			return nil, err
 		}
 		// The platform system takes no child system (#1625).
@@ -726,7 +742,7 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 			if ok, err := placeAdmits(ctx, tx, loc.ID, create); err != nil {
 				return nil, err
 			} else if !ok {
-				return nil, ErrSystemForbidden
+				return nil, ErrSystemRootForbidden
 			}
 		}
 		locationID = &loc.ID
@@ -1124,7 +1140,7 @@ func resolveStandardPatch(ctx context.Context, q querier, ref *string) (*string,
 // ordinal goes to NULL in the same statement. The platform allocated a number
 // for a name that no longer exists, and there is no number it owns for the one
 // the operator chose, whatever digits that name happens to contain.
-func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*System, error) {
+func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*System, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename system: %w", err)
@@ -1155,6 +1171,12 @@ func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, re
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "system", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	// validateOnly is the dry run (:rename validate_only): every check above,
+	// the unique index included, has run against the real rows, and the
+	// deferred rollback writes nothing, audit row and outpost notice included.
+	if validateOnly {
+		return after, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename system: %w", err)
@@ -1274,11 +1296,24 @@ func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMo
 		}
 		locationPatch = &loc.ID
 	}
+	// A move INTO a location takes the label lock before it writes (#2552): the
+	// foreign key's KEY SHARE on the location does not conflict with a relabel's
+	// NO KEY UPDATE, so without it the stamp below could read the location's
+	// pre-edit label while the cascade's scan snapshot predates this row.
+	// Queued behind the cascade, the stamp reads the committed label; ahead of it,
+	// the cascade's scan sees the row. Taken before this transaction locks any
+	// row, so it closes no cycle with a cascade (see Locking in label_recompute.go).
+	if locationPatch != nil && *locationPatch != "" {
+		if err := lockLabelRecompute(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	// The parent is a reparent within the system tree: resolve within the
-	// caller's action scope (resolveScopedRef, ruling 2), which both
-	// requires the new parent inside that scope and judges ambiguity inside
-	// it too, and cycle-guard against moving the system under itself or a
-	// descendant. nil leaves the parent untouched.
+	// caller's action scope (resolveSystemParent, the create's own split),
+	// which requires the new parent inside that scope, judges ambiguity inside
+	// it too, and refuses a parent outside read as if it did not exist; then
+	// cycle-guard against moving the system under itself or a descendant. nil
+	// leaves the parent untouched.
 	parentPatch := move.ParentName
 	if move.ParentName != nil {
 		if *move.ParentName == "" {
@@ -1291,10 +1326,8 @@ func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMo
 				return nil, ErrSystemForbidden
 			}
 		} else {
-			parent, err := resolveScopedRef(ctx, tx, systemConfig, *move.ParentName, "system", action)
-			if errors.Is(err, ErrSystemNotFound) {
-				return nil, ErrParentSystemNotFound
-			} else if err != nil {
+			parent, err := resolveSystemParent(ctx, tx, *move.ParentName, read, action)
+			if err != nil {
 				return nil, err
 			}
 			if err := refusePlatformSystem(ctx, tx, parent.ID); err != nil {
@@ -1453,26 +1486,24 @@ func (p *PG) resolveSystemForAction(ctx context.Context, q querier, name string,
 // CreateSystem's own placement resolution: a parent makes it a child
 // (system_parent_name_key), no parent but a location makes it a room-level
 // system (system_location_name_key), and neither is the unplaced/root bucket
-// (system_orphan_name_key). Gated at the API by system:update.
-func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error) {
+// (system_orphan_name_key). Gated at the API by system:update. The parent
+// resolves within read (system:read) and the location within locationRead,
+// while availability stays bucket-wide; see ComponentNameTaken (#3008).
+func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error) {
 	var exists bool
 	switch {
 	case parentRef != nil && *parentRef != "":
-		parent, err := scopedByName(ctx, p.pool, systemConfig, *parentRef)
+		parent, err := resolvePlacementRef(ctx, p.pool, systemConfig, *parentRef, read)
 		if err != nil {
-			// withoutCandidates: this advisory has no caller scope to filter
-			// an ambiguous parentRef by (intentionally scope-blind, see
-			// ComponentNameTaken's comment), so a refusal here must never
-			// name a row the caller might not be able to read.
-			return false, withoutCandidates(err)
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where parent_id = $1 and name = $2)`, parent.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: system name taken: %w", err)
 		}
 	case locationRef != nil && *locationRef != "":
-		loc, err := scopedByName(ctx, p.pool, locationConfig, *locationRef)
+		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
 		if err != nil {
-			return false, withoutCandidates(err) // see the parentRef case above
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from system where parent_id is null and location_id = $1 and name = $2)`, loc.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: system name taken: %w", err)

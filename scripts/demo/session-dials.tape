@@ -22,7 +22,7 @@ Enter
 Wait
 
 Hide
-Type `bar='hq.west.level-2.boardroom-b.$comp.videobar-1'`
+Type `bar='hq-mr86-1-video-bar-1'`
 Enter
 Wait
 Type `demo_hush 'addr=$(omniglass component simulation get "$bar" | jq -r .address)'`
@@ -31,7 +31,7 @@ Wait
 Type `demo_hush 'omniglass endpoint delete "$bar/https"'`
 Enter
 Wait
-Type `demo_hush 'omniglass secret create --name boardroom-ws-login --owner-kind platform --secret-type basic-auth --fields "{\"username\":\"admin\",\"password\":\"kestrel\"}"'`
+Type `demo_hush 'omniglass secret create --name hubble-ws-login --owner-kind platform --secret-type basic-auth --fields "{\"username\":\"admin\",\"password\":\"kestrel\"}"'`
 Enter
 Wait
 Type "clear"
@@ -39,13 +39,13 @@ Enter
 Wait
 Show
 
-Type "# Attach Boardroom B's bar over its control socket on edge-hq (the https attach is detached, off screen)"
+Type "# Attach the Hubble room's video bar over its control socket on edge-hq (the https attach is detached, off screen)"
 Enter
 Wait
-Type `bar='hq.west.level-2.boardroom-b.$comp.videobar-1'`
+Type `bar='hq-mr86-1-video-bar-1'`
 Enter
 Wait
-Type `omniglass endpoint create --component "$bar" --driver kestrel-ws --outpost edge-hq --inputs "{\"host\":\"$addr\",\"port\":\"9443\",\"login\":\"boardroom-ws-login\"}" | jq -c '{name, driver}'`
+Type `omniglass endpoint create --component "$bar" --driver kestrel-ws --outpost edge-hq --inputs "{\"host\":\"$addr\",\"port\":\"9443\",\"login\":\"hubble-ws-login\"}" | jq -c '{name, driver}'`
 Enter
 Wait
 

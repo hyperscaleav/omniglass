@@ -49,10 +49,10 @@ Wait
 Type `omniglass action-rule create --name page-ops --on '["raised","cleared"]' --when 'severity_rank >= 40' --targets '["ops-chat"]' | jq -c '{name, on, when, targets}'`
 Enter
 Wait
-Type "# Unplug Touch Panel 2: the official reachability rule raises a High alarm once the down holds 15s"
+Type "# Unplug the Hubble touch panel: the official reachability rule raises a High alarm once the down holds 15s"
 Enter
 Wait
-Type `omniglass component impairment set panel-2 --unplugged | jq -c '{unplugged}'`
+Type `omniglass component impairment set hq-mr86-1-touch-control-1 --unplugged | jq -c '{unplugged}'`
 Enter
 Wait
 
@@ -70,6 +70,11 @@ Wait
 Type "# The receiver got it, signed over the exact bytes it received"
 Enter
 Wait
+Hide
+Type `demo_until 30 'tail -1 /tmp/rx.log | jq -e ".subject"'`
+Enter
+Wait@40s
+Show
 Type `tail -1 /tmp/rx.log | jq -c '{subject, verified, answered}'`
 Enter
 Wait
@@ -85,7 +90,7 @@ Wait
 Type `echo down > /tmp/rx-mode`
 Enter
 Wait
-Type `omniglass component impairment set panel-2 | jq -c '{unplugged}'`
+Type `omniglass component impairment set hq-mr86-1-touch-control-1 | jq -c '{unplugged}'`
 Enter
 Wait
 
@@ -145,6 +150,11 @@ Show
 Type "# Delivered: every attempt at the clear carried one Idempotency-Key, so the receiver can drop a repeat"
 Enter
 Wait
+Hide
+Type `demo_until 30 'jq -se "map(select(.transition == \"cleared\" and .answered == 200)) | length > 0" /tmp/rx.log'`
+Enter
+Wait@40s
+Show
 Type `jq -c 'select(.transition == "cleared") | {answered, verified}' /tmp/rx.log`
 Enter
 Wait
@@ -156,13 +166,13 @@ Hide
 Type "clear"
 Enter
 Wait
-Type `demo_hush 'alarm=$(omniglass component alarm list panel-2 --include-cleared | jq -r ".alarms[0].id")'`
+Type `demo_hush 'alarm=$(omniglass component alarm list hq-mr86-1-touch-control-1 --include-cleared | jq -r ".alarms[0].id")'`
 Enter
 Wait
 Show
 Type "# The alarm's timeline: the rule's edges, and every message about them"
 Enter
 Wait
-Type `omniglass component alarm timeline panel-2 "$alarm" | jq -c '.entries[] | {kind, what, target, error}'`
+Type `omniglass component alarm timeline hq-mr86-1-touch-control-1 "$alarm" | jq -c '.entries[] | {kind, what, target, error}'`
 Enter
 Wait

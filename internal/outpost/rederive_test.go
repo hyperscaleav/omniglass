@@ -87,7 +87,7 @@ func TestDriverFixReachesTheNextPoll(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-f", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-f"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-f"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	comp, drv, outpostName := "panel-f", "panel-fix", "edge-f"
@@ -112,7 +112,7 @@ func TestDriverFixReachesTheNextPoll(t *testing.T) {
 		}
 	}
 	latest := func() string {
-		v, err := gw.LatestProperty(ctx, comp, "video-input", ep.Name)
+		v, err := gw.LatestProperty(ctx, comp, "video-input", observedAt("video-input", ep.Name))
 		if err != nil || v == nil {
 			return ""
 		}
@@ -189,7 +189,7 @@ func TestOutpostHonorsThePollSchedule(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-s2", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-s2"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-s2"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	// A local port that accepts, so the endpoint's reachability probe answers

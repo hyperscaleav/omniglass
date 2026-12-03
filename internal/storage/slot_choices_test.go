@@ -206,11 +206,11 @@ func TestDetachedSlotBecomesUnconditional(t *testing.T) {
 		t.Fatalf("declare slot-b: %v", err)
 	}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "detach-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "detach-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	product := storagetest.MintProduct(t, ctx, gw, "").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "detach-comp", ProductName: &product}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "detach-comp", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "detach-sys", "slot-b", "detach-comp", all, all, all, all); err != nil {
@@ -219,7 +219,7 @@ func TestDetachedSlotBecomesUnconditional(t *testing.T) {
 
 	// Alternate b is satisfied, slot-a is unstaffed but grouped: the choice
 	// is answered through b, so the system reads healthy.
-	rep, err := gw.SystemHealth(ctx, "detach-sys", 0, all)
+	rep, err := gw.SystemHealth(ctx, "detach-sys", storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestDetachedSlotBecomesUnconditional(t *testing.T) {
 		t.Fatalf("detach slot-a: %v", err)
 	}
 
-	rep, err = gw.SystemHealth(ctx, "detach-sys", 0, all)
+	rep, err = gw.SystemHealth(ctx, "detach-sys", storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health after detach: %v", err)
 	}
@@ -279,17 +279,17 @@ func TestEditingSlotLeavesAlternateAlone(t *testing.T) {
 		t.Fatalf("declare slot: %v", err)
 	}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edit-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edit-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edit-comp", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edit-comp", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "edit-sys", "conf-bar", "edit-comp", all, all, all, all); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
-	before, err := gw.SystemHealth(ctx, "edit-sys", 0, all)
+	before, err := gw.SystemHealth(ctx, "edit-sys", storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health before edit: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestEditingSlotLeavesAlternateAlone(t *testing.T) {
 		t.Fatalf("edit label: %v", err)
 	}
 
-	after, err := gw.SystemHealth(ctx, "edit-sys", 0, all)
+	after, err := gw.SystemHealth(ctx, "edit-sys", storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health after edit: %v", err)
 	}
@@ -378,18 +378,18 @@ func TestHealthSlotReportsChoiceAndActive(t *testing.T) {
 		t.Fatalf("declare unconditional slot: %v", err)
 	}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "report-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "report-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "report-bar", ProductName: &bar}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "report-bar", ProductName: &bar}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "report-sys", "conf-bar", "report-bar", all, all, all, all); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
 
-	rep, err := gw.SystemHealth(ctx, "report-sys", 0, all)
+	rep, err := gw.SystemHealth(ctx, "report-sys", storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
 	}

@@ -56,9 +56,14 @@ lists the first twelve; **and N more** shows the rest.
   expression language or the rule keeps for itself (a keyword, a function's name, `members`, `value`,
   `has`, `component`, `system`), and not one another input uses; the form says why as you type. `health`
   is never an input. The rule holds each key by its id, so renaming the key changes nothing here.
+  An input may also name an **Instance**: one value of a key that has several on an owner, such as
+  outlet 3 of a PDU's `outlet-state` (instance `3`). The alias is then that one value alone, and one
+  key may be read at two instances as two inputs (`video` at `1`, `amp` at `3`). Empty reads every
+  instance. The rule's row and blade show such an input as `outlet-state[3]`, and its state names it
+  the same way when that instance has no value.
 - **Reduce**: an expression over the aliases. **Each alias is the list of the input's current values**:
-  one per endpoint or other instance on a component (a key reported once is a one-value list), every
-  member's on a system. Fold a list into one value with `max`, `min`, `avg`, `sum`, `len` (how many),
+  one per endpoint or other instance on a component (a key reported once is a one-value list, as is an
+  input held to one instance), every member's on a system. Fold a list into one value with `max`, `min`, `avg`, `sum`, `len` (how many),
   `majority` (the most common, a tie to the value that sorts first), `any` or `all` (over true or false
   values): `max(tcp)` is a component's slowest endpoint, `avg(temp)` a system's mean, and
   `any(call) || max(people) > 0` combines two inputs. On a system the expression also reads `members`,

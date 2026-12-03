@@ -28,7 +28,7 @@ func TestGeneratedNameRecordsItsOrdinal(t *testing.T) {
 	}
 
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
-	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	first, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestGeneratedNameRecordsItsOrdinal(t *testing.T) {
 		t.Fatalf("first ordinal = %v, want 1", ordstr(first.Ordinal))
 	}
 
-	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestOperatorTypedNameHasNoOrdinal(t *testing.T) {
 	}
 
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
-	typed, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", ProductName: &edge55}, all, all, all, all)
+	typed, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create typed: %v", err)
 	}
@@ -98,11 +98,11 @@ func TestOperatorTypedNameHoldsItsSlot(t *testing.T) {
 	}
 
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", ProductName: &edge55}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", ProductName: &edge55}, all, all, all, all, all); err != nil {
 		t.Fatalf("create the hand-typed occupant: %v", err)
 	}
 
-	generated, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	generated, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create generated beside a hand-typed name in the mint's shape: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestRenameClearsTheOrdinalAndResetReMints(t *testing.T) {
 	}
 
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestRenameClearsTheOrdinalAndResetReMints(t *testing.T) {
 		t.Fatalf("precondition: a generated create recorded no ordinal")
 	}
 
-	renamed, err := gw.RenameComponent(ctx, "", c.ID, "front-desk-display", all, all)
+	renamed, err := gw.RenameComponent(ctx, "", c.ID, "front-desk-display", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -175,10 +175,10 @@ func TestMoveReRecordsTheOrdinal(t *testing.T) {
 	}
 
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all); err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	second, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -213,10 +213,10 @@ func TestReclassifyReRecordsTheOrdinal(t *testing.T) {
 	edge55, mic := storagetest.MintProduct(t, ctx, gw, "display").Name, storagetest.MintProduct(t, ctx, gw, "ceiling-mic").Name
 	// A mic already sitting in the bucket, so the reclassified row cannot land
 	// back on ordinal 1 and pass by accident.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &mic}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &mic}, all, all, all, all, all); err != nil {
 		t.Fatalf("create the sitting mic: %v", err)
 	}
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create the display: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestBareRenderReadsTheStoredOrdinal(t *testing.T) {
 	}
 
 	edge55 := storagetest.MintProduct(t, ctx, gw, "display").Name
-	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestBareRenderReadsTheStoredOrdinal(t *testing.T) {
 
 	// Renamed to a string in the generator's own shape. The digits are not
 	// evidence; the absent column is.
-	if _, err := gw.RenameComponent(ctx, "", c.ID, "display-9", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", c.ID, "display-9", all, all, false); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	renamed, err := gw.GetComponent(ctx, c.ID, all)
@@ -308,7 +308,7 @@ func TestStemlessAllocationWorks(t *testing.T) {
 	// Occupy it for real, through the ordinary create path, so the second
 	// allocation reads a row the database actually holds.
 	edge55 := storagetest.MintProduct(t, ctx, pg, "display").Name
-	if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{Name: "1", ProductName: &edge55}, all, all, all, all); err != nil {
+	if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{Name: "1", ProductName: &edge55}, all, all, all, all, all); err != nil {
 		t.Fatalf("create a component named %q: %v", "1", err)
 	}
 	name, ordinal, err = pg.ExportGenerateName(ctx, "", nil, nil, nil)
@@ -321,7 +321,7 @@ func TestStemlessAllocationWorks(t *testing.T) {
 
 	// A stemmed sibling in the same bucket occupies nothing in the stem-less
 	// space, the same separation stems already have from each other.
-	if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all); err != nil {
+	if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all); err != nil {
 		t.Fatalf("create a stemmed sibling: %v", err)
 	}
 	name, ordinal, err = pg.ExportGenerateName(ctx, "", nil, nil, nil)
@@ -381,7 +381,7 @@ func TestStoredOrdinalsRecomputeToThemselves(t *testing.T) {
 	}
 
 	edge55, mic := storagetest.MintProduct(t, ctx, pg, "display").Name, storagetest.MintProduct(t, ctx, pg, "ceiling-mic").Name
-	if _, err := pg.CreateLocation(ctx, "", storage.LocationSpec{Name: "invariant-room", LocationType: "campus"}, all); err != nil {
+	if _, err := pg.CreateLocation(ctx, "", storage.LocationSpec{Name: "invariant-room", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create location: %v", err)
 	}
 	room := "invariant-room"
@@ -390,12 +390,12 @@ func TestStoredOrdinalsRecomputeToThemselves(t *testing.T) {
 	// Every bucket, both stems, and both pens: generated rows, an
 	// operator-typed one, a renamed one, a reset one, and a moved one.
 	for range 3 {
-		if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all); err != nil {
+		if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all); err != nil {
 			t.Fatalf("create orphan display: %v", err)
 		}
 	}
 	for range 2 {
-		if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &mic, LocationName: &room}, all, all, all, all); err != nil {
+		if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &mic, LocationName: &room}, all, all, all, all, all); err != nil {
 			t.Fatalf("create located mic: %v", err)
 		}
 	}
@@ -403,30 +403,30 @@ func TestStoredOrdinalsRecomputeToThemselves(t *testing.T) {
 	// below must land on ordinal 2. Without it the moved row's OLD ordinal (1,
 	// from its parent bucket) would still equal what a recompute produces, and
 	// a move that forgot to re-record would slip through unnoticed.
-	if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, LocationName: &room}, all, all, all, all); err != nil {
+	if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, LocationName: &room}, all, all, all, all, all); err != nil {
 		t.Fatalf("create located display: %v", err)
 	}
-	child, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, ParentName: &parent.Name}, all, all, all, all)
+	child, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55, ParentName: &parent.Name}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create child display: %v", err)
 	}
-	if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hand-typed-display", ProductName: &edge55}, all, all, all, all); err != nil {
+	if _, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hand-typed-display", ProductName: &edge55}, all, all, all, all, all); err != nil {
 		t.Fatalf("create hand-typed: %v", err)
 	}
 	// Generated and then renamed, and LEFT renamed: the row that catches a
 	// rename which hands over the name without giving up the number.
-	frozen, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all)
+	frozen, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &edge55}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create to-be-frozen: %v", err)
 	}
-	if _, err := pg.RenameComponent(ctx, "", frozen.ID, "frozen-display", all, all); err != nil {
+	if _, err := pg.RenameComponent(ctx, "", frozen.ID, "frozen-display", all, all, false); err != nil {
 		t.Fatalf("rename the frozen row: %v", err)
 	}
-	renamed, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &mic}, all, all, all, all)
+	renamed, err := pg.CreateComponent(ctx, "", storage.ComponentSpec{ProductName: &mic}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create to-be-renamed: %v", err)
 	}
-	if _, err := pg.RenameComponent(ctx, "", renamed.ID, "operator-mic", all, all); err != nil {
+	if _, err := pg.RenameComponent(ctx, "", renamed.ID, "operator-mic", all, all, false); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	if _, err := pg.ResetComponentName(ctx, "", renamed.ID, all, all); err != nil {

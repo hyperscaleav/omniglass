@@ -9,7 +9,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/closedloop"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
-	"github.com/hyperscaleav/omniglass/internal/sim"
+	"github.com/hyperscaleav/omniglass/sim"
 )
 
 // The sim hop (#1694) against real sockets: a simulated SNMP agent and the
@@ -30,7 +30,7 @@ func TestSimHopReadsWithheldAnswersAsLossOverRealSockets(t *testing.T) {
 		{"an agent that withholds answers", 4, 3, 7, 3},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			dev := sim.NewDevice("d", "sim-hop-host", net.ParseIP("127.0.0.1"), "p", 1,
+			dev := sim.NewComponent("d", "sim-hop-host", net.ParseIP("127.0.0.1"), "p", 1,
 				map[string]any{"status": map[string]any{"device": map[string]any{"uptime": 1234}}})
 			dev.OIDMap = map[string]string{"1.3.6.1.2.1.1.3.0": "status.device.uptime"}
 			if err := dev.StartSNMP(0, "lab-ro"); err != nil {
@@ -81,23 +81,23 @@ func TestSimHopReadsWithheldAnswersAsLossOverRealSockets(t *testing.T) {
 
 // bracketRead is one closed-loop bracket over a lone device: the sim, the
 // outpost's tally, the sim again.
-func bracketRead(dev *sim.Device, tally *collection.RequestTally) collection.EndpointObservation {
+func bracketRead(dev *sim.Component, tally *collection.RequestTally) collection.EndpointObservation {
 	before := simRead(dev)
 	outpost := tally.Snapshot(time.Now())
 	return collection.EndpointObservation{SimBefore: before, Outpost: outpost, SimAfter: simRead(dev)}
 }
 
 // simRead is the device's snmp counters in the wire form the server reads.
-func simRead(dev *sim.Device) collection.SimObservation {
+func simRead(dev *sim.Component) collection.SimObservation {
 	c := dev.Observed("snmp")
-	return collection.SimObservation{Outpost: "edge", At: time.Now(), FleetGeneration: 1, Devices: 1, Protocols: []collection.SimProtocolObservation{{
+	return collection.SimObservation{Outpost: "edge", At: time.Now(), FleetGeneration: 1, Components: 1, Protocols: []collection.SimProtocolObservation{{
 		Protocol: "snmp", Accepted: c.Accepted, Received: c.Received, InFlight: c.InFlight, Answered: c.Answered,
 		Refused: c.Refused, Error: c.Error, Dropped: c.Dropped, Withheld: c.Withheld, Served: 1,
 	}}}
 }
 
 // settledBy waits for the device to have settled n requests.
-func settledBy(t *testing.T, dev *sim.Device, n int64) {
+func settledBy(t *testing.T, dev *sim.Component, n int64) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for dev.Observed("snmp").Settled() < n {

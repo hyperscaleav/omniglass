@@ -933,6 +933,35 @@
    }
   },
   "collection": {
+   "deleted_endpoint_instance": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "identity_binding": {
     "columns": [
      {
@@ -1260,6 +1289,102 @@
      {
       "name": "sim_impairment_rate_kbit_check",
       "expr": "CHECK (((rate_kbit \u003e= 0) AND (rate_kbit \u003c= 10000000)))"
+     }
+    ]
+   },
+   "table_instance": {
+    "columns": [
+     {
+      "name": "endpoint_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "table_read.endpoint_id"
+     },
+     {
+      "name": "function_name",
+      "type": "text",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "table_read.function_name"
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "last_observed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "missing_since",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "end_reason",
+      "type": "text",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "table_instance_end_reason_check",
+      "expr": "CHECK ((end_reason = ANY (ARRAY['expired'::text, 'operator'::text, 'table_gone'::text])))"
+     },
+     {
+      "name": "table_instance_ended_check",
+      "expr": "CHECK (((ended_at IS NULL) = (end_reason IS NULL)))"
+     }
+    ]
+   },
+   "table_read": {
+    "columns": [
+     {
+      "name": "endpoint_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "endpoint.id"
+     },
+     {
+      "name": "function_name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "read_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "stale_since",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "refused_instances",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "refused_digest",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
      }
     ]
    },
@@ -1748,6 +1873,26 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "seeded_scenario",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "seeded_systems",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "seeded_scene",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "seeded_plan_digest",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -3933,6 +4078,56 @@
      }
     ]
    },
+   "user_group_idp_mapping": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "group_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "user_group.id"
+     },
+     {
+      "name": "issuer",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "claim_value",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "user_group_idp_mapping_claim_value_check",
+      "expr": "CHECK ((claim_value \u003c\u003e ''::text))"
+     },
+     {
+      "name": "user_group_idp_mapping_issuer_check",
+      "expr": "CHECK ((issuer \u003c\u003e ''::text))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "user_group_idp_mapping_group_id_issuer_claim_value_key",
+      "definition": "CREATE UNIQUE INDEX user_group_idp_mapping_group_id_issuer_claim_value_key ON public.user_group_idp_mapping USING btree (group_id, issuer, claim_value)"
+     }
+    ]
+   },
    "user_group_member": {
     "columns": [
      {
@@ -3956,6 +4151,23 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false,
+      "default": "'local'::text"
+     },
+     {
+      "name": "issuer",
+      "type": "text",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "user_group_member_source_check",
+      "expr": "CHECK (\nCASE\n    WHEN (source = 'idp'::text) THEN ((issuer IS NOT NULL) AND (issuer \u003c\u003e ''::text))\n    WHEN (source = 'local'::text) THEN (issuer IS NULL)\n    ELSE false\nEND)"
      }
     ]
    },
@@ -4248,6 +4460,12 @@
       "nullable": true,
       "fk": true,
       "fk_target": "event_rule.id"
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
      }
     ],
     "uniques": [
@@ -4525,6 +4743,12 @@
       "name": "window_seconds",
       "type": "integer",
       "nullable": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
      }
     ],
     "checks": [
@@ -4552,11 +4776,11 @@
      },
      {
       "name": "calc_rule_input_metric_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_metric_key ON public.calc_rule_input USING btree (metric_type_id, rule_id) WHERE (metric_type_id IS NOT NULL)"
+      "definition": "CREATE UNIQUE INDEX calc_rule_input_metric_key ON public.calc_rule_input USING btree (metric_type_id, rule_id, instance) WHERE (metric_type_id IS NOT NULL)"
      },
      {
       "name": "calc_rule_input_property_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_property_key ON public.calc_rule_input USING btree (property_type_id, rule_id) WHERE (property_type_id IS NOT NULL)"
+      "definition": "CREATE UNIQUE INDEX calc_rule_input_property_key ON public.calc_rule_input USING btree (property_type_id, rule_id, instance) WHERE (property_type_id IS NOT NULL)"
      }
     ]
    },
@@ -4807,6 +5031,16 @@
       "type": "integer",
       "nullable": false,
       "default": "0"
+     },
+     {
+      "name": "settle_after_seconds",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "settle_through",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -4922,12 +5156,50 @@
       "name": "power_outlet_param",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "instance_param",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "value_param",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "intended_value",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "disruptive_when",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "settle_after_seconds",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "value_map",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "command_type_disruption_check",
       "expr": "CHECK (((quiet_seconds \u003e= 0) AND (hold_seconds \u003e= 0) AND (disruptive OR ((quiet_seconds = 0) AND (hold_seconds = 0))) AND ((NOT disruptive) OR (hold_seconds \u003e quiet_seconds))))"
+     },
+     {
+      "name": "command_type_disruptive_when_check",
+      "expr": "CHECK (((disruptive_when IS NULL) OR (disruptive AND (jsonb_typeof(disruptive_when) = 'object'::text))))"
+     },
+     {
+      "name": "command_type_instance_param_check",
+      "expr": "CHECK (((instance_param IS NULL) OR ((char_length(instance_param) \u003e= 1) AND (char_length(instance_param) \u003c= 64))))"
      },
      {
       "name": "command_type_namespace_check",
@@ -4942,8 +5214,24 @@
       "expr": "CHECK (((power_outlet_param IS NULL) OR (disruptive AND ((char_length(power_outlet_param) \u003e= 1) AND (char_length(power_outlet_param) \u003c= 64)))))"
      },
      {
+      "name": "command_type_settle_after_check",
+      "expr": "CHECK (((settle_after_seconds IS NULL) OR ((settle_after_seconds \u003e= 0) AND (settle_after_seconds \u003c settle_window_seconds))))"
+     },
+     {
       "name": "command_type_target_arc_check",
       "expr": "CHECK (((target_property_type_id IS NULL) OR (target_metric_type_id IS NULL)))"
+     },
+     {
+      "name": "command_type_value_map_check",
+      "expr": "CHECK (((value_map IS NULL) OR ((value_param IS NOT NULL) AND (jsonb_typeof(value_map) = 'object'::text))))"
+     },
+     {
+      "name": "command_type_value_param_check",
+      "expr": "CHECK (((value_param IS NULL) OR ((char_length(value_param) \u003e= 1) AND (char_length(value_param) \u003c= 64))))"
+     },
+     {
+      "name": "command_type_value_source_check",
+      "expr": "CHECK (((value_param IS NULL) OR (intended_value IS NULL)))"
      }
     ],
     "uniques": [
@@ -6649,9 +6937,18 @@
       "type": "text",
       "nullable": false,
       "default": "'local'::text"
+     },
+     {
+      "name": "health_effect",
+      "type": "text",
+      "nullable": false
      }
     ],
     "checks": [
+     {
+      "name": "severity_level_health_effect_check",
+      "expr": "CHECK ((health_effect = ANY (ARRAY['none'::text, 'degraded'::text, 'outage'::text])))"
+     },
      {
       "name": "severity_level_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"

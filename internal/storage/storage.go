@@ -29,9 +29,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/settings"
-	"github.com/hyperscaleav/omniglass/internal/sim/impair"
 	"github.com/hyperscaleav/omniglass/internal/tail"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/multitracer"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -136,7 +137,7 @@ type Gateway interface {
 	// RenameGroup moves the group's name. Its own function, not a patch field,
 	// because a rename breaks the references an operator stored outside this
 	// system; the API gates it on user_group:rename.
-	RenameGroup(ctx context.Context, actorID, ref, newName string, action scope.Set) (*Group, error)
+	RenameGroup(ctx context.Context, actorID, ref, newName string, action scope.Set, validateOnly bool) (*Group, error)
 	DeleteGroup(ctx context.Context, actorID, ref string, action scope.Set) error
 	AddGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set) error
 	RemoveGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set) error
@@ -145,6 +146,12 @@ type Gateway interface {
 	CreateGroupGrant(ctx context.Context, actorID, groupRef string, spec GrantSpec, action scope.Set) (*Grant, error)
 	RevokeGroupGrant(ctx context.Context, actorID, groupRef, grantID string, action scope.Set) error
 	ListGroupGrants(ctx context.Context, groupRef string, read scope.Set) ([]Grant, error)
+	// Identity provider group mappings (#2363, ADR-2361 point 4): a groups
+	// claim value from an issuer maps to a group; an empty issuer is the
+	// configured provider's.
+	ListGroupIdPMappings(ctx context.Context, groupRef string, read scope.Set) ([]GroupIdPMapping, error)
+	CreateGroupIdPMapping(ctx context.Context, actorID, groupRef, issuer, claimValue string, action scope.Set) (*GroupIdPMapping, error)
+	DeleteGroupIdPMapping(ctx context.Context, actorID, groupRef, mappingID string, action scope.Set) error
 	// SetUserActive enables or disables a user (soft), audited. Requires
 	// an all-scope grant. Disabling the last active owner is ErrLastOwner; a
 	// disabled user cannot authenticate.
@@ -278,12 +285,12 @@ type Gateway interface {
 	// drives the non-disclosing 404 versus the 403.
 	ListLocations(ctx context.Context, read scope.Set) ([]Location, error)
 	GetLocation(ctx context.Context, name string, read scope.Set) (*Location, error)
-	CreateLocation(ctx context.Context, actorID string, spec LocationSpec, create scope.Set) (*Location, error)
+	CreateLocation(ctx context.Context, actorID string, spec LocationSpec, read, create scope.Set) (*Location, error)
 	UpdateLocation(ctx context.Context, actorID, name string, patch LocationPatch, read, action scope.Set) (*Location, error)
 	// RenameLocation moves the location's name, scoped exactly as the update is.
 	// Its own function, not a patch field, because a rename breaks the references
 	// an operator stored outside this system; the API gates it on location:rename.
-	RenameLocation(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Location, error)
+	RenameLocation(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Location, error)
 	// MoveLocation re-parents the location, scoped exactly as the update is. Its
 	// own function, not a patch field (#627 Task 13), because a placement change
 	// is an authorization act; the API gates it on location:move. A reparent
@@ -297,7 +304,7 @@ type Gateway interface {
 	// source to mint from until #687 gives its type a name rule. The API gates
 	// it on location:rename, exactly as the component and system verbs are.
 	ResetLocationName(ctx context.Context, actorID, name string, read, action scope.Set) (*Location, error)
-	LocationNameTaken(ctx context.Context, name string, parentRef *string) (bool, error)
+	LocationNameTaken(ctx context.Context, name string, parentRef *string, read scope.Set) (bool, error)
 	DeleteLocation(ctx context.Context, actorID, name string, read, action scope.Set) error
 
 	// The system tier: the standard catalog (the contract a system is built to,
@@ -316,13 +323,14 @@ type Gateway interface {
 	// CreateSystem takes the caller's location:read scope alongside its create
 	// scope: the location it binds is cross-tier, and the label it stamps reads
 	// that location's own, so the placement resolves within the scope that says
-	// whether this caller may READ it (#700).
-	CreateSystem(ctx context.Context, actorID string, spec SystemSpec, create, locationRead scope.Set) (*System, error)
+	// whether this caller may READ it (#700). read is the caller's system:read,
+	// which decides only which refusal a parent outside create is owed (#1964).
+	CreateSystem(ctx context.Context, actorID string, spec SystemSpec, read, create, locationRead scope.Set) (*System, error)
 	UpdateSystem(ctx context.Context, actorID, name string, patch SystemPatch, read, action scope.Set) (*System, error)
 	// RenameSystem moves the system's name, scoped exactly as the update is. Its
 	// own function, not a patch field, because a rename breaks the references an
 	// operator stored outside this system; the API gates it on system:rename.
-	RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*System, error)
+	RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*System, error)
 	// MoveSystem relocates and/or re-parents the system, scoped exactly as the
 	// update is. Its own function, not a patch field (#627 Task 13), because a
 	// placement change is an authorization act; the API gates it on system:move.
@@ -337,7 +345,7 @@ type Gateway interface {
 	// gates it on system:rename, the existing token whose blast radius
 	// (changing the name) this is exactly.
 	ResetSystemName(ctx context.Context, actorID, name string, read, action scope.Set) (*System, error)
-	SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error)
+	SystemNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteSystem(ctx context.Context, actorID, name string, read, action scope.Set) error
 
 	// The component tier: a type catalog and scoped CRUD, on the same helpers.
@@ -360,13 +368,14 @@ type Gateway interface {
 	// reference takes TWO sets, because the authority the bind needs and the
 	// refusal the caller is owed are different questions: system:update decides
 	// whether the bind happens, system:read decides whether a refusal may name the
-	// row or has to pretend it is absent.
-	CreateComponent(ctx context.Context, actorID string, spec ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error)
+	// row or has to pretend it is absent. read is the caller's component:read,
+	// which plays the same part for the parent (#1964).
+	CreateComponent(ctx context.Context, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error)
 	UpdateComponent(ctx context.Context, actorID, name string, patch ComponentPatch, read, action scope.Set) (*Component, error)
 	// RenameComponent moves the component's name, scoped exactly as the update is.
 	// Its own function, not a patch field, because a rename breaks the references
 	// an operator stored outside this system; the API gates it on component:rename.
-	RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Component, error)
+	RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Component, error)
 	// MoveComponent relocates and/or re-parents the component, scoped exactly as
 	// the update is. Its own function, not a patch field (#627 Task 13), because
 	// a placement change is an authorization act; the API gates it on
@@ -381,8 +390,12 @@ type Gateway interface {
 	// API gates it on component:rename, the existing token whose blast radius
 	// (changing the name) this is exactly.
 	ResetComponentName(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
-	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error)
+	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error
+	// DeleteBlockersOf names what stands in the way of a refused delete of a
+	// component, system or location (#2463): the rows the caller may read on
+	// each blocker's own kind, and a count of the rest. Read-only.
+	DeleteBlockersOf(ctx context.Context, kind, ref string, readOf func(kind string) scope.Set) (*DeleteBlockers, error)
 
 	// The component_make catalog: a flat manufacturer catalog (Cisco,
 	// Crestron, ...), same shape and official-read-only guard as the type
@@ -434,10 +447,11 @@ type Gateway interface {
 	// refused; see label_draft.go. Each takes the same scopes its own create
 	// takes, in the same order, because it resolves the same references: the
 	// parent decides the bucket the ordinal is read from, and the location and
-	// system decide what the rendered string may contain.
-	RenderComponentDraftLabel(ctx context.Context, draft ComponentLabelDraft, create, locationRead, systemRead, systemUpdate scope.Set) (DraftLabel, error)
-	RenderSystemDraftLabel(ctx context.Context, draft SystemLabelDraft, create, locationRead scope.Set) (DraftLabel, error)
-	RenderLocationDraftLabel(ctx context.Context, draft LocationLabelDraft, create scope.Set) (DraftLabel, error)
+	// system decide what the rendered string may contain. read is the tier's
+	// own read scope, which decides the parent's refusal as the create's does.
+	RenderComponentDraftLabel(ctx context.Context, draft ComponentLabelDraft, read, create, locationRead, systemRead, systemUpdate scope.Set) (DraftLabel, error)
+	RenderSystemDraftLabel(ctx context.Context, draft SystemLabelDraft, read, create, locationRead scope.Set) (DraftLabel, error)
+	RenderLocationDraftLabel(ctx context.Context, draft LocationLabelDraft, read, create scope.Set) (DraftLabel, error)
 
 	UpsertComponentType(ctx context.Context, ct ComponentType) (uuid.UUID, error)
 	ListComponentTypes(ctx context.Context) ([]ComponentType, error)
@@ -466,6 +480,9 @@ type Gateway interface {
 
 	UpsertProduct(ctx context.Context, m Product) error
 	ListProducts(ctx context.Context) ([]Product, error)
+	// ListProductsDeclaring is ListProducts narrowed to the products whose contract
+	// declares the named metric (lane "metric") or property (lane "property").
+	ListProductsDeclaring(ctx context.Context, lane, name string) ([]Product, error)
 	GetProduct(ctx context.Context, id string) (*Product, error)
 	CreateProduct(ctx context.Context, actorID string, m Product) (*Product, error)
 	UpdateProduct(ctx context.Context, actorID, id string, patch ProductPatch) (*Product, error)
@@ -588,6 +605,19 @@ type Gateway interface {
 	// took a sample past from, and corrects any rule state that disagrees
 	// with it; it returns the mark to read past next.
 	ReconcileEventRules(ctx context.Context, st *RuleReconcileState) error
+	// EndTableInstances is the table row lifecycle's sweep (#2887, ADR-2877
+	// point 4): the missing rows past their table's expiry end at it, and
+	// the rows of a table its driver no longer reads end now.
+	EndTableInstances(ctx context.Context, now time.Time) (TableInstanceEnds, error)
+	// EndInstance ends an instance of a component early, an operator's
+	// audited write (#2887): every row of it a table of the component's
+	// endpoints holds ends now, or with table, only that table read's row
+	// (the architect's ruling of 2026-11-30 on #2910).
+	EndInstance(ctx context.Context, actorID, componentRef, instance string, table *InstanceTableRef, read, action scope.Set) (*EndedInstance, error)
+	// ComponentInstances is a component's instance read (#2889): each key
+	// with more than one live or missing instance, or read from a table,
+	// with those instances (ended ones left out); or key alone.
+	ComponentInstances(ctx context.Context, componentRef, key string, read scope.Set) ([]KeyInstances, error)
 	// The severity level catalog (#917): official levels from the boot seed,
 	// operator levels created, renamed, recolored, re-ranked and deleted.
 	UpsertSeverityLevel(ctx context.Context, l SeverityLevel) error
@@ -718,13 +748,14 @@ type Gateway interface {
 	// occurrences. reject-not-project and owner-confinement are applied by the caller
 	// before the write. ListComponentEvents backs the component event log panel.
 	InsertEvents(ctx context.Context, w KeyWriter, evs []EventWrite) error
-	ListComponentEvents(ctx context.Context, componentName string, window time.Duration, limit int) ([]Event, error)
+	ListComponentEvents(ctx context.Context, componentName string, window time.Duration, limit int, filter EventFilter) ([]Event, error)
 	// ListSystemEvents merges the system's own events with its members',
 	// newest first, each row naming its owner (#793).
-	ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int) ([]Event, error)
+	ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int, filter EventFilter, compRead scope.Set) ([]Event, error)
 	// ListSystemAlarms is the members' alarms in one read (#940): active ones
-	// whatever their age and those cleared inside window, newest first, capped.
-	ListSystemAlarms(ctx context.Context, systemID string, window time.Duration, limit int) ([]Alarm, error)
+	// whatever their age and those cleared inside the window, or those raised
+	// during an explicit range (#2425), newest first, capped.
+	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error)
 	// ListFleetAlarms is the active alarms across every component in read, the
 	// Gateway injecting the scope (#2025): worst severity first, then newest,
 	// capped at limit. Unacknowledged narrows it to the queue nobody has worked;
@@ -767,7 +798,7 @@ type Gateway interface {
 	ListComponentLogSources(ctx context.Context, componentName string, window time.Duration) ([]string, error)
 	// ListSystemLogs merges the members' raw log lines newest first, each
 	// naming its writer (#793).
-	ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter) ([]LogLine, error)
+	ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error)
 	ListSystemLogSources(ctx context.Context, systemID string, window time.Duration) ([]string, error)
 	ListOutpostLogs(ctx context.Context, outpostName string, window time.Duration, limit int) ([]LogLine, error)
 
@@ -813,6 +844,10 @@ type Gateway interface {
 	EnsureRole(ctx context.Context, actorID string, r Role) error
 	SetMachineToken(ctx context.Context, actorID, name string, hash []byte, prefix string) (bool, error)
 	OutpostSimDevices(ctx context.Context, name string, read scope.Set) ([]SimDevice, error)
+	// ComponentPlaces reads each component's primary system and place names, keyed
+	// by id (#1724): the Platform health simulation table's tiebreak between
+	// devices that share a name.
+	ComponentPlaces(ctx context.Context, ids []string, systemRead, locationRead scope.Set) (map[string]ComponentPlace, error)
 	// OutpostSimWebhooks reads the webhook subscription of each simulated
 	// component on the outpost (ADR-1370), keyed by component id: only for the
 	// simulator's own device list, never an operator's read.
@@ -843,9 +878,9 @@ type Gateway interface {
 	// the single create for each row, in order, in one transaction (#2368): a
 	// refused row refuses the batch as a BatchError naming it, and
 	// validateOnly rolls the transaction back.
-	BatchCreateLocations(ctx context.Context, actorID string, specs []LocationSpec, create scope.Set, validateOnly bool) ([]*Location, error)
-	BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, create, locationRead scope.Set, validateOnly bool) ([]*System, error)
-	BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error)
+	BatchCreateLocations(ctx context.Context, actorID string, specs []LocationSpec, read, create scope.Set, validateOnly bool) ([]*Location, error)
+	BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, read, create, locationRead scope.Set, validateOnly bool) ([]*System, error)
+	BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error)
 	// ResolveTaskOwner binds a task's owner component and confines the outpost to its
 	// own tasks, for the telemetry ingest consumer.
 	ResolveTaskOwner(ctx context.Context, taskID, outpostName string) (TaskOwner, bool, error)
@@ -1009,9 +1044,16 @@ type Gateway interface {
 	// RecordPlatformMetrics lands the process's own observations on the
 	// platform components, written by the process (#1625).
 	RecordPlatformMetrics(ctx context.Context, rows []PlatformMetric) error
+	// LandSeededHealth and LandSeededAlarms land a throwaway lab's seeded
+	// past (#2727): health edges and alarms raised and cleared at past times,
+	// labelled with the seed's source, each its own sentinel (a second landing
+	// writes nothing). A lab's only; the lab plan refuses them outside one.
+	LandSeededHealth(ctx context.Context, source string, edges []SeededHealthEdge) (int, error)
+	LandSeededAlarms(ctx context.Context, source string, alarms []SeededAlarm) (int, error)
 	// OutpostCheckins reads every claimed outpost's platform component and the time
 	// it last spoke, the check-in age's input (#1625).
 	OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error)
+	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)
 	// StampRuleSweep records a completed event rule sweep on the server's
 	// platform component, MarkServerSeen that the server is alive,
 	// ReleaseRuleSweep clears both on a clean stop, and ServerSweepAges reads
@@ -1037,8 +1079,10 @@ type Gateway interface {
 	// shared device belongs to every system it serves, which a single pointer on
 	// the component cannot express. Staffing a slot creates the membership, so the
 	// two can never disagree.
-	ListMembers(ctx context.Context, systemName string, read scope.Set) ([]Member, error)
-	ComponentMemberships(ctx context.Context, componentName string, read scope.Set) ([]Member, error)
+	// Each read names only the far end the caller may read on its own tier
+	// (#3032): compRead is the component:read set, sysRead the system:read set.
+	ListMembers(ctx context.Context, systemName string, read, compRead scope.Set) ([]Member, error)
+	ComponentMemberships(ctx context.Context, componentName string, read, sysRead scope.Set) ([]Member, error)
 	// The three writes take the read/action pair, not one write set (#736): the
 	// system is resolved in the read scope and then required in the action scope,
 	// so a system the caller can see but not write is refused as forbidden rather
@@ -1074,7 +1118,8 @@ type Gateway interface {
 	// The slot tier: a system's slots resolve from its standard (inherited) and its
 	// own ad-hoc declarations; assignment refuses a component whose product's
 	// component_type is not one the slot's typed-slot guard accepts (#626).
-	EffectiveSlots(ctx context.Context, systemName string, read scope.Set) ([]EffectiveSlot, error)
+	// compRead, the component:read set, decides which occupants a slot names (#3032).
+	EffectiveSlots(ctx context.Context, systemName string, read, compRead scope.Set) ([]EffectiveSlot, error)
 	// Staffing takes the read/action pair for the same reason membership does
 	// (#736), and the component end the same way membership does (#510).
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
@@ -1082,7 +1127,7 @@ type Gateway interface {
 	// SwapPositions exchanges two occupants' positions within a slot: an
 	// ordering change only, so it takes no read counterpart of its own
 	// (EffectiveSlots already reports the ordered result).
-	SwapPositions(ctx context.Context, actorID, systemName, slotName string, a, b int, read, action scope.Set) error
+	SwapPositions(ctx context.Context, actorID, systemName, slotName string, a, b int, read, action, componentRead scope.Set) error
 	// The declaration side of the same tier: what a standard or a system declares
 	// it needs filled. ownerKind is "standard" or "system".
 	ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]SystemSlot, error)
@@ -1131,13 +1176,24 @@ type Gateway interface {
 	AlarmTimeline(ctx context.Context, componentID, alarmID string, view RecipientView) ([]AlarmTimelineEntry, error)
 	ListAlarms(ctx context.Context, componentName string, filter AlarmFilter) ([]Alarm, error)
 	// The health reads: the current verdict, why it is what it is, and the
-	// recorded transitions at or after since (a zero since is the whole history).
-	SystemHealth(ctx context.Context, systemName string, window time.Duration, read scope.Set) (*HealthReport, error)
+	// recorded transitions inside rng (the zero HealthRange is the whole history).
+	// read scopes the system; compRead scopes its member list, so a member the
+	// caller may not read is never named (#2459, the fleet dots' rule).
+	SystemHealth(ctx context.Context, systemName string, rng HealthRange, read, compRead scope.Set) (*HealthReport, error)
 	// SystemHealths is the BULK health read: every system in the read scope with
 	// its current verdict, in one statement. The read a LIST paints its health
 	// column from, where SystemHealth is the read one system's panel opens (#653).
 	SystemHealths(ctx context.Context, read scope.Set) ([]SystemHealthEntry, error)
-	LocationHealth(ctx context.Context, locationName string, window time.Duration, read scope.Set) (*HealthReport, error)
+	// LocationHealth is a location's own health over every system beneath it,
+	// with the systems sysRead admits as the drill-down: a system the caller
+	// may not list or open is never named (#2487). A location outside read is
+	// ErrLocationNotFound.
+	LocationHealth(ctx context.Context, locationName string, rng HealthRange, read, sysRead scope.Set) (*HealthReport, error)
+	// ComponentHealthReport is a component's own current verdict beside its
+	// recorded transitions inside rng, in the report shape a system's read
+	// serves (no slots, no systems: a component's health is its own alarms).
+	// A component outside read is ErrComponentNotFound.
+	ComponentHealthReport(ctx context.Context, componentName string, rng HealthRange, read scope.Set) (*HealthReport, error)
 
 	// FleetProjection is the read behind the fleet canvas: the whole in-scope
 	// place tree, the systems on it, and one dot per component in each system.
@@ -1147,6 +1203,13 @@ type Gateway interface {
 	// three different permissions: a user who may read the place tree but
 	// not its components sees the shape of their fleet with no contents.
 	FleetProjection(ctx context.Context, locRead, sysRead, compRead scope.Set) (*FleetView, error)
+
+	// SearchFleet is the read behind the command palette's name search (#2444):
+	// the locations, systems and components whose name or label holds text, at
+	// most limit of each kind (capped at SearchMaxLimit), each kind through its
+	// own read scope so nothing outside the caller's reach is found. Blank text
+	// finds nothing.
+	SearchFleet(ctx context.Context, text string, limit int, locRead, sysRead, compRead scope.Set) (*FleetSearchResult, error)
 
 	// PlatformView is the read behind the Platform health page (#1644): the
 	// platform system's verdict, each server's identity, and one row per outpost
@@ -1184,7 +1247,7 @@ type Gateway interface {
 	SetTagBinding(ctx context.Context, actorID, key, ownerKind string, ownerName *string, value string, read, action scope.Set) (*TagBinding, error)
 	DeleteTagBinding(ctx context.Context, actorID, key, ownerKind string, ownerName *string, read, action scope.Set) error
 	ListEntityTags(ctx context.Context, ownerKind string, ownerName *string, read scope.Set) ([]TagBinding, error)
-	ResolveTags(ctx context.Context, componentID, forSystem string, read scope.Set) ([]ResolvedTag, error)
+	ResolveTags(ctx context.Context, componentID, forSystem string, read, systemRead scope.Set) ([]ResolvedTag, error)
 	// EffectiveTags batch-resolves the winning effective tags (key -> value) for a
 	// set of owners of one kind, feeding the directory Tags column. Scopeless: the
 	// caller passes ids already in the read scope (the rowActions batch contract).
@@ -1270,7 +1333,7 @@ type Gateway interface {
 	ListIdentityLinks(ctx context.Context, userID string) ([]IdentityLink, error)
 	SignInByIdentity(ctx context.Context, in SSOSignIn) (*User, time.Time, error)
 	LinksToRecheck(ctx context.Context, issuer string) ([]LinkRecheck, error)
-	AcceptLinkRefresh(ctx context.Context, linkID, rotated string, grace time.Duration) error
+	AcceptLinkRefresh(ctx context.Context, linkID, rotated string, grace time.Duration, groups *IdPGroups) error
 	RevokeLink(ctx context.Context, linkID, reason string) (int, error)
 	// The action rule (#618): reads catalog-shaped, writes all-scope.
 	ListActionRules(ctx context.Context) ([]ActionRule, error)
@@ -1301,10 +1364,18 @@ type Gateway interface {
 	// server run at a time (#2121).
 	ClaimAssistantRun(ctx context.Context, ownerID, name string, in AssistantRunClaim) error
 	ReleaseAssistantRun(ctx context.Context, ownerID, name, run string) error
+	// TakeAssistantCall, under the run's claim, checks that callID is the call
+	// the conversation waits on and, with spend, clears it before the run
+	// executes the call, so an approved call runs at most once (#2132).
+	TakeAssistantCall(ctx context.Context, actorID, ownerID, name, run, callID string, spend bool) error
 	DeleteAssistantConversation(ctx context.Context, actorID, ownerID, name string) error
 	// PruneAssistantConversations deletes up to limit conversations last
 	// changed before before (#2113).
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneEndedInstances is retention for ended table instances (#2887,
+	// ADR-2877 point 7): up to limit rows ended before before, with their
+	// series, once no sample of those series is left.
+	PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error)
 	// AssistantSettings is the effective assistant namespace (#2113).
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	// Group opt-out (#1354): a person opts out of a platform rule that
@@ -1365,6 +1436,9 @@ type PG struct {
 	// binding reads after its history (ADR-1830); nil in a PG built without
 	// NewPG, which publishes nothing.
 	tail *tail.Hub
+	// changes publishes the change lane's notices on tail when the
+	// transaction that noted them commits (#2731).
+	changes *changeTracer
 }
 
 // Option configures a PG at construction. The secret provider is optional so
@@ -1456,8 +1530,10 @@ func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
 	if err != nil {
 		return nil, fmt.Errorf("storage: the database DSN ($OMNIGLASS_DSN or $DATABASE_URL) does not parse: %s", pgParseReason(err))
 	}
+	p.changes = newChangeTracer(p.tail)
+	cfg.ConnConfig.Tracer = p.changes
 	if p.tracer != nil {
-		cfg.ConnConfig.Tracer = p.tracer
+		cfg.ConnConfig.Tracer = multitracer.New(p.tracer, p.changes)
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

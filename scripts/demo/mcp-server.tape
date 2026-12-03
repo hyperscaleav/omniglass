@@ -21,7 +21,7 @@ Wait
 Type "# A read tool over stdio: a simulated panel's reachability, as the route answers it"
 Enter
 Wait
-Type `panel='hq.west.level-2.huddle.$comp.panel-1'`
+Type `panel='hq-mr86-1-touch-control-1'`
 Enter
 Wait
 Hide

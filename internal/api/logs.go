@@ -49,20 +49,22 @@ type componentLogsInput struct {
 	Name     string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
 	Severity string `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
 	Source   string `query:"source" maxLength:"100" doc:"Only lines that arrived on this channel"`
+	Q        string `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
 }
 
 func (in *componentLogsInput) filter() storage.LogFilter {
-	return storage.LogFilter{Severity: in.Severity, Source: in.Source}
+	return storage.LogFilter{Severity: in.Severity, Source: in.Source, Text: in.Q}
 }
 
 type systemLogsInput struct {
 	Name     string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
 	Severity string `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
 	Source   string `query:"source" maxLength:"100" doc:"Only lines that arrived on this channel"`
+	Q        string `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
 }
 
 func (in *systemLogsInput) filter() storage.LogFilter {
-	return storage.LogFilter{Severity: in.Severity, Source: in.Source}
+	return storage.LogFilter{Severity: in.Severity, Source: in.Source, Text: in.Q}
 }
 
 type outpostLogsOutput struct {
@@ -191,13 +193,13 @@ func registerSystemLogRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/logs",
 		Summary:     "List a system's members' recent log lines",
-		Description: "Returns the members' raw log lines merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemLogsInput) (*systemLogsOutput, error) {
 		sys, err := gw.GetSystem(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		rows, err := gw.ListSystemLogs(ctx, sys.ID, logHistoryWindow, logReadLimit, in.filter())
+		rows, err := gw.ListSystemLogs(ctx, sys.ID, logHistoryWindow, logReadLimit, in.filter(), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read system logs")
 		}

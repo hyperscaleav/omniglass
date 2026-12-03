@@ -46,7 +46,7 @@ func ackFixture(t *testing.T) (storage.Gateway, string, string, *storage.Alarm) 
 	gw, dsn := secretGateway(t)
 	ctx := context.Background()
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	a, err := gw.RaiseAlarm(ctx, "", "codec-1", storage.AlarmSpec{
@@ -255,7 +255,7 @@ func TestAcknowledgeMissesAreNamed(t *testing.T) {
 	ctx := context.Background()
 	actor := ackActor(t, dsn, "jordan-ops")
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-2"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-2"}, all, all, all, all, all); err != nil {
 		t.Fatalf("second component: %v", err)
 	}
 
@@ -421,7 +421,7 @@ func TestTheHealthReportNamesWhoAcknowledged(t *testing.T) {
 		t.Fatalf("acknowledge: %v", err)
 	}
 
-	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", 0, f.all)
+	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
 	}

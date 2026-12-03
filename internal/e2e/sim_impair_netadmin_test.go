@@ -24,10 +24,9 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
-	"github.com/hyperscaleav/omniglass/internal/sim/profiles"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
 // TestImpairingASimulatedDeviceShowsInCollection drives the operator's
@@ -71,7 +70,7 @@ func TestImpairingASimulatedDeviceShowsInCollection(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-i", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sim-dev"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sim-dev"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -93,7 +92,7 @@ func TestImpairingASimulatedDeviceShowsInCollection(t *testing.T) {
 		t.Fatal(err)
 	}
 	std := "impair-std"
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "impair-sys", StandardID: &std}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "impair-sys", StandardID: &std}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if err := gw.AssignSlot(ctx, "", "impair-sys", "target", "sim-dev", all, all, all, all); err != nil {
@@ -342,12 +341,8 @@ func TestImpairingASimulatedDeviceShowsInCollection(t *testing.T) {
 // e2eSNMPPort is the port the product's simulator profile serves SNMP on.
 func e2eSNMPPort(t *testing.T, product string) int {
 	t.Helper()
-	store, err := profile.LoadStoreFS(profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p, ok := store.Devices[product]; ok {
-		for _, iface := range p.Interfaces {
+	if p, ok := shipped.Catalog(t).ProfileFor(product); ok {
+		for _, iface := range p.Surfaces() {
 			if iface.Protocol == "snmp" {
 				return iface.Port
 			}

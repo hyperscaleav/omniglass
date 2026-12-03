@@ -46,12 +46,12 @@ type SimObservation struct {
 	// outside the list is no loss of the path (#1962).
 	ServedIDs       []string `json:"served_ids,omitempty"`
 	ServedTruncated bool     `json:"served_truncated,omitempty"`
-	// Devices is how many devices the simulator has observed since it
+	// Components is how many components the simulator has observed since it
 	// started, served now or not; Impaired how many it serves carry an
 	// applied impairment.
-	Devices   int                      `json:"devices"`
-	Impaired  int                      `json:"impaired"`
-	Protocols []SimProtocolObservation `json:"protocols"`
+	Components int                      `json:"devices"`
+	Impaired   int                      `json:"impaired"`
+	Protocols  []SimProtocolObservation `json:"protocols"`
 	// Faces lists up to SimObservationSampleCap faces that saw two requests
 	// at once; FacesOverlapped is how many did.
 	Faces           []SimFaceOverlap `json:"faces,omitempty"`
@@ -68,6 +68,7 @@ type SimProtocolObservation struct {
 	InFlight        int64  `json:"in_flight,omitempty"`
 	Answered        int64  `json:"answered,omitempty"`
 	Refused         int64  `json:"refused,omitempty"`
+	Challenged      int64  `json:"challenged,omitempty"`
 	Error           int64  `json:"error,omitempty"`
 	Dropped         int64  `json:"dropped,omitempty"`
 	Withheld        int64  `json:"withheld,omitempty"`
@@ -88,7 +89,7 @@ type SimProtocolObservation struct {
 
 // Settled is the requests that reached an outcome.
 func (p SimProtocolObservation) Settled() int64 {
-	return p.Answered + p.Refused + p.Error + p.Dropped + p.Withheld
+	return p.Answered + p.Refused + p.Error + p.Dropped + p.Withheld + p.Challenged
 }
 
 // SimFaceOverlap is one face that saw two requests in flight at once, on

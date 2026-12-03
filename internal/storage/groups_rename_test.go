@@ -48,7 +48,7 @@ func TestGroupRenameObeysTheNameRule(t *testing.T) {
 		"shaped exactly like a uuid": "019f8754-461f-7b82-b5f2-fc4bbe1c3765",
 	} {
 		t.Run(why, func(t *testing.T) {
-			_, err := gw.RenameGroup(ctx, "", g.ID, bad, all)
+			_, err := gw.RenameGroup(ctx, "", g.ID, bad, all, false)
 			if !errors.Is(err, storage.ErrInvalidEntityName) && !errors.Is(err, storage.ErrEntityNameIsUUID) {
 				t.Fatalf("rename to %q = %v, want a name refusal so the API maps it to 422", bad, err)
 			}
@@ -58,7 +58,7 @@ func TestGroupRenameObeysTheNameRule(t *testing.T) {
 	// The legal rename still works, so the refusals above are not passing because the
 	// rename leg is simply broken.
 	good := "field-engineers"
-	renamed, err := gw.RenameGroup(ctx, "", g.ID, good, all)
+	renamed, err := gw.RenameGroup(ctx, "", g.ID, good, all, false)
 	if err != nil {
 		t.Fatalf("legal rename: %v", err)
 	}
@@ -81,18 +81,18 @@ func TestGroupRenameObeysTheNameRule(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create second group: %v", err)
 	}
-	if _, err := gw.RenameGroup(ctx, "", other.ID, good, all); !errors.Is(err, storage.ErrGroupExists) {
+	if _, err := gw.RenameGroup(ctx, "", other.ID, good, all, false); !errors.Is(err, storage.ErrGroupExists) {
 		t.Fatalf("dup rename err = %v, want ErrGroupExists", err)
 	}
 
 	// An unknown id is the ordinary not-found, so the API answers 404.
-	if _, err := gw.RenameGroup(ctx, "", "00000000-0000-0000-0000-000000000000", "ghosts", all); !errors.Is(err, storage.ErrGroupNotFound) {
+	if _, err := gw.RenameGroup(ctx, "", "00000000-0000-0000-0000-000000000000", "ghosts", all, false); !errors.Is(err, storage.ErrGroupNotFound) {
 		t.Fatalf("rename of a missing group = %v, want ErrGroupNotFound", err)
 	}
 
 	// Group management is all-scope admin work, exactly as UpdateGroup is: a
 	// narrower scope is refused before anything is read.
-	if _, err := gw.RenameGroup(ctx, "", g.ID, "narrow-scope", scope.Set{}); !errors.Is(err, storage.ErrUserForbidden) {
+	if _, err := gw.RenameGroup(ctx, "", g.ID, "narrow-scope", scope.Set{}, false); !errors.Is(err, storage.ErrUserForbidden) {
 		t.Fatalf("rename without an all scope = %v, want ErrUserForbidden", err)
 	}
 

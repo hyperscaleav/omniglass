@@ -2,6 +2,7 @@ package collection
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -62,12 +63,15 @@ type RunRequest struct {
 // RunSample is one sample as the run wire carries it: a metric's number, a
 // property's text, an event's or a log line's lane and message.
 type RunSample struct {
-	Name   string            `json:"name" doc:"The key the emit landed"`
-	Lane   string            `json:"lane,omitempty" doc:"event or log for an event or a log line; absent for a metric or a property"`
-	Value  *float64          `json:"value,omitempty" doc:"A metric's number"`
-	Text   string            `json:"text,omitempty" doc:"A property's value, or an event's or log line's message"`
-	Labels map[string]string `json:"labels,omitempty" doc:"The sample's labels, its instance among them"`
-	TS     time.Time         `json:"ts" doc:"When the sample was taken"`
+	Name string `json:"name" doc:"The key the emit landed"`
+	// Instance is the row the sample is a value of (#2889): a table's row,
+	// or a static name[instance] emit's instance.
+	Instance string            `json:"instance,omitempty" doc:"Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value"`
+	Lane     string            `json:"lane,omitempty" doc:"event or log for an event or a log line; absent for a metric or a property"`
+	Value    *float64          `json:"value,omitempty" doc:"A metric's number"`
+	Text     string            `json:"text,omitempty" doc:"A property's value, or an event's or log line's message"`
+	Labels   map[string]string `json:"labels,omitempty" doc:"The sample's labels"`
+	TS       time.Time         `json:"ts" doc:"When the sample was taken"`
 	// Identity is the record's identity a driver function read (#1386).
 	Identity *RunIdentity `json:"identity,omitempty" doc:"The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names"`
 }
@@ -80,7 +84,7 @@ type RunIdentity struct {
 
 // RunSampleOf maps a collected sample onto the run wire.
 func RunSampleOf(s Sample) RunSample {
-	out := RunSample{Name: s.Name, Lane: s.Lane, Labels: s.Labels, TS: s.TS}
+	out := RunSample{Name: s.Name, Instance: s.Instance, Lane: s.Lane, Labels: s.Labels, TS: s.TS}
 	if s.Identity != nil {
 		out.Identity = &RunIdentity{Key: s.Identity.Key, Value: s.Identity.Value}
 	}
@@ -118,7 +122,8 @@ type RunReply struct {
 	// unreachable, disrupted) when Gated, so the server answers with the cause (#1650).
 	GateReason string `json:"gate_reason,omitempty"`
 	// Pending is a run now held back because the endpoint's stream is still
-	// making its first attempt (#1038): nothing has refused it yet.
+	// making its first attempt (#1038), or its held session is still making
+	// its first connection (#2755): nothing has refused it yet.
 	Pending bool `json:"pending,omitempty"`
 	// Full is a run the outpost refused unrun because its operator lanes are
 	// at their cap (#1249): overload, answered at once and never queued.
@@ -133,7 +138,7 @@ const ExcerptLimit = 4096
 // as its text. cut reports that the answer was longer.
 func PayloadExcerpt(p driver.Payload, max int) (excerpt string, cut bool) {
 	var s string
-	if len(p.Values) > 0 {
+	if len(p.Values) > 0 || p.Walked != nil {
 		oids := make([]string, 0, len(p.Values))
 		for oid := range p.Values {
 			oids = append(oids, oid)
@@ -142,6 +147,24 @@ func PayloadExcerpt(p driver.Payload, max int) (excerpt string, cut bool) {
 		lines := make([]string, 0, len(oids))
 		for _, oid := range oids {
 			lines = append(lines, oid+" = "+p.Values[oid])
+		}
+		if p.Walked != nil {
+			// A walk's cells (#2853), after the get's, in the order the
+			// agent walked them.
+			cells := map[string]string{}
+			for col, rows := range p.Walked.Columns {
+				for idx, v := range rows {
+					cells[col+"."+idx] = v
+				}
+			}
+			walked := make([]string, 0, len(cells))
+			for oid := range cells {
+				walked = append(walked, oid)
+			}
+			slices.SortFunc(walked, driver.CompareOIDs)
+			for _, oid := range walked {
+				lines = append(lines, oid+" = "+cells[oid])
+			}
 		}
 		s = strings.Join(lines, "\n")
 	} else {

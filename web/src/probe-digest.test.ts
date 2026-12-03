@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_BUDGETS, normalizeText, p95, parseRaw, reduce, routeKey, routeMatchers, serialize } from "../e2e/digestlib.mjs";
+import { DEFAULT_BUDGETS, loadShift, normalizeText, p95, parseRaw, reduce, replayProblems, routeKey, routeMatchers, serialize } from "../e2e/digestlib.mjs";
 
 const TEMPLATES = ["/api/v1/components/{name}/reachability", "/api/v1/components/{name}", "/api/v1/components:search", "/api/v1/locations"];
 
@@ -85,12 +85,66 @@ describe("reduce", () => {
     expect(d.findings[1].detail).toBe("step 4: never appeared");
   });
 
+  // A walkthrough the runner killed mid-setup (its test timed out, #3077) was
+  // visited and never reported: the digest named nothing, and the explorer
+  // read the stack as clean.
+  it("flags a walkthrough that was visited and never finished", () => {
+    const d = reduce([
+      { kind: "visit", surface: "walkthrough:a" },
+      { kind: "walkthrough", surface: "walkthrough:a", ok: true },
+      { kind: "visit", surface: "walkthrough:b" },
+      { kind: "visit", surface: "route:/c" },
+    ]);
+    expect(d.findings.map((f) => `${f.kind}:${f.key}`)).toEqual(["walkthrough-failed:walkthrough:b"]);
+    expect(d.findings[0].detail).toMatch(/^never finished/);
+  });
+
+  it("names every walkthrough that failed or never finished, and nothing else, as a replay problem", () => {
+    const d = reduce([
+      { kind: "visit", surface: "walkthrough:a" },
+      { kind: "walkthrough", surface: "walkthrough:a", ok: false, step: 2, reason: "never appeared" },
+      { kind: "visit", surface: "walkthrough:b" },
+      { kind: "visit", surface: "walkthrough:c" },
+      { kind: "walkthrough", surface: "walkthrough:c", ok: true },
+      { kind: "axe", surface: "route:/a", id: "color-contrast", impact: "minor", help: "contrast", nodes: 3 },
+    ]);
+    const problems = replayProblems(d).sort();
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toBe("walkthrough:a: step 2: never appeared");
+    expect(problems[1]).toMatch(/^walkthrough:b: never finished/);
+    expect(replayProblems(reduce([{ kind: "visit", surface: "walkthrough:c" }, { kind: "walkthrough", surface: "walkthrough:c", ok: true }]))).toEqual([]);
+  });
+
   it("flags vitals over budget only", () => {
     const d = reduce([
       { kind: "vitals", surface: "route:/a", lcp: 900, cls: 0.01 },
       { kind: "vitals", surface: "route:/b", lcp: 4000, cls: 0.4 },
     ]);
     expect(d.findings.map((f) => `${f.kind}:${f.key}`).sort()).toEqual(["layout-shift:route:/b", "slow-paint:route:/b"]);
+  });
+
+  it("scores a layout shift from load only, not a change the user caused", () => {
+    // A load shift under budget, then live data landing after the final Save
+    // (t=9000, after the first input at t=4000) that would push the document
+    // total over: the old cumulative score read 0.21 and failed.
+    const entries = [
+      { t: 120, v: 0.06 },
+      { t: 9000, v: 0.15 },
+    ];
+    expect(loadShift(entries, 4000)).toBeCloseTo(0.06, 5);
+    expect(reduce([{ kind: "vitals", surface: "walkthrough:w", step: 0, lcp: 500, cls: loadShift(entries, 4000) }]).findings).toEqual([]);
+  });
+
+  it("still scores a load shift over budget, ignoring input-caused entries", () => {
+    const entries = [
+      { t: 100, v: 0.07 },
+      { t: 900, v: 0.06 },
+      { t: 700, v: 0.5, r: true },
+    ];
+    expect(loadShift(entries, null)).toBeCloseTo(0.13, 5);
+    const d = reduce([{ kind: "vitals", surface: "walkthrough:w", step: 2, lcp: 500, cls: loadShift(entries, null) }]);
+    expect(d.findings.map((f) => `${f.kind}:${f.key}`)).toEqual(["layout-shift:walkthrough:w"]);
+    expect(d.findings[0].detail).toContain("step 2");
   });
 
   it("stays under its byte cap however much the run saw, counting what it dropped", () => {

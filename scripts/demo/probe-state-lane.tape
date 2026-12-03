@@ -1,15 +1,15 @@
 # A probe's state is stored when it flips, not every tick
 #
-# A tcp probe on a suite's touch panel reports two things every ten seconds: whether the port is
+# A tcp probe on a meeting room's touch panel reports two things every ten seconds: whether the port is
 # open and how long the connect took. The timing is a number an operator trends, so it lands as a
 # metric row every probe. The state is a word (open or closed) that only matters when it changes, so
 # it is a property, written once until it flips. At 1,000 systems the two probe states were half of
 # every metric row, each repeating the last one, which is why they moved lanes (#1592).
 
-Type "# A suite's touch panel, by its dotted address; its edge outpost probes the panel's tcp port every 10s"
+Type "# A regional office meeting room's touch panel; its site's edge outpost probes the panel's tcp port every 10s"
 Enter
 Wait
-Type `panel='harbor.pavilion-b.suite-b4.$comp.panel-1'`
+Type `panel='regional-01-mr65-1-touch-control-1'`
 Enter
 Wait
 

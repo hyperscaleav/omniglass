@@ -140,6 +140,25 @@ describe("systemZoomVM", () => {
     expect(mic.occupants[1].positionLabel).toBe("Right");
   });
 
+  // The two reads list occupants independently (each is the reader's own
+  // view, #3029 and #3037), so a position belongs to an occupant by its name,
+  // never by where it sits in either list (#3033).
+  it("matches a position to its occupant by name, never by index, and carries the hidden count", () => {
+    const h = {
+      ...health,
+      slots: [{ name: "room-mic", label: "Room Microphone", quorum: 3, satisfying: 2, short: 1, spare: 0, impact: "degraded", impaired: true, active: true, assigned_to: ["mic-1"], hidden: 2, down: [], alarms: [] }],
+    } as unknown as FleetHealth;
+    const d = [{
+      name: "room-mic", label: "Room Microphone", quorum: 3, assigned: 3, impact: "degraded", from_standard: true,
+      accepted_types: ["microphone"], pinned_products: [], assigned_to: ["videobar-1", "mic-1"], positions: [1, 3], position_labels: ["Left", "", "Right"],
+    }] as unknown as EffectiveSlot[];
+    const mic = systemZoomVM(h, d, view, uuidFor("sz-sys")).unconditional[0];
+    expect(mic.occupants.map((o) => [o.name, o.positionLabel, o.position])).toEqual([["mic-1", "Right", 3]]);
+    expect(mic.hidden).toBe(2);
+    // Hidden occupants hold seats: the slot is not an unstaffed gap.
+    expect(mic.gap).toBe("occupant-down");
+  });
+
   it("names the other system a shared occupant serves", () => {
     const bar = vm().choices[0].alternates.find((a) => a.name === "all-in-one")!.slots[0];
     expect(bar.occupants[0].sharedWith).toEqual(["Overflow Room"]);
@@ -176,6 +195,30 @@ describe("alarmRows", () => {
     });
   });
 
+  // #2459: every member's open alarms, slotted or not. A member outside every
+  // slot says so; a slotted member whose alarm impairs nothing says which slot
+  // it sits in; the build not in use stays out.
+  it("lists every member's open alarm, saying where each member sits", () => {
+    const withMembers = {
+      ...health,
+      members: [
+        { name: "mic-1", id: uuidFor("sz-c-mic"), health: "outage", outside_slot: false, slot: "room-mic",
+          alarms: [{ id: "al-1", component: "mic-1", component_id: uuidFor("sz-c-mic"), severity: "high", message: "No route to host", raised_at: "2026-08-15T14:20:00Z" }] },
+        { name: "videobar-1", id: uuidFor("sz-c-bar"), health: "degraded", outside_slot: false, slot: "room-mic",
+          alarms: [{ id: "al-bar", component: "videobar-1", component_id: uuidFor("sz-c-bar"), severity: "warning", message: "Fan", raised_at: "2026-08-15T12:00:00Z" }] },
+        { name: "amp-1", id: uuidFor("sz-c-amp"), health: "outage", outside_slot: true,
+          alarms: [{ id: "al-amp", component: "amp-1", component_id: uuidFor("sz-c-amp"), severity: "high", message: "Powered off", raised_at: "2026-08-15T15:00:00Z" }] },
+        { name: "ghost-1", id: uuidFor("sz-c-ghost"), health: "outage", outside_slot: false, slot: "conf-codec",
+          alarms: [{ id: "al-ghost", component: "ghost-1", component_id: uuidFor("sz-c-ghost"), severity: "high", message: "From the build not in use", raised_at: "2026-08-10T00:00:00Z" }] },
+      ],
+    } as never;
+    const rows = alarmRows(withMembers, SEEDED_LEVELS);
+    expect(rows.map((r) => r.id).sort()).toEqual(["al-1", "al-2", "al-amp", "al-bar"]);
+    expect(rows.find((r) => r.id === "al-amp")).toMatchObject({ outsideSlot: true, where: "not in a slot", componentId: uuidFor("sz-c-amp") });
+    expect(rows.find((r) => r.id === "al-1")).toMatchObject({ outsideSlot: false, where: "impairs Room Microphone" });
+    expect(rows.find((r) => r.id === "al-bar")).toMatchObject({ outsideSlot: false, where: "in Room Microphone" });
+  });
+
   it("never carries an alarm from a build not in use: an inactive slot's alarms did not move the health", () => {
     const rows = alarmRows(health, SEEDED_LEVELS);
     expect(rows.find((r) => r.message === "From the build not in use")).toBeUndefined();
@@ -195,6 +238,29 @@ describe("alarmRows", () => {
     } as never;
     const rows = alarmRows(doubled, SEEDED_LEVELS);
     expect(rows.filter((r) => r.id === "al-1")).toHaveLength(1);
+  });
+
+  // One rule raises one alarm per endpoint, so a display unplugged from both
+  // its endpoints carries two alarms that read alike but for their instance.
+  it("carries each alarm's instance, so two alarms of one rule on one component tell apart", () => {
+    const twoEndpoints = {
+      ...health,
+      slots: [{
+        name: "display", label: "Main Display", impact: "outage", quorum: 1, satisfying: 0, short: 1, spare: 0,
+        impaired: true, active: true, assigned_to: ["display-1"], down: ["display-1"],
+        alarms: [
+          { id: "al-snmp", component: "display-1", component_id: uuidFor("sz-c-disp"), severity: "high", message: "Reachability lost", instance: "snmp", raised_at: "2026-08-15T14:20:01Z" },
+          { id: "al-http", component: "display-1", component_id: uuidFor("sz-c-disp"), severity: "high", message: "Reachability lost", instance: "http", raised_at: "2026-08-15T14:20:00Z" },
+          { id: "al-hand", component: "display-1", component_id: uuidFor("sz-c-disp"), severity: "warning", message: "Bezel cracked", raised_at: "2026-08-15T14:00:00Z" },
+        ],
+      }],
+    } as never;
+    const rows = alarmRows(twoEndpoints, SEEDED_LEVELS);
+    expect(rows.map((r) => [r.message, r.instance])).toEqual([
+      ["Reachability lost", "snmp"],
+      ["Reachability lost", "http"],
+      ["Bezel cracked", ""],
+    ]);
   });
 
   it("names the component by the wire's name and links it by component_id, even off the projection", () => {
@@ -226,6 +292,25 @@ describe("alarmRows", () => {
     const rows = alarmRows(acked, SEEDED_LEVELS);
     expect(rows.find((r) => r.id === "al-seen")).toMatchObject({ acknowledged: true, acknowledgedAt: "2026-08-15T15:00:00Z", acknowledgedBy: "alice" });
     expect(rows.find((r) => r.id === "al-new")).toMatchObject({ acknowledged: false, acknowledgedAt: null, acknowledgedBy: "" });
+  });
+
+  // The snooze rides beside the acknowledgement (#2448): without it a strip
+  // would offer Snooze on an alarm that is already snoozed.
+  it("carries the snooze the health read reports, none by default", () => {
+    const h = {
+      ...health,
+      slots: [{
+        name: "dsp", label: "DSP", impact: "none", quorum: 1, satisfying: 0, short: 1, spare: 0,
+        impaired: true, active: true, assigned_to: [], down: [],
+        alarms: [
+          { id: "al-snz", component: "dsp-1", component_id: uuidFor("sz-c-dsp"), severity: "high", message: "Quiet", raised_at: "2026-08-15T14:20:00Z", snoozed_until: "2026-08-15T16:00:00Z", snoozed_by: "alice" },
+          { id: "al-loud", component: "dsp-1", component_id: uuidFor("sz-c-dsp"), severity: "warning", message: "Loud", raised_at: "2026-08-15T14:30:00Z" },
+        ],
+      }],
+    } as never;
+    const rows = alarmRows(h, SEEDED_LEVELS);
+    expect(rows.find((r) => r.id === "al-snz")).toMatchObject({ snoozedUntil: "2026-08-15T16:00:00Z", snoozedBy: "alice" });
+    expect(rows.find((r) => r.id === "al-loud")).toMatchObject({ snoozedUntil: null, snoozedBy: "" });
   });
 
   it("is empty for a healthy report", () => {

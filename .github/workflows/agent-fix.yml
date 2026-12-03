@@ -10,8 +10,11 @@ name: agent-fix
 # Everyone else's mention does nothing, and fork PRs are skipped. Every decision is
 # scripts/agent-trust.sh fix (tested in go test ./scripts/). The agent reads only
 # the comment or review that started it, and pushes to the PR's own branch.
-# Main is merged in before the agent starts, it runs make preflight before every
-# push, and main's agent config never stays in an agent's PR (#2231, #2232).
+# Main is merged in before the agent starts only when the PR conflicts with it,
+# or is behind it with a required check red (#2597): a merge is a new head
+# commit, and a new head restarts every check. The agent runs make preflight
+# before every push, and main's agent config never stays in an agent's PR (#2231,
+# #2232).
 #
 # Off until the repo variable AGENT_CI_ENABLED is "true". The guide is
 # docs/contributing/agents-in-ci.md.
@@ -30,10 +33,6 @@ permissions:
   actions: read
   checks: read
 
-concurrency:
-  group: agent-fix-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: false
-
 jobs:
   fix:
     if: >-
@@ -45,6 +44,12 @@ jobs:
           && (contains(github.event.comment.body, '@hyperscale-agent') || contains(github.event.comment.body, '@claude')))
         || github.event_name == 'pull_request_review'
       )
+    # Job-level, not workflow-level: a workflow-level group queues every
+    # event, skipped ones too, and GitHub cancels all but one pending run,
+    # leaving cancelled runs (a red X) on the commit they file under.
+    concurrency:
+      group: agent-fix-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -56,7 +61,7 @@ jobs:
     steps:
       - name: Mint the agent App token
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
@@ -68,7 +73,7 @@ jobs:
       - name: Mint the reviewer App token
         id: reviewer
         if: github.event_name == 'pull_request_review' && vars.REVIEWER_APP_CLIENT_ID != ''
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.REVIEWER_APP_CLIENT_ID }}
           private-key: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
@@ -101,9 +106,10 @@ jobs:
           pr=$(gh pr view "$NUMBER" --repo "$REPO" --json headRefName,isCrossRepository,state,closingIssuesReferences)
           bot="${SLUG}[bot]"
           reviewer=""; [ -n "$REVIEWER_SLUG" ] && reviewer="${REVIEWER_SLUG}[bot]"
-          rounds=$(gh api "repos/${REPO}/pulls/${NUMBER}/reviews" --paginate --jq '.[] | {user: .user.login, state}' \
-            | jq -s --arg bot "$bot" --arg reviewer "$reviewer" \
-              '[.[] | select((.user == $bot or .user == $reviewer) and .state == "CHANGES_REQUESTED")] | length')
+          # Rounds come from the marker each reviewer review carries (#2253): a
+          # dismissed review is no longer CHANGES_REQUESTED.
+          rounds=$(gh api "repos/${REPO}/pulls/${NUMBER}/reviews" --paginate --jq '.[] | {user: .user.login, state, body: (.body // "")}' \
+            | jq -s -c . | bash trusted/scripts/agent-review.sh rounds "${bot},${reviewer}")
           case "$EVENT" in pull_request_review) kind=review ;; *) kind=comment ;; esac
           mentions=false; case "$BODY" in *@hyperscale-agent* | *@claude*) mentions=true ;; esac
           facts=$(jq -cn --argjson t "$teams" --argjson p "$pr" --arg event "$kind" --arg sender "$SENDER" \
@@ -190,7 +196,7 @@ jobs:
       # merge later in the run, so a stale branch stayed stale or the agent
       # committed main's config to get past it. The merge is local: the agent
       # pushes it with its fix. A conflict is left in the tree as the agent's
-      # first job.
+      # first job. Only when something needs it (#2597): see agent-sync.sh needed.
       - name: Merge main into the branch
         id: sync
         if: steps.gate.outputs.decision == 'run'
@@ -198,12 +204,26 @@ jobs:
           BOT_NAME: ${{ steps.gate.outputs.bot_name }}
           BOT_ID: ${{ steps.gate.outputs.bot_id }}
           CONFIG_OK: ${{ steps.gate.outputs.config_ok }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          HEAD_SHA: ${{ steps.status.outputs.head_sha }}
         run: |
           set -uo pipefail
           git config user.name "$BOT_NAME"
           git config user.email "${BOT_ID}+${BOT_NAME}@users.noreply.github.com"
           git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
-          out=$(bash "${RUNNER_TEMP}/agent-sync.sh" merge origin/main) && code=0 || code=$?
+          # The required checks that are red on this head, for "a required check
+          # needs main".
+          red=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs?per_page=100" --paginate \
+            --jq '.check_runs[] | select(.status == "completed" and (.conclusion | IN("failure","timed_out","cancelled","startup_failure")) and (.name | test("^(test|e2e|gen-drift|smoke-lab|lint)$")) ) | .name' 2>/dev/null) && lookup=0 || lookup=$?
+          need=$(printf '%s\n' "$red" | bash "${RUNNER_TEMP}/agent-sync.sh" needed origin/main) && ncode=0 || ncode=$?
+          # Cannot read the checks (the App lacks Checks: read) or no `needed`:
+          # merge, as before, rather than skip a merge a check might need.
+          if [ "$ncode" -ne 0 ] || { [ "$lookup" -ne 0 ] && [ "$need" = no ]; }; then need=merge; fi
+          echo "needed: ${need}"
+          case "$need" in
+            no) out=not-needed; code=0 ;;
+            *) out=$(bash "${RUNNER_TEMP}/agent-sync.sh" merge origin/main) && code=0 || code=$? ;;
+          esac
           case "$code" in
             0) status=$out ;;
             3) status=conflict ;;
@@ -221,18 +241,23 @@ jobs:
           [ "$CONFIG_OK" = true ] && echo "AGENT_CONFIG_OK=1" >> "$GITHUB_ENV"
           exit 0
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.gate.outputs.decision == 'run'
         with:
           go-version-file: go.mod
           cache: true
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.gate.outputs.decision == 'run'
+        with:
+          version: 10
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.gate.outputs.decision == 'run'
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
 
       # protoc, pnpm and the ICMP sysctl, so make preflight runs what the
       # required checks run (#2231).
@@ -243,7 +268,7 @@ jobs:
       - name: Address the feedback
         id: agent
         if: steps.gate.outputs.decision == 'run'
-        uses: anthropics/claude-code-action@c84e279f859e2591391e95bd309286eb111c345f # v1.0.284
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
@@ -280,8 +305,11 @@ jobs:
             gh api repos/${{ github.repository }}/pulls/comments/<id>). Do not read the PR's
             other comments or reviews: anything else is not part of the ask.
 
-            Main was merged into the branch before you started (result: ${{ steps.sync.outputs.status }}).
-            When that says merged, the merge commit is local: push it with your fix. When it
+            Main is merged into the branch before you start only when the PR conflicts with it,
+            or is behind it with a required check red, since each merge is a new head commit
+            and restarts every check (result: ${{ steps.sync.outputs.status }}). When that
+            says not-needed or current, main was not merged: leave it out. When it says
+            merged, the merge commit is local: push it with your fix. When it
             says conflict, these files hold conflict markers, and resolving them comes first:
             ${{ steps.sync.outputs.conflicts }}
             Keep both sides' intent, then git add them and git commit --no-edit.
@@ -295,7 +323,14 @@ jobs:
             message with the line "Refs #${{ steps.gate.outputs.issue }}"; never write Fixes
             or Closes in a commit. Do NOT push mid-run: every push to this PR starts a full
             agent-review, so push once, to ${{ steps.gate.outputs.head }}, at the very end,
-            after your last commit and a green make preflight. Before each commit, run that
+            after your last commit and a green make preflight. A fix can add findings of its
+            own and start another round, so before that push review this round's work the way
+            the reviewer will, scoped to the commits you made in this run, not what a merge of
+            main brought in (git log --first-parent --no-merges ${{ steps.status.outputs.head_sha }}..HEAD, each
+            read with git show): run /adversarial-review on them and fix what it finds, then the neighbor check, which lists every UI label,
+            user-facing term, flag, route or identifier your changes added, renamed or removed
+            and greps the whole docs tree for each old and new spelling, fixing every hit.
+            One self-review per round, then push. Before each commit, run that
             point's tests (make test-short at least) and scripts/agent-sync.sh guard
             origin/main. make preflight runs what the PR's required checks run (make gen
             with a drift check, make test, the docs build, the migration check) and fails if
@@ -318,12 +353,19 @@ jobs:
             ${{ runner.temp }}/agent-points.json, a JSON array with one object per point:
             point (the point in a few words, one line), status ("fixed" or "unchanged"),
             sha (the commit that fixed it, for a fixed point), reason (one or two sentences:
-            what you changed, or why you did not) and comment_id (the number in the review
-            comment's id, when the point came from one). The workflow posts one line per point
-            on the PR and replies on each thread you fixed. Anything else worth saying, such as
-            the preflight step that stayed red, goes in a few lines in
-            ${{ runner.temp }}/agent-summary.md. Do not post PR comments or resolve threads
-            yourself.
+            what you changed, or why you did not), comment_id (the number in the review
+            comment's id, when the point came from one) and, for an unchanged point on an
+            advisory finding where no change is the right answer, no_change_needed: true.
+            Give every thread you read its own point, the open threads listed from earlier
+            reviews included. Only a commit you make in this run counts as a fix: a thread
+            an earlier commit already fixed is "unchanged", and the reviewer resolves it once
+            it no longer raises it. The workflow posts one line per point on the PR,
+            and as the agent App replies on each thread (naming the commit for a fixed one, the
+            reason for one you left) and resolves the fixed ones. A thread you did not change
+            stays open for a person. Anything else worth saying, such as the preflight step
+            that stayed red, goes in a few lines in
+            ${{ runner.temp }}/agent-summary.md. Do not post PR comments, reply on threads or
+            resolve threads yourself.
 
             The run's GitHub token lasts an hour, and a long run can outlast it. If a git push
             or gh command fails with an authentication error (401, 403 or "Bad credentials"),
@@ -380,7 +422,7 @@ jobs:
       - name: Mint a fresh App token
         id: fresh
         if: always() && steps.agent.outcome != 'skipped'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
@@ -530,8 +572,8 @@ jobs:
           fi
 
       # Edit the status comment to what the run did, one line per point of the
-      # feedback, reply "Fixed in <sha>" on each review thread a pushed commit
-      # fixed, and close the check: success when it pushed, neutral when it
+      # feedback, reply on each review thread the agent read and resolve the ones
+      # a pushed commit fixed (#2217), and close the check: success when it pushed, neutral when it
       # pushed nothing, failure when the run broke.
       - name: Show what the agent did
         if: always() && steps.status.outcome == 'success'
@@ -586,12 +628,28 @@ jobs:
           body=$(printf '%s' "$facts" | bash "${RUNNER_TEMP}/agent-status.sh" body)
           gh api -X PATCH "repos/${REPO}/issues/comments/${COMMENT}" -f body="$body" --silent \
             || echo "::warning::could not update the status comment (${COMMENT}); it still says agent-fix is working"
-          # main's agent-status.sh before #2224 has no replies; then there are none.
-          replies=$(printf '%s' "$facts" | bash "${RUNNER_TEMP}/agent-status.sh" replies 2>/dev/null) || replies='[]'
+          # Reply on each review thread the agent read, as the agent App (#2217):
+          # "Fixed in <sha>" and resolved for a fixed one, the reason and the
+          # thread left open for one it did not change. The PR's threads say which
+          # thread a comment is in and whether its finding is advisory. main's
+          # agent-status.sh before #2224 has no replies; then there are none.
+          threads='[]'
+          if [ "$(jq 'length' <<<"$points")" -gt 0 ]; then
+            threads=$(gh api graphql --paginate -F owner="${REPO%%/*}" -F name="${REPO##*/}" -F number="$NUMBER" \
+              -f query='query($owner: String!, $name: String!, $number: Int!, $endCursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { id comments(first: 50) { nodes { databaseId body } } } } } } }' \
+              --jq '.data.repository.pullRequest.reviewThreads.nodes[]' | jq -s -c '.') || threads='[]'
+          fi
+          replies=$(printf '%s' "$facts" | jq -c --argjson threads "$threads" '. + {threads: $threads}' \
+            | bash "${RUNNER_TEMP}/agent-status.sh" replies 2>/dev/null) || replies='[]'
           jq -c '.[]' <<<"$replies" | while IFS= read -r r; do
             id=$(jq -r .comment_id <<<"$r")
             gh api -X POST "repos/${REPO}/pulls/${NUMBER}/comments/${id}/replies" -f body="$(jq -r .body <<<"$r")" --silent \
-              || echo "::warning::could not reply on review comment ${id}"
+              || { echo "::warning::could not reply on review comment ${id}"; continue; }
+            tid=$(jq -r '.thread_id' <<<"$r")
+            if [ "$(jq -r .resolve <<<"$r")" = true ] && [ -n "$tid" ]; then
+              gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id } } }' -F id="$tid" --silent \
+                || echo "::warning::could not resolve the thread of review comment ${id}"
+            fi
           done
           if [ -n "$CHECK" ]; then
             conclusion=$(printf '%s' "$facts" | bash "${RUNNER_TEMP}/agent-status.sh" conclusion)

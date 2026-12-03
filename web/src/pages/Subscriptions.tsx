@@ -1,6 +1,5 @@
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
 import Page from "../components/Page";
-import Breadcrumb from "../components/Breadcrumb";
 import Button from "../components/Button";
 import Drawer from "../components/Drawer";
 import Eyebrow from "../components/Eyebrow";
@@ -36,6 +35,9 @@ import {
   type SubscriptionDraft,
   type Transition,
 } from "../lib/subscriptions";
+import { confirmDelete } from "../lib/confirm";
+import Tooltip from "../components/ui/Tooltip";
+import Truncate from "../components/ui/Truncate";
 
 // My alarm subscriptions (#1355, epic #1341): the signed-in person's own action
 // rules, each telling them alone, on the channels they pick, when an alarm they
@@ -83,7 +85,7 @@ export default function Subscriptions(): JSX.Element {
     setBusy(null);
   }
   async function remove(s: Subscription) {
-    if (!window.confirm(`Delete the subscription "${entityLabel(s)}"? What it already sent stays in your inbox.`)) return;
+    if (!(await confirmDelete({ kind: "subscription", name: entityLabel(s), consequence: "What it already sent stays in your inbox." }))) return;
     setBusy(s.name);
     setNote(null);
     try {
@@ -104,7 +106,7 @@ export default function Subscriptions(): JSX.Element {
   return (
     <Page
       title={title}
-      breadcrumb={<Breadcrumb crumbs={[{ key: "profile", label: "Profile", href: "/profile" }, { key: "subscriptions", label: "Alarm subscriptions" }]} />}
+      trail={[{ key: "profile", label: "Profile", href: "/profile" }]}
       actions={
         <Show when={canSubscribe() && rows().length > 0}>
           <Button intent="action" icon={Plus} disabled={atCap()} title={atCap() ? `You own the most subscriptions a person may (${SUBSCRIPTION_CAP})` : undefined} onClick={() => setEditing("new")}>
@@ -147,7 +149,7 @@ export default function Subscriptions(): JSX.Element {
         <Show when={subs.data && rows().length === 0}>
           <section class="card border border-base-300 bg-base-200" data-testid="subs-empty">
             <div class="card-body items-center gap-3 p-10 text-center">
-              <span class="text-base-content/30"><Bell size={32} /></span>
+              <span class="text-faint"><Bell size={32} /></span>
               <div class="flex items-center gap-1.5">
                 <h2 class="text-base font-semibold">No subscriptions yet</h2>
                 <InfoTip text={HINTS.page} label="No subscriptions yet" />
@@ -161,7 +163,7 @@ export default function Subscriptions(): JSX.Element {
           <section class="card overflow-hidden border border-base-300 bg-base-200 p-0" data-testid="subs-list">
             <div class="flex items-center gap-2 border-b border-base-300 px-4 py-2.5">
               <Eyebrow label="Your subscriptions" hint={HINTS.list} />
-              <span class="font-data text-xs tnum text-base-content/50">
+              <span class="font-data text-xs tnum text-faint">
                 {rows().length} / {SUBSCRIPTION_CAP}
               </span>
             </div>
@@ -188,8 +190,8 @@ export default function Subscriptions(): JSX.Element {
                           </div>
                         </td>
                         <td class="max-w-80">
-                          <Show when={s.when} fallback={<span class="text-xs text-base-content/40">every alarm you can see</span>}>
-                            <code class="block truncate font-data text-xs" title={s.when}>{s.when}</code>
+                          <Show when={s.when} fallback={<span class="text-xs text-faint">every alarm you can see</span>}>
+                            <Truncate as="code" class="font-data text-xs" text={s.when} />
                           </Show>
                         </td>
                         <td>
@@ -370,7 +372,7 @@ function SubscriptionForm(p: {
           />
         </FieldRow>
         <Show when={!when().trim()}>
-          <span class="text-[11px] text-base-content/50" data-testid="when-empty">Empty: every alarm you can see tells you.</span>
+          <span class="text-[11px] text-faint" data-testid="when-empty">Empty: every alarm you can see tells you.</span>
         </Show>
         <Show when={whenRefused()}>{(m) => <span class="text-[11px] text-error" data-testid="when-refused">{m()}</span>}</Show>
       </div>
@@ -460,12 +462,12 @@ function TestPanel(p: { on: Transition[]; when: string; ready: boolean }): JSX.E
                 <span class="badge badge-sm badge-soft badge-error">{summary().errored} could not be judged</span>
               </Show>
               <Show when={stale()}>
-                <span class="badge badge-sm badge-ghost" title="The draft changed since this test ran">stale</span>
+                <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-ghost" content="The draft changed since this test ran">stale</Tooltip>
               </Show>
             </div>
             <Show
               when={ms().length > 0}
-              fallback={<span class="text-[11px] text-base-content/50">You have no recent alarms on components you can read.</span>}
+              fallback={<span class="text-[11px] text-faint">You have no recent alarms on components you can read.</span>}
             >
               <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300" classList={{ "opacity-60": stale() }}>
                 <For each={ms()}>{(m) => <MatchRow match={m} />}</For>
@@ -483,25 +485,25 @@ function MatchRow(p: { match: RuleMatch }): JSX.Element {
   const verdict = () => (m().error ? "error" : m().matched ? "matched" : "missed");
   return (
     <li class="flex items-start gap-2 px-2.5 py-2 text-xs" data-testid="sub-test-match" data-verdict={verdict()}>
-      <span
+      <Tooltip as="span" tabIndex={0}
         class="mt-0.5 flex-none"
-        classList={{ "text-healthy": verdict() === "matched", "text-base-content/30": verdict() === "missed", "text-error": verdict() === "error" }}
-        title={verdict() === "matched" ? "Would have told you" : verdict() === "missed" ? "Would not have told you" : "Could not be judged"}
+        classList={{ "text-healthy": verdict() === "matched", "text-faint": verdict() === "missed", "text-error": verdict() === "error" }}
+        content={verdict() === "matched" ? "Would have told you" : verdict() === "missed" ? "Would not have told you" : "Could not be judged"}
       >
         <Show when={verdict() === "matched"} fallback={<X size={14} />}>
           <Check size={14} />
         </Show>
-      </span>
+      </Tooltip>
       <span class="sr-only">{verdict() === "matched" ? "Would have told you:" : verdict() === "missed" ? "Would not have told you:" : "Could not be judged:"}</span>
       <div class="flex min-w-0 flex-1 flex-col gap-0.5">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span class="font-data font-medium">{m().component}</span>
           <SeverityBadge name={m().severity} size="xs" />
           <span class={TRANSITION_PILL[m().transition] ?? PILL_NEUTRAL}>{m().transition}</span>
-          <span class="tnum text-base-content/50" title={fmtTime(m().at)}>{rel(m().at)}</span>
+          <Tooltip as="span" tabIndex={0} class="tnum text-faint" content={fmtTime(m().at)}>{rel(m().at)}</Tooltip>
         </div>
         <Show when={m().message}>
-          <span class="truncate text-base-content/60">{m().message}</span>
+          <span class="truncate text-muted">{m().message}</span>
         </Show>
         <Show when={m().error}>
           <span class="text-error">{m().error}</span>

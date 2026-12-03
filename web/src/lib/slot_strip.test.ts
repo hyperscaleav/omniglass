@@ -46,4 +46,27 @@ describe("slotStrip", () => {
     const strip = slotStrip(h([{ name: "d", label: "D", quorum: 1, satisfying: 0, short: 0, impaired: true, active: true, impact: "outage", assigned_to: ["x"], down: ["x"] }]));
     expect(strip.note).toBe("1 slot down");
   });
+
+  // A reader who cannot open an occupant is told how many there are, never who
+  // (#3033): the square is not empty, and the gap line does not call it so.
+  it("draws a hidden occupant as hidden, not as an empty slot", () => {
+    const strip = slotStrip(h([{ name: "mic", label: "Mic", quorum: 2, satisfying: 2, short: 0, impaired: false, active: true, impact: "degraded", assigned_to: ["m1"], hidden: 1, down: [] }]));
+    expect(strip.squares.map((s) => s.kind)).toEqual(["filled", "hidden"]);
+    expect(strip.empty).toBe(0);
+    expect(strip.hidden).toBe(1);
+    expect(strip.total).toBe(2);
+    expect(strip.hiddenNote).toBe("1 not visible to you");
+  });
+
+  it("a reader who can open every occupant sees no hidden count", () => {
+    const strip = slotStrip(h([{ name: "mic", label: "Mic", quorum: 2, satisfying: 2, short: 0, impaired: false, active: true, impact: "degraded", assigned_to: ["m1", "m2"], hidden: 0, down: [] }]));
+    expect(strip.hidden).toBe(0);
+    expect(strip.hiddenNote).toBe("");
+  });
+
+  it("still draws the seats nobody holds as empty beside hidden ones", () => {
+    const strip = slotStrip(h([{ name: "mic", label: "Mic", quorum: 3, satisfying: 1, short: 2, impaired: true, active: true, impact: "degraded", assigned_to: [], hidden: 2, down: [] }]));
+    expect(strip.squares.map((s) => s.kind)).toEqual(["hidden", "hidden", "empty"]);
+    expect(strip.hiddenNote).toBe("2 not visible to you");
+  });
 });

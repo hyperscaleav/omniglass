@@ -206,6 +206,22 @@ type CommandDelivery struct {
 	QuietSeconds  int      `json:"quiet_seconds,omitempty"`
 	HoldSeconds   int      `json:"hold_seconds,omitempty"`
 	HoldEndpoints []string `json:"hold_endpoints,omitempty"`
+	// Watch is the command's settle watch (#2891): each task the outpost
+	// reads every EveryMs for ForMs from receiving it, beside its own
+	// cadence, while the command is unsettled. The outpost learns nothing of
+	// settlement, so it reads to the end of the window.
+	Watch []SettleWatch `json:"watch,omitempty"`
+}
+
+// SettleWatch is one task a delivered command's settle watch reads. ForMs is
+// the window that is left when the server answers the pull, a duration and
+// not a timestamp (#2912): the outpost counts it on its own clock, so a clock
+// that disagrees with the server's neither cuts the watch short nor stretches
+// it.
+type SettleWatch struct {
+	TaskID  string `json:"task_id"`
+	EveryMs int64  `json:"every_ms"`
+	ForMs   int64  `json:"for_ms"`
 }
 
 // CommandPullReply is the server's response to a command queue pull.

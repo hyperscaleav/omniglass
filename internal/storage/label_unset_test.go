@@ -91,12 +91,12 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 	stem := "probe"
 	provers := map[string]func(t *testing.T) (keyCol, key string){
 		"endpoint": func(t *testing.T) (string, string) {
-			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lbl-comp"}, all, all, all, all); err != nil {
+			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lbl-comp"}, all, all, all, all, all); err != nil {
 				t.Fatalf("create component: %v", err)
 			}
 			ref := "lbl-comp"
 			if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-				Transport: "ssh", Component: &ref, Label: blank,
+				Transport: "ssh", Component: &ref, Label: blank, Params: bareTarget("ssh"),
 			}, all); err != nil {
 				t.Fatalf("create endpoint: %v", err)
 			}
@@ -339,11 +339,11 @@ func TestClearingALabelStoresNullRatherThanEmpty(t *testing.T) {
 		clear   func(t *testing.T, key string)
 	}{
 		{"endpoint", "name", func(t *testing.T) string {
-			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "clr-comp"}, all, all, all, all); err != nil {
+			if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "clr-comp"}, all, all, all, all, all); err != nil {
 				t.Fatalf("create component: %v", err)
 			}
 			ref := "clr-comp"
-			it, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &ref, Label: "Labelled"}, all)
+			it, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &ref, Label: "Labelled", Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}

@@ -36,7 +36,7 @@ const chip = (r: Rung) =>
     "transition-colors hover:bg-base-content/5 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary",
     r.status === "held" ? "border-warning/50 text-warning" : "text-base-content/70",
     r.status !== "held" && (r.role === "informational" ? "border-dashed border-base-content/25" : "border-base-content/15"),
-    r.status === "untried" || r.status === "unknown" ? "text-base-content/45" : "",
+    r.status === "untried" || r.status === "unknown" ? "text-faint" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -49,7 +49,7 @@ export default function ReachLadder(props: { iface: ReachEndpoint }) {
         {(r, i) => (
           <>
             <Show when={i > 0}>
-              <span class="text-base-content/25"><ChevronRight size={10} /></span>
+              <span class="text-faint"><ChevronRight size={10} /></span>
             </Show>
             <InfoTip text={rungHint(r())} label={`${r().key}: ${r().status}${r().role === "informational" ? " (informational)" : ""}`} class={chip(r())}>
               <span data-testid="ladder-rung" data-rung={r().key} data-status={r().status} data-role={r().role} class="inline-flex items-center gap-1">

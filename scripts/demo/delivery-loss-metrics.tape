@@ -51,6 +51,6 @@ Wait
 Type `omniglass metric-type get delivery-loss-ratio | jq -r .description`
 Enter
 Wait
-Type `omniglass metric-type get spool-drop-count 2>/dev/null | jq -r .detail || true`
+Type `omniglass metric-type get spool-drop-count 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait

@@ -6,10 +6,11 @@ import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import KVStacked from "./KVStacked";
 import IssueCommandForm from "./IssueCommandForm";
-import { ChevronDown, ChevronRight, Zap } from "./icons";
+import { ChevronDown, ChevronRight, Plus, Zap } from "./icons";
 import {
   PHASE_WORDS,
-  boundCommandTypes,
+  askedText,
+  askedWait,
   commandSteps,
   commandsPollMs,
   componentCommands,
@@ -20,14 +21,18 @@ import {
   offsetWords,
   phaseBadge,
   phaseHint,
+  settleRows,
   windowWords,
   type Command,
 } from "../lib/commands";
-import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { can, useMe } from "../lib/auth";
+import { createBoundCommands } from "../lib/bound_commands";
+import { commandGap } from "../lib/command_form";
+import { COMMAND_TYPES_KEY, listCommandTypes } from "../lib/command_types";
+import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { rowNoun } from "../lib/instance_groups";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
-import { describeError, fmtTime, rel } from "../lib/format";
+import { describeError, fmtClock, fmtTime, rel } from "../lib/format";
+import Tooltip from "./ui/Tooltip";
 
 // CommandsPanel (#1155): a component's commands, newest first, each where it
 // stands: in flight (queued for its outpost, delivered, awaiting the reply or the
@@ -41,17 +46,25 @@ import { describeError, fmtTime, rel } from "../lib/format";
 // issue's toast opens the new command's row here (`open`). `component` is
 // the address the reads take (the uuid the view is addressed by), `name` what
 // the operator reads.
-export default function CommandsPanel(props: { component: string; name: string; componentId?: string; open?: number }): JSX.Element {
-  const me = useMe();
+export default function CommandsPanel(props: {
+  component: string;
+  name: string;
+  componentId?: string;
+  open?: number;
+  // The driver its product names, and the add-endpoint action (a caller who may
+  // create one): the empty panel names the fix with them (#2466).
+  productDriver?: string;
+  onAddEndpoint?: () => void;
+}): JSX.Element {
   const q = useQuery(() => ({
     queryKey: componentCommandsKey(props.component),
     queryFn: () => componentCommands(props.component),
     refetchInterval: (query) => commandsPollMs(query.state.data as Command[] | undefined),
   }));
-  const canIssue = () => can(me.data, "command", "issue");
-  const endpoints = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: canIssue() && !!props.componentId }));
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: canIssue() && !!props.componentId }));
-  const bound = createMemo(() => (props.componentId ? boundCommandTypes(props.componentId, endpoints.data ?? [], drivers.data ?? []) : []));
+  const reach = createBoundCommands(() => props.componentId);
+  const canIssue = reach.canIssue;
+  const bound = reach.bound;
+  const gap = createMemo(() => (props.componentId ? commandGap(props.componentId, reach.endpoints(), reach.drivers(), props.productDriver) : undefined));
   const [issuing, setIssuing] = createSignal(false);
 
   const now = createClock(CLOCK_TICK_MS);
@@ -79,6 +92,25 @@ export default function CommandsPanel(props: { component: string; name: string; 
   });
   const byId = createMemo(() => new Map((q.data ?? []).map((c) => [c.id, c])));
   const flying = createMemo(() => (q.data ?? []).filter(inFlight).length);
+  // What each command asked (askedText, #2915): its type, read from the catalog,
+  // says whether it carries its value in a param, and the component's tables
+  // name the row noun of the instance it names. The tables are read only when
+  // some command's type has an instance param.
+  const types = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
+  const typeOf = createMemo(() => new Map((types.data ?? []).map((t) => [t.name, t])));
+  const instanced = createMemo(() => (q.data ?? []).some((c) => !!typeOf().get(c.command_type)?.instance_param));
+  const tables = useQuery(() => ({
+    queryKey: componentInstancesKey(props.componentId ?? props.component),
+    queryFn: () => componentInstances(props.componentId ?? props.component),
+    enabled: instanced(),
+    retry: false,
+  }));
+  const nounOf = (c: Command) => {
+    const k = (tables.data ?? []).find((x) => x.key === c.target);
+    return k ? rowNoun(k) : "";
+  };
+  const asked = (c: Command) => askedText(c, typeOf().get(c.command_type), nounOf(c));
+  const waits = (c: Command) => askedWait(c, typeOf().get(c.command_type), nounOf(c));
 
   return (
     <section data-testid="commands-panel" class="flex flex-col gap-1.5">
@@ -88,7 +120,7 @@ export default function CommandsPanel(props: { component: string; name: string; 
         right={
           <span class="flex items-center gap-2">
             <Show when={flying()}>
-              <span class="text-[11px] text-base-content/50" data-testid="commands-in-flight">{flying()} in flight</span>
+              <span class="text-[11px] text-faint" data-testid="commands-in-flight">{flying()} in flight</span>
             </Show>
             <Show when={canIssue() && bound().length > 0}>
               <Button size="xs" intent="action" icon={Zap} onClick={() => setIssuing(true)}>Issue a command</Button>
@@ -103,18 +135,18 @@ export default function CommandsPanel(props: { component: string; name: string; 
         </div>
       </Show>
       <Show when={q.isPending}>
-        <div class="rounded-box border border-base-300 px-3 py-3 text-[11.5px] text-base-content/45">Reading the commands…</div>
+        <div class="rounded-box border border-base-300 px-3 py-3 text-[11.5px] text-faint">Reading the commands…</div>
       </Show>
       <Show when={q.data}>
         <Show
           when={ids().length}
           fallback={
-            <div class="rounded-box border border-base-300 px-3 py-3 text-sm text-base-content/55" data-testid="commands-empty">
+            <div class="rounded-box border border-base-300 px-3 py-3 text-sm text-muted" data-testid="commands-empty">
               <Show
-                when={canIssue() && endpoints.data && drivers.data && bound().length === 0}
+                when={canIssue() && reach.ready() && bound().length === 0}
                 fallback={<>No commands issued to this component yet.</>}
               >
-                No commands issued to this component yet, and none can reach it: no driver attached to its endpoints binds a command.
+                <NoReach gap={gap()} onAdd={props.onAddEndpoint} />
               </Show>
             </div>
           }
@@ -125,9 +157,9 @@ export default function CommandsPanel(props: { component: string; name: string; 
                 <Show when={byId().get(id)}>
                   {(c) => (
                     <li id={`command-row-${prefix}-${id}`} data-testid={`command-${id}`} class="flex flex-col gap-1.5 px-3 py-2">
-                      <CommandRow c={c()} now={now()} open={isOpen(id)} controls={`command-detail-${prefix}-${id}`} onToggle={() => toggle(id)} />
+                      <CommandRow c={c()} asked={asked(c())} wait={waits(c())} now={now()} open={isOpen(id)} controls={`command-detail-${prefix}-${id}`} onToggle={() => toggle(id)} />
                       <Show when={isOpen(id)}>
-                        <CommandDetail c={c()} id={`command-detail-${prefix}-${id}`} />
+                        <CommandDetail c={c()} asked={asked(c())} id={`command-detail-${prefix}-${id}`} />
                       </Show>
                     </li>
                   )}
@@ -144,26 +176,80 @@ export default function CommandsPanel(props: { component: string; name: string; 
   );
 }
 
+// NoReach is the empty panel's answer to "why can nothing be sent": the drivers
+// its endpoints use that bind no command, which drivers do (its product's own
+// first), and the way to add that endpoint.
+const SHOWN_DRIVERS = 4;
+function NoReach(props: { gap?: ReturnType<typeof commandGap>; onAdd?: () => void }): JSX.Element {
+  const g = () => props.gap;
+  const offers = () => (g()?.offering ?? []).slice(0, SHOWN_DRIVERS);
+  const more = () => Math.max(0, (g()?.offering.length ?? 0) - SHOWN_DRIVERS);
+  return (
+    <div class="flex flex-col gap-1.5" data-testid="commands-no-reach">
+      <p>
+        No commands issued to this component yet, and none can reach it:{" "}
+        <Show when={g()?.attachedWithout.length} fallback={<>no driver is attached to its endpoints.</>}>
+          its only driver{g()!.attachedWithout.length > 1 ? "s" : ""} (<span class="font-data">{g()!.attachedWithout.join(", ")}</span>) bind{g()!.attachedWithout.length > 1 ? "" : "s"} no command.
+        </Show>
+      </p>
+      <Show when={offers().length > 0}>
+        <p>
+          <Show when={g()?.productDriver} fallback={<>An endpoint with one of these drivers would let it take commands: </>}>
+            {(pd) => (
+              <>
+                Its product names <span class="font-data">{pd().driver}</span>, which offers {pd().commands.join(", ")}; an endpoint attached with it would let it take commands. Others:{" "}
+              </>
+            )}
+          </Show>
+          <For each={offers().filter((o) => o.driver !== g()?.productDriver?.driver)}>
+            {(o, i) => (
+              <>
+                <Show when={i() > 0}>; </Show>
+                <span class="font-data">{o.driver}</span> ({o.commands.join(", ")})
+              </>
+            )}
+          </For>
+          <Show when={more() > 0}>{` and ${more()} more`}</Show>.
+        </p>
+      </Show>
+      <Show when={props.onAdd}>
+        <div>
+          <Button size="xs" intent="action" icon={Plus} onClick={() => props.onAdd!()}>Add an endpoint</Button>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
 // CommandRow is a command's one line: when, what to which value, its phase
 // (an InfoTip saying what the phase means for it), and, in flight, its window;
 // once terminal, why.
-function CommandRow(props: { c: Command; now: number; open: boolean; controls: string; onToggle: () => void }): JSX.Element {
+// A command whose type carries its value in a param reads as what was asked
+// (asked: "reboot, outlet 1"); any other as "to" the value it intends.
+function CommandRow(props: { c: Command; asked: string; wait: string; now: number; open: boolean; controls: string; onToggle: () => void }): JSX.Element {
   const want = () => intendedText(props.c);
   return (
     <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-      <span class="w-14 shrink-0 text-[11px] tabular-nums text-base-content/45" title={fmtTime(props.c.issued_at)}>{rel(props.c.issued_at, props.now)}</span>
+      <Tooltip as="span" tabIndex={0} class="w-14 shrink-0 text-[11px] tabular-nums text-faint" content={fmtTime(props.c.issued_at)}>{rel(props.c.issued_at, props.now)}</Tooltip>
       <span class="font-data">{props.c.command_type}</span>
-      <Show when={want()}>
-        <span class="text-[11.5px] text-base-content/45">to</span>
-        <span class="font-data">{want()}</span>
+      <Show
+        when={props.asked}
+        fallback={
+          <Show when={want()}>
+            <span class="text-[11.5px] text-faint">to</span>
+            <span class="font-data">{want()}</span>
+          </Show>
+        }
+      >
+        <span class="font-data" data-testid="command-asked-line">{props.asked}</span>
       </Show>
-      <InfoTip text={phaseHint(props.c)} label={`${props.c.command_type}: ${PHASE_WORDS[props.c.phase]}`} class={`badge badge-sm ${phaseBadge(props.c.phase)}`}>
+      <InfoTip text={phaseHint(props.c, props.wait)} label={`${props.c.command_type}: ${PHASE_WORDS[props.c.phase]}`} class={`badge badge-sm ${phaseBadge(props.c.phase)}`}>
         <span data-testid="command-phase">{PHASE_WORDS[props.c.phase]}</span>
       </InfoTip>
       {/* Once terminal, why, on the line; an open row's detail says it whole
           instead of twice. */}
-      <Show when={inFlight(props.c)} fallback={<span class="min-w-0 flex-1 truncate text-[11.5px] text-base-content/55">{props.open ? "" : props.c.reason}</span>}>
-        <span class="min-w-0 flex-1 text-[11px] tabular-nums text-base-content/45">{windowWords(props.c, props.now)}</span>
+      <Show when={inFlight(props.c)} fallback={<span class="min-w-0 flex-1 truncate text-[11.5px] text-muted">{props.open ? "" : props.c.reason}</span>}>
+        <span class="min-w-0 flex-1 text-[11px] tabular-nums text-faint">{windowWords(props.c, props.now)}</span>
       </Show>
       <Button
         square
@@ -180,13 +266,14 @@ function CommandRow(props: { c: Command; now: number; open: boolean; controls: s
 }
 
 // clockTime is a moment to the second, the issue's time on the arc.
-const clockTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const clockTime = (iso: string) => fmtClock(iso, { seconds: true });
 
 // CommandDetail is a command's whole arc, opened in place under its row: the
 // issue's time, then each later transition as an offset from it.
-function CommandDetail(props: { c: Command; id: string }): JSX.Element {
+function CommandDetail(props: { c: Command; asked: string; id: string }): JSX.Element {
   const steps = () => commandSteps(props.c);
   const observed = () => observedText(props.c);
+  const settle = () => settleRows(props.c);
   return (
     <div id={props.id} class="flex flex-col gap-2.5 rounded-box bg-base-200/40 px-3 py-2.5" data-testid="command-detail">
       <ol class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px]" aria-label="The command's transitions">
@@ -194,18 +281,18 @@ function CommandDetail(props: { c: Command; id: string }): JSX.Element {
           {(s, i) => (
             <li class="flex items-center gap-1.5" data-step={s.key}>
               <Show when={i() > 0}>
-                <span class="text-base-content/25" aria-hidden="true">›</span>
+                <span class="text-faint" aria-hidden="true">›</span>
               </Show>
-              <span classList={{ "text-base-content/85": s.reached, "text-base-content/35": !s.reached }}>{s.label}</span>
+              <span classList={{ "text-base-content/85": s.reached, "text-faint": !s.reached }}>{s.label}</span>
               <Show when={s.reached && s.at}>
-                <span class="tabular-nums text-base-content/45" title={fmtTime(s.at!)}>
+                <Tooltip as="span" tabIndex={0} class="tabular-nums text-faint" content={fmtTime(s.at!)}>
                   {i() === 0 ? clockTime(s.at!) : offsetWords(props.c.issued_at, s.at!)}
-                </span>
+                </Tooltip>
               </Show>
               <Show when={s.note}>
-                <span class="text-base-content/55" data-testid="command-delivery-note" title={props.c.first_delivered_at ? `First delivered ${fmtTime(props.c.first_delivered_at)}` : undefined}>
+                <Tooltip as="span" tabIndex={0} class="text-muted" data-testid="command-delivery-note" content={props.c.delivered_at ? `Last delivered ${fmtTime(props.c.delivered_at)}` : undefined}>
                   {s.note}
-                </span>
+                </Tooltip>
               </Show>
             </li>
           )}
@@ -215,8 +302,15 @@ function CommandDetail(props: { c: Command; id: string }): JSX.Element {
         <p class="text-[12px] text-base-content/75" data-testid="command-reason">{props.c.reason}</p>
       </Show>
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-4">
-        <KVStacked label="Settles from" hint="How its driver binding says it settles: the component's reply, or the next observation of what it sets." value={props.c.settle_mode === "none" ? "nothing (it sets no value)" : props.c.settle_mode} />
-        <KVStacked label="Window" hint="How long it waits for its evidence before it times out." value={`${props.c.settle_window_seconds}s`} mono />
+        <Show when={props.asked}>
+          <KVStacked
+            label="Asked"
+            hint="What the operator asked, as the command's params name it; its settlement reads the value that asks for (a reboot settles on the outlet seen off, then on)."
+            value={<span class="font-data" data-testid="command-asked">{props.asked}</span>}
+          />
+        </Show>
+        <KVStacked label="Settles from" hint={settle().settlesFrom.hint} value={settle().settlesFrom.value} />
+        <KVStacked label={settle().window.label} hint={settle().window.hint} value={settle().window.value} mono />
         <Show when={props.c.endpoint}>
           <KVStacked label="Endpoint" hint="The endpoint it rides: the one an outpost took it over, else the one an outpost would." value={props.c.endpoint} mono />
         </Show>
@@ -238,7 +332,7 @@ function CommandDetail(props: { c: Command; id: string }): JSX.Element {
         </div>
       </Show>
       <Show when={observed()}>
-        <KVStacked label="Observed" hint="The sample of what it sets that decided it." value={<span class="font-data text-sm">{observed()} <span class="text-[11px] text-base-content/45">at {fmtTime(props.c.observed!.at)}</span></span>} />
+        <KVStacked label="Observed" hint="The sample of what it sets that decided it." value={<span class="font-data text-sm">{observed()} <span class="text-[11px] text-faint">at {fmtTime(props.c.observed!.at)}</span></span>} />
       </Show>
       <Show when={props.c.exec_error}>
         <KVStacked label="Execution error" value={<span class="font-data text-[12px] text-error">{props.c.exec_error}</span>} />

@@ -9,17 +9,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// SimPusher is one of the simulated fleet's outside actors (#1370, #1743),
-// declared as a scale scenario declares its pushers: Name is its service
-// user, holding telemetry:push alone on Systems (fixture system keys),
-// and Profile the emulator profile with a push face that pushes as it. A
-// push has no endpoint, so it counts on its collected tier alone.
-type SimPusher struct {
-	Name    string   `yaml:"name"`
-	Profile string   `yaml:"profile"`
-	Systems []string `yaml:"systems"`
-}
-
 // PusherRole is the role the simulated pusher holds: telemetry:push and
 // nothing else. An operator row, not an official one: no install ships it.
 const PusherRole = "telemetry-pusher"

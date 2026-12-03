@@ -4,16 +4,17 @@
 // means the component or the path, not collection, and that sentence is why
 // outposts need no zoom of their own.
 
-import { locationIndex, type FleetView } from "./fleet";
+import { locationIndex, type FleetSystem, type FleetView } from "./fleet";
+import { systemAddress } from "./system_name";
 import { sortAlarms, type Alarm } from "./alarms";
 import type { SeverityLevel } from "./severity";
-import type { EffectiveMetricBody, EffectivePropertyBody } from "../api/api.gen";
+import type { EffectiveMetricBody, EffectivePropertyBody, ValueOriginBody } from "../api/api.gen";
 import type { Member } from "./members";
 import type { Outpost } from "./outposts";
 import { outpostStatus } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
-import { STALENESS_WINDOW_MS, endpointWord, lastSeenAt } from "./reachability";
-import { pollsHeld } from "./session";
+import { STALENESS_WINDOW_MS, endpointWord, lastSeenAt, layerUp, layerWord } from "./reachability";
+import { pollsHeld, portClosedDatagram, silentDatagram } from "./session";
 import { entityLabel } from "./entities";
 import { isLifecycleDate, isLifecycleMetric } from "./lifecycle";
 
@@ -40,7 +41,7 @@ export type CollectionState = {
   // (#1110, lib/session's pollsHeld).
   // listening: a push endpoint (#1024), which the server hosts and a sender
   // posts to; silence is never read as down, so it has no other state.
-  kind: "collecting" | "component-or-path" | "outpost-offline" | "no-outpost" | "down" | "rejected" | "session-down" | "unknown" | "listening";
+  kind: "collecting" | "component-or-path" | "outpost-offline" | "no-outpost" | "down" | "no-answer" | "port-closed" | "rejected" | "session-down" | "unknown" | "listening";
   outpost?: string;
 };
 
@@ -61,6 +62,8 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   if (now - new Date(last).getTime() > STALENESS_WINDOW_MS) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "component-or-path", outpost: iface.outpost };
   if (iface.session?.state === "rejected" || pollsHeld(iface)) return { kind: "rejected", outpost: iface.outpost };
   if (iface.session?.state === "down") return { kind: "session-down", outpost: iface.outpost };
+  if (endpointWord(iface, now) === "down" && portClosedDatagram(iface)) return { kind: "port-closed", outpost: iface.outpost };
+  if (endpointWord(iface, now) === "down" && silentDatagram(iface)) return { kind: "no-answer", outpost: iface.outpost };
   if (endpointWord(iface, now) === "down") return { kind: "down", outpost: iface.outpost };
   return { kind: "collecting", outpost: iface.outpost };
 }
@@ -82,30 +85,29 @@ export type MembershipRow = {
 
 export function membershipRows(members: Member[], view: FleetView): MembershipRow[] {
   const byId = new Map((view.systems ?? []).map((s) => [s.id, s]));
-  const byName = new Map<string, { id: string; label: string }[]>();
+  const byName = new Map<string, FleetSystem[]>();
   for (const s of view.systems ?? []) {
     const list = byName.get(s.name);
-    const entry = { id: s.id, label: entityLabel(s) };
-    if (list) list.push(entry);
-    else byName.set(s.name, [entry]);
+    if (list) list.push(s);
+    else byName.set(s.name, [s]);
   }
+  const rooms = locationIndex(view);
+  // A system named for its room (the field's commonest naming) would
+  // read "Huddle Room  Huddle Room": the room only tells rows apart when
+  // it says something the label does not (the one rule, lib/system_name.ts).
+  const whereOf = (s: FleetSystem) => systemAddress(s, s.location ? rooms.get(s.location) : undefined);
   return members.map((m) => {
     // The wire carries the uuid (system_id); resolve by it, and fall back to
     // the bare name only when the wire lacks it and the name is unique.
     const direct = m.system_id ? byId.get(m.system_id) : undefined;
     if (direct) {
-      const room = direct.location ? locationIndex(view).get(direct.location) : undefined;
-      const label = entityLabel(direct);
-      // A system named for its room (the field's commonest naming) would
-      // read "Huddle Room  Huddle Room": the room only tells rows apart when
-      // it says something the label does not.
-      const where = room && entityLabel(room) !== label ? entityLabel(room) : undefined;
-      return { system: m.system, label, where, primary: m.primary, systemId: direct.id };
+      return { system: m.system, label: entityLabel(direct), where: whereOf(direct), primary: m.primary, systemId: direct.id };
     }
     const hits = byName.get(m.system) ?? [];
     return {
       system: m.system,
-      label: hits.length === 1 ? hits[0].label : m.system,
+      label: hits.length === 1 ? entityLabel(hits[0]) : m.system,
+      where: hits.length === 1 ? whereOf(hits[0]) : undefined,
       primary: m.primary,
       systemId: m.system_id ?? (hits.length === 1 ? hits[0].id : null),
     };
@@ -119,15 +121,26 @@ export function membershipRows(members: Member[], view: FleetView): MembershipRo
 // row is, when one is (#999, #1018).
 export type IdentityRow = { name: string; label: string; value: unknown; sourceRule?: string; sourceRuleId?: string };
 
+// runningDrivers names the drivers a component's endpoints were attached with
+// (#2901), each once, in the order its endpoints list them. The product's
+// driver is only the suggestion an attach starts from; this is what runs.
+export function runningDrivers(endpoints: { component_id?: string; driver?: string }[], componentId: string): string[] {
+  const names = endpoints.filter((e) => e.component_id === componentId && !!e.driver).map((e) => e.driver!);
+  return [...new Set(names)];
+}
+
 // identityRows keeps every property that resolves to a value (an explicit
-// set, a calc rule's value, or the contract default): model, serial,
-// firmware are the point, but the rule is the value's presence, not a
-// hand-kept key list.
+// set, a calc rule's value, or the contract default), and otherwise what the
+// component reports for it: a property only observed (a polled input, a
+// firmware the device names) carries no value, only its reconciliation's is.
+// Model, serial, firmware are the point, but the rule is a value's presence,
+// not a hand-kept key list.
 export function identityRows(props: EffectivePropertyBody[]): IdentityRow[] {
   return (props ?? [])
-    .filter((p) => p.value !== null && p.value !== undefined && !isLifecycleDate(p.property_type_name))
-    .map((p) => {
-      const row: IdentityRow = { name: p.property_type_name, label: entityLabel({ name: p.property_type_name, label: p.label }), value: p.value };
+    .map((p) => ({ p, value: p.value ?? p.reconciliation?.is }))
+    .filter(({ p, value }) => value !== null && value !== undefined && !isLifecycleDate(p.property_type_name))
+    .map(({ p, value }) => {
+      const row: IdentityRow = { name: p.property_type_name, label: entityLabel({ name: p.property_type_name, label: p.label }), value };
       if (p.source_rule && p.source_rule_id) Object.assign(row, { sourceRule: p.source_rule, sourceRuleId: p.source_rule_id });
       return row;
     });
@@ -137,15 +150,17 @@ export function identityRows(props: EffectivePropertyBody[]): IdentityRow[] {
 // one did (#999). spread is present only when the metric has more than one
 // live instance (#1020): the row shows the newest, and says which and of how
 // many; a single-instance metric carries none and reads as it always did.
-export type VitalRow = { name: string; label: string; value: unknown; unit?: string; sampled: boolean; sourceRule?: string; sourceRuleId?: string; spread?: VitalSpread };
+export type VitalRow = { name: string; label: string; value: unknown; unit?: string; sampled: boolean; sourceRule?: string; sourceRuleId?: string; origin?: ValueOriginBody; spread?: VitalSpread };
 
 // unit is the metric type's display unit, carried by the read (#1550) so the
 // row never shows a bare number; absent when the type names none.
 
 // One live instance's latest sample, and the spread a multi-instance row
 // carries: the instance shown, how many there are, and each one's latest,
-// newest first (the server's order).
-export type VitalInstance = { instance: string; value: unknown; ts: string; endpoint: boolean };
+// newest first (the server's order). A key with one instance and several
+// observers spreads over its observers instead, each line's instance then
+// naming the observer.
+export type VitalInstance = { instance: string; value: unknown; ts: string; endpoint: boolean; origin?: ValueOriginBody };
 export type VitalSpread = { shown: string; count: number; instances: VitalInstance[] };
 
 // vitalRows is the same rule over the metric lane, with the live-series
@@ -157,12 +172,40 @@ export function vitalRows(metrics: EffectiveMetricBody[]): VitalRow[] {
     .map((m) => {
       const row: VitalRow = { name: m.metric_type_name, label: entityLabel({ name: m.metric_type_name, label: m.label }), value: m.value, sampled: m.is_sampled };
       if (m.unit) row.unit = m.unit;
+      if (m.value_origin) row.origin = m.value_origin;
       if (m.source_rule && m.source_rule_id) Object.assign(row, { sourceRule: m.source_rule, sourceRuleId: m.source_rule_id });
       if ((m.instance_count ?? 0) > 1 && m.instances?.length) {
-        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: m.instances.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint })) };
+        // The read lists missing and ended table rows too (#2887); the spread
+        // is the live series alone.
+        const live = m.instances.filter((i) => (i.presence ?? "live") === "live");
+        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: live.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint, origin: i.value_origin })) };
+      } else if ((m.observers?.length ?? 0) > 1) {
+        // One instance, several observers (ADR-2877): two endpoints reading
+        // the component's own value. The row shows the newest observer's and
+        // spreads over each one's latest, named by its observer.
+        const obs = m.observers!;
+        row.spread = { shown: m.source ?? "", count: obs.length, instances: obs.map((o) => ({ instance: o.source, value: o.value, ts: o.ts, endpoint: o.endpoint, origin: o.value_origin })) };
       }
       return row;
     });
+}
+
+// A probe's result is a state kept on transition only (#1595), a property and
+// not a metric, so the Vitals card's metric lane never carries it. The
+// component's reachability read does: each endpoint's ping and port layers,
+// with the time of the last result. The row's label is the property type's own,
+// read from the catalog (labels), and the check's name while the catalog has
+// not answered or the caller cannot read it.
+const PROBE_CHECKS = new Set(["icmp-reachable", "tcp-open"]);
+
+export type ProbeRow = { key: string; check: string; label: string; word: string; up: boolean; ts: string; endpoint: string };
+
+export function probeRows(endpoints: ReachEndpoint[], labels: ReadonlyMap<string, string | undefined> = new Map()): ProbeRow[] {
+  return (endpoints ?? []).flatMap((e) =>
+    (e.layers ?? [])
+      .filter((l) => PROBE_CHECKS.has(l.check))
+      .map((l) => ({ key: `${e.endpoint}:${l.check}`, check: l.check, label: entityLabel({ name: l.check, label: labels.get(l.check) }), word: layerWord(l), up: layerUp(l), ts: l.ts, endpoint: e.endpoint })),
+  );
 }
 
 // vitalValueText is how a metric's value reads on the console (#1550): a

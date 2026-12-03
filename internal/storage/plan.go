@@ -187,7 +187,7 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 			id := parent.ID
 			spec.ParentName = &id
 		}
-		l, err := p.createLocationTx(ctx, tx, actorID, spec, sc.LocationCreate)
+		l, err := p.createLocationTx(ctx, tx, actorID, spec, sc.LocationRead, sc.LocationCreate)
 		if err != nil {
 			return nil, &PlanError{Stage: "location", Ref: pl.Key, Err: err}
 		}
@@ -213,7 +213,7 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 			return nil, &PlanError{Stage: "system", Err: err}
 		}
 		spec.LocationName = loc
-		sys, err := p.createSystemTx(ctx, tx, actorID, spec, sc.SystemCreate, sc.LocationRead, deferred)
+		sys, err := p.createSystemTx(ctx, tx, actorID, spec, sc.SystemRead, sc.SystemCreate, sc.LocationRead, deferred)
 		if err != nil {
 			return nil, &PlanError{Stage: "system", Err: err}
 		}
@@ -261,13 +261,13 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 // createPlannedComponentTx creates one planned component, its endpoints and
 // its declared values.
 func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID string, pc PlannedComponent, sc PlanScopes) (*Component, error) {
-	c, err := p.createComponentTx(ctx, tx, actorID, pc.Component, sc.ComponentCreate, sc.LocationRead, sc.SystemRead, sc.SystemUpdate)
+	c, err := p.createComponentTx(ctx, tx, actorID, pc.Component, sc.ComponentRead, sc.ComponentCreate, sc.LocationRead, sc.SystemRead, sc.SystemUpdate)
 	if err != nil {
 		return nil, &PlanError{Stage: "component", Slot: pc.Slot, Err: err}
 	}
 	for _, e := range pc.Endpoints {
 		id := c.ID
-		e.Component, e.SecretRead, e.SecretBind, e.CanAdmin = &id, sc.SecretRead, sc.SecretBind, sc.CanAdmin
+		e.Component, e.SecretRead, e.SecretBind, e.CanAdmin, e.ComponentRead = &id, sc.SecretRead, sc.SecretBind, sc.CanAdmin, sc.ComponentRead
 		if _, err := p.createEndpointTx(ctx, tx, actorID, e, sc.EndpointCreate); err != nil {
 			return nil, &PlanError{Stage: "endpoint", Slot: pc.Slot, Err: err}
 		}

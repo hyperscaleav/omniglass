@@ -47,13 +47,15 @@ type platformSimulationProtocol struct {
 	InFlightHigh int64                `json:"in_flight_high" doc:"The most requests on the protocol the simulator held at once."`
 }
 
-// platformSimulationDevice is one simulated device over the window.
+// platformSimulationDevice is one simulated component over the window.
 type platformSimulationDevice struct {
-	ComponentID string           `json:"component_id"`
-	Component   string           `json:"component" doc:"The component's name; empty when it is no longer one of the outpost's simulated devices."`
-	Received    map[string]int64 `json:"received" doc:"Requests the device saw over the window, by protocol."`
-	Impaired    bool             `json:"impaired" doc:"Whether the simulator impairs the device at the window's end."`
-	Unhit       bool             `json:"unhit" doc:"Whether it is a poll target due over the window that the simulator never saw."`
+	ComponentID  string           `json:"component_id"`
+	Component    string           `json:"component" doc:"The component's name; empty when it is no longer one of the outpost's simulated components."`
+	Received     map[string]int64 `json:"received" doc:"Requests the device saw over the window, by protocol."`
+	Impaired     bool             `json:"impaired" doc:"Whether the simulator impairs the device at the window's end."`
+	Unhit        bool             `json:"unhit" doc:"Whether it is a poll target due over the window that the simulator never saw."`
+	System       string           `json:"system" doc:"The name of the device's primary system; empty when it has none."`
+	LocationPath []string         `json:"location_path" doc:"The locations from the root down to the device's location, so devices that share a name read apart; empty when it has no location."`
 }
 
 // platformSimulationOutpost is one outpost with a simulator, read over the window.
@@ -86,7 +88,7 @@ type platformSimulationViewOutput struct {
 
 // toPlatformSimulationOutpost is a ring's read of one outpost as the wire carries
 // it, its devices named by name.
-func toPlatformSimulationOutpost(w closedloop.OutpostWindow, names map[string]string) platformSimulationOutpost {
+func toPlatformSimulationOutpost(w closedloop.OutpostWindow, names map[string]string, places map[string]storage.ComponentPlace) platformSimulationOutpost {
 	n := platformSimulationOutpost{Outpost: w.Outpost, State: w.State, Brackets: w.Brackets, Error: w.Err,
 		Protocols: []platformSimulationProtocol{}, Devices: []platformSimulationDevice{}}
 	if w.State == closedloop.WindowWarmingUp {
@@ -113,7 +115,7 @@ func toPlatformSimulationOutpost(w closedloop.OutpostWindow, names map[string]st
 	}
 	for _, d := range w.Devices {
 		n.Devices = append(n.Devices, platformSimulationDevice{ComponentID: d.ComponentID, Component: names[d.ComponentID],
-			Received: d.Received, Impaired: d.Impaired, Unhit: d.Unhit})
+			Received: d.Received, Impaired: d.Impaired, Unhit: d.Unhit, System: places[d.ComponentID].System, LocationPath: orEmpty(places[d.ComponentID].Path)})
 	}
 	return n
 }
@@ -126,7 +128,7 @@ func registerPlatformSimulationView(api huma.API, a *authenticator, gw storage.G
 		Method:      http.MethodGet,
 		Path:        "/views/platform/simulation",
 		Summary:     "Read what each simulator saw against what the platform collected",
-		Description: "Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated device's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read.",
+		Description: "Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated component's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read.",
 	}, "simulation", "read"), func(ctx context.Context, _ *struct{}) (*platformSimulationViewOutput, error) {
 		if !a.scopeFor(ctx, "component", "read").All {
 			return nil, huma.Error404NotFound("not found")
@@ -151,8 +153,25 @@ func registerPlatformSimulationView(api huma.API, a *authenticator, gw storage.G
 			for _, d := range devs {
 				names[d.ComponentID] = d.Name
 			}
-			out.Body.Outposts = append(out.Body.Outposts, toPlatformSimulationOutpost(w, names))
+			ids := make([]string, 0, len(w.Devices))
+			for _, d := range w.Devices {
+				ids = append(ids, d.ComponentID)
+			}
+			places, err := gw.ComponentPlaces(ctx, ids, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "location", "read"))
+			if err != nil {
+				log.ErrorContext(ctx, "read platform simulation places", "outpost", w.Outpost, "error", err)
+				return nil, huma.Error500InternalServerError("read platform simulation view")
+			}
+			out.Body.Outposts = append(out.Body.Outposts, toPlatformSimulationOutpost(w, names, places))
 		}
 		return out, nil
 	})
+}
+
+// orEmpty keeps a nil list on the wire as [], so a client never reads null.
+func orEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

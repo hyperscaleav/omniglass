@@ -37,7 +37,7 @@ func TestASystemOwnsItsPushedTelemetry(t *testing.T) {
 	defer gw.Close()
 	ownerTok := bootstrapOwnerTok(t, ctx, gw)
 	all := scope.Set{All: true}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
@@ -132,13 +132,13 @@ func TestASystemOwnsItsPushedTelemetry(t *testing.T) {
 	if !strings.Contains(string(resp), "log") {
 		t.Fatalf("the log refusal does not say it is the log lines: %s", resp)
 	}
-	// An instance names the endpoint an observation came through, and a
-	// system has no endpoints: a named one refuses the batch whole.
+	// An instance naming a transport names an endpoint, an observer, which
+	// goes in source (#2885): one refuses the batch whole.
 	resp = c.do(ownerTok, http.MethodPost, "/telemetry:push", map[string]any{
 		"owner":   map[string]any{"kind": "system", "ref": "huddle-1"},
 		"metrics": []map[string]any{{"name": "occupancy-count", "instance": "https", "value": 4}},
 	}, http.StatusUnprocessableEntity)
-	if !strings.Contains(string(resp), `\"https\" names no endpoint on this system`) {
+	if !strings.Contains(string(resp), `instance \"https\" names a transport`) || !strings.Contains(string(resp), "the system as a whole") {
 		t.Fatalf("the instance refusal does not name the instance and the system: %s", resp)
 	}
 	// Neither refused batch landed anything. A later accepted push flushes
@@ -218,21 +218,21 @@ func TestASystemPushIsFencedOnTheSystemTier(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	ids := map[string]string{}
-	loc, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, all)
+	loc, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("create location: %v", err)
 	}
 	ids["hq"] = loc.ID
 	hq := "hq"
 	for _, name := range []string{"sys-a", "sys-b"} {
-		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, LocationName: &hq}, all, all)
+		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, LocationName: &hq}, all, all, all)
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		ids[name] = s.ID
 	}
 	sysA := "sys-a"
-	m, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "member-a", SystemName: &sysA}, all, all, all, all)
+	m, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "member-a", SystemName: &sysA}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create member: %v", err)
 	}

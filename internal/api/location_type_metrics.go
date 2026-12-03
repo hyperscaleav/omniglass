@@ -111,14 +111,14 @@ func registerLocationTypeMetricRoutes(api huma.API, a *authenticator, gw storage
 		return &locationTypeMetricOutput{Body: toLocationTypeMetricBody(lm)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-location-type-metric",
 		Method:        http.MethodDelete,
 		Path:          "/location-types/{namespace}/{id}/metrics/{metric_namespace}/{metric}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Withdraw a metric from a location type",
 		Description:   "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete.",
-	}, "location_type", "delete"), func(ctx context.Context, in *locationTypeMetricPathInput) (*struct{}, error) {
+	}), "location_type", "delete"), func(ctx context.Context, in *locationTypeMetricPathInput) (*struct{}, error) {
 		if err := gw.DeleteLocationTypeMetric(ctx, actorID(ctx), in.ID, in.Metric); err != nil {
 			return nil, mapLocationTypeMetricErr(err)
 		}

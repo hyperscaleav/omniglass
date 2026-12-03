@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"testing"
 	"time"
-
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
 )
 
 // TestOutpostPolarisAmpReadsItsOperatingState (#898): the shipped
@@ -23,7 +21,7 @@ func TestOutpostPolarisAmpReadsItsOperatingState(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var amp string
-	s := newHTTPStack(t, "edge-amp", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-amp", nil, func(store *fleetShape) []string {
 		amp = driverProfile(t, store, "polaris-amp-snmp")
 		return []string{amp}
 	})
@@ -50,7 +48,7 @@ func TestOutpostPolarisAmpReadsItsOperatingState(t *testing.T) {
 	s.waitFor("amp-1", ep.Name, "power-state", is("on"), "on at rest")
 	s.waitFor("amp-1", ep.Name, "protect-state", is("normal"), "normal at rest")
 	for _, key := range []string{"temperature", "fan-speed", "uptime"} {
-		deadline := time.Now().Add(20 * time.Second)
+		deadline := time.Now().Add(patience(20 * time.Second))
 		for {
 			// uptime reads 0 on a poll in the agent's first second.
 			if v, ok := s.metric("amp-1", ep.Name, key); ok && (v > 0 || key == "uptime") {

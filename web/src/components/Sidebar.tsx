@@ -8,13 +8,14 @@ import { userName } from "../lib/users";
 import { PanelLeft, LogOut } from "./icons";
 import { BrandMark, Wordmark } from "./Brand";
 import Button from "./Button";
+import Tooltip from "./ui/Tooltip";
 
 // The navigation rail: a daisyUI `menu` with collapsible clusters, the brand
 // lockup, a collapse toggle, and an identity footer. Routing and active state go
 // through the Solid router (`<A>` with activeClass), styled by daisyUI.
 const BASE = "/web";
 
-export default function Sidebar(props: { collapsed: boolean; onToggle: () => void }) {
+export default function Sidebar(props: { collapsed: boolean; onToggle: () => void; drawer?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const me = useMe();
@@ -59,8 +60,8 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
 
   return (
     <aside
-      class="sticky top-0 flex h-screen flex-none flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200"
-      classList={{ "w-16": props.collapsed, "w-60": !props.collapsed }}
+      class="flex flex-none flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200"
+      classList={{ "w-16": props.collapsed, "w-60": !props.collapsed, "h-full max-w-[85vw]": props.drawer }}
     >
       {/* The brand mark stays in this h-14 row in both states (vertically centered,
           horizontally centered when collapsed to match the nav icons): collapsing
@@ -69,12 +70,12 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
       <div class="flex h-14 items-center gap-2" classList={{ "justify-center": props.collapsed, "justify-between px-4 pr-2": !props.collapsed }}>
         <Show when={!props.collapsed} fallback={<BrandMark />}><Lockup /></Show>
         <Show when={!props.collapsed}>
-          <Button square icon={PanelLeft} onClick={props.onToggle} title="Collapse" label="Toggle sidebar" class="text-base-content/50" />
+          <Button square icon={PanelLeft} onClick={props.onToggle} title={props.drawer ? "Close navigation" : "Collapse"} label={props.drawer ? "Close navigation" : "Toggle sidebar"} class="text-faint" />
         </Show>
       </div>
       <Show when={props.collapsed}>
         <div class="flex justify-center pb-1">
-          <Button square icon={PanelLeft} onClick={props.onToggle} title="Expand" label="Toggle sidebar" class="text-base-content/50" />
+          <Button square icon={PanelLeft} onClick={props.onToggle} title="Expand" label="Toggle sidebar" class="text-faint" />
         </div>
       </Show>
 
@@ -90,12 +91,12 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
 
       <div class="border-t border-base-300 p-3">
         <div class="flex items-center gap-2.5" classList={{ "justify-center": props.collapsed }}>
-          <A
+          <Tooltip as={A}
             href="/profile"
             class="flex min-w-0 items-center gap-2.5 rounded-field hover:bg-base-300"
-            classList={{ "flex-1 p-1 -m-1": !props.collapsed, "tooltip tooltip-right": props.collapsed }}
-            data-tip={props.collapsed ? "Your profile" : undefined}
-            title="Your profile"
+            classList={{ "flex-1 p-1 -m-1": !props.collapsed }}
+            data-testid="user-chip"
+            content="Your profile"
           >
             <Show
               when={avatarUrl()}
@@ -116,17 +117,17 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
             <Show when={!props.collapsed}>
               <div class="min-w-0 flex-1 leading-tight">
                 <div class="truncate font-data text-xs font-semibold">{ident().name}</div>
-                <div class="text-[11px] capitalize text-base-content/40">{ident().role}</div>
+                <div class="text-[11px] capitalize text-faint">{ident().role}</div>
               </div>
             </Show>
-          </A>
+          </Tooltip>
           <Show when={!props.collapsed}>
             <Button
               square
               icon={LogOut}
               title="Sign out"
               label="Sign out"
-              class="flex-none text-base-content/50"
+              class="flex-none text-faint"
               onClick={async () => {
                 await logout();
                 navigate("/login");
@@ -139,16 +140,8 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
   );
 }
 
-// Soon: the marker on a nav item whose backend has not landed. The item stays
-// navigable (its stub page explains what is coming); it just reads as pending.
-// Exported so subrails (the Catalog shell's) wear the same treatment.
-export function Soon() {
-  return <span class="ml-auto flex-none rounded bg-base-content/5 px-1 py-px text-[9px] font-semibold uppercase tracking-wider text-base-content/40">soon</span>;
-}
-
 function Leaf(props: { item: NavItem; collapsed: boolean }) {
   const Icon = props.item.icon;
-  const live = () => props.item.live;
   return (
     <li>
       <A
@@ -156,13 +149,12 @@ function Leaf(props: { item: NavItem; collapsed: boolean }) {
         end={props.item.path === "/"}
         activeClass="menu-active"
         class="gap-3"
-        classList={{ "tooltip tooltip-right justify-center": props.collapsed, "opacity-45": !live() }}
-        data-tip={props.collapsed ? (live() ? props.item.label : `${props.item.label} · soon`) : undefined}
+        classList={{ "tooltip tooltip-right justify-center": props.collapsed }}
+        data-tip={props.collapsed ? props.item.label : undefined}
       >
         <Icon size={17} />
         <Show when={!props.collapsed}>
           <span class="flex-1 truncate">{props.item.label}</span>
-          <Show when={!live()}><Soon /></Show>
         </Show>
       </A>
     </li>
@@ -203,9 +195,8 @@ function Group(props: { item: NavItem; rel: string; collapsed: boolean }) {
                     <li class="menu-title px-2 pb-0.5 pt-2 text-[10.5px] uppercase tracking-wider">{c.section}</li>
                   </Show>
                   <li>
-                    <A href={c.path} activeClass="menu-active" classList={{ "opacity-45": !c.live }}>
+                    <A href={c.path} activeClass="menu-active">
                       <span class="flex-1 truncate">{c.label}</span>
-                      <Show when={!c.live}><Soon /></Show>
                     </A>
                   </li>
                 </>

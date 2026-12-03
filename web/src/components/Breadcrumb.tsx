@@ -1,6 +1,7 @@
 import { A } from "@solidjs/router";
 import { For, Show } from "solid-js";
 import { crumbLayout, type Crumb } from "../lib/breadcrumb";
+import Tooltip from "./ui/Tooltip";
 
 // The breadcrumb primitive (#633), filling Page.tsx's breadcrumb slot: a
 // trail whose last two crumbs never shrink while every earlier one may
@@ -13,26 +14,27 @@ import { crumbLayout, type Crumb } from "../lib/breadcrumb";
 export default function Breadcrumb(props: { crumbs: Crumb[] }) {
   const styles = () => crumbLayout(props.crumbs.length);
   return (
-    <nav aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-center gap-1 text-xs text-base-content/60">
+    <nav aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-center gap-1 text-xs text-muted">
       <For each={props.crumbs}>
         {(crumb, i) => (
           <>
             <Show when={i() > 0}>
-              <span class="flex-none text-base-content/30">/</span>
+              <span class="flex-none text-faint">/</span>
             </Show>
-            <span
-              class="truncate"
-              style={styles()[i()]}
-              title={crumb.title ?? crumb.label}
+            <Show
+              when={crumb.href}
+              fallback={
+                <Tooltip as="span" class="truncate" style={styles()[i()]} content={crumb.title ?? crumb.label}>
+                  <span aria-current="page">{crumb.label}</span>
+                </Tooltip>
+              }
             >
-              <Show when={crumb.href} fallback={<span aria-current="page">{crumb.label}</span>}>
-                {(href) => (
-                  <A href={href()} class="truncate hover:text-base-content">
-                    {crumb.label}
-                  </A>
-                )}
-              </Show>
-            </span>
+              {(href) => (
+                <Tooltip as={A} href={href()} class="truncate hover:text-base-content" style={styles()[i()]} content={crumb.title ?? crumb.label}>
+                  {crumb.label}
+                </Tooltip>
+              )}
+            </Show>
           </>
         )}
       </For>

@@ -41,15 +41,15 @@ func TestCollectionReferencesSurviveARename(t *testing.T) {
 	all := scope.Set{All: true}
 
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{
-		Name: "site", LocationType: "campus"}, all); err != nil {
+		Name: "site", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("campus: %v", err)
 	}
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{
-		Name: "old-room", LocationType: "room", ParentName: strptr("site")}, all); err != nil {
+		Name: "old-room", LocationType: "room", ParentName: strptr("site")}, all, all); err != nil {
 		t.Fatalf("room: %v", err)
 	}
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
-		Name: "old-codec", LocationName: strptr("old-room")}, all, all, all, all); err != nil {
+		Name: "old-codec", LocationName: strptr("old-room")}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{
@@ -72,10 +72,10 @@ func TestCollectionReferencesSurviveARename(t *testing.T) {
 
 	// The renames an operator can actually perform. An outpost's name is immutable (it
 	// is the enrollment identity), so the outpost arc is exercised below instead.
-	if _, err := gw.RenameComponent(ctx, "", "old-codec", "new-codec", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", "old-codec", "new-codec", all, all, false); err != nil {
 		t.Fatalf("rename component: %v", err)
 	}
-	if _, err := gw.RenameLocation(ctx, "", "old-room", "new-room", all, all); err != nil {
+	if _, err := gw.RenameLocation(ctx, "", "old-room", "new-room", all, all, false); err != nil {
 		t.Fatalf("rename location: %v", err)
 	}
 

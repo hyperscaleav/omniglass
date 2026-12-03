@@ -5,6 +5,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/hyperscaleav/omniglass/internal/config"
@@ -41,7 +42,7 @@ func newRoot(version, imageDigest string) *cobra.Command {
 	// The two sets compose on the same root; regeneration touches only the
 	// generated set.
 	addClientFlags(root)
-	root.AddCommand(generatedCommands()...)
+	graftGeneratedOnto(root, generatedCommands())
 
 	// The edge run mode hangs off the generated `outpost` group rather than the
 	// root, so `outpost run` sits beside `outpost list`. Attached after generation
@@ -92,6 +93,14 @@ func rejectUnknownVerbs(parent *cobra.Command) {
 // reference is always the real command surface, never a hand-maintained copy.
 func Root(version string) *cobra.Command { return newRoot(version, "") }
 
+// reportError writes the one-line summary every failed command ends on, after
+// any body it already printed to stderr. The line starts with the literal
+// `error:`: the demo tapes cut stderr there with `sed '/^error:/,$d'` to leave
+// only the server's problem body for jq (#3026).
+func reportError(w io.Writer, err error) {
+	fmt.Fprintln(w, "error:", err)
+}
+
 // Execute runs the root command. version is the build-time-injected release
 // tag (or "dev" for local builds), surfaced via `omniglass --version`;
 // imageDigest is the release image's digest, injected beside it (empty for
@@ -101,11 +110,11 @@ func Execute(version, imageDigest string) {
 	// the shell already set: a lab's Bedrock five live in .env.local and
 	// reach the server with nothing exported.
 	if _, err := config.LoadDotEnvFromWorkingDir(); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		reportError(os.Stderr, err)
 		os.Exit(1)
 	}
 	if err := newRoot(version, imageDigest).Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		reportError(os.Stderr, err)
 		os.Exit(1)
 	}
 }
@@ -113,3 +122,20 @@ func Execute(version, imageDigest string) {
 // cfg resolves runtime configuration from the environment. Centralized here so
 // every run mode reads the same resolved Config.
 func cfg() config.Config { return config.Load() }
+
+// graftGeneratedOnto adds the generated commands to root. A generated group
+// that shares its name with a hand-written one (`lab`, whose calendar is an API
+// route beside the hand-written run modes) hands its children to the
+// hand-written group instead of shadowing it, so `omniglass lab calendar list`
+// sits beside `omniglass lab run`.
+func graftGeneratedOnto(root *cobra.Command, generated []*cobra.Command) {
+	for _, g := range generated {
+		if existing, _, err := root.Find([]string{g.Name()}); err == nil && existing != root && existing.Name() == g.Name() {
+			for _, child := range g.Commands() {
+				existing.AddCommand(child)
+			}
+			continue
+		}
+		root.AddCommand(g)
+	}
+}

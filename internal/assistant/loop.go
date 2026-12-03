@@ -294,6 +294,23 @@ func (l *Loop) answerTurn(ctx context.Context, msgs []provider.Message, byName m
 	}
 }
 
+// Abandon answers every open call of the conversation's last turn with an
+// error result saying it was interrupted and its outcome is not known, so a
+// conversation whose spent call never stored its result reads as answered and
+// the call is never run again. history is not written to.
+func Abandon(history []provider.Message) []provider.Message {
+	out := append([]provider.Message(nil), history...)
+	for {
+		i, ok := firstOpen(out)
+		if !ok {
+			return out
+		}
+		tc := out[len(out)-1-countToolResults(out)].ToolCalls[i]
+		out = append(out, provider.Message{Role: provider.RoleTool, ToolCallID: tc.ID, IsError: true,
+			Text: "This call was approved and may have run, but the run was interrupted before its result was kept. Its outcome is not known; check before repeating it."})
+	}
+}
+
 // firstOpen is the index, in the conversation's last model turn, of its first
 // call with no result yet. The loop answers a turn's calls in order, so the
 // results that follow the turn are its first calls'.

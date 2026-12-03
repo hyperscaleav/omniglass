@@ -170,3 +170,86 @@ func TestStoredEndpointTargetViolations(t *testing.T) {
 		t.Errorf("the audit rewrote a row: %q %v", params, err)
 	}
 }
+
+// A bare dialed endpoint created with no params at all is refused naming
+// target, the same as one whose params carry none (#1886): absent params are
+// stored as {} and the node skips an empty target forever. An edit is held to
+// the params the endpoint would carry afterward, the stored ones when the patch
+// brings none, so an edit cannot leave a bare dialed endpoint without a target
+// either. udp and a push transport dial nothing and stay unaffected. Skipped
+// under -short.
+func TestABareDialedEndpointWithNoParamsIsRefused(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(ctx) })
+
+	for i, tc := range []struct {
+		transport string
+		params    []byte
+		wantErr   bool
+	}{
+		{"tcp", nil, true},
+		{"icmp", nil, true},
+		{"https", nil, true},
+		{"snmp", []byte{}, true},
+		{"tcp", []byte(`null`), true},
+		{"udp", nil, false},
+	} {
+		comp := fmt.Sprintf("noparams-%d", i)
+		mustCreateComponent(t, gw, storage.ComponentSpec{Name: comp}, all)
+		_, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: tc.transport, Component: &comp, Params: tc.params}, all)
+		switch {
+		case tc.wantErr && (!errors.Is(err, storage.ErrEndpointParamsInvalid) || !strings.Contains(err.Error(), "target")):
+			t.Errorf("%s create with params %q = %v, want ErrEndpointParamsInvalid naming target", tc.transport, tc.params, err)
+		case !tc.wantErr && err != nil:
+			t.Errorf("%s create with params %q = %v, want accepted", tc.transport, tc.params, err)
+		}
+	}
+
+	// An endpoint stored with no target (a row from before the check) is
+	// refused an edit that would leave it so, and mended by one that names a
+	// target.
+	comp := "noparams-stored"
+	mustCreateComponent(t, gw, storage.ComponentSpec{Name: comp}, all)
+	if _, err := conn.Exec(ctx, `insert into endpoint (name, transport, component, params)
+		select 'tcp', 'tcp', id, '{}'::jsonb from component where name = $1`, comp); err != nil {
+		t.Fatal(err)
+	}
+	ref := comp + "/tcp"
+	label := "edited"
+	if _, err := gw.UpdateEndpoint(ctx, "", ref, storage.EndpointPatch{Label: &label}, all, all); !errors.Is(err, storage.ErrEndpointPatchInvalid) || !strings.Contains(err.Error(), "target") {
+		t.Errorf("an edit leaving no target = %v, want ErrEndpointPatchInvalid naming target", err)
+	}
+	if _, err := gw.UpdateEndpoint(ctx, "", ref, storage.EndpointPatch{Params: []byte(`{"target":"10.9.9.9:1"}`)}, all, all); err != nil {
+		t.Errorf("an edit naming a target = %v, want accepted", err)
+	}
+	if _, err := gw.UpdateEndpoint(ctx, "", ref, storage.EndpointPatch{Label: &label}, all, all); err != nil {
+		t.Errorf("a label edit once the target is named = %v, want accepted", err)
+	}
+}
+
+// bareTarget is the params a bare dialed endpoint of the given transport needs
+// to be created (#1886): a target the node could dial, a bare host where the
+// transport takes no port.
+func bareTarget(transport string) []byte {
+	if transport == "icmp" || transport == "snmp" {
+		return []byte(`{"target":"127.0.0.1"}`)
+	}
+	return []byte(`{"target":"127.0.0.1:1"}`)
+}

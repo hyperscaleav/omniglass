@@ -26,6 +26,7 @@ import {
   type SimSlotFill,
   type SimSystemPlan,
 } from "../lib/simulation";
+import Tooltip from "./ui/Tooltip";
 
 // AddSimSystemForm (#913): the add-simulated-system form the Drawer hosts. The
 // operator picks where it is served, the standard it is built to, its type, and
@@ -197,7 +198,7 @@ function PlanPreview(props: { plan?: SimSystemPlan; pending: boolean; error: unk
                 <span class={PILL_WARN} data-testid="plan-short-count">{short().slots.length} short</span>
               </Show>
               <span class="font-data tnum font-semibold" data-testid="plan-total">{p().components}</span>
-              <span class="text-base-content/60">{p().components === 1 ? "component" : "components"}</span>
+              <span class="text-muted">{p().components === 1 ? "component" : "components"}</span>
             </span>
           )}
         </Show>
@@ -252,9 +253,9 @@ function PlanRow(props: { slot: SimSlotFill }) {
     <tr data-testid="plan-slot" data-slot={r().slot} data-short={isShort() ? "true" : undefined}>
       <td>
         <span class="flex min-w-0 flex-col">
-          <span class="truncate font-data text-xs" title={r().slot}>{r().slot}</span>
+          <Tooltip as="span" class="truncate font-data text-xs" content={r().slot}>{r().slot}</Tooltip>
           <Show when={r().alternate}>
-            <span class="truncate font-data text-[11px] text-base-content/50" title={`Alternate taken: ${r().alternate}`}>{r().alternate}</span>
+            <Tooltip as="span" class="truncate font-data text-[11px] text-faint" content={`Alternate taken: ${r().alternate}`}>{r().alternate}</Tooltip>
           </Show>
         </span>
       </td>
@@ -264,14 +265,14 @@ function PlanRow(props: { slot: SimSlotFill }) {
           fallback={
             <span class="flex min-w-0 flex-col items-start gap-0.5" data-testid="plan-short">
               <span class={PILL_WARN}>short {r().missing ?? 0}</span>
-              <span class="text-[11px] leading-snug text-base-content/60">{r().reason ?? "nothing simulated fits"}</span>
+              <span class="text-[11px] leading-snug text-muted">{r().reason ?? "nothing simulated fits"}</span>
             </span>
           }
         >
-          <span class="block truncate font-data text-xs text-base-content/70" title={r().product}>{r().product}</span>
+          <Tooltip as="span" class="block truncate font-data text-xs text-base-content/70" content={r().product}>{r().product}</Tooltip>
         </Show>
       </td>
-      <td class="text-right font-data tnum text-sm" classList={{ "text-base-content/40": isShort() }}>{r().count}</td>
+      <td class="text-right font-data tnum text-sm" classList={{ "text-faint": isShort() }}>{r().count}</td>
     </tr>
   );
 }

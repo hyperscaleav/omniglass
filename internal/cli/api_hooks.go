@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -87,24 +88,77 @@ func freeFormBody(cmd *cobra.Command, inline, file string, required bool) (any, 
 	return json.RawMessage(compact.Bytes()), nil
 }
 
-// runAPICommand issues one API call for a generated command, prints the JSON
-// response to stdout (pretty-printed when it parses), and maps a non-2xx status
-// to a non-zero exit by returning an error after showing the server's message.
+// runAPICommand issues one API call for a generated command and renders the
+// result: a 2xx body is printed (pretty-printed when it parses) to stdout, and a
+// non-2xx body goes to stderr instead, with a non-zero exit from the returned
+// error. The split is the contract a pipeline relies on: stdout is only ever a
+// successful response, so `omniglass system get x | jq .id` on a missing system
+// reads nothing rather than an ErrorModel as data (#2921), while the operator
+// still sees the server's message on the terminal.
 func runAPICommand(cmd *cobra.Command, method, path string, body any) error {
 	res, err := clientFromCmd(cmd).Do(cmd.Context(), method, path, body)
 	if err != nil {
 		return err
 	}
+	w := cmd.OutOrStdout()
+	if !res.OK() {
+		w = cmd.ErrOrStderr()
+	}
 	if len(res.Body) > 0 {
 		var pretty bytes.Buffer
 		if json.Indent(&pretty, res.Body, "", "  ") == nil {
-			fmt.Fprintln(cmd.OutOrStdout(), pretty.String())
+			fmt.Fprintln(w, pretty.String())
 		} else {
-			fmt.Fprintln(cmd.OutOrStdout(), string(res.Body))
+			fmt.Fprintln(w, string(res.Body))
 		}
 	}
 	if !res.OK() {
+		if err := ambiguousNameError(res.Status, res.Body); err != nil {
+			return err
+		}
 		return fmt.Errorf("server returned status %d", res.Status)
+	}
+	return nil
+}
+
+// ambiguousRefLocation mirrors api.AmbiguousRefLocation (a test pins them equal;
+// the CLI stays free of the API package).
+const ambiguousRefLocation = "path.name"
+
+// ambiguousNameError reads a 409 the API stamps as an ambiguous name (#2334) and
+// restates it as the instruction the operator needs: the name matches N rows, use
+// the id (or dotted address) of one of these. It is nil for any other response,
+// which keeps the generic status error.
+func ambiguousNameError(status int, body []byte) error {
+	if status != http.StatusConflict {
+		return nil
+	}
+	var p struct {
+		Detail string `json:"detail"`
+		Errors []struct {
+			Location string `json:"location"`
+			Value    struct {
+				Count      int      `json:"count"`
+				Candidates []string `json:"candidates"`
+			} `json:"value"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(body, &p) != nil {
+		return nil
+	}
+	for _, e := range p.Errors {
+		if e.Location != ambiguousRefLocation {
+			continue
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "the name matches %d rows you can see; address one by its id or dotted address instead:", e.Value.Count)
+		for _, c := range e.Value.Candidates {
+			b.WriteString("\n  " + c)
+		}
+		if more := e.Value.Count - len(e.Value.Candidates); more > 0 {
+			fmt.Fprintf(&b, "\n  (and %d more)", more)
+		}
+		return errors.New(b.String())
 	}
 	return nil
 }

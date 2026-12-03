@@ -35,7 +35,7 @@ func TestEffectiveMetricsNameTheShownInstance(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	all := scope.Set{All: true}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp-1"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestEffectiveMetricsNameTheShownInstance(t *testing.T) {
 	observe := func(ep string, v float64, at time.Duration) {
 		t.Helper()
 		if err := gw.InsertMetricSamples(ctx, storage.OutpostWriter(comp.ID, ep), []storage.MetricSampleWrite{{
-			OwnerKind: "component", OwnerID: comp.ID, Key: "tcp-connect-time", Instance: ep, Value: v, Source: "tcp", TS: base.Add(at),
+			OwnerKind: "component", OwnerID: comp.ID, Key: "tcp-connect-time", Instance: ep, Value: v, Source: ep, TS: base.Add(at),
 		}}); err != nil {
 			t.Fatalf("observe %v on %s: %v", v, ep, err)
 		}
@@ -119,7 +119,7 @@ func TestEffectiveMetricsNameTheShownInstance(t *testing.T) {
 	observeOther := func(ep string, v float64) {
 		t.Helper()
 		if err := gw.InsertMetricSamples(ctx, storage.OutpostWriter(comp.ID, ep), []storage.MetricSampleWrite{{
-			OwnerKind: "component", OwnerID: comp.ID, Key: "icmp-rtt-avg", Instance: ep, Value: v, Source: "icmp", TS: base,
+			OwnerKind: "component", OwnerID: comp.ID, Key: "icmp-rtt-avg", Instance: ep, Value: v, Source: ep, TS: base,
 		}}); err != nil {
 			t.Fatalf("observe icmp-rtt-avg on %s: %v", ep, err)
 		}
@@ -137,7 +137,7 @@ func TestEffectiveMetricsNameTheShownInstance(t *testing.T) {
 
 	// A system has no endpoints: its pushed metric is owner-level and reads as
 	// it did, a single instance named by the empty string.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if err := insertMetrics(ctx, gw, []storage.MetricSampleWrite{

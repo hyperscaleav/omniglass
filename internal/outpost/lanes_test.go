@@ -172,3 +172,64 @@ func TestTwoNamelessOccurrencesKeepTheirOwnMemory(t *testing.T) {
 		}
 	}
 }
+
+// A driver emit's authored instance (#1252) rides the wire on every lane
+// that names one: an emit with none rides none, the consumer landing it at
+// the empty instance.
+func TestGroupForCarriesAnEmitsInstance(t *testing.T) {
+	t.Parallel()
+	dps := []collection.Sample{
+		collection.FromEmitted(driver.Emitted{Name: "fan-speed", Instance: "intake", Lane: driver.LaneMetric, Value: 1200}),
+		collection.FromEmitted(driver.Emitted{Name: "temperature", Lane: driver.LaneMetric, Value: 41}),
+		collection.FromEmitted(driver.Emitted{Name: "outlet-state", Instance: "3", Lane: driver.LaneProperty, Text: "on", IsText: true}),
+		collection.FromEmitted(driver.Emitted{Name: "input-changed", Instance: "rx-2", Lane: driver.LaneEvent, Text: "m", IsText: true}),
+	}
+	ev := groupFor("t1", dps)
+	if len(ev.GetMetrics()) != 2 || ev.GetMetrics()[0].GetInstance() != "intake" || ev.GetMetrics()[1].GetInstance() != "" {
+		t.Fatalf("metrics = %v, want fan-speed at intake and temperature at none", ev.GetMetrics())
+	}
+	if len(ev.GetProperties()) != 1 || ev.GetProperties()[0].GetInstance() != "3" {
+		t.Fatalf("properties = %v, want outlet-state at 3", ev.GetProperties())
+	}
+	if len(ev.GetEvents()) != 1 || ev.GetEvents()[0].GetInstance() != "rx-2" {
+		t.Fatalf("events = %v, want input-changed at rx-2", ev.GetEvents())
+	}
+}
+
+// A complete table read (#2886) rides its task's group as the rows it saw,
+// beside the rows' samples at their instances; a read of no rows still
+// rides, since it says the table is empty. It is never a sample.
+func TestGroupForCarriesATableRead(t *testing.T) {
+	t.Parallel()
+	dps := []collection.Sample{
+		collection.FromEmitted(driver.Emitted{Name: "link-speed", Instance: "ge-0/0/1", Lane: driver.LaneMetric, Value: 1000}),
+		collection.FromEmitted(driver.Emitted{Lane: driver.LaneTable, Rows: []string{"ge-0/0/1", "ge-0/0/2"}}),
+	}
+	ev := groupFor("t1", dps)
+	if len(ev.GetMetrics()) != 1 || len(ev.GetProperties()) != 0 || len(ev.GetEvents()) != 0 || len(ev.GetTaskLogs()) != 0 {
+		t.Fatalf("lanes = %v, want the one metric and the table read as no sample", ev)
+	}
+	if tr := ev.GetTableRead(); tr == nil || strings.Join(tr.GetInstances(), ",") != "ge-0/0/1,ge-0/0/2" {
+		t.Fatalf("table read = %v, want both rows", tr)
+	}
+	empty := groupFor("t1", []collection.Sample{collection.FromEmitted(driver.Emitted{Lane: driver.LaneTable})})
+	if tr := empty.GetTableRead(); tr == nil || len(tr.GetInstances()) != 0 {
+		t.Fatalf("an empty table's read = %v, want a read of no rows", tr)
+	}
+	if none := groupFor("t1", dps[:1]); none.GetTableRead() != nil {
+		t.Fatalf("a group with no table read carries %v", none.GetTableRead())
+	}
+}
+
+// A run now shows what the read landed (#1163); a table read is the
+// group's account of its rows, not a sample, so it is not among them.
+func TestARunShowsNoTableReadAsASample(t *testing.T) {
+	t.Parallel()
+	got := runSamples([]collection.Sample{
+		collection.FromEmitted(driver.Emitted{Name: "link-speed", Instance: "ge-0/0/1", Lane: driver.LaneMetric, Value: 1000}),
+		collection.FromEmitted(driver.Emitted{Lane: driver.LaneTable, Rows: []string{"ge-0/0/1"}}),
+	})
+	if len(got) != 1 || got[0].Name != "link-speed" {
+		t.Fatalf("run samples %+v, want link-speed alone", got)
+	}
+}

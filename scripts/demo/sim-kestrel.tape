@@ -1,14 +1,14 @@
 # The Kestrel PTZ cameras are simulated and collected
 #
-# The dev fleet's Kestrel Gaze P2 cameras now have a simulator profile and a driver of their own,
+# The lab's Kestrel Gaze P2 cameras now have a simulator profile and a driver of their own,
 # kestrel-gaze-api: pan, tilt, magnification, the recalled preset and the tracking mode, read from the
 # camera's own API. The Relay C1 codec has its profile and driver too (call state, content sharing,
-# peripherals), though no Relay is placed in the dev fleet yet (#897).
+# peripherals), placed in the headquarters conference room (#897).
 
-Type "# A PTZ camera in the auditorium, collected by its own driver"
+Type "# A PTZ camera in the headquarters hall, collected by its own driver"
 Enter
 Wait
-Type `cam='east.hall.level-1.auditorium.$comp.camera-1'`
+Type `cam='hq-auditorium-1-camera-1'`
 Enter
 Wait
 Hide

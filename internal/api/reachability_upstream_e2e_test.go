@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,8 @@ import (
 // component's id as the reason's source, and the read serves it beside the
 // component's name, so an operator reads which upstream is down without a
 // second lookup. A source that names no component the caller can read
-// serves the id alone. Skipped under -short.
+// (gone, or outside its component:read) serves neither the name nor the id
+// (#3040). Skipped under -short.
 func TestReachabilityNamesTheUpstreamAGateIsHeldBy(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -41,11 +43,11 @@ func TestReachabilityNamesTheUpstreamAGateIsHeldBy(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	upstream, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "gateway-1"}, all, all, all, all)
+	upstream, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "gateway-1"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("create upstream: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create dependent: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -107,7 +109,18 @@ func TestReachabilityNamesTheUpstreamAGateIsHeldBy(t *testing.T) {
 		t.Fatalf("telnet upstream reason: want upstream since %s from %s named gateway-1, got %+v", since, upstream.ID, g)
 	}
 	icmp := r.Endpoints[got["icmp"]]
-	if len(icmp.GateReasons) != 1 || icmp.GateReasons[0].Source != gone || icmp.GateReasons[0].Component != "" {
-		t.Fatalf("icmp: a source naming no readable component serves the id alone, got %s", out)
+	if len(icmp.GateReasons) != 1 || icmp.GateReasons[0].Source != "" || icmp.GateReasons[0].Component != "" {
+		t.Fatalf("icmp: a source naming no readable component serves neither its name nor its id, got %s", out)
+	}
+
+	// A reader of panel-1 alone cannot open gateway-1: the reason stays, its
+	// source and name do not.
+	panelOnly := userWithGrants(t, ctx, dsn, "panel-reader", []grant{{role: "viewer", scopeKind: "component", scopeID: entityID(t, c, ownerTok, "/components", "panel-1")}})
+	scoped := c.do(panelOnly, http.MethodGet, "/components/panel-1/reachability", nil, http.StatusOK)
+	if strings.Contains(string(scoped), upstream.ID) || strings.Contains(string(scoped), "gateway-1") {
+		t.Fatalf("a reader of panel-1 alone reads the upstream it cannot open: %s", scoped)
+	}
+	if !strings.Contains(string(scoped), `"upstream"`) {
+		t.Fatalf("a reader of panel-1 alone lost the upstream reason itself: %s", scoped)
 	}
 }

@@ -69,19 +69,19 @@ func TestTelemetryPushSurvivesDuplicateComponentNames(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "push-room-a", LocationType: "campus"}, all)
+	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "push-room-a", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-a: %v", err)
 	}
-	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "push-room-b", LocationType: "campus"}, all)
+	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "push-room-b", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-b: %v", err)
 	}
-	compA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lobby-display", LocationName: pushDupStrptr(roomA.Name)}, all, all, all, all)
+	compA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lobby-display", LocationName: pushDupStrptr(roomA.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component in room-a: %v", err)
 	}
-	compB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lobby-display", LocationName: pushDupStrptr(roomB.Name)}, all, all, all, all)
+	compB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "lobby-display", LocationName: pushDupStrptr(roomB.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("component in room-b: %v", err)
 	}

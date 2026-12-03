@@ -7,7 +7,7 @@ import { identityColumn } from "../components/IdentityCell";
 import KVStacked from "../components/KVStacked";
 import { type SecretType, SECRET_TYPES_KEY, listSecretTypes } from "../lib/secret_types";
 import { type BladeDef, useBladeEdit } from "../lib/blades";
-import { OFFICIAL_LOCK } from "../lib/catalog";
+import { READ_ONLY_KIND_LOCK } from "../lib/catalog";
 
 // Secret types (Catalog > Secrets): the shapes a secret can take (snmp-community, basic-auth, and
 // the rest), read-only by design. The catalog is authoritative release-owned
@@ -62,8 +62,8 @@ export default function SecretTypes() {
 }
 
 // secretTypeBlade renders one catalog row read-only: the body binds only the
-// edit slot's lock, so the footer's Edit / Delete pair renders greyed with the
-// seeded-only reason on each tooltip, whatever the caller holds. The fields
+// edit slot's lock, so the footer carries one read-only note (no dead Edit or
+// Delete) with the seeded-only reason, whatever the caller holds. The fields
 // list is the payload: what a secret of this type expects.
 export const secretTypeBlade: BladeDef = {
   Title: (p) => <SecretTypeBladeTitle id={p.id} />,
@@ -84,31 +84,30 @@ function SecretTypeBladeBody(p: { id: string }): JSX.Element {
   const row = useSecretTypeRow(p.id);
 
   // Always locked, for everyone: this catalog has no write route at all, so
-  // the reason is release ownership itself, not a permission. Same official
-  // sentence as every other catalog's official rows.
+  // the reason is release ownership itself, not a permission.
   useBladeEdit().bind({
-    locked: () => (row() ? OFFICIAL_LOCK : null),
+    locked: () => (row() ? READ_ONLY_KIND_LOCK : null),
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Secret type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Secret type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked label="Origin" value={officialBadge(r().official)} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <div class="flex flex-col gap-1.5">
             <span class="eyebrow">Fields</span>
             <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5">
-              <For each={r().fields} fallback={<span class="text-[11px] text-base-content/40">No fields declared.</span>}>
+              <For each={r().fields} fallback={<span class="text-[11px] text-faint">No fields declared.</span>}>
                 {(f) => (
                   <div class="flex items-center justify-between gap-2 text-sm">
                     <span class="font-data">{f.name}</span>
-                    <span class="flex items-center gap-1.5 text-xs text-base-content/60">
+                    <span class="flex items-center gap-1.5 text-xs text-muted">
                       <span class="badge badge-ghost badge-sm font-data">{f.type}</span>
                       <Show when={f.secret}><span class="badge badge-ghost badge-sm">secret</span></Show>
-                      <span class="text-base-content/40">{f.origin}</span>
+                      <span class="text-faint">{f.origin}</span>
                     </span>
                   </div>
                 )}

@@ -13,6 +13,7 @@ walkthroughs:
   - id: fix-a-rejected-session
   - id: trust-a-changed-host-key
   - id: fix-a-refused-probe
+  - id: test-an-endpoints-poll
 ---
 
 Collection is how the fleet learns whether a device is reachable and what it reports. An **edge
@@ -97,6 +98,18 @@ give it one ("Control processor") to say what the connection is FOR, since `ssh`
 reached and reads the same on every component in the fleet. It is optional, and an endpoint
 without one reads its transport name exactly.
 
+An endpoint reads **the same whole story in two places**: the component's expanded endpoint row
+and the endpoint's own drawer (**Manage**) render one body, so neither shows less than the
+other. It holds the identity and target, the driver (a link into its drawer) and version, the
+availability strip with its uptime, the reach ladder with each rung's last result and time, the
+session and any reasons the gate is held, the parameters and inputs with where each value came
+from (set on this endpoint, the driver's default, or derived from inputs), the **names** of the
+secrets it is bound to (never a value), whether it is an out-of-band management path, and each
+poll with its interval, what it last read, and the **Test** that runs it now. The long
+sections fold under a one-line summary.
+
+- A new device gets its first endpoint in [the add-a-component flow](/operator/add-a-component/),
+  which picks the product's driver and credential and tests it before it ends.
 - With `endpoint:create`, **Add endpoint** on the component detail creates one, in either of
   two faces:
   - **Probe**: give it a **label** (optional, and the only name-like string you type here),
@@ -116,9 +129,10 @@ without one reads its transport name exactly.
     string (e.g. `"30s"`, `"1m30s"`), or a `count` on icmp that is not a non-negative integer,
     are refused with a 422 on create (a 400 on an edit) naming the field. There are no `host` or
     `port` keys: on every dialed transport (all but `udp`, which binds its `listen-port` and dials
-    no target, and `webhook`, which the server hosts and nothing dials), params that are present but carry no `target`, or carry either of those keys, are
-    refused the same way, because the outpost would otherwise skip the endpoint forever and its
-    reachability would never read. Creating with no `params` field at all is not yet checked (#2228).
+    no target, and `webhook`, which the server hosts and nothing dials), params that carry no `target`, or carry either of those keys, are refused the same way,
+    because the outpost would otherwise skip the endpoint forever and its reachability would never
+    read. That includes a create with no `params` field at all, and an edit that leaves the
+    endpoint without a target (its stored params, when the edit brings none).
 
     ```bash
     omniglass endpoint create --component amp-9 --transport tcp --params '{"target":"10.20.4.61:8080"}'
@@ -167,6 +181,36 @@ Because an endpoint belongs to a component, it inherits that component's scope: 
 on a component outside your scope is not shown. An outpost **purge cascades** its endpoints and
 their derived tasks.
 
+### Test a poll now
+
+A driver-attached endpoint ends with proof that it collects, not a wait for the next cycle. With
+`endpoint:run`, each poll the endpoint's driver declares carries a **Test** button, and an endpoint
+with several also carries **Test all**, on the endpoint's blade (which a new attach opens on) and
+under the endpoint in the component's **Collection** section. A person without the permission sees
+no Test control at all.
+
+A test runs the poll once, now, through the outpost that holds the endpoint, outside its schedule
+(which does not change), and draws the answer in place:
+
+- **Read:** each sample the poll extracted, with its value and unit, the round-trip time the
+  outpost measured, and the outpost that ran it. The samples land as a scheduled run's do. Emits
+  that did not locate their value are listed under the samples, and a poll that answered but
+  read nothing says so.
+- **Gated:** an endpoint the outpost holds (a refusal such as a wrong community, a changed key, an
+  unreachable probe, or a reboot in flight) refuses the run and nothing is sent. The card carries
+  the gate's own reason, the same one the endpoint's notice shows. The notice beside the card
+  offers the way to lift it (**Retry** or **Open endpoint**) where it shows one.
+- **No outpost:** the endpoint is placed on no outpost, or its outpost is not connected, so nothing
+  can run the poll.
+- **Failed or timed out:** the outpost ran the poll and could not complete it (it names why), or
+  did not answer within the run's budget; too many runs in flight at once is told apart too.
+
+Test all runs the polls one after another, since the outpost serves one request at a time per
+endpoint. The same run is one call from the CLI or the API (`run-endpoint-poll`,
+`POST /endpoints/{endpoint}/polls/{poll}:run`).
+
+::walkthrough{#test-an-endpoints-poll}
+
 ## Tasks
 
 A task is the **collection work** an outpost runs, and it is **derived**, not authored: creating an
@@ -201,7 +245,16 @@ until it passes) and **authenticated** (the login, shown once a
 credential was actually tried). Hover or focus a rung for what it checks and what it says now. A
 rung a refusal holds wears the refusal glyph and the rungs above it read untried, while the rungs
 below keep their readings: an endpoint whose login was refused still shows its ping and its
-transport answering. A down endpoint also shows a plain-language **why** line. Every value is a
+transport answering. Over a datagram transport (udp, snmp) a **responsive** rung that got silence
+(its reason, stored beside the reading, is `timeout`) reads **no answer**, not down: silence proves
+nothing there. The host may be off, the agent or service stopped, the v2c community wrong (an agent
+drops a wrong community without a word), or the port filtered. A port that answers with an ICMP
+port-unreachable (the reason is `refused`) is the opposite: the host is up and nothing listens on the
+port, so the row's pill, the collection badge and the rung's hint read the affirmative **port closed**.
+A reading stored before the outpost wrote its reason reads **no answer**. The rung's hint, the
+collection badge on the component and the row's pill name those causes. The reachability reading and
+the unreachable streak are unchanged, so a run of silence still alarms; only what it says changed. A tcp connect that times out
+still reads down. A down endpoint also shows a plain-language **why** line. Every value is a
 real reading from the outpost, and the panel is also the authoring surface: its header carries **Add
 endpoint** (with `endpoint:create`) and each row that maps to an endpoint a **Manage** affordance
 opening that endpoint's detail.
@@ -227,7 +280,7 @@ so its row reads it in amber and the endpoint's row wears **unverified** without
 mode is one of the endpoint's driver inputs (`tls-mode`), edited on the endpoint's detail like its
 host or port. A pinned key that changes reads **rejected** with class `certificate`, naming both
 keys; once you know the component was replaced, `omniglass endpoint retry <component>/https --certificate <the
-offered key>` trusts the new one ([tls](/architecture/collection/#tls)).
+offered key>` trusts the new one ([tls](/architecture/transports/#tls)).
 
 An **http** or **https** endpoint's driver sends real requests, each carrying the endpoint's
 credential (a basic login, a bearer token, or an API key, by the driver's declared scheme). Its
@@ -236,7 +289,7 @@ first answer that accepts the credential reads yes. A component that refuses it 
 endpoint, class `auth`, its row saying why and offering **Retry** ([a refusal with no
 session](#a-refusal-with-no-session)), and nothing that carries the credential is sent again until
 the endpoint changes (point it at the right secret, or rotate the secret) or you retry it, while its
-ping and its transport keep reporting ([http and https](/architecture/collection/#http-and-https)).
+ping and its transport keep reporting ([http and https](/architecture/transports/#http-and-https)).
 
 A driver whose component signs in once (a form login that sets a cookie, a JSON login that answers
 a token) logs in before its first request and keeps that session for every poll and command after,
@@ -245,7 +298,7 @@ forgets the session (a reboot, an idle timeout) the next request logs in exactly
 endpoint stays up. A wrong password is one login attempt: the endpoint reads **rejected**, class
 `auth`, with the component's reason (`auth: the login was sent back to the login page (302 to
 /login)`), and logs in again only once you fix the secret (or point the endpoint at the right one)
-([logging in over http](/architecture/collection/#logging-in-over-http)). A component answering
+([logging in over http](/architecture/transports/#logging-in-over-http)). A component answering
 HTTP digest is read the same way, its password never sent.
 
 An http or https endpoint whose driver holds the component's server-sent events stream (the seeded
@@ -254,7 +307,7 @@ stream is open, and every change the component announces lands the moment it hap
 involved. A dropped stream reads **recovering**, then picks up where it left off (from the last event
 it was sent, which the component replays after), so nothing is lost or counted twice; a component that refuses the stream's credential
 reads **rejected** with the reason, and holds the endpoint's polls beneath the same refusal until you
-fix the secret ([a server-sent events stream](/architecture/collection/#a-server-sent-events-stream)).
+fix the secret ([a server-sent events stream](/architecture/transports/#a-server-sent-events-stream)).
 
 A **websocket** or **wss** endpoint (the seeded Kestrel control socket driver is one) holds one
 socket that carries everything: its session pill reads **up** while the socket is open, a change the
@@ -264,17 +317,18 @@ component stops answering the outpost's pings, reads **recovering** and comes ba
 subscription sent again; a component that refuses the upgrade's credential reads **rejected** with
 the reason after one attempt, until you fix the secret. A wss endpoint pins its component's key as
 an https endpoint does, and **Trust this key** works the same way
-([websocket and wss](/architecture/collection/#websocket-and-wss)).
+([websocket and wss](/architecture/transports/#websocket-and-wss)).
 
 A **udp** endpoint has no port to open, so its breakdown lists its **request** rung beside the ping:
 the driver's named request, answered (with its round trip) or not, which is the layer its reachability
 follows. A component
-that answers ping but not the request reads down, and its why line says the request goes
-unanswered (the service is down, the port is closed, or the datagrams are lost); one that blocks
-ping but answers reads up. A lost datagram is re-sent within the endpoint's timeout, so a little
+that answers ping but not the request reads down. Its why line tells a closed port from silence:
+a port that answers with an ICMP port-unreachable reads **port closed** (nothing is listening on it),
+while a request that goes unanswered reads **no answer** (the service is down, the port is filtered, or
+the datagrams are lost); one that blocks ping but answers reads up. A lost datagram is re-sent within the endpoint's timeout, so a little
 loss never reads down. The endpoint binds its own port on the outpost (its driver's `listen-port`
 input, else one the outpost picks), which the component's pushes arrive on; edit it on the endpoint's
-detail like its host or port ([udp](/architecture/collection/#udp)).
+detail like its host or port ([udp](/architecture/transports/#udp)).
 
 To author a reachability check, add an **endpoint** to the component (above), from this
 panel's own header: a bare probe endpoint is the reachability check, and **attaching a
@@ -343,8 +397,8 @@ button is greyed and its tooltip says so, while the two keys still read, so a vi
 operator what changed. **Retry** stays beside it for the rarer case where the original component
 came back.
 
-In the simulated fleet, the touch panel in the location named `briefing` pins the key it had before it
-was reimaged, so it reads rejected for a changed host key; trusting the offered key brings it up.
+In the learner's lab, the touch panel in Bardeen (`hq-mr75-1-touch-control-1`, its endpoint Panel SSH)
+pins the key it had before it was reimaged, so it reads rejected for a changed host key; trusting the offered key brings it up.
 
 ::walkthrough{#trust-a-changed-host-key}
 
@@ -372,7 +426,8 @@ credential gates it, class `auth`, with the reason `auth: the component refused 
 was sent back to the login page (302 to /login)`), and an https certificate the endpoint refuses
 gates it at the handshake, a changed key offering **Trust this key**.
 
-In the simulated fleet, the touch panel in the location named `auditorium` answers SNMP, and its
+In the learner's lab, the Hall's touch panel (`hq-auditorium-1-touch-control-1`, in the
+headquarters' auditorium) answers SNMP, and its
 endpoint reads its community from a secret holding the one the panel's agent refuses, so it reads
 refused, class `auth`; pointing its `community` input at `sim-community` lifts the gate.
 

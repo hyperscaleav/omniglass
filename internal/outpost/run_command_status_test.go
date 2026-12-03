@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -97,7 +96,7 @@ func TestOutpostCommandWaitSettlesWithItsReply(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var barProfile string
-	s := newHTTPStack(t, "edge-cmd", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-cmd", nil, func(store *fleetShape) []string {
 		barProfile = driverProfile(t, store, "kestrel-api")
 		return []string{barProfile}
 	})

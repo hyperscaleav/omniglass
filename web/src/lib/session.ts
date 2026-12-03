@@ -90,7 +90,40 @@ export type RungStatus = "pass" | "fail" | "held" | "untried" | "unknown";
 // informational: observed, never gates (the ping). gate: the rung everything
 // above waits on (the transport answering). login: the session's auth step.
 export type RungRole = "informational" | "gate" | "login";
-export type Rung = { key: RungKey; status: RungStatus; role: RungRole };
+// datagram marks a transport rung over a datagram transport (udp, snmp), where
+// silence proves nothing about the host (#2296).
+// closed marks a datagram transport rung whose port answered ICMP port-unreachable.
+export type Rung = { key: RungKey; status: RungStatus; role: RungRole; datagram?: boolean; closed?: boolean };
+
+// DATAGRAM_TRANSPORTS answer or stay silent: no handshake says "closed", so a
+// timed-out rung is "no answer", not "down". An ICMP port-unreachable is the
+// affirmative refusal and is not silence.
+const DATAGRAM_TRANSPORTS = new Set(["udp", "snmp"]);
+export const isDatagram = (transport: string): boolean => DATAGRAM_TRANSPORTS.has(transport);
+
+// NO_ANSWER_CAUSES is what silence over a datagram transport can mean.
+export const NO_ANSWER_CAUSES =
+  "Silence proves nothing here: the host is off, the agent or service is stopped, the v2c community is wrong (an agent drops it silently), or the port is filtered. A closed port reads port closed instead: the host answers it with an ICMP port-unreachable.";
+
+// PORT_CLOSED_WHAT is what a refused datagram port means (#2567).
+export const PORT_CLOSED_WHAT =
+  "The host answered the request with an ICMP port-unreachable: it is up and nothing is listening on the port. The service is stopped or listens on another port.";
+
+// silentDatagram reports a datagram endpoint whose transport rung got no answer:
+// the rung landed down on a timeout, or on a reading from before the outpost
+// stored its reason (silence is then the safe reading, #2567).
+export function silentDatagram(iface: ReachEndpoint): boolean {
+  const r = iface.responsive;
+  return isDatagram(iface.transport) && !iface.rejection && r?.value === "down" && (!r.reason || r.reason === "timeout");
+}
+
+// portClosedDatagram reports a datagram endpoint whose port answered ICMP
+// port-unreachable (reason refused): an affirmative "port closed", where
+// silence proves nothing (#2567).
+export function portClosedDatagram(iface: ReachEndpoint): boolean {
+  const r = iface.responsive;
+  return isDatagram(iface.transport) && !iface.rejection && r?.value === "down" && r.reason === "refused";
+}
 
 const RANK: Record<RungKey, number> = { reachable: 0, responsive: 1, authenticated: 2 };
 
@@ -112,7 +145,7 @@ export function ladder(iface: ReachEndpoint): Rung[] {
   const rungs: Rung[] = [reachable];
   if (iface.transport !== "icmp") {
     const transport = iface.responsive ? iface.responsive.value === "up" : port ? layerUp(port) : undefined;
-    rungs.push({ key: "responsive", role: "gate", status: observed(transport) });
+    rungs.push({ key: "responsive", role: "gate", status: observed(transport), ...(isDatagram(iface.transport) ? { datagram: true } : {}), ...(portClosedDatagram(iface) ? { closed: true } : {}) });
     // The login rung exists where a login was tried or a gate holds it:
     // nothing on the read says a driver declares a login it never ran, so a
     // session with no login (a bare line protocol) never grows one.
@@ -196,6 +229,8 @@ const RUNG_NOW: Record<RungKey, Record<RungStatus, string>> = {
 
 export function rungHint(r: Rung): string {
   const what = r.key === "reachable" && r.role === "gate" ? ICMP_WHAT : RUNG_WHAT[r.role];
+  if (r.closed && r.key === "responsive" && r.status === "fail") return `${what} Port closed. ${PORT_CLOSED_WHAT}`;
+  if (r.datagram && r.key === "responsive" && r.status === "fail") return `${what} No answer. ${NO_ANSWER_CAUSES}`;
   return `${what} ${RUNG_NOW[r.key][r.status]}`;
 }
 

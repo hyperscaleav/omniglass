@@ -40,15 +40,15 @@ func TestOwnerArcsSurviveARename(t *testing.T) {
 
 	// A room needs a campus above it, per the location-type contract.
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{
-		Name: "site", LocationType: "campus"}, all); err != nil {
+		Name: "site", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("campus: %v", err)
 	}
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{
-		Name: "old-room", LocationType: "room", ParentName: strptr("site")}, all); err != nil {
+		Name: "old-room", LocationType: "room", ParentName: strptr("site")}, all, all); err != nil {
 		t.Fatalf("location: %v", err)
 	}
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
-		Name: "codec", LocationName: strptr("old-room")}, all, all, all, all); err != nil {
+		Name: "codec", LocationName: strptr("old-room")}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 
@@ -70,7 +70,7 @@ func TestOwnerArcsSurviveARename(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get component: %v", err)
 	}
-	before, err := gw.ResolveTags(ctx, comp.ID, "", all)
+	before, err := gw.ResolveTags(ctx, comp.ID, "", all, all)
 	if err != nil {
 		t.Fatalf("resolve before: %v", err)
 	}
@@ -80,11 +80,11 @@ func TestOwnerArcsSurviveARename(t *testing.T) {
 	}
 
 	// The rename. Nothing references the name, so this is a single-row update.
-	if _, err := gw.RenameLocation(ctx, "", "old-room", "new-room", all, all); err != nil {
+	if _, err := gw.RenameLocation(ctx, "", "old-room", "new-room", all, all, false); err != nil {
 		t.Fatalf("rename location: %v", err)
 	}
 
-	after, err := gw.ResolveTags(ctx, comp.ID, "", all)
+	after, err := gw.ResolveTags(ctx, comp.ID, "", all, all)
 	if err != nil {
 		t.Fatalf("resolve after: %v", err)
 	}

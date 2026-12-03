@@ -56,7 +56,7 @@ func TestEventsAPI(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -98,7 +98,7 @@ func TestEventsAPI(t *testing.T) {
 	// A viewer scoped to a different component (out of scope on disp-1) gets a
 	// non-disclosing 404: the permission passes (*:read) but scope injection hides
 	// the row. Its own in-scope component returns an (empty) log.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create other component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -133,11 +133,11 @@ func TestSystemEventsAndLogsOnTheWire(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
 	all := scope.Set{All: true}
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "wired-room"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "wired-room"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wired-bar"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wired-bar"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create member: %v", err)
 	}
 	if err := gw.AddMember(ctx, "", "wired-room", "wired-bar", all, all, all, all); err != nil {

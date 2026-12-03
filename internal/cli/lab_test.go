@@ -33,7 +33,7 @@ func TestLabRunScriptFlagsAreHidden(t *testing.T) {
 	}
 	// A scale lab's proving knobs are for the integration tests, not a
 	// learner's help, and the induced refusal is off unless asked (#1698).
-	for _, name := range []string{"host-memory", "ready-timeout", "induce-unregistered"} {
+	for _, name := range []string{"host-memory", "ready-timeout", "induce-unregistered", "health-history", "sim-clock-offset"} {
 		f := cmd.Flags().Lookup(name)
 		if f == nil {
 			t.Errorf("lab run has no --%s", name)
@@ -43,8 +43,10 @@ func TestLabRunScriptFlagsAreHidden(t *testing.T) {
 			t.Errorf("--%s shows in a learner's help", name)
 		}
 	}
-	if f := cmd.Flags().Lookup("induce-unregistered"); f != nil && f.DefValue != "false" {
-		t.Errorf("--induce-unregistered defaults to %s, want off", f.DefValue)
+	for _, name := range []string{"induce-unregistered", "health-history"} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.DefValue != "false" {
+			t.Errorf("--%s defaults to %s, want off", name, f.DefValue)
+		}
 	}
 }
 
@@ -141,27 +143,37 @@ func TestParseByteSizeReadsBinarySuffixes(t *testing.T) {
 	}
 }
 
-// A scale lab scenario without a size, or with a forced host memory that is
-// no size, refuses with what to do before it starts anything; the size knob
-// on a seeded fleet is refused too.
+// A scale lab scenario at a size it cannot take, or with a forced host memory
+// that is no size, refuses with what to do before it starts anything; the
+// size knob on a seeded fleet is refused too. With no size it is the
+// learner's lab at the default size (TestLabRunDefaultsToTheCorporateWorldWithTheTrainingScene).
 func TestLabRunScenarioRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
 		{[]string{"--scenario", "corporate", "--systems", "100", "--host-memory", "banana"}, "--host-memory"},
-		{[]string{"--scenario", "corporate", "--plan"}, "--systems N (3 to 10000)"},
-		{[]string{"--scenario", "corporate", "--systems", "0", "--plan"}, "--systems N"},
 		{[]string{"--scenario", "corporate", "--systems", "-3", "--plan"}, "out of range"},
 		{[]string{"--scenario", "corporate", "--systems", "2", "--plan"}, "ask for 3 to 10000"},
-		{[]string{"--scenario", "dev", "--systems", "100"}, `"dev" is a seeded fleet`},
-		{[]string{"--scenario", "dev", "--keep"}, `--keep keeps a scale lab scenario's data`},
+		{[]string{"--scenario", "empty", "--systems", "100"}, `"empty" is an empty install`},
+		{[]string{"--scenario", "empty", "--keep"}, `--keep keeps a scale lab scenario's data`},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--keep", "--ephemeral"}, "--keep and --ephemeral"},
-		{[]string{"--scenario", "nope", "--plan"}, "scale lab scenarios: corporate"},
-		{[]string{"--scenario", "corporate", "--systems", "20", "--sso", "--plan"}, "--sso is a seeded fleet's"},
-		{[]string{"--scenario", "dev", "--induce-unregistered"}, "--induce-unregistered is a scale lab's"},
-		{[]string{"--scenario", "dev", "--omnibot-key-env", "OMNIGLASS_TEST_NO_SUCH_KEY"}, "OMNIGLASS_TEST_NO_SUCH_KEY is not set"},
-		{[]string{"--scenario", "dev", "--omnibot-replay", "nope"}, "omnibot recordings: corporate-outage, default"},
+		{[]string{"--scenario", "nope", "--plan"}, `unknown scenario "nope" (known: corporate`},
+		// The names the hand-seeded dev fleet carried are gone, not aliased
+		// (#2935): each is refused naming the scenarios that exist.
+		{[]string{"--scenario", "dev"}, `unknown scenario "dev" (known: corporate`},
+		{[]string{"--scenario", "dev", "--systems", "100"}, "dev, large, degraded, storm retired"},
+		{[]string{"--scenario", "large", "--plan"}, `unknown scenario "large"`},
+		{[]string{"--scenario", "degraded"}, `unknown scenario "degraded"`},
+		{[]string{"--scenario", "storm"}, `unknown scenario "storm"`},
+		{[]string{"--scenario", "empty", "--scene", "training"}, "--scene layers a scene onto a scale lab scenario's world"},
+		{[]string{"--scenario", "corporate", "--systems", "20", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
+		{[]string{"--scenario", "corporate", "--systems", "20", "--plan", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
+		{[]string{"--scenario", "empty", "--induce-unregistered"}, "--induce-unregistered is a scale lab's"},
+		{[]string{"--scenario", "empty", "--sim-clock-offset", "36h"}, "--sim-clock-offset moves a scale lab's calendar"},
+		{[]string{"--scenario", "empty", "--health-history"}, "--health-history seeds a scale scenario's storyline"},
+		{[]string{"--scenario", "empty", "--omnibot-key-env", "OMNIGLASS_TEST_NO_SUCH_KEY"}, "OMNIGLASS_TEST_NO_SUCH_KEY is not set"},
+		{[]string{"--scenario", "empty", "--omnibot-replay", "nope"}, "omnibot recordings: corporate-outage, default"},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--omnibot-replay", "nope"}, "omnibot recordings: corporate-outage, default"},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--omnibot-key-env", "OMNIGLASS_TEST_NO_SUCH_KEY"}, "OMNIGLASS_TEST_NO_SUCH_KEY is not set"},
 	} {
@@ -198,7 +210,7 @@ func TestLabRunScenarioPlanPreflight(t *testing.T) {
 		}
 		return out.String()[strings.Index(out.String(), "\nPreflight"):]
 	}
-	need := lab.MeasuredCost.Estimate(18, 3016)
+	need := lab.MeasuredCost.Estimate(18, 3164)
 	for name, tc := range map[string]struct {
 		systems  int
 		mem      string
@@ -206,14 +218,14 @@ func TestLabRunScenarioPlanPreflight(t *testing.T) {
 		want     []string
 	}{
 		"fits": {1000, "", host, []string{
-			fmt.Sprintf("Preflight: about %s of memory and %.1f cores (the server and Postgres, an outpost for each of 18 sites, 3016 simulated components)",
+			fmt.Sprintf("Preflight: about %s of memory and %.1f cores (the server and Postgres, an outpost for each of 18 sites, 3164 simulated components)",
 				lab.FormatMiB(need.MemMiB), need.CPU),
 			fmt.Sprintf("Postgres's shared buffers, sized to this host and fleet, come to 8.0 GiB: about %s in all.", lab.FormatMiB(need.MemMiB+8<<10)),
 			"This Docker host can spare 25.6 GiB and 9.6 cores (80% of its 32.0 GiB and 12 cores)", "Decision: fits."}},
 		// The corporate 3,000 runs on a 12 GB laptop: the buffers take what
 		// the fleet leaves spare rather than a quarter of the host.
 		"3,000 on a laptop": {3000, "12g", host, []string{"Decision: fits."}},
-		"refused": {3000, "4g", host, []string{"Decision: refused. A scale lab of 3000 systems (30 sites, 8950 simulated components)",
+		"refused": {3000, "4g", host, []string{"Decision: refused. A scale lab of 3000 systems (30 sites, 9218 simulated components)",
 			"this Docker host has 4.0 GiB and 12 cores", ", the largest that fits"}},
 		"none fits": {100, "64m", host, []string{"Decision: refused.", "Not even the smallest size fits", "the smallest scale lab, --systems 3"}},
 		"no docker": {100, "", func(context.Context, int64) (lab.HostResources, error) {
@@ -242,6 +254,77 @@ func TestLabRunScenarioPlanPreflight(t *testing.T) {
 	}
 	if out := plan(t, largest+1, "4g", host); !strings.Contains(out, "Decision: refused.") {
 		t.Errorf("--systems %d, one past the named size, fits:\n%s", largest+1, out)
+	}
+}
+
+// One world (#2933, ADR-2863): `lab run` with no flags plans the corporate
+// scenario at 20 systems with the training scene, a lab the learner keeps in
+// their own project, an outpost per site. --systems makes a scale lab as
+// before: throwaway unless --keep, in the scale lab's project, with no scene.
+// The run is captured, so no Docker is needed.
+func TestLabRunDefaultsToTheCorporateWorldWithTheTrainingScene(t *testing.T) {
+	cmd := newLabRunCmd("test", "")
+	defaults := labFlags{}
+	for name, into := range map[string]*string{"scenario": &defaults.scenario, "project": &defaults.project, "listen": &defaults.listen, "scene": &defaults.scene} {
+		*into = cmd.Flags().Lookup(name).DefValue
+	}
+	if defaults.scenario != "corporate" || cmd.Flags().Lookup("systems").DefValue != "0" {
+		t.Fatalf("lab run defaults to scenario %q, systems %s; want corporate, sized by the default", defaults.scenario, cmd.Flags().Lookup("systems").DefValue)
+	}
+	var got lab.Config
+	var out strings.Builder
+	defaults.start = func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }
+	if err := runLab(context.Background(), &out, "test", defaults); err != nil {
+		t.Fatal(err)
+	}
+	if got.Scenario != "corporate" || got.Systems != 20 || got.Scene != "training" || !got.Learner {
+		t.Errorf("a bare lab run plans scenario %q at %d systems, scene %q, learner %v; want corporate at 20 with training", got.Scenario, got.Systems, got.Scene, got.Learner)
+	}
+	if got.Ephemeral || got.Project != lab.DefaultProject || len(got.SiteOutposts) != 3 || got.ScaleRun == nil {
+		t.Errorf("a bare lab run: ephemeral %v, project %q, %d site outposts; want the learner's kept lab in %s, an outpost per site",
+			got.Ephemeral, got.Project, len(got.SiteOutposts), lab.DefaultProject)
+	}
+	if !strings.Contains(out.String(), "Starting your omniglass lab") {
+		t.Errorf("a bare lab run does not greet a learner:\n%s", out.String())
+	}
+	// A script's lab (web/e2e/lib/lab.sh) asks for the default world and is
+	// throwaway: the same world and scene, its data gone with it.
+	got = lab.Config{}
+	script := defaults
+	script.project, script.script = "ogwalk-1-ab", labScript{ephemeral: true}
+	if err := runLab(context.Background(), io.Discard, "test", script); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Ephemeral || got.Scene != "training" || got.Systems != 20 || got.Project != "ogwalk-1-ab" {
+		t.Errorf("a script's default lab: ephemeral %v, scene %q, %d systems, project %q", got.Ephemeral, got.Scene, got.Systems, got.Project)
+	}
+	// A script's throwaway lab runs at the walkthrough cadence its recordings
+	// are timed to, as the dev lab's did; the learner's kept lab at the lab's.
+	if c, err := lab.LookupCadence(got.Cadence, got.Ephemeral); err != nil || c.Name != lab.CadenceWalkthrough {
+		t.Errorf("a script's default lab runs cadence %q (%v), want %s", got.Cadence, err, lab.CadenceWalkthrough)
+	}
+	// A sized lab is a scale lab, as before: bare, throwaway, its own project.
+	got = lab.Config{}
+	sized := defaults
+	sized.systems = 20
+	if err := runLab(context.Background(), io.Discard, "test", sized); err != nil {
+		t.Fatal(err)
+	}
+	if got.Learner || got.Scene != "" || !got.Ephemeral || got.Project != lab.ScaleProject {
+		t.Errorf("--systems 20: learner %v, scene %q, ephemeral %v, project %q; want a bare throwaway scale lab", got.Learner, got.Scene, got.Ephemeral, got.Project)
+	}
+	// The plan prints at the default size too.
+	out.Reset()
+	planned := defaults
+	planned.plan = true
+	planned.readHost = func(context.Context, int64) (lab.HostResources, error) {
+		return lab.HostResources{}, errors.New("no daemon")
+	}
+	if err := runLab(context.Background(), &out, "test", planned); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "scenario corporate (Corporate): 20 systems") {
+		t.Errorf("a bare --plan:\n%s", out.String())
 	}
 }
 
@@ -431,5 +514,61 @@ func TestLabRunForwardsTheBedrockFive(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "OMNIGLASS_SECRET__BEDROCK_KEY") || strings.Contains(out.String(), "sk-bedrock") {
 		t.Errorf("start line should name the secret variable and not its value:\n%s", out.String())
+	}
+}
+
+// --plan says which of the scenario's health storyline a lab of its size
+// tells (#2932): at the learner's 20 systems, the stretches its rooms hold,
+// and the size each other one is told from; a size whose plan lacks a room a
+// stretch it tells names is refused before anything starts.
+func TestLabRunPlanTellsTheStorylineAtItsSize(t *testing.T) {
+	noHost := func(context.Context, int64) (lab.HostResources, error) {
+		return lab.HostResources{}, errors.New("no daemon")
+	}
+	var out strings.Builder
+	if err := runLab(context.Background(), &out, "test", labFlags{scenario: "corporate", systems: 20, plan: true, readHost: noHost,
+		scale: labScale{healthHistory: true}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Health storyline (--health-history): 2 of 3 stretches at 20 systems", "hq-mr65-59 from 335 systems"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the plan lacks %q:\n%s", want, out.String())
+		}
+	}
+	err := runLab(context.Background(), io.Discard, "test", labFlags{scenario: "corporate", systems: 3, readHost: noHost,
+		scale: labScale{healthHistory: true}, start: func(context.Context, io.Writer, lab.Config) error { return nil }})
+	if err == nil || !strings.Contains(err.Error(), "hq-mr86-1") {
+		t.Fatalf("a 3-system lab with --health-history: %v, want a refusal naming the storyline's missing room", err)
+	}
+}
+
+// The scale path takes the dev lab's options (#2932, ADR-2863): a throwaway
+// corporate lab with no outpost plans none and no pusher, takes platform
+// history and single sign-on, and with --scene seeds its scene, waiting on
+// neither its planted faults nor its impaired components.
+func TestLabRunScaleTakesTheDevLabsOptions(t *testing.T) {
+	var got lab.Config
+	err := runLab(context.Background(), io.Discard, "test", labFlags{scenario: "corporate", systems: 20,
+		project: "omniglass-shots", listen: lab.DefaultListen, port: lab.DefaultPort, scene: "training",
+		script: labScript{ephemeral: true, noOutpost: true, platformHistory: true, sso: true},
+		start:  func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.NoOutpost || len(got.SiteOutposts) != 0 || len(got.Pushers) != 0 || !got.PlatformHistory || !got.SSO || got.Scene != "training" || !got.Ephemeral {
+		t.Fatalf("run config: no outpost %v, %d site outposts, %d pushers, platform history %v, sso %v, scene %v, ephemeral %v",
+			got.NoOutpost, len(got.SiteOutposts), len(got.Pushers), got.PlatformHistory, got.SSO, got.Scene, got.Ephemeral)
+	}
+	got = lab.Config{}
+	if err := runLab(context.Background(), io.Discard, "test", labFlags{scenario: "corporate", systems: 20, scene: "training",
+		project: lab.DefaultProject, listen: lab.DefaultListen, port: lab.DefaultPort,
+		start: func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }}); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got.PlantedFaults)
+	slices.Sort(got.Faulted)
+	if strings.Join(got.PlantedFaults, ",") != "Panel SNMP,Panel SSH,Panel console" ||
+		strings.Join(got.Faulted, ",") != "hq-auditorium-1-amplifier-1,hq-auditorium-1-dsp-1,hq-ds55-1-panel-1" || len(got.SiteOutposts) != 3 {
+		t.Fatalf("a corporate lab with its scene waits on planted %v and faulted %v across %d sites", got.PlantedFaults, got.Faulted, len(got.SiteOutposts))
 	}
 }

@@ -3,6 +3,7 @@ import {
   listComponentTypes,
   createComponentType,
   updateComponentType,
+  restoreComponentType,
   componentTypeByName,
   resolveComponentTypeIcon,
   componentTypeTree,
@@ -53,6 +54,14 @@ describe("component_types data layer", () => {
     expect(req.url).toContain(`/api/v1/component-types/${uuidFor("ct-mic")}`);
     const sent = await req.json();
     expect(sent).toEqual({ icon: "mic-2" });
+  });
+
+  it("restores a type's shipped values with :restoreDefaults, not the deprecated :restore", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}));
+    await restoreComponentType(uuidFor("ct-mic"));
+    const req = fetchMock.mock.calls[0][0] as Request;
+    expect(req.method).toBe("POST");
+    expect(req.url).toContain(`/api/v1/component-types/${uuidFor("ct-mic")}:restoreDefaults`);
   });
 });
 

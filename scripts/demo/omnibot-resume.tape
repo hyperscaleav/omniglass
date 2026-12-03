@@ -8,10 +8,10 @@
 # conversations with the generated assistant conversation commands (#2113).
 
 Hide
-Type `demo_hush "printf '%s' '{\"turns\":[{\"tool_calls\":[{\"name\":\"get-component\",\"arguments\":{\"name\":\"hq.west.level-4.meeting-405.\$comp.videobar-1\"}}]},{\"text\":\"The meeting 405 video bar is a conferencing bar, tagged AV-0415.\"}]}' > /tmp/triage-1.json"`
+Type `demo_hush "printf '%s' '{\"turns\":[{\"tool_calls\":[{\"name\":\"get-component\",\"arguments\":{\"name\":\"hq-mr86-1-video-bar-1\"}}]},{\"text\":\"The Hubble video bar is a conferencing bar, tagged AV-0415.\"}]}' > /tmp/triage-1.json"`
 Enter
 Wait
-Type `demo_hush "printf '%s' '{\"turns\":[{\"text\":\"It is the same video bar we looked at: meeting 405, AV-0415.\"}]}' > /tmp/triage-2.json"`
+Type `demo_hush "printf '%s' '{\"turns\":[{\"text\":\"It is the same video bar we looked at: Hubble, AV-0415.\"}]}' > /tmp/triage-2.json"`
 Enter
 Wait
 Show
@@ -19,7 +19,7 @@ Show
 Type "# Ask omnibot about a video bar, keeping the conversation as triage"
 Enter
 Wait
-Type `omniglass omnibot --replay /tmp/triage-1.json --resume triage "what is the meeting 405 video bar"`
+Type `omniglass omnibot --replay /tmp/triage-1.json --resume triage "what is the Hubble video bar"`
 Enter
 Wait+Screen /AV-0415\./
 

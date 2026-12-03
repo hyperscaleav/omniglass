@@ -36,7 +36,7 @@ func TestLandBatchTakesEachLockAndRuleReadOnce(t *testing.T) {
 	const groups = 8
 	ids, endpoints := make([]string, groups), make([]string, groups)
 	for i := range ids {
-		c, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: fmt.Sprintf("once-disp-%d", i)}, all, all, all, all)
+		c, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: fmt.Sprintf("once-disp-%d", i)}, all, all, all, all, all)
 		if err != nil {
 			t.Fatalf("create component: %v", err)
 		}

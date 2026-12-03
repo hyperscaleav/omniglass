@@ -78,7 +78,7 @@ func TestReachabilityAPI(t *testing.T) {
 	}
 
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 
@@ -212,7 +212,7 @@ func TestReachabilityAPI(t *testing.T) {
 	// A viewer scoped to a different component (out of scope on disp-1) gets a
 	// non-disclosing 404: the permission passes (*:read) but scope injection hides
 	// the row.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create other component: %v", err)
 	}
 	var otherID string
@@ -275,7 +275,7 @@ func TestReachabilityCarriesTheHeldSession(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -438,7 +438,7 @@ func TestReachabilityCarriesTheTLSFacts(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	for _, name := range []string{"panel-1", "panel-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all); err != nil {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -581,7 +581,7 @@ func TestReachabilityServesTheUDPRequestLayer(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	comp := "panel-1"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "udp", Component: &comp, Params: []byte(`{"target":"127.60.0.9:51327"}`)}, all); err != nil {
@@ -661,7 +661,7 @@ func TestReachabilityServesTheSNMPRequestLayer(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	comp := "panel-1"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "snmp", Component: &comp, Params: []byte(`{"target":"127.60.0.9:161"}`)}, all); err != nil {
@@ -743,7 +743,7 @@ func TestReachabilityCarriesHTTPSTLSFacts(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	comp := "bar-1"
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	for tr, params := range map[string]string{"https": `{"target":"127.60.0.9:443","tls-mode":"pin"}`, "http": `{"target":"127.60.0.9:80"}`} {

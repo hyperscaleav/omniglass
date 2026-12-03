@@ -7,7 +7,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 )
 
-// TierGaps is the lab-level check's ledger of what the dev fleet does not
+// TierGaps is the lab-level check's ledger of what the world does not
 // carry yet (#1371). The live check fails a listed owner that now carries the
 // tier (a stale entry); these tests hold the ledger itself to its shape, with
 // no database: a gap is keyed by a product the fleet places (or the all-systems
@@ -32,18 +32,26 @@ func TestTierGapsNameAKnownTierAndAnIssue(t *testing.T) {
 
 func TestComponentTierGapsNameAProductTheFleetPlaces(t *testing.T) {
 	t.Parallel()
-	doc, err := devseed.Fixtures()
-	if err != nil {
-		t.Fatal(err)
-	}
 	placed := map[string]bool{}
-	for _, c := range append(append([]devseed.Component(nil), doc.Components...), doc.SimComponents...) {
-		placed[c.Product] = true
+	p := corporatePlan(t, 20)
+	for _, site := range p.Sites {
+		// A webhook sender or a polled service (the meeting platform's conduit) is a
+		// component of its profile's product that fills no slot.
+		for _, pu := range site.Pushers {
+			if pu.IsComponent() {
+				placed[pu.Profile] = true
+			}
+		}
+		for _, sys := range site.Systems {
+			for _, f := range sys.Slots {
+				placed[f.Product] = true
+			}
+		}
 	}
 	for _, tier := range []devseed.Tier{devseed.TierBuiltIn, devseed.TierCollected} {
 		for product := range devseed.TierGaps[tier] {
 			if !placed[product] {
-				t.Errorf("%s gap names product %q, which the dev fleet does not place", tier, product)
+				t.Errorf("%s gap names product %q, which the corporate world at 20 does not place", tier, product)
 			}
 		}
 	}

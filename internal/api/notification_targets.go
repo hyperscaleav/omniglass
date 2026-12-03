@@ -204,14 +204,14 @@ func registerNotificationTargetRoutes(api huma.API, a *authenticator, gw storage
 		return &notificationTargetOutput{Body: toNotificationTargetBody(t, peopleUse(ctx, a))}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-notification-target",
 		Method:        http.MethodDelete,
 		Path:          "/notification-targets/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a notification target",
 		Description:   "Removes a target. One an action rule still sends to is a 409, and so is a shipped (official) one, which is disabled instead. Audited. Gated by notification_target:delete with an all-scope grant.",
-	}, "notification_target", "delete"), func(ctx context.Context, in *notificationTargetRefInput) (*struct{}, error) {
+	}), "notification_target", "delete"), func(ctx context.Context, in *notificationTargetRefInput) (*struct{}, error) {
 		if err := gw.DeleteNotificationTarget(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "notification_target", "delete")); err != nil {
 			return nil, mapNotificationTargetErr(err)
 		}

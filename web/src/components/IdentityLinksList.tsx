@@ -3,6 +3,7 @@ import Button from "./Button";
 import { Trash } from "./icons";
 import { rel } from "../lib/format";
 import type { IdentityLink } from "../lib/identityLinks";
+import Tooltip from "./ui/Tooltip";
 
 // The row's secondary line: who made the link, when, and when it last signed
 // someone in, joined by dots, skipping any part that is absent.
@@ -30,16 +31,16 @@ export default function IdentityLinksList(props: {
 }) {
   return (
     <ul class="flex flex-col divide-y divide-base-300">
-      <For each={props.links} fallback={<li class="py-2 text-xs text-base-content/40">{props.emptyLabel}</li>}>
+      <For each={props.links} fallback={<li class="py-2 text-xs text-faint">{props.emptyLabel}</li>}>
         {(l) => (
           <li class="flex items-center gap-3 py-2.5">
             <span class="badge badge-soft badge-primary badge-sm">oidc</span>
             <div class="min-w-0 flex-1 leading-tight">
               <div class="flex min-w-0 items-center gap-2">
-                <span class="truncate font-data text-xs text-base-content/80" title={l.identifier}>{l.subject}</span>
-                <span class="truncate font-data text-[11px] text-base-content/40" title="The issuer: the identity provider that vouches for this subject">{l.issuer}</span>
+                <Tooltip as="span" class="truncate font-data text-xs text-base-content/80" content={l.identifier}>{l.subject}</Tooltip>
+                <Tooltip as="span" class="truncate font-data text-[11px] text-faint" content="The issuer: the identity provider that vouches for this subject">{l.issuer}</Tooltip>
               </div>
-              <div class="text-[11px] text-base-content/40">{meta(l)}</div>
+              <div class="text-[11px] text-faint">{meta(l)}</div>
             </div>
             <Show when={props.onUnlink}>
               <Button intent="danger" size="xs" icon={Trash} loading={props.unlinking === l.id} onClick={() => props.onUnlink!(l)}>Unlink</Button>

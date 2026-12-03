@@ -126,14 +126,15 @@ func (o labPerfOpts) baselinePath() string {
 }
 
 // scaleConfig is one run's measurement: a throwaway lab of the inputs'
-// fleet, with the retention probe and the system page load off, since
+// fleet, its simulated clock pinned to the inputs' instant of the lab day
+// (#2874), with the retention probe and the system page load off, since
 // neither is gated and the probe restarts the server.
 func (o labPerfOpts) scaleConfig(in labfootprint.PerfInputs, binary, dockerHost string) labfootprint.ScaleConfig {
 	return labfootprint.ScaleConfig{
 		Binary: binary, Image: o.image, DockerHost: dockerHost,
 		Scenario: in.Scenario, Systems: in.Systems, ReadyTimeout: defaultScaleTimeout,
 		Warmup: time.Duration(in.WarmupS) * time.Second, Window: time.Duration(in.WindowS) * time.Second,
-		FleetReads: in.FleetReads, SettleTimeout: o.settleWait,
+		FleetReads: in.FleetReads, SettleTimeout: o.settleWait, SimClock: in.SimClock,
 	}
 }
 
@@ -169,7 +170,8 @@ func newLabPerfCheckCmd() *cobra.Command {
 			"with the baseline. It prints one row a figure and exits nonzero when any reads fail, or when the runs are " +
 			"invalid.\n\n" +
 			"The exact figures (every closed-loop gap, an ingest lag not measured, redeliveries, each kind's delivery " +
-			"loss) fail at any value but 0. The host-independent figures (rows a minute, growth and WAL per system, " +
+			"loss, a stream backlog that grew at every report) fail at any value but 0. The ceiling figure (the busiest " +
+			"ingest lane's busy share) fails past its ceiling on any host. The host-independent figures (rows a minute, growth and WAL per system, " +
 			"samples a batch) gate on any host. The host-dependent figures (latency, CPU, memory, fleet view time) gate " +
 			"only on the host the baseline was generated on; on another they read reported. A gated figure is the " +
 			"median of the runs, and fails only past its tolerance and past the runs' combined spread. Runs that spread " +

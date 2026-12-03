@@ -11,9 +11,9 @@ reads.
 
 ## The fleet it runs against
 
-Every run starts from a throwaway lab seeded with a **scenario**: a fresh install, the example
-fleet, the example fleet having a bad day, or the example fleet at enterprise size. Scenarios are
-`omniglass seed-dev --scenario <name>`; see [seed a different fleet](/deployment/simulator/#seed-a-different-fleet).
+Every run starts from a throwaway lab seeded with a **scenario**: a fresh install (`empty`) or the
+corporate world (`corporate`), at the mission's `systems` when it names one. Scenarios are
+`omniglass seed-dev --scenario <name>`; see [seed a different world](/deployment/simulator/#seed-a-different-world).
 
 ## The probe and its digest
 
@@ -21,12 +21,22 @@ fleet, the example fleet having a bad day, or the example fleet at enterprise si
 `STACK_SCENARIO`; a fresh install runs no outpost), visits every route in the console's route manifest, and replays
 every [walkthrough](/contributing/demos/) at machine speed, a beat after each action rather
 than a person's pace, all on that one lab in alphabetical order: unlike the recorder, which gives each
-walkthrough a lab of its own, a walkthrough here meets whatever the ones before it left behind (the
-[setup-isolation rule](/contributing/demos/) that keeps their setups apart is checked by `make test-web`). On every surface it records:
+walkthrough a lab of its own, a walkthrough here meets whatever the ones before it left on the server
+(the [setup-isolation rule](/contributing/demos/) that keeps their setups apart is checked by `make test-web`).
+What they leave in the browser it does not meet: each walkthrough plays in a browser context of its
+own, started from the owner's sign-in, as the recorder's is, and the pointer goes to a target before
+the click, as the recorder's cursor does, so a tooltip over the button just pressed closes instead of
+covering the menu it opened. A walkthrough's test timeout counts its setup (some pause for minutes
+with a device unplugged), and one cut off before it reports shows as a failed walkthrough in the
+digest, never as a quieter run. `make probe-replay` is the probe followed by a gate: it exits 1,
+naming each, when any walkthrough failed or never finished. On every surface it records:
 
 - console errors and uncaught page errors;
 - every API call, its status and its time;
-- the page's largest contentful paint and cumulative layout shift;
+- the page's largest contentful paint and its layout shift, scored from load only: each page load is
+  scored on its own (a walkthrough's `goto` step starts a new one) up to the first input the replay
+  makes on it, so a change the action caused (live data landing under an open drawer after a Save)
+  is not read as the page jumping while it loads. The 0.1 budget applies to each load's score;
 - the accessibility rules [axe-core](https://github.com/dequelabs/axe-core) finds violated (WCAG 2 A
   and AA);
 - for a walkthrough, whether it reached its end, and if not the step, Playwright's account of what it
@@ -133,7 +143,7 @@ lives in the versioned skill:
 ```text
 Omniglass synthetic user: run tonight's mission. In the hyperscaleav/omniglass clone in this
 environment, git fetch origin and create a fresh detached worktree of origin/main under
-.claude/worktrees/explore-<YYYY-MM-DD>, and work only there: cd web && npm ci, then make.
+.claude/worktrees/explore-<YYYY-MM-DD>, and work only there: cd web && pnpm install --frozen-lockfile, then make.
 Read CLAUDE.md, then read .claude/skills/explore/SKILL.md and follow it end to end: pick the
 mission, hold its lab, pursue the goal as its persona, bring the picked lenses, dry-run then
 file with explorer.mjs (resolving any possible duplicates), release the lab. Find and file

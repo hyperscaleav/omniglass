@@ -20,12 +20,12 @@ func TestParseArgs(t *testing.T) {
 	if o.cfg.Cadence != lab.CadenceLab || o.cfg.Windows != 5 || len(o.cfg.ReadHours) != 2 {
 		t.Fatalf("defaults %+v, want the lab cadence, 5 windows and two read ranges", o.cfg)
 	}
-	o, err = parseArgs([]string{"-scenario", "dev", "-systems", "0", "-json", "out.json"})
+	o, err = parseArgs([]string{"-scenario", "empty", "-systems", "0", "-json", "out.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.cfg.Scenario != "dev" || o.cfg.Systems != 0 || o.jsonOut != "out.json" {
-		t.Fatalf("flags %+v json %q, want dev at no size written to out.json", o.cfg, o.jsonOut)
+	if o.cfg.Scenario != "empty" || o.cfg.Systems != 0 || o.jsonOut != "out.json" {
+		t.Fatalf("flags %+v json %q, want empty at no size written to out.json", o.cfg, o.jsonOut)
 	}
 	for _, c := range []struct {
 		args []string

@@ -20,10 +20,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/platformmetric"
-	"github.com/hyperscaleav/omniglass/internal/simhub"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
+	"github.com/hyperscaleav/omniglass/sim/simhub"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -75,6 +75,7 @@ type Server struct {
 	sims              *simhub.Registry   // the simulators beside this server's outposts
 	stopSweep         chan struct{}      // ends the settlement sweep
 	stopReconcile     context.CancelFunc // ends the rule reconcile loop
+	stopInstanceEnd   context.CancelFunc // ends the table row expiry sweep (#2887)
 	stopCalc          context.CancelFunc // ends the calc tick
 	stopNudge         context.CancelFunc // ends the worklist nudge forwarder (#1945)
 	stopPrune         context.CancelFunc // ends the receipt retention pass
@@ -250,6 +251,7 @@ func (s *Server) subscribe() error {
 	s.startPeerSweepAges()
 	s.startCommandHealth()
 	s.startRuleReconcile()
+	s.startInstanceEnd()
 	s.startCalcTick()
 	if err := s.startWorklistNudge(); err != nil {
 		return err
@@ -330,6 +332,9 @@ func (s *Server) Shutdown() {
 	// what it reads through.
 	if s.stopReconcile != nil {
 		s.stopReconcile()
+	}
+	if s.stopInstanceEnd != nil {
+		s.stopInstanceEnd()
 	}
 	if s.stopCalc != nil {
 		s.stopCalc()
@@ -577,10 +582,10 @@ func (s *Server) subscribeSim() error {
 		if err != nil {
 			return // read failed; drop, the simulator re-pulls
 		}
-		reply := collection.SimlistReply{Devices: make([]collection.SimDevice, 0, len(devices))}
+		reply := collection.SimlistReply{Components: make([]collection.SimComponent, 0, len(devices))}
 		ids := make([]string, 0, len(devices))
 		for _, d := range devices {
-			sd := collection.SimDevice{ComponentID: d.ComponentID, Name: d.Name, Product: d.Product, Address: d.Address}
+			sd := collection.SimComponent{ComponentID: d.ComponentID, Name: d.Name, Product: d.Product, Address: d.Address}
 			if d.Impairment != nil {
 				imp := collection.SimImpairment(*d.Impairment)
 				sd.Impairment = &imp
@@ -588,7 +593,10 @@ func (s *Server) subscribeSim() error {
 			if h, ok := hooks[d.ComponentID]; ok {
 				sd.Webhook = &collection.SimWebhook{Path: h.Path, Scheme: h.Scheme, Secret: h.Secret, Identities: h.Identities}
 			}
-			reply.Devices = append(reply.Devices, sd)
+			for _, f := range d.PoweredBy {
+				sd.PoweredBy = append(sd.PoweredBy, collection.SimPowerFeed{Source: f.Source, Outlet: f.Outlet})
+			}
+			reply.Components = append(reply.Components, sd)
 			ids = append(ids, d.ComponentID)
 		}
 		s.sims.Pulled(outpost, req.Capabilities, ids)
@@ -690,6 +698,47 @@ func (s *Server) startRuleReconcile() {
 	}()
 }
 
+// The table row expiry sweep (#2887, ADR-2877 point 4): how often the
+// server ends the missing table rows past their table's expiry and the rows
+// of tables no longer read, and the deadline on one pass. An expiry is days
+// by default, so a minute's lag is noise; the end is stamped at the
+// expiry's own instant whenever the pass runs.
+const (
+	tableInstanceSweepEvery   = time.Minute
+	tableInstanceSweepTimeout = 50 * time.Second
+)
+
+// startInstanceEnd runs the table row expiry sweep on a goroutine of its
+// own (it also lets go of what the rules hold on an ended instance, #2888): once at start (a restart ends what came due while it was down) and
+// every tableInstanceSweepEvery after. A failed pass is logged and the next
+// retries it; a row ended a minute late costs nothing.
+func (s *Server) startInstanceEnd() {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.stopInstanceEnd = cancel
+	s.sweepDone.Add(1)
+	go func() {
+		defer s.sweepDone.Done()
+		t := time.NewTicker(tableInstanceSweepEvery)
+		defer t.Stop()
+		for {
+			pass, done := context.WithTimeout(ctx, tableInstanceSweepTimeout)
+			n, err := s.store.EndTableInstances(pass, time.Now())
+			done()
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("table row expiry sweep failed", "facility", "collection", "error", err.Error())
+			} else if n.Expired+n.TableGone+n.Released > 0 {
+				slog.Info("table rows ended", "facility", "collection", "expired", n.Expired, "table_gone", n.TableGone,
+					"rules_released", n.Released)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}
+
 // The calc tick (#996, ADR-0148): how often the server drains pending calc
 // rule marks, the most marks one pass serves (each its own transaction),
 // and the deadline on a pass, short of the next tick's work piling up. A
@@ -781,6 +830,7 @@ func (s *Server) answerCommands(ctx context.Context, outpost string, respond fun
 			ID: d.ID, CommandType: d.CommandType, Transport: d.Transport, Target: d.Target, Line: d.Line,
 			EndpointID: d.EndpointID, Reply: d.Reply, SessionOnly: d.SessionOnly, Retries: d.Retries, Request: d.Request,
 			Disruptive: d.Disruptive, QuietSeconds: d.QuietSeconds, HoldSeconds: d.HoldSeconds, HoldEndpoints: d.HoldEndpoints,
+			Watch: settleWatches(d.Watch),
 		})
 	}
 	b, err := json.Marshal(reply)
@@ -809,4 +859,13 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 	if err != nil {
 		slog.Warn("command execution report rejected", "facility", "command", "outpost", outpost, "command", st.ID, "error", err.Error())
 	}
+}
+
+// settleWatches is a delivery's settle watch on the wire (#2891).
+func settleWatches(ws []storage.CommandWatch) []collection.SettleWatch {
+	var out []collection.SettleWatch
+	for _, w := range ws {
+		out = append(out, collection.SettleWatch{TaskID: w.TaskID, EveryMs: w.EveryMs, ForMs: w.ForMs})
+	}
+	return out
 }

@@ -75,8 +75,53 @@ visible to every reader; the write gates decide who may change it.
   and the stored schema is **enforced at issue**: an invocation whose params violate it is
   refused (422, naming the violated constraint), and absent params validate as the empty
   object, so a schema with required fields refuses a bare invocation.
-- An **official** command type is always read-only: the blade keeps the Edit and Delete pair
-  in place, greyed, with the reason on hover: "Official: ships with Omniglass and updates with it."
+- A command type that acts on one value of many on its component (one outlet of a PDU) names
+  the param that carries it as its **instance param** (`instance_param`, through the API): a param
+  its params schema declares and requires, typed a string or an integer. A name the schema does
+  not declare, does not require, or types otherwise is refused (422, naming the param), and so is
+  a schema edit that drops it. The shipped `set-outlet` names `outlet`, the instance the PDU reads
+  each outlet's `outlet-state` at (#2891). Do not bound an instance param with a fixed range: an
+  issue is checked against the rows the target's table read holds on the component, live or
+  missing, and an outlet the PDU does not have (or one removed) is refused with the outlets it has
+  (#2910). Until the table's first complete read lands the rows are unknown and any value the schema
+  allows is accepted. The issue form offers the rows themselves, named by the table's row noun.
+- A settleable command type can say where its **intended value** comes from (#2891, through the
+  API): a **value param** (`value_param`) names the param that carries it, one its params schema
+  declares and requires (not the instance param) and enumerates with values the target accepts
+  (or types as the target's data type when the target has no validation); an **intended value**
+  (`intended_value`) is the one value every issue opens, a value the target accepts. Each needs a
+  target, the two are exclusive, and each is checked on the merged row of a patch, so a target or
+  schema patch the declaration no longer fits is refused (422, naming it). With neither, an issue
+  sends its value in the body as before.
+- **BREAKING (#2891):** the shipped `outlet-off` and `outlet-on` are replaced by one `set-outlet`
+  (`{"outlet": N, "state": "on" | "off" | "reboot"}`), which intends the state at `outlet-state[N]`
+  (`on` for a reboot), settles on the PDU's walk of it, and holds what the outlet feeds only when it
+  cuts it (off or reboot). A one-time
+  migration rewrote every command issued of either to `set-outlet` with the state it switched to,
+  keeping its history and auditing the rewrite, and deleted the two types, except where an
+  operator's own driver still binds one, which keeps it and its commands and becomes the
+  operator's own (no longer official, so it can be edited or deleted once that driver moves to
+  `set-outlet`); a script issuing them
+  issues `set-outlet` instead.
+- A settleable command type can **wait for a confirmed reading** (#2891, through the API):
+  `settle_after_seconds`, below the settle window, counts an observation only once a complete
+  table read confirms the instance at or after issue plus it, and is refused (422) on a target no
+  driver reads as a table (an snmp walk or a records poll with no identity), since only a table
+  read confirms a value that has not changed. A **value map** (`value_map`, beside a value param)
+  maps one of the param's values to the value it intends, one it must be seen passing through since
+  issue, and its own delay; the shipped `set-outlet` maps `reboot` to `on` through `off` after 10 s,
+  so a reboot never settles on the outlet's reading from before it, and one whose off the walk
+  missed times out saying so. While a command is unsettled its outpost reads the poll that emits its
+  target every second (a **settle watch**, never faster than the poll's `min_interval`) until its
+  window closes, so the shipped 30 s walk still sees a 5 s reboot's off. A delay also needs an
+  instance param, and a driver edit or delete that would leave a
+  custom type's delayed target unread as a table is refused (422 or 409) naming the type.
+- A disruptive command type can hold only for some of its issues (#2891, through the API): its
+  **hold condition** (`disruptive_when`, `{"param": <name>, "in": [<values>]}`) names a param the
+  params schema declares and requires and the values of it that hold, each one that param allows.
+  An issue whose param is another value is delivered without a hold. A condition on a type that is
+  not disruptive is refused (422), on the create and on the merged row of a patch.
+- An **official** command type is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   The shared vocabulary is the same from install to
   install, the same deliberate exception to the operator-owned rule the
   [Properties catalog](/admin/properties/) makes, and for the same reason: a command type
@@ -103,19 +148,32 @@ non-disclosing 404. One transaction records three things:
 - the **command row**: the invocation itself, with its params and who issued it;
 - a **caused event**, typed `command-issued`, on the component's
   [event log](/admin/events/#the-occurrences-behind-the-catalog); and
-- for a settleable command given a **value**, an **intended** series row in the target's lane:
+- for a settleable command given a **value** (in the body, from its value param, or the type's
+  own intended value; a body value beside either of the last two is a 422), an **intended** series
+  row in the target's lane:
   the value the device was told to hold, landing beside the observed series so intent and
   reality can be compared. The row names the command that opened it (its `command_id` lineage),
   so every want traces to the invocation that wanted it. A metric target's intended value must
   be a JSON number (422 otherwise).
 
+All three land at the command's **instance**. A type with an instance param takes it from that
+param, so `set-outlet` with `{"outlet": 3, "state": "off"}` is recorded at instance `3` intending
+`off`, and sending `instance`
+beside it is refused (422) naming the param; any other type takes the issue's `instance`, empty for
+the component's own value.
+
 The issue response returns the computed **settlement** (`none` for fire-and-forget,
 else `pending`, `settled`, or `failed`): a matching observation taken after the intent settles
 the command as soon as it arrives, within the window a difference is still pending, and past it
-the latest observed value either matches the intended one or does not. A command given no
-instance is judged on the endpoint that carries it (the one it went out over, or the one it is
-queued for), and one no endpoint can carry on every endpoint reporting its target, settling when any
-of them agrees
+the latest observed value either matches the intended one or does not. A command on a named
+instance is judged on that instance, whichever endpoint observes it, so one switched over one
+endpoint settles on the instance another endpoint reads. Only a live instance counts: a command
+on a table row a complete read no longer sees is issued, but the row's last reading settles
+nothing, so past its window it times out saying which instance is missing and since when (or
+when it ended). A command given no
+instance is judged on what the endpoint that carries it (the one it went out over, or the one it is
+queued for) observes of the component's own value, and one no endpoint can carry on every live
+observation of its target, settling when any of them agrees
 ([which observation](/architecture/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)). The command row also
 records a terminal **status**, `issued` until it is stamped `settled`, `failed` (the device
 reported a different value, or its reply said no), or `timed-out` (the window expired with

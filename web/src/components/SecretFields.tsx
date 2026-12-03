@@ -62,14 +62,13 @@ export default function SecretFields(props: { secretId: string; fields: SecretFi
       <For each={props.fields}>
         {(f) => (
           <label class="flex flex-col gap-1">
-            <span class="text-[11px] uppercase tracking-wide text-base-content/40">{f.name}</span>
+            <span class="text-[11px] uppercase tracking-wide text-faint">{f.name}</span>
             <div class="join w-full">
               <input
                 readonly
                 class="input input-bordered join-item w-full font-data text-sm"
-                classList={{ "text-base-content/50": f.secret && shown()[f.name] === undefined }}
+                classList={{ "text-faint": f.secret && shown()[f.name] === undefined }}
                 value={display(f)}
-                title={shown()[f.name] ?? undefined}
               />
               <Show when={f.secret && props.canReveal}>
                 <RevealButton
@@ -86,7 +85,7 @@ export default function SecretFields(props: { secretId: string; fields: SecretFi
           </label>
         )}
       </For>
-      <span class="text-[11px] text-base-content/40">Secret fields are encrypted at rest; revealing or copying one is audited.</span>
+      <span class="text-[11px] text-faint">Secret fields are encrypted at rest; revealing or copying one is audited.</span>
     </div>
   );
 }

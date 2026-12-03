@@ -75,8 +75,8 @@ A word an operator or an admin reads (an entity, a nav label, a health value) is
 schema and permission noun, its nav entry, and any word it retired. `make gen` renders the
 [glossary](/reference/glossary/) and the entity descriptions in the OpenAPI spec from it, and the
 guards fail a new collection, nav entry or health value that names no row, or a retired word back in
-console strings or docs prose. Internal architecture terms stay in the frozen
-[architecture glossary](/architecture/glossary/).
+console strings or docs prose. A term only the code's internals use is defined on the Architecture
+page that owns it, in bold where the page first uses it.
 
 When a feature introduces a concept an operator must understand, the teaching surface ships with it
 ([the learning-tool restriction](/contributing/learning-tool/)).
@@ -211,7 +211,7 @@ capture list and the embed cannot drift, a `#id` with no frontmatter entry (or n
 image) **fails the build**, and adding a screenshot is a frontmatter edit, not a code change.
 
 Because the images track the live UI, they are refreshed like any generated artifact: a change
-to an operator surface **re-runs `make docs-shots` and commits the new PNGs**. Each capture
+to an operator surface is followed by **main re-running `make docs-shots`** after the merge (below); a PR itself commits only a new shot for a new `id`. Each capture
 writes **two renders of the same settled page**: the clean shot under
 `docs/public/screenshots/`, every region live, which is what the docs embed (a masked history
 strip teaches nothing); and its masked twin under `docs/screenshots/baseline/`, where the
@@ -228,19 +228,73 @@ passed a surface token swap. One caveat: a real UI change that falls entirely in
 region is invisible to the gate, which is the price of masking and the reason a mask names the
 smallest box that holds still around what moves.
 
+**Main refreshes the shots, a PR does not (#2561).** A PR never re-renders an existing docs shot: git
+cannot merge binaries, and every merge used to make the other open PRs conflict on the same PNGs. After a
+merge, the `recapture` job in `docs-shots.yml` recaptures both sets on main's tree; when a masked baseline
+changed it pushes those shots and their clean twins (a clean shot alone differs on every capture, so it is
+not committed) to `claude/docs-shots-recapture` and opens (or updates) one PR titled "docs: recapture the
+docs screenshots", as the agents' App. When that PR is in the merge queue GitHub locks its branch, so the job
+pushes to `claude/docs-shots-recapture-<short sha>` and opens a new PR instead of failing main (the choice
+lives in `scripts/docs-shots-plan.sh`), which the architect approves like any other PR. Branch protection is
+untouched and nothing bypasses it. A concurrency group coalesces merges that land close together, and a run
+whose commit is no longer main's head stands down, so the latest main wins. What a PR commits: a **new** shot
+for a new `id` (a new file cannot conflict, and the docs build needs it), and its visual evidence under
+`.github/screenshots/<n>/`. A **guard** in the `verify` job (`scripts/docs-shots-guard.sh`) fails a PR whose
+diff modifies, deletes or renames an existing file under `docs/public/screenshots/` or
+`docs/screenshots/baseline/`; the recapture branch alone is exempt. `docs-shots-verify` still checks every
+PR's shots are declared and present. The workflow runs on a PR or a push to `main` or a release branch that
+touches an input to a capture: `docs/**`, `web/**`, the dev seed (`internal/devseed/**`), the boot seed
+(`internal/seed/**`), `db/migrations/**`, the `Makefile`, the `Dockerfile` and `docs-shots.yml` itself (#860).
+A seed-only PR runs the structural `verify` job; the recapture runs on main after it merges, so a seed change that
+moves a shot is recaptured instead of waiting for a later `docs/**` or `web/**` push. The `freshness` comparison (`make docs-shots-check`) does not run on
+pull requests, so a stale shot never reads red on a PR; `make docs-shots-check` stays the local proof that a
+recapture is stable.
+
 Capture on a committed tree. The console shows the build id it was built from, and a dirty
 tree stamps a long `-dirty-<time>` id where CI's clean checkout stamps a bare commit, which
 wraps and changes the height of the platform cards, so every shot of that page shifts. Commit
-the code, run `make docs-shots`, then commit the PNGs, and `make docs-shots-check` passes on
-the clean tree that follows.
+the code, run `make docs-shots`, then commit the PNGs (the recapture branch does this on main), and
+`make docs-shots-check` passes on the clean tree that follows.
 
-CI's runner is the canonical raster. The pinned browser picks its rasterizer's SIMD path from
-the host CPU, so a host without AVX2 (a generic virtual CPU) rounds some gradient pixels one
-level off from CI: repeatable on that host, and visible to an exact comparison (five pixels of
-the users page's avatar gradient, #774). When the freshness job fails only by such a residue on
-a PR that changed no UI there, adopt the job's own recapture, which it publishes to the
-`ci/docs-shots-recapture` ref (`git fetch origin ci/docs-shots-recapture`), instead of
-loosening the comparison or masking the element.
+The capture pins the raster path (#1860). The pinned browser picks its rasterizer's SIMD path from the host
+CPU (Skia dispatches at runtime between SSE2, AVX2 and AVX-512), and the paths can round a gradient pixel one
+level apart: a host without AVX2 (a generic virtual CPU) once differed from CI by five pixels of the users page's
+avatar gradient (#774). So the capture browser runs with `--disable-skia-runtime-opts` (`web/e2e/docs-shots.mjs`),
+which turns the runtime dispatch off: every host takes the same baseline path. The comparison stays exact.
+Measured on an AVX2 host and a host with no AVX at all, the same tree captured with and without the flag
+([the comparison on #1860](https://github.com/hyperscaleav/omniglass/issues/1860#issuecomment-7169963900)):
+the users page's shot (`users`) is byte-identical across the two CPUs either way, one other baseline (`notification-target-new`, 8 pixels)
+differs across the CPUs without the flag and is byte-identical with it, and 36 of the 37 baselines match across the
+two CPUs with it. The one that did not, `fleet-history`, drifted for a reason the rasterizer has no part in, and the
+flag could not pin it: the shot follows the lab's timing (#2707, #2802), pinned below.
+Each capture logs the host's CPU model and whether AVX2 and AVX-512 are present (`capture: cpu ...` from
+`docs/screenshots/capture.sh`), so a baseline's hosts are in the run log. The baselines committed before the pin came
+from the unpinned path, so the first recapture after it lands (the `claude/docs-shots-recapture` PR) rewrites a few
+gradient pixels; adopt it. If a local `make docs-shots-check` still differs on a host only by such a residue, adopt
+the CI recapture rather than loosening the comparison or masking the element.
+
+### A shot that follows the lab's timing is pinned in its capture
+
+`fleet-history` (the auditorium's Activity tab) read the lab's timing in two places, which no mask on a value could
+hold, and two captures of the same tree differed by 14.98% of their pixels:
+
+- **The row count of the health history.** The lab opens with the room commissioning for about a second before it
+  reads healthy (the first two recorded edges), and `stretchesOf` keeps a stretch only if it lasted half a second. A
+  fast host drops it and lists one row (the ongoing stretch); a slow host keeps it and lists two, and the events and
+  logs below move down by a row. A mask paints over a box and cannot stop what follows it from moving.
+- **The alarm marker's x.** The marker sits at the raise's share of a window that runs from the lab's first record to
+  now, so it moves with the lab's age at capture: the same alarm sits further left the older the lab is.
+
+The capture setup pins both, in the shot's frontmatter and not in the console. A `hide` step takes every row but the
+ongoing stretch out of both renders (`[data-testid=stretch-list] > li:not([data-testid=stretch-0])`), so the list
+holds one row at any lab age; an `expect-count` step after it fails the capture by name if the list shows other than
+one, so a page whose row count still varies is refused instead of written. The marker row
+(`[aria-label='Alarm raises on this timeline']`) is masked whole: it is full width and a fixed height, and only the
+markers inside it move. Both steps are `web/e2e/shotsteps.mjs`'s, shared by the capture and by
+`web/e2e/shotsteps.spec.ts`, which runs the page's declared steps and masks against markup shaped like the tab, with
+and without the commissioning row and with the marker at different x, and requires the same baseline bytes (and that
+the baseline moves without the step or the mask, so the test would fail if either were dropped). A shot whose
+region renders a variable number of rows takes the same two steps.
 
 ### A mask covers a box that holds still, and says that it is there
 
@@ -248,8 +302,8 @@ A mask is painted over **the element the selector resolves to**, so what a `mask
 resolves to is the whole contract. A `text=/…/` selector resolves to the innermost element
 carrying the text, the value's own `<span>`, and so does a `data-testid` hook placed on that
 span, so the painted box is the size of the value. The console does not render a
-capture-relative value at one width (the audit trail's `toLocaleString` leaves the hour bare,
-`fmtTime` prints a month name, leaves the day bare and prints AM or PM, an age reads 9s or
+capture-relative value at one width (a relative age in the audit trail reads 9m or 11h,
+`fmtTime` prints a short absolute ("Nov 23, 01:56 PM"), the `Time` component adds a relative age ("4m ago"), an age reads 9s or
 17s), which means the same unchanged page paints a box seven pixels narrower at 9 o'clock than
 at 11, and every recapture rewrites the baseline on a PR that changed no UI. So a mask over
 text whose width can change paints a **box the text cannot move**, one of two ways:
@@ -264,8 +318,8 @@ text whose width can change paints a **box the text cannot move**, one of two wa
 
   ```yaml
   mask:
-    - selector: "[data-testid=blade-since]"
-      width: 184
+    - selector: "[data-testid=since-line]"
+      width: 240
   ```
 
   The box is painted at the value's top-left, as tall as the value and `width` CSS pixels
@@ -274,6 +328,16 @@ text whose width can change paints a **box the text cannot move**, one of two wa
   the widest value a capture can render, measured in the console's own face, with some
   headroom, and say the measurement in the frontmatter comment. A value wider than its box
   fails the capture by name rather than leaving its tail live.
+
+- **Pin the value** with `pin: true` on a declared box (`{ selector, width, pin: true }`) when
+  other content follows the value on its line. That content sits where the text ends, so a
+  different width moves it by a pixel or more, and a box wider than the text covers part of it
+  and leaves the rest live (a header's tag pill after its since-line, #2827). The baseline render
+  sets the value to exactly `width` pixels for the length of the shot and paints the box over
+  that, so what follows is laid out from the same x on every capture and stays live. The change
+  is to the capture, not the console, and the clean shot the docs embed keeps the real layout.
+  The width check runs on the value's natural width before it is pinned, so a value wider than
+  its box still fails the capture by name.
 
 - **Anchor the box at the right edge** for a right-aligned value, `align: right`: its right edge
   holds still and its left edge moves with its text, so the box is painted `width` CSS pixels
@@ -318,7 +382,7 @@ shows live, and the raster survives the value changing) is pinned at the browser
 capture's own mask code (`web/e2e/shotmasklib.mjs`) against synthetic markup, changing the value
 on demand, so it also covers the single-digit day a timezone shift cannot reach. A new mask over
 a varying value adds its case there. Every capture logs what each mask resolved to
-(`mask 59x td 190x37 <- text=/…/`, `mask  1x box 184x16 over span 157 <- [data-testid=blade-since]`),
+(`mask 59x td 190x37 <- text=/…/`, `mask  1x box 184x16 over span 157 <- [data-testid=since-line]`),
 so a mask that lands on the wrong element shows up in the capture output rather than in a raster
 nobody diffs by hand: a selector mask whose box is as wide as its text is the tell.
 

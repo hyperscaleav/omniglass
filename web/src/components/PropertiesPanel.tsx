@@ -1,3 +1,4 @@
+import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import { CalcRuleLink } from "./RuleLink";
 import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, on, onCleanup, type JSX } from "solid-js";
@@ -167,6 +168,9 @@ export default function PropertiesPanel(
   const [errs, setErrs] = createStore<Record<string, string | undefined>>({});
   const [invalid, setInvalid] = createStore<Record<string, boolean>>({});
 
+  // A row with no current value has no origin to show: where a value was only
+  // observed, the origin sits beside it in Reconciliation (#2864).
+  const hasValue = (p: EffectiveProperty) => p.value !== null && p.value !== undefined;
   const resolvedStr = (p: EffectiveProperty) => (p.value !== null && p.value !== undefined ? displayValue(p.value) : "");
   const hasDefault = (p: EffectiveProperty) => p.default_value !== null && p.default_value !== undefined;
   // A required property with no contract default is always overridden: there is
@@ -255,9 +259,10 @@ export default function PropertiesPanel(
         onInput={(v) => setDrafts(p.property_type_name, v)}
         onDrillIn={props.onOpen ? () => props.onOpen?.(p.property_type_name) : undefined}
         first={first()}
+        aside={hasValue(p) ? <ValueOrigin quiet noRule origin={p.value_origin} /> : undefined}
       />
       <Show when={p.source_rule_id && !p.is_set}>
-        <div class="px-3 pb-2 text-[11px] text-base-content/50">
+        <div class="px-3 pb-2 text-[11px] text-faint">
           calculated <CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} />
         </div>
       </Show>
@@ -271,13 +276,16 @@ export default function PropertiesPanel(
     <div class="flex flex-col gap-2">
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Properties</span>
-        <span class="shrink-0 text-[10.5px] text-base-content/40">{copy().hint}</span>
+        <span class="shrink-0 text-[10.5px] text-faint">{copy().hint}</span>
       </div>
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{describeError(q.error)}</span></div>
       </Show>
-      <Show when={!q.isLoading && !q.error && !rows().length}>
-        <p class="text-sm text-base-content/50">{copy().empty}</p>
+      {/* The empty line is the claim that nothing resolves: it never shows
+          while the owner has rows the Reconciliation table above lists from
+          this same read (#2439). */}
+      <Show when={!q.isLoading && !q.error && !rows().length && !(q.data ?? []).length}>
+        <p class="text-sm text-faint">{copy().empty}</p>
       </Show>
       <Show when={contract().length}>
         <div class="overflow-hidden rounded-box border border-base-300">
@@ -289,8 +297,8 @@ export default function PropertiesPanel(
       <Show when={calculated().length}>
         <div class="flex flex-col gap-1" role="group" aria-label="Calculated properties">
           <div class="flex items-baseline gap-2">
-            <span class="text-[10.5px] font-semibold uppercase tracking-wide text-base-content/50">Calculated</span>
-            <span class="text-[10.5px] text-base-content/40">Derived by a calc rule; change the rule, not the value.</span>
+            <span class="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Calculated</span>
+            <span class="text-[10.5px] text-faint">Derived by a calc rule; change the rule, not the value.</span>
           </div>
           <div class="overflow-hidden rounded-box border border-base-300">
             <For each={calculated()}>
@@ -298,7 +306,7 @@ export default function PropertiesPanel(
                 <div data-property={p.property_type_name} class="flex items-baseline gap-2 px-3 py-2 text-sm" classList={{ "border-t border-base-300": i() > 0 }}>
                   <span class="text-base-content/70">{entityLabel({ name: p.property_type_name, label: p.label })}</span>
                   <span class="font-data text-[12px]">{resolvedStr(p)}</span>
-                  <span class="ml-auto"><CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} /></span>
+                  <span class="ml-auto flex items-baseline gap-1.5"><CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} /><Show when={hasValue(p)}><ValueOrigin quiet noRule origin={p.value_origin} /></Show></span>
                 </div>
               )}
             </For>
@@ -308,8 +316,8 @@ export default function PropertiesPanel(
       <Show when={adhoc().length}>
         <div class="flex flex-col gap-1" role="group" aria-label="Off contract properties">
           <div class="flex items-baseline gap-2">
-            <span class="text-[10.5px] font-semibold uppercase tracking-wide text-base-content/50">Off contract</span>
-            <span class="text-[10.5px] text-base-content/40">{copy().offContract}</span>
+            <span class="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Off contract</span>
+            <span class="text-[10.5px] text-faint">{copy().offContract}</span>
           </div>
           <div class="overflow-hidden rounded-box border border-dashed border-base-300">
             <For each={adhoc()}>{(p, i) => propRow(p, () => i() === 0)}</For>
@@ -379,7 +387,7 @@ function PropertyResolutionBody(p: { id: string }): JSX.Element {
   return (
     <Show
       when={property()}
-      fallback={<p class="text-sm text-base-content/50">This property is no longer on the {OWNER_COPY[kind()].owner}.</p>}
+      fallback={<p class="text-sm text-faint">This property is no longer on the {OWNER_COPY[kind()].owner}.</p>}
     >
       {(prop) => <PropertyResolutionDetail kind={kind()} property={prop()} />}
     </Show>
@@ -399,7 +407,8 @@ function PropertyResolutionDetail(props: { kind: PropertyOwnerKind; property: Ef
   const hasDefault = () => p().default_value !== null && p().default_value !== undefined;
   return (
     <div class="flex flex-col gap-5">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-base-content/50">
+      <ValueOriginLine origin={p().value_origin} />
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint">
         <span>key <span class="font-data text-base-content/70">{p().property_type_name}</span></span>
         <span>type <span class="font-data text-base-content/70">{p().data_type}</span></span>
         <span class="badge badge-sm badge-ghost">{onContract() ? "on contract" : "off contract"}</span>
@@ -407,7 +416,7 @@ function PropertyResolutionDetail(props: { kind: PropertyOwnerKind; property: Ef
 
       <div class="flex flex-col gap-1.5">
         <span class="eyebrow">Resolution</span>
-        <p class="text-[11px] text-base-content/40">{copy().chain}</p>
+        <p class="text-[11px] text-faint">{copy().chain}</p>
         <div class="overflow-hidden rounded-box border border-base-300">
           {/* The contract default: shadowed (struck, dim) once the owner overrides
               it, and absent entirely for an off-contract property. */}
@@ -416,13 +425,13 @@ function PropertyResolutionDetail(props: { kind: PropertyOwnerKind; property: Ef
             fallback={
               <div class="flex items-center gap-2 px-3 py-2">
                 <span class="badge badge-ghost badge-sm shrink-0">no contract</span>
-                <span class="min-w-0 flex-1 text-sm text-base-content/40">{copy().undeclared}</span>
+                <span class="min-w-0 flex-1 text-sm text-faint">{copy().undeclared}</span>
               </div>
             }
           >
             <div class="flex items-center gap-2 px-3 py-2">
               <span class="badge badge-sm shrink-0" classList={{ "badge-primary": !isSet(), "badge-ghost": isSet() }}>contract default</span>
-              <span class="min-w-0 flex-1 truncate font-data text-sm" classList={{ "text-base-content/40 line-through": isSet() }}>
+              <span class="min-w-0 flex-1 truncate font-data text-sm" classList={{ "text-faint line-through": isSet() }}>
                 {hasDefault() ? displayValue(p().default_value) : "—"}
               </span>
               <Show when={!isSet()}><span class="shrink-0 text-primary"><Check size={14} /></span></Show>
@@ -431,13 +440,13 @@ function PropertyResolutionDetail(props: { kind: PropertyOwnerKind; property: Ef
           {/* This owner: the winner whenever it declares a value of its own. */}
           <div class="flex items-center gap-2 border-t border-base-300 px-3 py-2">
             <span class="badge badge-sm shrink-0" classList={{ "badge-primary": isSet(), "badge-ghost": !isSet() }}>{copy().self}</span>
-            <span class="min-w-0 flex-1 truncate font-data text-sm" classList={{ "text-base-content/40": !isSet() }}>
+            <span class="min-w-0 flex-1 truncate font-data text-sm" classList={{ "text-faint": !isSet() }}>
               {isSet() ? displayValue(p().set_value) : "not set"}
             </span>
             <Show when={isSet()}><span class="shrink-0 text-primary"><Check size={14} /></span></Show>
           </div>
         </div>
-        <p class="text-[11px] text-base-content/40">
+        <p class="text-[11px] text-faint">
           <Show when={onContract()} fallback={copy().removes}>{copy().fallsBack}</Show>
         </p>
       </div>

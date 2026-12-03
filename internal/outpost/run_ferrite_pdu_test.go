@@ -6,21 +6,21 @@ import (
 	"fmt"
 	"testing"
 	"time"
-
-	"github.com/hyperscaleav/omniglass/internal/sim/profile"
 )
 
 // TestOutpostFerritePDUReadsOutletsCurrentAndVoltage (#1368): the shipped
 // ferrite-pdu-snmp driver on the simulated power conditioner's SNMP face lands
 // the state of each outlet, the total current in amperes and the input voltage
-// in volts, beside its identity and uptime.
+// in volts, beside its identity and uptime. The outlets are a table (#2891):
+// each is an instance of outlet-state named by its outlet number, observed by
+// the snmp endpoint.
 func TestOutpostFerritePDUReadsOutletsCurrentAndVoltage(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
 	}
 	var pdu string
-	s := newHTTPStack(t, "edge-pdu", nil, func(store *profile.Store) []string {
+	s := newHTTPStack(t, "edge-pdu", nil, func(store *fleetShape) []string {
 		pdu = driverProfile(t, store, "ferrite-pdu-snmp")
 		return []string{pdu}
 	})
@@ -43,12 +43,12 @@ func TestOutpostFerritePDUReadsOutletsCurrentAndVoltage(t *testing.T) {
 	s.waitFor("power-1", ep.Name, "firmware-version", is(fmt.Sprint(dev.ReadPath("configuration.firmware.version"))), "the firmware")
 	for n := 1; n <= 4; n++ {
 		want := fmt.Sprint(dev.ReadPath(fmt.Sprintf("status.outlets.%d.state", n-1)))
-		s.waitFor("power-1", ep.Name, fmt.Sprintf("outlet-%d-state", n), is(want), fmt.Sprintf("outlet %d as the PDU holds it", n))
+		s.waitForAt("power-1", "outlet-state", fmt.Sprint(n), is(want), fmt.Sprintf("outlet %d as the PDU holds it", n))
 	}
 
 	metric := func(key string, ok func(float64) bool) float64 {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
+		deadline := time.Now().Add(patience(20 * time.Second))
 		for {
 			if v, has := s.metric("power-1", ep.Name, key); has && ok(v) {
 				return v
@@ -65,4 +65,26 @@ func TestOutpostFerritePDUReadsOutletsCurrentAndVoltage(t *testing.T) {
 	metric("voltage", func(v float64) bool { return v >= 226 && v <= 234 })
 	metric("current", func(v float64) bool { return v > 0.1 && v < 5 })
 	metric("uptime", func(v float64) bool { return v >= 0 })
+}
+
+// latestInstance is the newest live reading of one instance of a key on comp.
+func (s *gateStack) latestInstance(comp, key, instance string) string {
+	v, err := s.gw.LatestProperty(s.ctx, comp, key, instance)
+	if err != nil || v == nil {
+		return ""
+	}
+	return v.Value
+}
+
+// waitForAt waits for one instance of a key on comp to read as ok wants.
+func (s *gateStack) waitForAt(comp, key, instance string, ok func(string) bool, what string) {
+	s.t.Helper()
+	deadline := time.Now().Add(patience(20 * time.Second))
+	for time.Now().Before(deadline) {
+		if ok(s.latestInstance(comp, key, instance)) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	s.t.Fatalf("%s[%s] on %s = %q, want %s", key, instance, comp, s.latestInstance(comp, key, instance), what)
 }

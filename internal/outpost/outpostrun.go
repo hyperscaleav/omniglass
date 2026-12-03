@@ -158,9 +158,7 @@ func previewRun(ctx context.Context, runner *collection.Runner, g *gates, tasks 
 			res.Function = fn.Function
 		}
 		dps, faults, excerpt, cut := collectPreviewTask(ctx, runner, task, mask)
-		for _, s := range dps {
-			res.Samples = append(res.Samples, collection.RunSampleOf(s))
-		}
+		res.Samples = append(res.Samples, runSamples(dps)...)
 		for _, f := range faults {
 			res.Faults = append(res.Faults, f.Error())
 		}
@@ -225,6 +223,20 @@ func collectPreviewTask(ctx context.Context, runner *collection.Runner, task col
 	return dps, faults, excerpt, cut
 }
 
+// runSamples is a run's samples on the run wire: every one it read, but a
+// table read (#2886), which is its group's account of the rows it saw and
+// lands as no sample.
+func runSamples(dps []collection.Sample) []collection.RunSample {
+	out := make([]collection.RunSample, 0, len(dps))
+	for _, s := range dps {
+		if s.Lane == driver.LaneTable {
+			continue
+		}
+		out = append(out, collection.RunSampleOf(s))
+	}
+	return out
+}
+
 // previewExcerpt renders what a fetch answered, scrubbed of the credential
 // and every secret field value before it is cut to the excerpt's bound.
 func previewExcerpt(payload driver.Payload, cred *driver.HTTPCredential, secretValues []string) (string, bool) {
@@ -286,6 +298,13 @@ func runNowTask(ctx context.Context, out *telemetrySpool, outpost string, runner
 	var dps []collection.Sample
 	var faults []error
 	cost := measureRun(func() { dps, faults = collectDriverTask(ctx, runner, task, sessions) })
+	if establishingRun(dps, faults) {
+		// The endpoint's held session is still making its first connection
+		// (#2755): nothing was sent and nothing failed, so the run is held,
+		// as a scheduled one is, and lands no collection-failed.
+		report.heldPoll(task.EndpointID)
+		return collection.RunReply{Pending: true, Error: "the endpoint's session is still making its first connection; run the poll again once it is up"}
+	}
 	// A run now is a poll run like a scheduled one, so it counts in the
 	// endpoint's collection report (#1369), its CPU time too (#1870).
 	report.poll(task.EndpointID, cost, !landedData(dps) && len(faults) > 0)
@@ -308,9 +327,7 @@ func runNowTask(ctx context.Context, out *telemetrySpool, outpost string, runner
 		}
 	}
 	sched.commitChanged(task.ID, dps)
-	for _, s := range dps {
-		res.Samples = append(res.Samples, collection.RunSampleOf(s))
-	}
+	res.Samples = append(res.Samples, runSamples(dps)...)
 	res.TookMs = time.Since(start).Milliseconds()
 	slog.Info("poll ran now", "facility", "collection", "task", task.ID, "samples", len(dps), "faults", len(faults))
 	return collection.RunReply{Results: []collection.RunResult{res}}

@@ -24,7 +24,7 @@ import {
 function KindChip(props: { kind: ValueKind }): JSX.Element {
   const tone = () =>
     props.kind === "secret" ? "border-warning/40 text-warning" :
-    props.kind === "variable" ? "border-info/40 text-info" : "border-base-300 text-base-content/50";
+    props.kind === "variable" ? "border-info/40 text-info" : "border-base-300 text-faint";
   return (
     <span class={`shrink-0 rounded border px-1 text-[9.5px] uppercase tracking-wide ${tone()}`}>
       {props.kind}
@@ -62,9 +62,18 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   const systems = createMemo<Member[]>(() => memberships.data ?? []);
   const shared = createMemo(() => systems().length > 1);
   const primary = createMemo(() => systems().find((m) => m.primary)?.system ?? "");
-  const groups = createMemo(() =>
+  const all = createMemo(() =>
     byName(mergeResolved(tags.data ?? [], variables.data ?? [], secrets.data ?? [])),
   );
+  // A secret that wins from the platform band reaches every component whether
+  // or not it binds one, so listing them buries what applies. They sit behind a
+  // toggle, closed by default; tags and variables from the platform stay listed
+  // (#2439).
+  const isPlatformSecret = (g: { kind: ValueKind; winner?: { owner_kind: string } }) =>
+    g.kind === "secret" && !["component", "system", "location"].includes(g.winner?.owner_kind ?? "platform");
+  const [showPlatform, setShowPlatform] = createSignal(false);
+  const platformCount = createMemo(() => all().filter(isPlatformSecret).length);
+  const groups = createMemo(() => (showPlatform() ? all() : all().filter((g) => !isPlatformSecret(g))));
   // The selector only governs the tag band, so it is offered only when a tag is
   // actually in play. Showing it above a list of variables would promise a
   // per-system answer the variable cascade does not give.
@@ -74,9 +83,9 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
     <div class="flex flex-col gap-2">
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Effective values</span>
-        <span class="shrink-0 text-[10.5px] text-base-content/40">what won, and what it beat</span>
+        <span class="shrink-0 text-[10.5px] text-faint">what won, and what it beat</span>
       </div>
-      <p class="text-[11px] text-base-content/50">
+      <p class="text-[11px] text-faint">
         A value here is not set on the component, it is the survivor of a cascade: platform, then location,
         then system, then the component itself, nearest wins. The three kinds do not share the same rungs:
         a variable takes its system band from the primary membership, and a secret has no system band at
@@ -108,11 +117,23 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
         </div>
       </Show>
 
+      <Show when={platformCount() > 0}>
+        <button
+          type="button"
+          data-testid="platform-values-toggle"
+          class="self-start text-[11px] text-muted underline decoration-dotted hover:text-base-content"
+          aria-expanded={showPlatform()}
+          onClick={() => setShowPlatform((v) => !v)}
+        >
+          {showPlatform() ? "Hide" : "Show"} platform values ({platformCount()})
+        </button>
+      </Show>
+
       <Show
         when={groups().length}
         fallback={
-          <p class="rounded-box border border-dashed border-base-300 px-3 py-3 text-center text-[12px] text-base-content/45">
-            No values reach this component.
+          <p class="rounded-box border border-dashed border-base-300 px-3 py-3 text-center text-[12px] text-faint">
+            {platformCount() > 0 ? "Only platform values apply." : "No values reach this component."}
           </p>
         }
       >
@@ -127,11 +148,11 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
                       answer worth having is WHICH secret applies, not what is in
                       it. Reveal is audited and lives on the Secrets page. */}
                   <span class="font-mono text-[12px]">
-                    {g.kind === "secret" ? <span class="text-base-content/35">masked</span> : (g.winner?.value ?? "—")}
+                    {g.kind === "secret" ? <span class="text-faint">masked</span> : (g.winner?.value ?? "—")}
                   </span>
                 </div>
                 <Show when={g.winner}>
-                  <span class="text-[10.5px] text-base-content/45">
+                  <span class="text-[10.5px] text-faint">
                     from {bandLabel(g.winner!.owner_kind)}
                     {g.winner!.owner_name ? ` ${g.winner!.owner_name}` : ""}
                   </span>
@@ -142,7 +163,7 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
                   <div class="flex flex-col gap-0.5 border-l border-base-300 pl-2">
                     <For each={g.shadowed}>
                       {(s) => (
-                        <span class="text-[10.5px] text-base-content/35 line-through decoration-base-content/25">
+                        <span class="text-[10.5px] text-faint line-through decoration-base-content/25">
                           {s.kind === "secret" ? "" : `${s.value} `}from {bandLabel(s.owner_kind)}
                           {s.owner_name ? ` ${s.owner_name}` : ""}
                         </span>

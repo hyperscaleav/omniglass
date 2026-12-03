@@ -41,19 +41,19 @@ func TestSameNameTwoRooms(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-a", LocationType: "campus"}, all)
+	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-a", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-a: %v", err)
 	}
-	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-b", LocationType: "campus"}, all)
+	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-b", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-b: %v", err)
 	}
-	kioskA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(roomA.Name)}, all, all, all, all)
+	kioskA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(roomA.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("kiosk at room-a: %v", err)
 	}
-	kioskB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(roomB.Name)}, all, all, all, all)
+	kioskB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(roomB.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("kiosk at room-b: %v", err)
 	}
@@ -79,14 +79,14 @@ func TestSameNameSameRoomRefused(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	room, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room", LocationType: "campus"}, all)
+	room, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(room.Name)}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(room.Name)}, all, all, all, all, all); err != nil {
 		t.Fatalf("first kiosk: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(room.Name)}, all, all, all, all); !errors.Is(err, storage.ErrComponentExistsInLocation) {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(room.Name)}, all, all, all, all, all); !errors.Is(err, storage.ErrComponentExistsInLocation) {
 		t.Fatalf("second kiosk in same room = %v, want ErrComponentExistsInLocation", err)
 	}
 }
@@ -101,17 +101,17 @@ func TestSameNameUnplacedRefused(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "spare"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "spare"}, all, all, all, all, all); err != nil {
 		t.Fatalf("first spare component: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "spare"}, all, all, all, all); !errors.Is(err, storage.ErrComponentExistsUnplaced) {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "spare"}, all, all, all, all, all); !errors.Is(err, storage.ErrComponentExistsUnplaced) {
 		t.Fatalf("second unplaced spare component = %v, want ErrComponentExistsUnplaced", err)
 	}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "spare"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "spare"}, all, all, all); err != nil {
 		t.Fatalf("first spare system: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "spare"}, all, all); !errors.Is(err, storage.ErrSystemExistsUnplaced) {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "spare"}, all, all, all); !errors.Is(err, storage.ErrSystemExistsUnplaced) {
 		t.Fatalf("second unplaced spare system = %v, want ErrSystemExistsUnplaced", err)
 	}
 }
@@ -126,10 +126,10 @@ func TestRootLocationNamesGloballyUnique(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "campus-one", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "campus-one", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("first root: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "campus-one", LocationType: "campus"}, all); !errors.Is(err, storage.ErrLocationExistsAtRoot) {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "campus-one", LocationType: "campus"}, all, all); !errors.Is(err, storage.ErrLocationExistsAtRoot) {
 		t.Fatalf("second root with the same name = %v, want ErrLocationExistsAtRoot", err)
 	}
 }
@@ -149,19 +149,19 @@ func TestSubLocationScopesToParent(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	bldgA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "bldg-a", LocationType: "campus"}, all)
+	bldgA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "bldg-a", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("bldg-a: %v", err)
 	}
-	bldgB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "bldg-b", LocationType: "campus"}, all)
+	bldgB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "bldg-b", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("bldg-b: %v", err)
 	}
-	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-1", LocationType: "room", ParentName: strptr(bldgA.Name)}, all)
+	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-1", LocationType: "room", ParentName: strptr(bldgA.Name)}, all, all)
 	if err != nil {
 		t.Fatalf("room-1 under bldg-a: %v", err)
 	}
-	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-1", LocationType: "room", ParentName: strptr(bldgB.Name)}, all)
+	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-1", LocationType: "room", ParentName: strptr(bldgB.Name)}, all, all)
 	if err != nil {
 		t.Fatalf("room-1 under bldg-b: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestSubLocationScopesToParent(t *testing.T) {
 		t.Fatal("the two room-1s did not actually land on different rows")
 	}
 
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-1", LocationType: "room", ParentName: strptr(bldgA.Name)}, all); !errors.Is(err, storage.ErrLocationExistsUnderParent) {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-1", LocationType: "room", ParentName: strptr(bldgA.Name)}, all, all); !errors.Is(err, storage.ErrLocationExistsUnderParent) {
 		t.Fatalf("second room-1 under bldg-a = %v, want ErrLocationExistsUnderParent", err)
 	}
 }
@@ -184,26 +184,26 @@ func TestSubComponentScopesToParent(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	rackA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-a"}, all, all, all, all)
+	rackA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-a"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("rack-a: %v", err)
 	}
-	rackB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-b"}, all, all, all, all)
+	rackB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rack-b"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("rack-b: %v", err)
 	}
-	portA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "port-1", ParentName: strptr(rackA.Name)}, all, all, all, all)
+	portA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "port-1", ParentName: strptr(rackA.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("port-1 under rack-a: %v", err)
 	}
-	portB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "port-1", ParentName: strptr(rackB.Name)}, all, all, all, all)
+	portB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "port-1", ParentName: strptr(rackB.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("port-1 under rack-b (different parent, should be legal): %v", err)
 	}
 	if portA.ID == portB.ID {
 		t.Fatal("the two port-1 components did not actually land on different rows")
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "port-1", ParentName: strptr(rackA.Name)}, all, all, all, all); !errors.Is(err, storage.ErrComponentExistsUnderParent) {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "port-1", ParentName: strptr(rackA.Name)}, all, all, all, all, all); !errors.Is(err, storage.ErrComponentExistsUnderParent) {
 		t.Fatalf("second port-1 under rack-a (same parent) = %v, want ErrComponentExistsUnderParent", err)
 	}
 }
@@ -221,19 +221,19 @@ func TestSiblingSubsystemsUnderDifferentParentsBothLegal(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	av, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av"}, all, all)
+	av, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av"}, all, all, all)
 	if err != nil {
 		t.Fatalf("av: %v", err)
 	}
-	lab, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "lab"}, all, all)
+	lab, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "lab"}, all, all, all)
 	if err != nil {
 		t.Fatalf("lab: %v", err)
 	}
-	edgeUnderAV, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all)
+	edgeUnderAV, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all, all)
 	if err != nil {
 		t.Fatalf("edge under av: %v", err)
 	}
-	edgeUnderLab, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(lab.Name)}, all, all)
+	edgeUnderLab, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(lab.Name)}, all, all, all)
 	if err != nil {
 		t.Fatalf("edge under lab (different parent, should be legal): %v", err)
 	}
@@ -247,14 +247,14 @@ func TestSiblingSubsystemsSameParentRefused(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	av, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av"}, all, all)
+	av, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av"}, all, all, all)
 	if err != nil {
 		t.Fatalf("av: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all, all); err != nil {
 		t.Fatalf("first edge under av: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all); !errors.Is(err, storage.ErrSystemExistsUnderParent) {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "edge", ParentName: strptr(av.Name)}, all, all, all); !errors.Is(err, storage.ErrSystemExistsUnderParent) {
 		t.Fatalf("second edge under the same parent = %v, want ErrSystemExistsUnderParent", err)
 	}
 }
@@ -294,17 +294,17 @@ func TestNameAmbiguousGloballyButUniqueToCallerResolvesCleanly(t *testing.T) {
 	// componentTable), so the subtree root has to be a component id, not a
 	// location id: zone-a is that root, and "display-1" is its child
 	// (component_parent_name_key), inside zone-a's own subtree.
-	zoneA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "zone-a"}, all, all, all, all)
+	zoneA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "zone-a"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("zone-a: %v", err)
 	}
-	inZoneA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", ParentName: strptr(zoneA.Name)}, all, all, all, all)
+	inZoneA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1", ParentName: strptr(zoneA.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("display-1 under zone-a: %v", err)
 	}
 	// An unrelated "display-1", entirely outside zone-a's subtree (root,
 	// unplaced): the row that makes the bare name ambiguous fleet-wide.
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "display-1"}, all, all, all, all, all); err != nil {
 		t.Fatalf("display-1 outside zone-a: %v", err)
 	}
 
@@ -345,15 +345,15 @@ func TestOwnerScopedReadsResolveAmbiguousNameWithinScope(t *testing.T) {
 	// "shared" (system_parent_name_key). An unrelated root system, also
 	// named "shared" (system_orphan_name_key), is what makes the bare name
 	// ambiguous fleet-wide.
-	zoneA, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "zone-a"}, all, all)
+	zoneA, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "zone-a"}, all, all, all)
 	if err != nil {
 		t.Fatalf("zone-a: %v", err)
 	}
-	sysInZone, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared", ParentName: strptr(zoneA.Name)}, all, all)
+	sysInZone, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared", ParentName: strptr(zoneA.Name)}, all, all, all)
 	if err != nil {
 		t.Fatalf("shared under zone-a: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "shared"}, all, all, all); err != nil {
 		t.Fatalf("shared outside zone-a: %v", err)
 	}
 	readZoneA := scope.Set{IDs: []string{zoneA.ID}}
@@ -386,10 +386,10 @@ func TestOwnerScopedReadsResolveAmbiguousNameWithinScope(t *testing.T) {
 	if _, err := gw.EffectiveMetrics(ctx, "system", "shared", readZoneA); err != nil {
 		t.Errorf("EffectiveMetrics(shared) scoped to zone-a = %v, want ok", err)
 	}
-	if _, err := gw.SystemHealth(ctx, "shared", 0, readZoneA); err != nil {
+	if _, err := gw.SystemHealth(ctx, "shared", storage.HealthRange{}, readZoneA, readZoneA); err != nil {
 		t.Errorf("SystemHealth(shared) scoped to zone-a = %v, want ok", err)
 	}
-	if _, err := gw.EffectiveSlots(ctx, "shared", readZoneA); err != nil {
+	if _, err := gw.EffectiveSlots(ctx, "shared", readZoneA, all); err != nil {
 		t.Errorf("EffectiveSlots(shared) scoped to zone-a = %v, want ok", err)
 	}
 	if _, err := gw.SetProperty(ctx, "", "system", "shared", "note", "", []byte(`"hi"`), readZoneA, readZoneA); err != nil {
@@ -424,18 +424,18 @@ func TestOwnerScopedReadsResolveAmbiguousNameWithinScope(t *testing.T) {
 
 	// locationScope mirrors the system case for LocationHealth, which walks
 	// the location tree instead.
-	locZoneA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-zone-a", LocationType: "campus"}, all)
+	locZoneA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-zone-a", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("loc-zone-a: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-shared", LocationType: "room", ParentName: strptr(locZoneA.Name)}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-shared", LocationType: "room", ParentName: strptr(locZoneA.Name)}, all, all); err != nil {
 		t.Fatalf("loc-shared under loc-zone-a: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-shared", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-shared", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("loc-shared outside loc-zone-a: %v", err)
 	}
 	readLocZoneA := scope.Set{IDs: []string{locZoneA.ID}}
-	if _, err := gw.LocationHealth(ctx, "loc-shared", 0, readLocZoneA); err != nil {
+	if _, err := gw.LocationHealth(ctx, "loc-shared", storage.HealthRange{}, readLocZoneA, scope.Set{}); err != nil {
 		t.Errorf("LocationHealth(loc-shared) scoped to loc-zone-a = %v, want ok", err)
 	}
 }
@@ -460,28 +460,28 @@ func TestAmbiguousNameCandidatesNeverLeakOutOfScopeRow(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	campus, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "campus"}, all, all, all, all)
+	campus, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "campus"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("campus: %v", err)
 	}
-	wingA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wing-a", ParentName: strptr(campus.Name)}, all, all, all, all)
+	wingA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wing-a", ParentName: strptr(campus.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("wing-a: %v", err)
 	}
-	wingB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wing-b", ParentName: strptr(campus.Name)}, all, all, all, all)
+	wingB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wing-b", ParentName: strptr(campus.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("wing-b: %v", err)
 	}
-	edgeA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edge", ParentName: strptr(wingA.Name)}, all, all, all, all)
+	edgeA, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edge", ParentName: strptr(wingA.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("edge under wing-a: %v", err)
 	}
-	edgeB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edge", ParentName: strptr(wingB.Name)}, all, all, all, all)
+	edgeB, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edge", ParentName: strptr(wingB.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("edge under wing-b: %v", err)
 	}
 	// A third "edge", unrelated to campus entirely: root, no parent.
-	edgeOutside, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edge"}, all, all, all, all)
+	edgeOutside, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "edge"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("edge outside campus: %v", err)
 	}
@@ -514,52 +514,52 @@ func TestCheckNameIsScopedToPlacement(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-a", LocationType: "campus"}, all)
+	roomA, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-a", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-a: %v", err)
 	}
-	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-b", LocationType: "campus"}, all)
+	roomB, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "room-b", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("room-b: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(roomA.Name)}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "kiosk", LocationName: strptr(roomA.Name)}, all, all, all, all, all); err != nil {
 		t.Fatalf("kiosk at room-a: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av", LocationName: strptr(roomA.Name)}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av", LocationName: strptr(roomA.Name)}, all, all, all); err != nil {
 		t.Fatalf("av at room-a: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "sub-room", LocationType: "room", ParentName: strptr(roomA.Name)}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "sub-room", LocationType: "room", ParentName: strptr(roomA.Name)}, all, all); err != nil {
 		t.Fatalf("sub-room under room-a: %v", err)
 	}
 
 	// Component: taken at room-a, free at room-b, free unplaced.
-	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, strptr(roomA.Name)); err != nil || !taken {
+	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, strptr(roomA.Name), scope.Set{All: true}, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("kiosk taken at room-a = %v, %v, want true, nil", taken, err)
 	}
-	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, strptr(roomB.Name)); err != nil || taken {
+	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, strptr(roomB.Name), scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("kiosk taken at room-b = %v, %v, want false, nil", taken, err)
 	}
-	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, nil); err != nil || taken {
+	if taken, err := gw.ComponentNameTaken(ctx, "kiosk", nil, nil, scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("kiosk taken unplaced = %v, %v, want false, nil", taken, err)
 	}
 
 	// System: same shape.
-	if taken, err := gw.SystemNameTaken(ctx, "av", nil, strptr(roomA.Name)); err != nil || !taken {
+	if taken, err := gw.SystemNameTaken(ctx, "av", nil, strptr(roomA.Name), scope.Set{All: true}, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("av taken at room-a = %v, %v, want true, nil", taken, err)
 	}
-	if taken, err := gw.SystemNameTaken(ctx, "av", nil, strptr(roomB.Name)); err != nil || taken {
+	if taken, err := gw.SystemNameTaken(ctx, "av", nil, strptr(roomB.Name), scope.Set{All: true}, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("av taken at room-b = %v, %v, want false, nil", taken, err)
 	}
 
 	// Location: taken under room-a, free at root (room-a itself is only taken
 	// at root, not under a parent).
-	if taken, err := gw.LocationNameTaken(ctx, "sub-room", strptr(roomA.Name)); err != nil || !taken {
+	if taken, err := gw.LocationNameTaken(ctx, "sub-room", strptr(roomA.Name), scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("sub-room taken under room-a = %v, %v, want true, nil", taken, err)
 	}
-	if taken, err := gw.LocationNameTaken(ctx, "sub-room", nil); err != nil || taken {
+	if taken, err := gw.LocationNameTaken(ctx, "sub-room", nil, scope.Set{All: true}); err != nil || taken {
 		t.Fatalf("sub-room taken at root = %v, %v, want false, nil", taken, err)
 	}
-	if taken, err := gw.LocationNameTaken(ctx, "room-a", nil); err != nil || !taken {
+	if taken, err := gw.LocationNameTaken(ctx, "room-a", nil, scope.Set{All: true}); err != nil || !taken {
 		t.Fatalf("room-a taken at root = %v, %v, want true, nil", taken, err)
 	}
 }
@@ -573,7 +573,7 @@ func TestCheckNameIsScopedToPlacement(t *testing.T) {
 // table's own ancestor chain, so a component-tier id can never appear in a
 // location's ancestor chain: the bind denied every non-all caller, 100% of
 // the time, not just a genuinely out-of-scope one. These binds are
-// existence-only by design now (scope-blind, like the *NameTaken advisories),
+// existence-only by design now (scope-blind),
 // because no scope narrower than "all" ever meaningfully applies to a
 // cross-tier reference from these call sites.
 func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {
@@ -581,19 +581,19 @@ func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	container, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "container"}, all, all, all, all)
+	container, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "container"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("container: %v", err)
 	}
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "wing-sys"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "wing-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("wing-sys: %v", err)
 	}
-	loc, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "wing-loc", LocationType: "campus"}, all)
+	loc, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "wing-loc", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("wing-loc: %v", err)
 	}
-	loc2, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "wing-loc-2", LocationType: "campus"}, all)
+	loc2, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "wing-loc-2", LocationType: "campus"}, all, all)
 	if err != nil {
 		t.Fatalf("wing-loc-2: %v", err)
 	}
@@ -605,7 +605,7 @@ func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {
 	child, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "x", ParentName: strptr(container.Name),
 		SystemName: strptr(sys.Name), LocationName: strptr(loc.Name),
-	}, compScope, all, all, all)
+	}, compScope, compScope, all, all, all)
 	if err != nil {
 		t.Fatalf("scoped create with cross-tier system+location bind = %v, want ok", err)
 	}
@@ -625,14 +625,14 @@ func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {
 	// CreateSystem's location bind and MoveSystem's location bind, scoped
 	// to a system-tier grant this time, to prove the fix is not accidentally
 	// component-specific.
-	rootSys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "root-sys"}, all, all)
+	rootSys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "root-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("root-sys: %v", err)
 	}
 	sysScope := scope.Set{IDs: []string{rootSys.ID}}
 	childSys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{
 		Name: "child-sys", ParentName: strptr(rootSys.Name), LocationName: strptr(loc.Name),
-	}, sysScope, all)
+	}, sysScope, sysScope, all)
 	if err != nil {
 		t.Fatalf("scoped system create with cross-tier location bind = %v, want ok", err)
 	}
@@ -656,7 +656,9 @@ func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {
 // "named a system with no binding here" empty-band branch regardless of
 // whether the system genuinely had one, a wrong answer with no error, not a
 // refusal. A scoped user that can read the component must still see the
-// system band its own tags cascade includes.
+// system band its own tags cascade includes. ?system= now resolves in the
+// caller's system:read, the set for that tier (#3040): a system it may read
+// gives its band, and one it may not answers as one that does not exist.
 func TestResolveTagsSystemBandSurvivesScopedCaller(t *testing.T) {
 	t.Parallel()
 	gw := openGateway(t)
@@ -665,11 +667,11 @@ func TestResolveTagsSystemBandSurvivesScopedCaller(t *testing.T) {
 	if _, err := gw.CreateTag(ctx, "", storage.TagSpec{Name: "note", Propagates: true}, all); err != nil {
 		t.Fatalf("create tag: %v", err)
 	}
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cascade-sys"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cascade-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("cascade-sys: %v", err)
 	}
-	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "cascade-comp"}, all, all, all, all)
+	comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "cascade-comp"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("cascade-comp: %v", err)
 	}
@@ -680,22 +682,31 @@ func TestResolveTagsSystemBandSurvivesScopedCaller(t *testing.T) {
 		t.Fatalf("bind system tag: %v", err)
 	}
 
-	// A viewer scoped only to component:<comp> (read-only, no system grant at
-	// all) still resolves the component's effective tags including the
-	// system band its own membership cascades from.
 	compScope := scope.Set{IDs: []string{comp.ID}}
-	resolved, err := gw.ResolveTags(ctx, comp.ID, sys.Name, compScope)
-	if err != nil {
-		t.Fatalf("resolve tags scoped to component = %v, want ok", err)
-	}
-	found := false
-	for _, rt := range resolved {
-		if rt.Key == "note" && rt.OwnerKind == "system" && rt.Value == "from-system" {
-			found = true
+	hasBand := func(forSystem string, sysScope scope.Set) bool {
+		t.Helper()
+		resolved, err := gw.ResolveTags(ctx, comp.ID, forSystem, compScope, sysScope)
+		if err != nil {
+			t.Fatalf("resolve tags scoped to component (system %q) = %v, want ok", forSystem, err)
 		}
+		for _, rt := range resolved {
+			if rt.Key == "note" && rt.OwnerKind == "system" && rt.Value == "from-system" {
+				return true
+			}
+		}
+		return false
 	}
-	if !found {
-		t.Fatalf("resolved tags = %+v, want the system band's note=from-system present", resolved)
+	// Scoped to component:<comp> and system:<sys>, naming the system: its band.
+	if !hasBand(sys.Name, scope.Set{IDs: []string{sys.ID}}) {
+		t.Errorf("a caller reading the system does not see its band")
+	}
+	// With no system grant at all, the primary membership still cascades.
+	if !hasBand("", scope.Set{}) {
+		t.Errorf("the primary membership's band is missing for a component-scoped caller")
+	}
+	// Naming a system it cannot read answers as naming one that does not exist.
+	if hasBand(sys.Name, scope.Set{}) || hasBand("no-such-system", scope.Set{}) {
+		t.Errorf("a system outside system:read resolved a band")
 	}
 }
 
@@ -733,7 +744,7 @@ func TestAssignSlotComponentAmbiguityNeverLeaksCandidates(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "slot-sys"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "slot-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("slot-sys: %v", err)
 	}
@@ -743,14 +754,14 @@ func TestAssignSlotComponentAmbiguityNeverLeaksCandidates(t *testing.T) {
 		t.Fatalf("declare slot: %v", err)
 	}
 
-	holder, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all)
+	holder, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("holder: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat"}, all, all, all, all, all); err != nil {
 		t.Fatalf("root dup-seat: %v", err)
 	}
-	nested, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat", ParentName: strptr(holder.Name)}, all, all, all, all)
+	nested, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat", ParentName: strptr(holder.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("nested dup-seat: %v", err)
 	}
@@ -788,7 +799,7 @@ func TestAssignSlotComponentAmbiguityNeverLeaksCandidates(t *testing.T) {
 	if err := gw.AddMember(ctx, "", sys.Name, "dup-seat", sysScope, sysScope, compScope, compScope); err != nil {
 		t.Fatalf("add member by a name unique inside the component scope = %v, want ok", err)
 	}
-	members, err := gw.ListMembers(ctx, sys.Name, sysScope)
+	members, err := gw.ListMembers(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("list members: %v", err)
 	}
@@ -828,7 +839,7 @@ func TestUnassignSlotResolvesFleetWideDuplicateWithinOccupancy(t *testing.T) {
 	defer conn.Close(ctx)
 	all := scope.Set{All: true}
 
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "unassign-sys"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "unassign-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
@@ -837,14 +848,14 @@ func TestUnassignSlotResolvesFleetWideDuplicateWithinOccupancy(t *testing.T) {
 		values ('system', $1, 'seat', 'Seat')`, sys.ID); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
-	holder, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all)
+	holder, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("holder: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat"}, all, all, all, all, all); err != nil {
 		t.Fatalf("root dup-seat: %v", err)
 	}
-	nested, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat", ParentName: strptr(holder.Name)}, all, all, all, all)
+	nested, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat", ParentName: strptr(holder.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("nested dup-seat: %v", err)
 	}
@@ -856,7 +867,7 @@ func TestUnassignSlotResolvesFleetWideDuplicateWithinOccupancy(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", sys.Name, "seat", nested.ID, sysScope, sysScope, all, all); err != nil {
 		t.Fatalf("assign nested dup-seat: %v", err)
 	}
-	slots, err := gw.EffectiveSlots(ctx, sys.Name, sysScope)
+	slots, err := gw.EffectiveSlots(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -870,7 +881,7 @@ func TestUnassignSlotResolvesFleetWideDuplicateWithinOccupancy(t *testing.T) {
 	if err := gw.UnassignSlot(ctx, "", sys.Name, "seat", "dup-seat", sysScope, sysScope, all, all); err != nil {
 		t.Fatalf("unassign fleet-wide-ambiguous but uniquely-occupying component = %v, want ok", err)
 	}
-	slots, err = gw.EffectiveSlots(ctx, sys.Name, sysScope)
+	slots, err = gw.EffectiveSlots(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("effective slots after unassign: %v", err)
 	}
@@ -905,7 +916,7 @@ func TestUnassignSlotStillRefusesWhenBothDuplicatesOccupyTheSameSlot(t *testing.
 	defer conn.Close(ctx)
 	all := scope.Set{All: true}
 
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "both-occupy-sys"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "both-occupy-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
@@ -914,15 +925,15 @@ func TestUnassignSlotStillRefusesWhenBothDuplicatesOccupyTheSameSlot(t *testing.
 		values ('system', $1, 'seat', 'Seat')`, sys.ID); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
-	holder, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all)
+	holder, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("holder: %v", err)
 	}
-	root, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat"}, all, all, all, all)
+	root, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("root dup-seat: %v", err)
 	}
-	nested, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat", ParentName: strptr(holder.Name)}, all, all, all, all)
+	nested, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-seat", ParentName: strptr(holder.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("nested dup-seat: %v", err)
 	}
@@ -940,8 +951,8 @@ func TestUnassignSlotStillRefusesWhenBothDuplicatesOccupyTheSameSlot(t *testing.
 	if !errors.As(err, &ambig) {
 		t.Fatalf("unassign with both duplicates occupying the slot = %v, want *ErrAmbiguousName", err)
 	}
-	if len(ambig.Candidates) != 0 {
-		t.Fatalf("unassign ambiguous-within-occupancy candidates = %v, want none (an occupancy-scoped resolve still redacts)", ambig.Candidates)
+	if len(ambig.Candidates) != 2 || len(ambig.Addresses) != 2 {
+		t.Fatalf("unassign ambiguous-within-occupancy = %+v, want both candidates by address: each is a row the caller may read (#697, #3040)", ambig)
 	}
 }
 
@@ -965,18 +976,18 @@ func TestRemoveMemberResolvesFleetWideDuplicateWithinMembership(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 
-	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "remove-sys"}, all, all)
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "remove-sys"}, all, all, all)
 	if err != nil {
 		t.Fatalf("create system: %v", err)
 	}
-	holder, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all)
+	holder, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "holder"}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("holder: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-member"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-member"}, all, all, all, all, all); err != nil {
 		t.Fatalf("root dup-member: %v", err)
 	}
-	nested, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-member", ParentName: strptr(holder.Name)}, all, all, all, all)
+	nested, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dup-member", ParentName: strptr(holder.Name)}, all, all, all, all, all)
 	if err != nil {
 		t.Fatalf("nested dup-member: %v", err)
 	}
@@ -988,7 +999,7 @@ func TestRemoveMemberResolvesFleetWideDuplicateWithinMembership(t *testing.T) {
 	if err := gw.AddMember(ctx, "", sys.Name, nested.ID, sysScope, sysScope, all, all); err != nil {
 		t.Fatalf("add nested dup-member: %v", err)
 	}
-	members, err := gw.ListMembers(ctx, sys.Name, sysScope)
+	members, err := gw.ListMembers(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("list members: %v", err)
 	}
@@ -1002,7 +1013,7 @@ func TestRemoveMemberResolvesFleetWideDuplicateWithinMembership(t *testing.T) {
 	if err := gw.RemoveMember(ctx, "", sys.Name, "dup-member", sysScope, sysScope, all, all); err != nil {
 		t.Fatalf("remove fleet-wide-ambiguous but uniquely-member component = %v, want ok", err)
 	}
-	members, err = gw.ListMembers(ctx, sys.Name, sysScope)
+	members, err = gw.ListMembers(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("list members after remove: %v", err)
 	}
@@ -1034,7 +1045,7 @@ func TestAPlacementBindNamesTheCandidatesItMatched(t *testing.T) {
 	ctx := context.Background()
 
 	for _, campus := range []string{"bldg-a", "bldg-b"} {
-		if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: campus, LocationType: "campus"}, all); err != nil {
+		if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: campus, LocationType: "campus"}, all, all); err != nil {
 			t.Fatalf("create %s: %v", campus, err)
 		}
 	}
@@ -1042,7 +1053,7 @@ func TestAPlacementBindNamesTheCandidatesItMatched(t *testing.T) {
 	for _, campus := range []string{"bldg-a", "bldg-b"} {
 		floor, err := gw.CreateLocation(ctx, "", storage.LocationSpec{
 			Name: "1", LocationType: "floor", ParentName: strptr(campus),
-		}, all)
+		}, all, all)
 		if err != nil {
 			t.Fatalf("create %s floor 1: %v", campus, err)
 		}
@@ -1051,7 +1062,7 @@ func TestAPlacementBindNamesTheCandidatesItMatched(t *testing.T) {
 
 	_, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "panel", LocationName: strptr("1"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	var ambig *storage.ErrAmbiguousName
 	if !errors.As(err, &ambig) {
 		t.Fatalf("create against the ambiguous floor name = %v, want *ErrAmbiguousName", err)
@@ -1074,7 +1085,7 @@ func TestAPlacementBindNamesTheCandidatesItMatched(t *testing.T) {
 	}
 }
 
-// TestAPlacementBindStillFoldsAPathMiss guards withoutCandidates' OTHER job,
+// TestAPlacementBindStillFoldsAPathMiss guards the fold (foldPathNotFound),
 // which #697 splits away from the redaction rather than deleting: a dotted
 // placement reference that fails to resolve structurally must leave the gateway
 // as the bare sentinel, or mapRefErr's blanket *ErrPathNotFound case turns a
@@ -1086,12 +1097,12 @@ func TestAPlacementBindStillFoldsAPathMiss(t *testing.T) {
 	gw := openGateway(t)
 	ctx := context.Background()
 
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create hq: %v", err)
 	}
 	_, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{
 		Name: "panel", LocationName: strptr("hq.nope"),
-	}, all, all, all, all)
+	}, all, all, all, all, all)
 	if !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Fatalf("create against a structural path miss = %v, want ErrLocationNotFound", err)
 	}

@@ -13,7 +13,8 @@ cannot drift from the implementation.
 Request/response types are Go structs (Huma). The OpenAPI 3.1 document is *generated* from
 them, server-less, and committed. Everything downstream is generated from that document.
 This is the rule: **you change a Go route or shape, you regenerate, you commit the derived
-artifacts.** The `gen-drift` workflow (`.github/workflows/gen-drift.yml`) enforces it in CI,
+artifacts.** Which method a route takes follows one vocabulary, with removal declared soft, hard or
+purge at registration ([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)). The `gen-drift` workflow (`.github/workflows/gen-drift.yml`) enforces it in CI,
 failing the PR on any diff in the committed generated artifacts.
 
 ## The generation pipeline
@@ -21,7 +22,7 @@ failing the PR on any diff in the committed generated artifacts.
 | Generator | Input | Output | Consumer |
 |---|---|---|---|
 | `cmd/openapigen` | Huma Go structs | `api/openapi.json` (+ `.yaml`) | everything below |
-| `cd web && npm run gen:api` | `openapi.json` | `web/src/api/api.gen.ts` (orval) and `web/src/api/paths.gen.ts` (its route index) | the typed SPA client in `web/src/api/client.ts` |
+| `cd web && pnpm run gen:api` | `openapi.json` | `web/src/api/api.gen.ts` (orval) and `web/src/api/paths.gen.ts` (its route index) | the typed SPA client in `web/src/api/client.ts` |
 | `cmd/cligen` | `openapi.json` | `internal/cli/api_gen.go` (cobra) | the CLI, patched via `api_hooks.go` |
 | `cmd/mcpgen` | `openapi.json` (the operations stamped `x-omniglass-mcp` in Go) | `internal/mcp/catalog_gen.go` and the [MCP tools reference](/reference/mcp/) | the [MCP server](/architecture/api/#also-an-mcp-surface) at `/mcp` and `omniglass mcp` |
 | `cmd/docsgen` | the live cobra tree | `docs/src/content/docs/reference/cli/index.md` | the published CLI reference |
@@ -72,8 +73,9 @@ fixes it the same way. The conflicts that remain are real: two PRs adding a row 
 spot of one list conflict in the YAML and the derived file alike: resolve the YAML by hand and let
 the regeneration settle the derived file.
 
-`internal/simfleet/plan.go` and `internal/sim/profiles/coverage.yaml` are not derived: no generator
-writes them, so they are edited and merged like any source.
+`sim/simfleet/plan.go` and `sim/component/coverage.go` are not derived: no generator
+writes them, so they are edited and merged like any source (the simulation page's coverage table is
+rendered from the second).
 
 ## A name is the address, a uuid is identity
 
@@ -176,10 +178,19 @@ Every operation lives under `/api/v1/*`. The path shape is derivable, not specia
   `:test` and a collection `:test` on one resource both give `<resource> test`) `make gen`
   fails naming both operations and the path; give one a distinct custom verb.
 - **official / private namespace** on every catalog and rule family (below).
-- **List conventions** (AIP-132 target): `filter` / `orderBy` / `pageSize`+
-  `pageToken` (cursor, never offset) / `fields`. The `filter` runs through the one
+- **Names on the wire: verbs lowerCamelCase, everything else snake_case.** A custom method's
+  verb in the URL is lowerCamelCase (`:checkName`, `:renderLabel`, `:rename`, `:changePassword`,
+  AIP-136); every query parameter and body field is snake_case (`page_token`,
+  `next_page_token`, `validate_only`, `update_mask`, `expected_name`, `include_cleared`). A new
+  parameter takes the snake_case spelling, never a camelCase one. The one exception is
+  a field in a shape a protocol owns, such as the AG-UI run input an assistant conversation reads
+  (`threadId`, `runId`, `forwardedProps`).
+- **List conventions** (AIP-132 target): `filter` / `order_by` / `page_size` + `page_token`
+  (cursor, never offset) / `fields`. The `filter` runs through the one
   [expression engine](/architecture/expressions/) (Expr, one dialect, not pluggable), the same
-  language across rule scopes, dynamic groups, and list filters.
+  language across rule scopes, dynamic groups, and list filters. Served today: `page_token`
+  with `next_page_token` on the lists that page (alarms, components) and `limit` on the
+  bounded ones; the rest of the set is the target, tracked in [the API page](/architecture/api/).
 
 The API is **self-describing**: the running server serves `GET /api/v1/openapi.json`,
 `/openapi.yaml`, and a human reference page.

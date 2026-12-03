@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -148,6 +149,97 @@ func TestSettingsAuditRowsCarryTheirImages(t *testing.T) {
 	}
 }
 
+// A factory reset that commits while a setting update is in flight must not leave
+// the update's before-image showing a row the reset already deleted (#2221). The
+// reset is held open on its own connection with the row deleted and uncommitted;
+// the update starts, then the reset commits. The update's image is read under the
+// row's lock, so it waits for the reset and sees an empty namespace.
+func TestSettingsUpdateImageSurvivesAConcurrentReset(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn, gw := newAuditGateway(t)
+
+	if _, err := gw.UpsertSettingBinding(ctx, "", "platform", "ui", map[string]any{"theme": "omniglass-light"}, nil); err != nil {
+		t.Fatalf("seed binding: %v", err)
+	}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(ctx)
+	reset, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin reset: %v", err)
+	}
+	if _, err := reset.Exec(ctx, `delete from setting_binding where scope = 'platform' and user_id is null`); err != nil {
+		t.Fatalf("reset delete: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := gw.UpsertSettingBinding(ctx, "", "platform", "ui", map[string]any{"theme": "omniglass-dark"}, nil)
+		done <- err
+	}()
+	time.Sleep(500 * time.Millisecond)
+	if err := reset.Commit(ctx); err != nil {
+		t.Fatalf("commit reset: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+
+	row := latestAudit(t, dsn, "settings", "ui", "update")
+	if doc, _ := row.Old["doc"].(map[string]any); len(doc) != 0 {
+		t.Errorf("the update's before-image shows %v, a row the reset had already deleted", doc)
+	}
+}
+
+// A factory reset that commits while a merge-patch is in flight must not have its
+// deleted keys written back (#2221): the patch's base doc comes from the locked
+// read, so it waits for the reset and merges onto an empty namespace.
+func TestMergePatchDoesNotResurrectKeysAConcurrentResetDeleted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn, gw := newAuditGateway(t)
+
+	if _, err := gw.UpsertSettingBinding(ctx, "", "platform", "ui", map[string]any{"theme": "omniglass-light", "density": "compact"}, nil); err != nil {
+		t.Fatalf("seed binding: %v", err)
+	}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(ctx)
+	reset, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin reset: %v", err)
+	}
+	if _, err := reset.Exec(ctx, `delete from setting_binding where scope = 'platform' and user_id is null`); err != nil {
+		t.Fatalf("reset delete: %v", err)
+	}
+
+	type result struct {
+		b   *storage.SettingBinding
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		b, err := gw.MergePatchSettingBinding(ctx, "", "platform", "ui", map[string]any{"theme": "omniglass-dark"})
+		done <- result{b, err}
+	}()
+	time.Sleep(500 * time.Millisecond)
+	if err := reset.Commit(ctx); err != nil {
+		t.Fatalf("commit reset: %v", err)
+	}
+	r := <-done
+	if r.err != nil {
+		t.Fatalf("merge patch: %v", r.err)
+	}
+	if _, back := r.b.Doc["density"]; back {
+		t.Errorf("merge-patch wrote back %v, keys the reset had already deleted", r.b.Doc)
+	}
+}
+
 func TestTagAuditRowsCarryTheirImages(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -184,7 +276,7 @@ func TestTagBindingAuditRowsCarryTheirImages(t *testing.T) {
 	if _, err := gw.CreateTag(ctx, "", storage.TagSpec{Name: "region", Label: "Region", AppliesTo: []string{"component"}}, all); err != nil {
 		t.Fatalf("create tag: %v", err)
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bind-host"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bind-host"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp := "bind-host"
@@ -287,7 +379,7 @@ func TestWebhookTokenAuditRowsCarryTheirImages(t *testing.T) {
 	gw, dsn := secretGateway(t)
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hook-host"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "hook-host"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
 	comp := "hook-host"
@@ -343,7 +435,7 @@ func TestPropertyValueAuditRowsCarryTheirImages(t *testing.T) {
 	dsn, gw := newAuditGateway(t)
 	all := scope.Set{All: true}
 
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "prop-sys"}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "prop-sys"}, all, all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
 	if _, err := gw.SetProperty(ctx, "", "system", "prop-sys", "serial-number", "", json.RawMessage(`"S-1"`), all, all); err != nil {
@@ -375,12 +467,12 @@ func auditRoomFixture(t *testing.T) (string, *storage.PG, scope.Set) {
 	dsn, gw := newAuditGateway(t)
 	all := scope.Set{All: true}
 	for _, s := range []string{"room-a", "room-b"} {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all, all); err != nil {
 			t.Fatalf("system %s: %v", s, err)
 		}
 	}
 	product := storagetest.MintProduct(t, ctx, gw, "").Name
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp", ProductName: &product}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dsp", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
 	return dsn, gw, all
@@ -440,7 +532,7 @@ func TestRoleAssignmentAuditRowsCarryTheirImages(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dsn, gw, all := auditRoomFixture(t)
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp"}, all, all, all, all); err != nil {
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component amp: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "room-a", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: 1, Impact: "none"}); err != nil {
@@ -457,7 +549,7 @@ func TestRoleAssignmentAuditRowsCarryTheirImages(t *testing.T) {
 	assign.wantHeld(t, "assign", "component", "amp")
 	assign.wantHeld(t, "assign", "system", "room-a")
 
-	if err := gw.SwapPositions(ctx, "", "room-a", "mic", 1, 2, all, all); err != nil {
+	if err := gw.SwapPositions(ctx, "", "room-a", "mic", 1, 2, all, all, all); err != nil {
 		t.Fatalf("swap: %v", err)
 	}
 	swap := latestAuditOf(t, dsn, "system_slot_assignment", "update")

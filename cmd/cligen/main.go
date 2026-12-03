@@ -336,20 +336,29 @@ var nameOverride = map[string]([]string){
 	"receive-webhook": {"webhook", "receive"},
 	// An outpost has one simulator: a singular read, not a list.
 	"get-outpost-simulation": {"outpost", "simulation"},
+	// A health read is one report, not a list. The generator calls a GET on a
+	// last segment that is no parameter a list, which made the per-item reads
+	// `health list <name>` and left the bulk read of every system as the bare
+	// `system health`. A collection lists and an item gets (#2324).
+	"list-system-health":   {"system", "health", "list"},
+	"get-system-health":    {"system", "health", "get"},
+	"get-location-health":  {"location", "health", "get"},
+	"get-component-health": {"component", "health", "get"},
 	// A component has one impairment: read and set, not list and update.
 	"get-component-impairment": {"component", "impairment", "get"},
 	"set-component-impairment": {"component", "impairment", "set"},
 	// The simulated fleet: one group for the fleet, its catalog and adding a
 	// device; a component's own simulation beside its impairment.
-	"get-simulation":                   {"simulation", "get"},
-	"list-simulation-profiles":         {"simulation", "profiles"},
-	"add-outpost-simulation-component": {"simulation", "add-component"},
-	"plan-simulation-system":           {"simulation", "plan-system"},
-	"add-outpost-simulation-system":    {"simulation", "add-system"},
-	"get-component-simulation":         {"component", "simulation", "get"},
-	"fire-component-simulation":        {"component", "simulation", "fire"},
-	"login":                            {"auth", "login"},
-	"logout":                           {"auth", "logout"},
+	"get-simulation":                    {"simulation", "get"},
+	"list-simulation-profiles":          {"simulation", "profiles"},
+	"add-outpost-simulation-component":  {"simulation", "add-component"},
+	"plan-outpost-simulation-component": {"simulation", "plan-component"},
+	"plan-simulation-system":            {"simulation", "plan-system"},
+	"add-outpost-simulation-system":     {"simulation", "add-system"},
+	"get-component-simulation":          {"component", "simulation", "get"},
+	"fire-component-simulation":         {"component", "simulation", "fire"},
+	"login":                             {"auth", "login"},
+	"logout":                            {"auth", "logout"},
 }
 
 func buildCommands(doc spec, base string) []command {
@@ -439,7 +448,7 @@ func buildCommand(doc spec, base, path, method string, op operation) command {
 // repeatedNameHelp is the line a tree-entity argument's help carries: a name is
 // not unique, so a repeated one is refused and the operator is told how to say
 // which row they mean (#1134).
-const repeatedNameHelp = "a name more than one row you can see answers to is refused with a 404 listing each match; pass its uuid or its dotted address instead"
+const repeatedNameHelp = "a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead"
 
 // withArgHelp appends an Arguments section to a command's long help: each path
 // argument that the API addresses by a dotted address (its OpenAPI description

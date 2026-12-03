@@ -3,9 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
+import IdentityFields from "../components/IdentityFields";
 import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
 import KVStacked from "../components/KVStacked";
+import CatalogRef from "../components/CatalogRef";
 import { useFormActions } from "../lib/formactions";
 import ContractEditor from "../components/ContractEditor";
 import { Plus } from "../components/icons";
@@ -27,6 +29,8 @@ import { catalogLock, catalogOrigin } from "../lib/catalog";
 import { createIdentity, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
+import { confirmDelete } from "../lib/confirm";
+import { confirmAction } from "../lib/confirm";
 
 // Location types (Catalog > Locations): the location classifier catalog (campus, building, floor, room,
 // and your own) on the FlatList surface. The shipped rows are OFFICIAL and the
@@ -84,7 +88,7 @@ function namingSummary(r: LocationType): string {
 // operator-facing address; the uuid stays in the blade), the icon glyph, origin.
 const columns: FlatColumn<LocationType>[] = [
   identityColumn<LocationType>(),
-  { key: "icon", label: "Icon", width: "110px", cell: (r) => <span class="font-data text-xs text-base-content/60">{r.icon ?? "\u2014"}</span> },
+  { key: "icon", label: "Icon", width: "110px", cell: (r) => <span class="font-data text-xs text-muted">{r.icon ?? "\u2014"}</span> },
   { key: "official", label: "Origin", width: "110px", sortVal: (r) => catalogOrigin(r), cell: (r) => originBadge(r) },
 ];
 
@@ -195,7 +199,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
   async function removeType() {
     const r = row();
     if (!r) return;
-    if (!confirm(`Delete location type "${r.name}"?`)) return;
+    if (!(await confirmDelete({ kind: "location type", name: r.name }))) return;
     setErr(null);
     try {
       await deleteLocationType(r);
@@ -211,7 +215,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
   async function restoreType() {
     const r = row();
     if (!r) return;
-    if (!confirm(`Discard your changes to "${r.name}" and go back to the shipped values?`)) return;
+    if (!(await confirmAction({ title: `Discard your changes to "${r.name}"?`, body: "It goes back to the shipped values.", confirmLabel: "Discard changes", tone: "danger" }))) return;
     setErr(null);
     try {
       await restoreLocationType(r);
@@ -284,7 +288,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={row()} fallback={<p class="text-sm text-base-content/50">Location type not found.</p>}>
+    <Show when={row()} fallback={<p class="text-sm text-faint">Location type not found.</p>}>
       {(r) => (
         <div class="flex flex-col gap-4">
           <Show when={err()}>
@@ -292,7 +296,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked label="Origin" value={originBadge(r())} />
-            <KVStacked label="Id" value={<span class="font-data text-xs text-base-content/60">{r().id}</span>} />
+            <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
           <BladeField
             bind="label"
@@ -329,13 +333,15 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
             read={
               <Show
                 when={(r().allowed_parent_types?.length ?? 0) > 0}
-                fallback={<span class="text-base-content/50">Unconstrained (any parent, or root).</span>}
+                fallback={<span class="text-faint">Unconstrained (any parent, or root).</span>}
               >
                 <div class="flex flex-wrap gap-1.5">
                   <For each={r().allowed_parent_types}>
                     {(pid) => (
                       <span class="badge badge-outline badge-sm">
-                        {parentTypeLabel(pid)}
+                        <Show when={pid !== ROOT_PLACEMENT} fallback={parentTypeLabel(pid)}>
+                          <CatalogRef kind="location_type" name={pid} />
+                        </Show>
                       </span>
                     )}
                   </For>
@@ -373,7 +379,8 @@ export function CreateLocationTypeForm(p: { onCreated: (t: LocationType) => void
   const qc = useQueryClient();
   const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
   const typeOptions = () => types.data ?? [];
-  const { display, setDisplay, name, setName, nameDerived } = createIdentity();
+  const identity = createIdentity();
+  const { display, name } = identity;
   const [icon, setIcon] = createSignal("");
   const [allowedParents, setAllowedParents] = createSignal<string[]>([]);
   const [busy, setBusy] = createSignal(false);
@@ -411,12 +418,7 @@ export function CreateLocationTypeForm(p: { onCreated: (t: LocationType) => void
       <Show when={formErr()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
-      <FieldRow bind="label" hint="What an operator reads.">
-        <input class="input input-bordered w-full" value={display()} placeholder="Wing" onInput={(e) => setDisplay(e.currentTarget.value)} />
-      </FieldRow>
-      <FieldRow bind="name" hint={nameDerived() ? "Derived from the label. Edit to set your own." : "A kebab name, e.g. wing. Addressed by the API and CLI."}>
-        <input class="input input-bordered w-full font-data" value={name()} placeholder="wing" onInput={(e) => setName(e.currentTarget.value)} />
-      </FieldRow>
+      <IdentityFields identity={identity} labelPlaceholder="Wing" namePlaceholder="wing" />
       <FieldRow label="Icon" hint="A glyph key, e.g. map-pin (the default).">
         <input class="input input-bordered w-full font-data" value={icon()} placeholder="map-pin" onInput={(e) => setIcon(e.currentTarget.value)} />
       </FieldRow>
@@ -486,7 +488,7 @@ function NameRuleEditor(p: {
           <Show
             when={p.stemError}
             fallback={
-              <p class="text-[11px] text-base-content/40">
+              <p class="text-[11px] text-faint">
                 The generated name's prefix. Leave it empty for a positional type, whose number is its
                 whole name (a parking deck called 1, then 2).
               </p>
@@ -530,7 +532,7 @@ function AllowedParentsPicker(p: { options: LocationType[]; value: string[]; onC
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" class="checkbox checkbox-sm" checked={p.value.includes(t.name)} onChange={() => toggle(t.name)} />
             <span>{t.label}</span>
-            <span class="font-data text-xs text-base-content/40">{t.name}</span>
+            <span class="font-data text-xs text-faint">{t.name}</span>
           </label>
         )}
       </For>

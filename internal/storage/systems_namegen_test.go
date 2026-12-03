@@ -28,7 +28,7 @@ func newSystemNamegenDB(t *testing.T) (*storage.PG, context.Context, string) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-room", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-room", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create location: %v", err)
 	}
 	return gw, ctx, "namegen-room"
@@ -43,7 +43,7 @@ func TestSystemCreateGeneratesFromTypeStem(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
 
-	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestSystemCreateGeneratesFromTypeStem(t *testing.T) {
 		t.Fatalf("first.Ordinal = %s, want 1: a suppressed name still records the number it was minted from", ordstr(first.Ordinal))
 	}
 
-	second, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	second, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestSystemCreateGeneratesFromTypeStem(t *testing.T) {
 	}
 
 	// A different stem in the SAME bucket is its own allocation space.
-	class, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: &room}, all, all)
+	class, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create teaching: %v", err)
 	}
@@ -79,10 +79,10 @@ func TestSystemCreateGeneratesFromTypeStem(t *testing.T) {
 
 	// A different LOCATION is a different bucket: the ordinal restarts, so the
 	// second room's only board-meeting is bare again.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-room-b", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-room-b", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create second location: %v", err)
 	}
-	elsewhere, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: strp("namegen-room-b")}, all, all)
+	elsewhere, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: strp("namegen-room-b")}, all, all, all)
 	if err != nil {
 		t.Fatalf("create in the second room: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestSystemCreateGeneratesFromTypeStem(t *testing.T) {
 
 	// And the parent bucket is its own too, which is what makes system need
 	// THREE buckets where a location needs two.
-	nested, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &first.ID}, all, all)
+	nested, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &first.ID}, all, all, all)
 	if err != nil {
 		t.Fatalf("create under a parent system: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestSystemSuppressedFirstOrdinal(t *testing.T) {
 
 	names := make([]string, 0, 3)
 	for range 3 {
-		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all)
+		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all, all)
 		if err != nil {
 			t.Fatalf("create: %v", err)
 		}
@@ -143,7 +143,7 @@ func TestSystemGeneratorYieldsToAHandTypedName(t *testing.T) {
 		t.Fatalf("create system_type: %v", err)
 	}
 
-	typed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "br", SystemTypeID: strp("br-type"), LocationName: &room}, all, all)
+	typed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "br", SystemTypeID: strp("br-type"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create hand-typed br: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestSystemGeneratorYieldsToAHandTypedName(t *testing.T) {
 		t.Fatalf("a hand-typed system = (generated %v, ordinal %s), want (false, absent)", typed.NameGenerated, ordstr(typed.Ordinal))
 	}
 
-	generated, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all)
+	generated, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("generate beside a hand-typed br: %v", err)
 	}
@@ -172,18 +172,18 @@ func TestSystemDeleteFreesTheBareName(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create system_type: %v", err)
 	}
-	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all)
+	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all, all); err != nil {
 		t.Fatalf("create second: %v", err)
 	}
 	if err := gw.DeleteSystem(ctx, "", first.ID, all, all); err != nil {
 		t.Fatalf("delete the bare one: %v", err)
 	}
 
-	again, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all)
+	again, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("br-type"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create after the delete: %v", err)
 	}
@@ -210,11 +210,11 @@ func TestSystemRenameFreezesAndResetReturnsThePen(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
 
-	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	renamed, err := gw.RenameSystem(ctx, "", s.ID, "exec-suite", all, all)
+	renamed, err := gw.RenameSystem(ctx, "", s.ID, "exec-suite", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -227,7 +227,7 @@ func TestSystemRenameFreezesAndResetReturnsThePen(t *testing.T) {
 
 	// A move must not disturb an operator-owned name, which is the whole point
 	// of the pen being permanent.
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-room-c", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-room-c", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create the second location: %v", err)
 	}
 	moved, err := gw.MoveSystem(ctx, "", renamed.ID, storage.SystemMove{LocationName: strp("namegen-room-c")}, all, all, all)
@@ -256,13 +256,13 @@ func TestSystemRenameFreezesAndResetReturnsThePen(t *testing.T) {
 func TestSystemMoveReMintsTheOrdinal(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-room-d", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "namegen-room-d", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create the destination: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: strp("namegen-room-d")}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: strp("namegen-room-d")}, all, all, all); err != nil {
 		t.Fatalf("occupy the destination: %v", err)
 	}
-	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -298,11 +298,11 @@ func TestSystemMoveWithoutABucketChangeKeepsTheName(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
 
-	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the first: %v", err)
 	}
-	second, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	second, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the second: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestSystemMoveWithoutABucketChangeKeepsTheName(t *testing.T) {
 		t.Fatalf("the second create = %q, want board-meeting-2", second.Name)
 	}
 	// Frees "board-meeting" in this bucket.
-	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-room", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-room", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -338,22 +338,22 @@ func TestSystemMoveWithoutABucketChangeKeepsTheName(t *testing.T) {
 
 	// A parented system relocated to another location keeps its parent bucket
 	// (a parent wins over a location), so that move changes no bucket either.
-	parent, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "the-plant", SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	parent, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "the-plant", SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the parent: %v", err)
 	}
-	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.Name}, all, all)
+	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.Name}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the child: %v", err)
 	}
 	if child.Name != "board-meeting" {
 		t.Fatalf("the child create = %q, want board-meeting (its parent is its bucket)", child.Name)
 	}
-	sibling, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.Name}, all, all)
+	sibling, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.Name}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the child's sibling: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", child.ID, "the-annex", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", child.ID, "the-annex", all, all, false); err != nil {
 		t.Fatalf("rename the child: %v", err)
 	}
 	relocated, err := gw.MoveSystem(ctx, "", sibling.ID, storage.SystemMove{LocationName: &room}, all, all, all)
@@ -383,7 +383,7 @@ func TestSystemReclassifyReMintsTheStem(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
 
-	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -399,7 +399,7 @@ func TestSystemReclassifyReMintsTheStem(t *testing.T) {
 	}
 
 	// An operator-typed name is not touched by the same act.
-	typed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "the-atrium", SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	typed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "the-atrium", SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create typed: %v", err)
 	}
@@ -426,11 +426,11 @@ func TestSystemUpdateWithoutAClassificationChangeKeepsTheName(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
 
-	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the first: %v", err)
 	}
-	second, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	second, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the second: %v", err)
 	}
@@ -438,7 +438,7 @@ func TestSystemUpdateWithoutAClassificationChangeKeepsTheName(t *testing.T) {
 		t.Fatalf("the second create = %q, want board-meeting-2", second.Name)
 	}
 	// Frees "board-meeting" in this bucket.
-	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-room", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-room", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -502,11 +502,11 @@ func TestSystemReclassifyWithinOneStemKeepsTheName(t *testing.T) {
 		}
 	}
 
-	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("twin-a"), LocationName: &room}, all, all)
+	first, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("twin-a"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the first: %v", err)
 	}
-	second, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("twin-a"), LocationName: &room}, all, all)
+	second, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("twin-a"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the second: %v", err)
 	}
@@ -514,7 +514,7 @@ func TestSystemReclassifyWithinOneStemKeepsTheName(t *testing.T) {
 		t.Fatalf("precondition names = %q, %q, want twinroom, twinroom-2 (both types inherit one stem)", first.Name, second.Name)
 	}
 	// Frees the bare name in this bucket.
-	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-twin", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-twin", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -555,12 +555,12 @@ func TestSystemWithNoTypeCannotGenerate(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
 
-	_, err := gw.CreateSystem(ctx, "", storage.SystemSpec{LocationName: &room}, all, all)
+	_, err := gw.CreateSystem(ctx, "", storage.SystemSpec{LocationName: &room}, all, all, all)
 	if !errors.Is(err, storage.ErrSystemTypeRequiredForName) {
 		t.Fatalf("a nameless create with no system_type = %v, want ErrSystemTypeRequiredForName", err)
 	}
 
-	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -571,7 +571,7 @@ func TestSystemWithNoTypeCannotGenerate(t *testing.T) {
 
 	// The way out is to claim the name first: after a :rename the pen is the
 	// operator's, so the same unclassify goes through untouched.
-	renamed, err := gw.RenameSystem(ctx, "", s.ID, "the-boardroom", all, all)
+	renamed, err := gw.RenameSystem(ctx, "", s.ID, "the-boardroom", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -592,15 +592,15 @@ func TestSystemGeneratedNamesAreUniquePerBucket(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
 
-	orphan, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board")}, all, all)
+	orphan, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board")}, all, all, all)
 	if err != nil {
 		t.Fatalf("create unplaced: %v", err)
 	}
-	placed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all)
+	placed, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all)
 	if err != nil {
 		t.Fatalf("create placed: %v", err)
 	}
-	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &orphan.ID}, all, all)
+	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &orphan.ID}, all, all, all)
 	if err != nil {
 		t.Fatalf("create child: %v", err)
 	}
@@ -620,7 +620,7 @@ func TestSystemGeneratedNamesAreUniquePerBucket(t *testing.T) {
 		{SystemTypeID: strp("board"), LocationName: &room},
 		{SystemTypeID: strp("board"), ParentName: &orphan.ID},
 	} {
-		s, err := gw.CreateSystem(ctx, "", spec, all, all)
+		s, err := gw.CreateSystem(ctx, "", spec, all, all, all)
 		if err != nil {
 			t.Fatalf("create the second in a bucket: %v", err)
 		}
@@ -645,48 +645,48 @@ func TestSystemGeneratedNamesAreUniquePerBucket(t *testing.T) {
 func TestStoredSystemOrdinalsRecomputeToThemselves(t *testing.T) {
 	t.Parallel()
 	gw, ctx, room := newSystemNamegenDB(t)
-	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "invariant-room-b", LocationType: "campus"}, all); err != nil {
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "invariant-room-b", LocationType: "campus"}, all, all); err != nil {
 		t.Fatalf("create the second room: %v", err)
 	}
 
 	// Every bucket, several stems, and both pens.
-	parent, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board")}, all, all)
+	parent, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board")}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the parent: %v", err)
 	}
 	for range 2 {
-		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all); err != nil {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: &room}, all, all, all); err != nil {
 			t.Fatalf("create a placed board-meeting: %v", err)
 		}
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: &room}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: &room}, all, all, all); err != nil {
 		t.Fatalf("create a teaching system: %v", err)
 	}
 	// One already in the destination room, so the moved row below must land on
 	// ordinal 2: without it the moved row's old ordinal would still equal what
 	// a recompute produces and a move that forgot to re-record would pass.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: strp("invariant-room-b")}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), LocationName: strp("invariant-room-b")}, all, all, all); err != nil {
 		t.Fatalf("occupy the destination: %v", err)
 	}
-	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.ID}, all, all)
+	child, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("board"), ParentName: &parent.ID}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the child: %v", err)
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hand-typed-room", SystemTypeID: strp("board"), LocationName: &room}, all, all); err != nil {
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hand-typed-room", SystemTypeID: strp("board"), LocationName: &room}, all, all, all); err != nil {
 		t.Fatalf("create hand-typed: %v", err)
 	}
-	frozen, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: strp("invariant-room-b")}, all, all)
+	frozen, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: strp("invariant-room-b")}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the to-be-frozen row: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", frozen.ID, "frozen-room", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", frozen.ID, "frozen-room", all, all, false); err != nil {
 		t.Fatalf("rename and leave frozen: %v", err)
 	}
-	reset, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: strp("invariant-room-b")}, all, all)
+	reset, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: strp("invariant-room-b")}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the to-be-reset row: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", reset.ID, "operator-room", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", reset.ID, "operator-room", all, all, false); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	if _, err := gw.ResetSystemName(ctx, "", reset.ID, all, all); err != nil {

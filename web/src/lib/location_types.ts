@@ -145,9 +145,10 @@ export async function updateLocationType(ref: CatalogIdRef, body: UpdateLocation
 
 // restoreLocationType discards the operator's fork of a shipped row, so reads
 // return the values this release ships, a rule a later release withdrew
-// included (#703, ADR-0095). 409 when the row carries no fork.
+// included (#703, ADR-0095), through :restoreDefaults (ADR-2916). 409 when the
+// row carries no fork.
 export async function restoreLocationType(ref: CatalogIdRef): Promise<void> {
-  const { error } = await api.POST("/location-types/{namespace}/{id}:restore", { params: { path: { namespace: ref.namespace, id: ref.id } } });
+  const { error } = await api.POST("/location-types/{namespace}/{id}:restoreDefaults", { params: { path: { namespace: ref.namespace, id: ref.id } } });
   if (error) throw error;
 }
 

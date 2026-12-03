@@ -16,14 +16,14 @@ Wait
 Type "# The agent tags a video bar over MCP, through the CLI's own MCP client"
 Enter
 Wait
-Type `OMNIGLASS_TOKEN="$agent" omniglass mcp call set-component-tag --args '{"name":"hq.west.level-4.meeting-405.$comp.videobar-1","key":"asset-id","value":"AV-0415"}' | jq -c '{key, value}'`
+Type `OMNIGLASS_TOKEN="$agent" omniglass mcp call set-component-tag --args '{"name":"hq-mr65-1-video-bar-1","key":"asset-id","value":"AV-0415"}' | jq -c '{key, value}'`
 Enter
 Wait
 
 Type "# The person corrects the asset id themselves, over the API"
 Enter
 Wait
-Type `omniglass component setTag 'hq.west.level-4.meeting-405.$comp.videobar-1' --key asset-id --value AV-0416 | jq -c '{key, value}'`
+Type `omniglass component setTag 'hq-mr65-1-video-bar-1' --key asset-id --value AV-0416 | jq -c '{key, value}'`
 Enter
 Wait
 
@@ -51,6 +51,6 @@ Wait
 Type "# And an unknown channel is refused, not silently empty"
 Enter
 Wait
-Type `omniglass audit-log list --channel smoke-signal | jq -c '{status, errors: [.errors[].message]}' || true`
+Type `omniglass audit-log list --channel smoke-signal 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c '{status, errors: [.errors[].message]}' || true`
 Enter
 Wait
