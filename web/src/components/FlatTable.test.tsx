@@ -41,6 +41,19 @@ describe("FlatTable", () => {
     expect(screen.getByTestId("v-a").textContent).toBe("5");
   });
 
+  it("draws a cellAt cell once per kept row, reading the newest row through its accessor", () => {
+    const [rows, setRows] = createSignal<R[]>([{ id: "a", v: 1 }]);
+    let draws = 0;
+    const cols = [{ key: "v", label: "Value", cellAt: (r: () => R) => { draws++; return <span data-testid="live">{r().v}</span>; } }];
+    render(() => <FlatTable columns={cols} rows={rows()} rowKey={(r) => r.id} trailingAt={(r) => <button type="button">menu {r().id}</button>} />);
+    const node = screen.getByTestId("live");
+    setRows([{ id: "a", v: 7 }]);
+    expect(screen.getByTestId("live")).toBe(node);
+    expect(node.textContent).toBe("7");
+    expect(draws).toBe(1);
+    expect(screen.getByRole("button", { name: "menu a" })).toBeInTheDocument();
+  });
+
   it("sorts from a header button and says so with aria-sort", () => {
     const [sort, setSort] = createSignal<{ key: string; dir: 1 | -1 } | null>(null);
     render(() => <FlatTable columns={[{ ...columns[0], sortVal: (r: R) => r.id }]} rows={[]} sort={sort()} onSort={(k) => setSort({ key: k, dir: 1 })} />);

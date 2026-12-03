@@ -242,3 +242,7 @@ export function listEntries(items: TelemetryItem[], group: GroupBy, expanded: Re
   }
   return out;
 }
+
+// The list's address (?group=, ?kind=): an unknown value reads as the default.
+export const parseGroup = (raw?: string): GroupBy => (GROUP_BYS as readonly string[]).includes(raw ?? "") ? (raw as GroupBy) : DEFAULT_GROUP;
+export const parseKind = (raw?: string): KindFilter => (raw === "property" || raw === "metric" ? raw : "all");

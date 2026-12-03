@@ -1,4 +1,4 @@
-import { type Accessor, type JSX, For, Show } from "solid-js";
+import { type Accessor, type JSX, For, Show, untrack } from "solid-js";
 import KeyedFor from "./KeyedFor";
 import { ChevronDown } from "./icons";
 
@@ -19,7 +19,11 @@ import { ChevronDown } from "./icons";
 export type FlatColumn<T> = {
   key: string;
   label: string;
-  cell: (r: T) => JSX.Element;
+  // The cell, drawn again with each newest row. cellAt instead draws it once
+  // per kept row (rowKey) and hands it the row as an accessor, for a cell
+  // with state of its own (an open popover) that a poll must not reset.
+  cell?: (r: T) => JSX.Element;
+  cellAt?: (r: Accessor<T>) => JSX.Element;
   // When present the column header sorts; absent means the column is not sortable.
   sortVal?: (r: T) => string | number;
   width?: string; // a CSS width for the colgroup, e.g. "180px"
@@ -38,6 +42,9 @@ export default function FlatTable<T>(props: {
   // A heading row across every column (a group's header) in place of cells.
   heading?: (r: T) => FlatHeading | undefined;
   trailing?: (r: T) => JSX.Element;
+  // The trailing cell drawn once per kept row, as cellAt (an open menu
+  // survives the poll).
+  trailingAt?: (r: Accessor<T>) => JSX.Element;
   // The trailing column's header, read by a screen reader only.
   trailingLabel?: string;
   // The trailing cell's and its header's classes, for a list whose trailing
@@ -55,7 +62,8 @@ export default function FlatTable<T>(props: {
   class?: string;
   fallback?: JSX.Element;
 }) {
-  const span = () => props.columns.length + (props.trailing ? 1 : 0);
+  const hasTrailing = () => !!(props.trailing || props.trailingAt);
+  const span = () => props.columns.length + (hasTrailing() ? 1 : 0);
   const ariaSort = (key: string) => (props.sort?.key !== key ? "none" : props.sort.dir === 1 ? "ascending" : "descending");
   const Th = (p: { col: FlatColumn<T> }) => {
     const label = (
@@ -87,9 +95,11 @@ export default function FlatTable<T>(props: {
           class={`group border-base-200 ${props.rowClass?.(p.row()) ?? ""}`}
           onClick={props.onRowClick ? () => props.onRowClick!(p.row()) : undefined}
         >
-          <For each={props.columns}>{(c) => <td class={c.cellClass}>{c.cell(p.row())}</td>}</For>
-          <Show when={props.trailing}>
-            <td class={props.trailingClass ?? "w-10 px-1 text-right"} data-testid="row-actions">{props.trailing!(p.row())}</td>
+          <For each={props.columns}>{(c) => <td class={c.cellClass}>{c.cellAt ? untrack(() => c.cellAt!(p.row)) : c.cell?.(p.row())}</td>}</For>
+          <Show when={hasTrailing()}>
+            <td class={props.trailingClass ?? "w-10 px-1 text-right"} data-testid="row-actions">
+              {props.trailingAt ? untrack(() => props.trailingAt!(p.row)) : props.trailing!(p.row())}
+            </td>
           </Show>
         </tr>
       }
@@ -108,14 +118,14 @@ export default function FlatTable<T>(props: {
       <Show when={props.columns.some((c) => c.width)}>
         <colgroup>
           <For each={props.columns}>{(c) => <col style={c.width ? { width: c.width } : undefined} />}</For>
-          <Show when={props.trailing}><col style={{ width: "40px" }} /></Show>
+          <Show when={hasTrailing()}><col style={{ width: "40px" }} /></Show>
         </colgroup>
       </Show>
       <Show when={props.showHead ?? true}>
         <thead>
           <tr>
             <For each={props.columns}>{(c) => <Th col={c} />}</For>
-            <Show when={props.trailing}>
+            <Show when={hasTrailing()}>
               <th class={props.trailingHeadClass ?? "w-10"}><Show when={props.trailingLabel}><span class="sr-only">{props.trailingLabel}</span></Show></th>
             </Show>
           </tr>

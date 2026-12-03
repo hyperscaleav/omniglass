@@ -5,6 +5,8 @@ import {
   filterItems,
   instanceLabel,
   listEntries,
+  parseGroup,
+  parseKind,
   staleness,
   telemetryItems,
   type TelemetryEntry,
@@ -199,5 +201,15 @@ describe("instanceLabel", () => {
     const by = new Map(fleet().map((x) => [x.id, x]));
     expect(instanceLabel(by.get("link-speed@ge2")!)).toBe("Port ge2");
     expect(instanceLabel(by.get("firmware@")!)).toBe("");
+  });
+});
+
+describe("the list's address", () => {
+  it("reads the grouping and the kind filter, falling back to key and all", () => {
+    expect(parseGroup("instance")).toBe("instance");
+    expect(parseGroup("matrix")).toBe("key");
+    expect(parseGroup(undefined)).toBe("key");
+    expect(parseKind("metric")).toBe("metric");
+    expect(parseKind("probe")).toBe("all");
   });
 });
