@@ -23,7 +23,8 @@ var (
 	ErrDependencyUpstreamNotFound = errors.New("storage: upstream component not found")
 	// ErrDependencyInvalid is an edge whose shape is wrong on its own: an
 	// unknown kind, a power edge without an outlet, another kind with one, a
-	// port on any kind but path, or a component depending on itself.
+	// port on any kind but path, a signal edge without a known role, another
+	// kind with one, or a component depending on itself.
 	ErrDependencyInvalid = errors.New("storage: component dependency is invalid")
 	// ErrDependencyCycle is an edge whose upstream already depends, through
 	// edges of the same kind, on the dependent.
@@ -50,8 +51,9 @@ const (
 )
 
 // ComponentDependency is one edge: Component depends on Upstream, of Kind
-// (power, host or path), with Outlet set on a power edge only and Port on a
-// path edge that names the upstream's port it hangs off (#2875). Each end
+// (power, host, path or signal), with Outlet set on a power edge only, Port on
+// a path edge that names the upstream's port it hangs off (#2875) and Role on
+// a signal edge alone (#3099). Each end
 // comes back as uuid and name. PortState is the port as the upstream last
 // reported it (PortUp, PortDown, PortUnknown), filled by the list.
 type ComponentDependency struct {
@@ -64,16 +66,19 @@ type ComponentDependency struct {
 	Outlet        string
 	Port          string
 	PortState     string
+	Role          string
 	CreatedAt     time.Time
 }
 
 // ComponentDependencySpec is a create's input: the upstream (name or uuid),
-// the kind and, for a power edge, the outlet, or, for a path edge, the port.
+// the kind and, for a power edge, the outlet, for a path edge, the port, or,
+// for a signal edge, the role.
 type ComponentDependencySpec struct {
 	Upstream string
 	Kind     string
 	Outlet   string
 	Port     string
+	Role     string
 }
 
 // ComponentDependencyList is one component's edges in both directions as the
@@ -88,10 +93,15 @@ type ComponentDependencyList struct {
 
 // ValidateDependencyEdge is the edge's shape on its own, before any row is
 // read: a known kind, an outlet of 1 to 64 characters on a power edge and
-// none on another kind, and a port of at most 64 characters on a path edge
-// alone (optional: a gateway names none). Every refusal wraps
-// ErrDependencyInvalid.
-func ValidateDependencyEdge(kind, outlet, port string) error {
+// none on another kind, a port of at most 64 characters on a path edge
+// alone (optional: a gateway names none), and a role (media, audio or
+// control) on a signal edge, required there and refused elsewhere (#3099).
+// Every refusal wraps ErrDependencyInvalid.
+func ValidateDependencyEdge(spec ComponentDependencySpec) error {
+	kind, outlet, port, role := spec.Kind, spec.Outlet, spec.Port, spec.Role
+	if role != "" && kind != DependencySignal {
+		return fmt.Errorf("%w: only a signal dependency names a role", ErrDependencyInvalid)
+	}
 	if port != "" && kind != DependencyPath {
 		return fmt.Errorf("%w: only a path dependency names a port", ErrDependencyInvalid)
 	}
@@ -110,8 +120,19 @@ func ValidateDependencyEdge(kind, outlet, port string) error {
 		if outlet != "" {
 			return fmt.Errorf("%w: only a power dependency names an outlet", ErrDependencyInvalid)
 		}
+	case DependencySignal:
+		if outlet != "" {
+			return fmt.Errorf("%w: only a power dependency names an outlet", ErrDependencyInvalid)
+		}
+		switch role {
+		case SignalMedia, SignalAudio, SignalControl:
+		case "":
+			return fmt.Errorf("%w: a signal dependency names its role (media, audio or control)", ErrDependencyInvalid)
+		default:
+			return fmt.Errorf("%w: role %q is not media, audio or control", ErrDependencyInvalid, role)
+		}
 	default:
-		return fmt.Errorf("%w: kind %q is not power, host or path", ErrDependencyInvalid, kind)
+		return fmt.Errorf("%w: kind %q is not power, host, path or signal", ErrDependencyInvalid, kind)
 	}
 	return nil
 }
@@ -122,13 +143,14 @@ type componentDependencyAudit struct {
 	Kind      string `json:"kind"`
 	Outlet    string `json:"outlet,omitempty"`
 	Port      string `json:"port,omitempty"`
+	Role      string `json:"role,omitempty"`
 }
 
 func (d *ComponentDependency) audit() componentDependencyAudit {
-	return componentDependencyAudit{Component: d.ComponentName, Upstream: d.UpstreamName, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
+	return componentDependencyAudit{Component: d.ComponentName, Upstream: d.UpstreamName, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port, Role: d.Role}
 }
 
-const dependencyCols = `d.id, d.component_id, dc.name, d.upstream_id, uc.name, d.kind, coalesce(d.outlet, ''), coalesce(d.port, ''), d.created_at`
+const dependencyCols = `d.id, d.component_id, dc.name, d.upstream_id, uc.name, d.kind, coalesce(d.outlet, ''), coalesce(d.port, ''), coalesce(d.role, ''), d.created_at`
 
 const dependencyFrom = ` from component_dependency d
 	join component dc on dc.id = d.component_id
@@ -136,7 +158,7 @@ const dependencyFrom = ` from component_dependency d
 
 func scanDependency(row pgx.Row) (*ComponentDependency, error) {
 	var d ComponentDependency
-	if err := row.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.Port, &d.CreatedAt); err != nil {
+	if err := row.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.Port, &d.Role, &d.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &d, nil
@@ -163,7 +185,7 @@ func resolveUpstream(ctx context.Context, q querier, ref string, read scope.Set)
 // is a cycle and refused: a per-kind advisory lock serializes the check and
 // the insert, so two racing creates cannot close one between them.
 func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component string, spec ComponentDependencySpec, read, update scope.Set) (*ComponentDependency, error) {
-	if err := ValidateDependencyEdge(spec.Kind, spec.Outlet, spec.Port); err != nil {
+	if err := ValidateDependencyEdge(spec); err != nil {
 		return nil, err
 	}
 	tx, err := p.pool.Begin(ctx)
@@ -223,8 +245,8 @@ func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID strin
 		return nil, ErrDependencyCycle
 	}
 	var id string
-	err := tx.QueryRow(ctx, `insert into component_dependency (component_id, upstream_id, kind, outlet, port)
-		values ($1, $2, $3, nullif($4, ''), nullif($5, '')) returning id`, depID, upID, spec.Kind, spec.Outlet, spec.Port).Scan(&id)
+	err := tx.QueryRow(ctx, `insert into component_dependency (component_id, upstream_id, kind, outlet, port, role)
+		values ($1, $2, $3, nullif($4, ''), nullif($5, ''), nullif($6, '')) returning id`, depID, upID, spec.Kind, spec.Outlet, spec.Port, spec.Role).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) {
@@ -296,7 +318,7 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 	for rows.Next() {
 		var d ComponentDependency
 		var visible bool
-		if err := rows.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.Port, &d.CreatedAt, &visible); err != nil {
+		if err := rows.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.Port, &d.Role, &d.CreatedAt, &visible); err != nil {
 			return nil, fmt.Errorf("storage: scan component dependency: %w", err)
 		}
 		switch {

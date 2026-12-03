@@ -253,7 +253,7 @@ func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, r
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	spec := ComponentDependencySpec{Upstream: d.UpstreamID, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
-	if err := ValidateDependencyEdge(spec.Kind, spec.Outlet, spec.Port); err != nil {
+	if err := ValidateDependencyEdge(spec); err != nil {
 		return nil, nil, err
 	}
 	before, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+`

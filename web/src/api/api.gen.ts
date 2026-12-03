@@ -33,7 +33,7 @@ type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
 } : DistributeReadOnlyOverUnions<T>;
 
 /**
- * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway or the network switch it is plugged into)
+ * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)
  */
 export type ComponentDependencyBodyKind = typeof ComponentDependencyBodyKind[keyof typeof ComponentDependencyBodyKind];
 
@@ -42,6 +42,7 @@ export const ComponentDependencyBodyKind = {
   power: 'power',
   host: 'host',
   path: 'path',
+  signal: 'signal',
 } as const;
 
 /**
@@ -56,6 +57,18 @@ export const ComponentDependencyBodyPortState = {
   unknown: 'unknown',
 } as const;
 
+/**
+ * What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only
+ */
+export type ComponentDependencyBodyRole = typeof ComponentDependencyBodyRole[keyof typeof ComponentDependencyBodyRole];
+
+
+export const ComponentDependencyBodyRole = {
+  media: 'media',
+  audio: 'audio',
+  control: 'control',
+} as const;
+
 export type ComponentDependencyBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -65,7 +78,7 @@ export type ComponentDependencyBody = {
   component_id: string;
   /** When the edge was recorded */
   created_at: string;
-  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway or the network switch it is plugged into) */
+  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing) */
   kind: ComponentDependencyBodyKind;
   /** The upstream's outlet that feeds the component; set on a power edge only */
   outlet?: string;
@@ -73,6 +86,8 @@ export type ComponentDependencyBody = {
   port?: string;
   /** The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is */
   port_state?: ComponentDependencyBodyPortState;
+  /** What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only */
+  role?: ComponentDependencyBodyRole;
   /** Name of the component it depends on */
   upstream: string;
   /** The upstream component's uuid */
@@ -2625,7 +2640,7 @@ export type CreateCommandTypeInputBody = {
 };
 
 /**
- * How it depends: power, host or path
+ * How it depends: power, host, path or signal
  */
 export type CreateComponentDependencyInputBodyKind = typeof CreateComponentDependencyInputBodyKind[keyof typeof CreateComponentDependencyInputBodyKind];
 
@@ -2634,12 +2649,13 @@ export const CreateComponentDependencyInputBodyKind = {
   power: 'power',
   host: 'host',
   path: 'path',
+  signal: 'signal',
 } as const;
 
 export type CreateComponentDependencyInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** How it depends: power, host or path */
+  /** How it depends: power, host, path or signal */
   kind: CreateComponentDependencyInputBodyKind;
   /**
      * The upstream's outlet that feeds this component: required on a power edge, refused on any other
@@ -2651,6 +2667,8 @@ export type CreateComponentDependencyInputBody = {
      * @maxLength 64
      */
   port?: string;
+  /** What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other */
+  role?: string;
   /**
      * Name or uuid of the component this one depends on, or a dotted address
      * @minLength 1
@@ -14681,7 +14699,7 @@ export const getListComponentDependenciesUrl = (name: string,) => {
 }
 
 /**
- * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List what a component depends on and what depends on it
  */
 export const listComponentDependencies = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDependenciesResponse> => {
@@ -14725,7 +14743,7 @@ export const getCreateComponentDependencyUrl = (name: string,) => {
 }
 
 /**
- * Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
+ * Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
  * @summary Record that a component depends on another
  */
 export const createComponentDependency = async (name: string,
@@ -14762,7 +14780,7 @@ export type deleteComponentDependencyResponseError = (deleteComponentDependencyR
 export type deleteComponentDependencyResponse = (deleteComponentDependencyResponseSuccess | deleteComponentDependencyResponseError)
 
 export const getDeleteComponentDependencyUrl = (name: string,
-    kind: 'power' | 'host' | 'path',
+    kind: 'power' | 'host' | 'path' | 'signal',
     upstream: string,) => {
 
 
@@ -14776,7 +14794,7 @@ export const getDeleteComponentDependencyUrl = (name: string,
  * @summary Remove a component's dependency on another
  */
 export const deleteComponentDependency = async (name: string,
-    kind: 'power' | 'host' | 'path',
+    kind: 'power' | 'host' | 'path' | 'signal',
     upstream: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentDependencyResponse> => {
 
   return ogFetch<deleteComponentDependencyResponse>(getDeleteComponentDependencyUrl(name,kind,upstream),

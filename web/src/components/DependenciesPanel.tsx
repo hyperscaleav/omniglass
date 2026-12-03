@@ -14,6 +14,7 @@ import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import {
   DEPENDENCY_KINDS,
+  SIGNAL_ROLES,
   acceptProposal,
   addDependency,
   disagreeing,
@@ -36,6 +37,7 @@ import {
   type Dependent,
   type DependencyKind,
   type Proposal,
+  type SignalRole,
 } from "../lib/dependencies";
 import Tooltip from "./ui/Tooltip";
 
@@ -101,6 +103,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const [kind, setKind] = createSignal<DependencyKind>("power");
   const [outlet, setOutlet] = createSignal("");
   const [port, setPort] = createSignal("");
+  const [role, setRole] = createSignal<SignalRole>("media");
   const [refusal, setRefusal] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const formId = createUniqueId();
@@ -123,7 +126,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     setBusy(true);
     setRefusal(null);
     try {
-      await addDependency(props.component, picked(), kind(), outlet().trim(), port().trim());
+      await addDependency(props.component, picked(), kind(), outlet().trim(), port().trim(), role());
       setAdding(false);
       setPicked("");
       setQuery("");
@@ -183,11 +186,12 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const failure = () => depsQ.error;
   const shown = () => !!failure() || props.canUpdate || upstreams().length + dependents().length + hidden() + proposals().length > 0;
 
-  const KindBadge = (p: { kind: DependencyKind; outlet?: string; port?: string }) => (
+  const KindBadge = (p: { kind: DependencyKind; outlet?: string; port?: string; role?: string }) => (
     <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm font-data" content={DEPENDENCY_KINDS.find((k) => k.kind === p.kind)?.hint}>
       {kindLabel(p.kind)}
       <Show when={p.outlet}> · outlet {p.outlet}</Show>
       <Show when={p.port}> · port {p.port}</Show>
+      <Show when={p.role}> · {p.role}</Show>
     </Tooltip>
   );
 
@@ -224,7 +228,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const UpstreamRow = (p: { d: Dependency }) => (
     <li data-testid={`dep-up-${edgeKey(p.d)}`} class="flex items-center gap-2 px-3 py-1.5">
       <A href={`/components/${p.d.upstream_id}`} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.d.upstream_id, p.d.upstream)}</A>
-      <KindBadge kind={p.d.kind} outlet={p.d.outlet} port={p.d.port} />
+      <KindBadge kind={p.d.kind} outlet={p.d.outlet} port={p.d.port} role={p.d.role} />
       <PortDown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
       <PortUnknown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
       <Show when={holds().has(p.d.upstream_id)}>
@@ -240,7 +244,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const DownstreamRow = (p: { dep: Dependent }) => (
     <li data-testid={`dep-down-${p.dep.id}`} class="flex items-center gap-2 px-3 py-1.5">
       <A href={`/components/${p.dep.id}`} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.dep.id, p.dep.name)}</A>
-      <For each={p.dep.edges}>{(e) => <><KindBadge kind={e.kind} outlet={e.outlet} port={e.port} /><PortDown d={e} upstream="This component" /><PortUnknown d={e} upstream="This component" /></>}</For>
+      <For each={p.dep.edges}>{(e) => <><KindBadge kind={e.kind} outlet={e.outlet} port={e.port} role={e.role} /><PortDown d={e} upstream="This component" /><PortUnknown d={e} upstream="This component" /></>}</For>
       <HealthBadge health={healthOf(p.dep.id)} size="sm" />
     </li>
   );
@@ -250,7 +254,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
       <section data-testid="leaf-dependencies" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
           label="Dependencies"
-          hint="What this component needs and what needs it, apart from where it sits. A power edge is fed from an outlet of the upstream, a host edge is hosted by it, a path edge is reached through it. When an upstream goes down it holds the components that depend on it."
+          hint="What this component needs and what needs it, apart from where it sits. A power edge is fed from an outlet of the upstream, a host edge is hosted by it, a path edge is reached through it, and a signal edge needs what it sends (media, audio or control). When an upstream goes down it holds the components reached through it, and its outage explains the alarms of everything that depends on it."
           right={
             <span class="flex items-center gap-3">
               <span class="text-xs tabular-nums text-muted">{upstreams().length} upstream · {downstream().length + hidden()} downstream</span>
@@ -313,6 +317,11 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                   value={port()}
                   onInput={(e) => setPort(e.currentTarget.value)}
                 />
+              </Show>
+              <Show when={kind() === "signal"}>
+                <select class="select select-bordered select-sm" aria-label="Signal role" value={role()} onChange={(e) => setRole(e.currentTarget.value as SignalRole)}>
+                  <For each={SIGNAL_ROLES}>{(r) => <option value={r.role}>{r.label}</option>}</For>
+                </select>
               </Show>
               <Button size="sm" intent="action" icon={Check} label="Add dependency" loading={busy()} disabled={!canAdd()} onClick={() => void add()}>Add</Button>
               <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setAdding(false)} />

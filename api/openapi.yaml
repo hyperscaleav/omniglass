@@ -2284,11 +2284,12 @@ components:
           format: date-time
           type: string
         kind:
-          description: "How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway or the network switch it is plugged into)"
+          description: "How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)"
           enum:
             - power
             - host
             - path
+            - signal
           type: string
         outlet:
           description: The upstream's outlet that feeds the component; set on a power edge only
@@ -2302,6 +2303,13 @@ components:
             - up
             - down
             - unknown
+          type: string
+        role:
+          description: What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only
+          enum:
+            - media
+            - audio
+            - control
           type: string
         upstream:
           description: Name of the component it depends on
@@ -2743,11 +2751,12 @@ components:
           readOnly: true
           type: string
         kind:
-          description: "How it depends: power, host or path"
+          description: "How it depends: power, host, path or signal"
           enum:
             - power
             - host
             - path
+            - signal
           examples:
             - power
           type: string
@@ -2762,6 +2771,11 @@ components:
           examples:
             - ge3
           maxLength: 64
+          type: string
+        role:
+          description: "What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other"
+          examples:
+            - media
           type: string
         upstream:
           description: Name or uuid of the component this one depends on, or a dotted address
@@ -19284,7 +19298,7 @@ paths:
       x-omniglass-permission: command:issue
   /components/{name}/dependencies:
     get:
-      description: "This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404."
+      description: "This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404."
       operationId: list-component-dependencies
       parameters:
         - description: Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -19313,7 +19327,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
     post:
-      description: "Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404)."
+      description: "Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404)."
       operationId: create-component-dependency
       parameters:
         - description: Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -19371,6 +19385,7 @@ paths:
               - power
               - host
               - path
+              - signal
             examples:
               - power
             type: string

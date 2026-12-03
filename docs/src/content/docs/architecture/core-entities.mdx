@@ -329,9 +329,12 @@ the dependent to its upstream, of one kind.
 | `power` | fed from the named `outlet` of the upstream | a power command on that outlet holds the dependent |
 | `host` | hosted by the upstream (a panel paired to a codec, a card in a chassis) | a reboot of the upstream holds the dependent too |
 | `path` | reached through the upstream (a peripheral behind a gateway, a device plugged into a network switch, optionally at a named `port`) | while the upstream's gates are closed, the dependent's in-band endpoints hold too ([outposts](/architecture/outposts/#implicit-reachability)); a `port` the upstream reports down explains the dependent being dark |
+| `signal` | its function depends on the upstream, with a `role` saying what flows: `media` (a decoder on a video server or encoder), `audio` (a speaker on an amplifier and a DSP) or `control` (a touch panel on a control processor) | nothing: the dependent stays reachable and polled, and its "no signal" is worth seeing |
 
 A `power` edge names its outlet and no other kind does; a `path` edge may name the upstream's
-`port` (#2875) and no other kind does; a component never depends on itself; an edge that would close
+`port` (#2875) and no other kind does; a `signal` edge names its `role` and no other kind does
+(#3099); one pair may carry several kinds (a decoder's switch is both its management path and its
+stream's transport); a component never depends on itself; an edge that would close
 a cycle within its kind is refused; deleting either end deletes the edge.
 Recording one costs `component:update` on the dependent and `component:read` on the upstream. The
 edges feed a disruptive command's [hold set](/architecture/commands/#the-hold-set-follows-dependency-edges).
@@ -339,6 +342,7 @@ edges feed a disruptive command's [hold set](/architecture/commands/#the-hold-se
 ```bash
 omniglass component dependency create codec-1 --upstream pdu-1 --kind power --outlet 3
 omniglass component dependency create camera-1 --upstream switch-1 --kind path --port ge2
+omniglass component dependency create decoder-1 --upstream video-server-1 --kind signal --role media
 omniglass component dependency list codec-1
 omniglass component dependency delete codec-1 power pdu-1
 ```
@@ -351,7 +355,12 @@ reports none), and a port that is down explains the component plugged into it be
 outlet switched off does. It holds nothing on its own: a down port is an explanation, and the path
 edge's hold still follows the switch's own gate.
 
-<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional" }} />
+Every kind, `signal` included, also says whose outage explains whose alarms: an alarm on a
+component whose upstream is in outage, along any edge and transitively, is a consequence of that
+outage ([ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
+A `signal` edge exists for that alone: the role words the explanation, and every role behaves the same.
+
+<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", role: 'What flows from the upstream (media, audio or control); signal edges only, required there' }} />
 
 ### Proposed dependencies: discovery proposes, an operator decides
 

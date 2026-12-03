@@ -2822,12 +2822,17 @@
       "name": "port",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "role",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "component_dependency_kind_check",
-      "expr": "CHECK ((kind = ANY (ARRAY['power'::text, 'host'::text, 'path'::text])))"
+      "expr": "CHECK ((kind = ANY (ARRAY['power'::text, 'host'::text, 'path'::text, 'signal'::text])))"
      },
      {
       "name": "component_dependency_outlet_check",
@@ -2836,6 +2841,10 @@
      {
       "name": "component_dependency_port_check",
       "expr": "CHECK (((port IS NULL) OR ((kind = 'path'::text) AND ((char_length(port) \u003e= 1) AND (char_length(port) \u003c= 64)))))"
+     },
+     {
+      "name": "component_dependency_role_check",
+      "expr": "CHECK ((((kind = 'signal'::text) = (role IS NOT NULL)) AND ((role IS NULL) OR (role = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])))))"
      },
      {
       "name": "component_dependency_self_check",
