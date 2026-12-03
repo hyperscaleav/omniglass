@@ -108,3 +108,41 @@ func TestADraftSubscriptionIsTestedBeforeItIsSaved(t *testing.T) {
 		t.Fatalf("bob's draft :test = %+v, want his display-2 alarm, matched", tested)
 	}
 }
+
+// A personal rule is never a fleet rule's address (#1434): the catalog edge
+// resolves /action-rules/{namespace}/{key} among the fleet's rules only, so a
+// probe for another user's personal rule by name answers exactly as a name no
+// rule holds, and a personal rule's uuid never reaches the fleet rule that
+// shares its name.
+func TestAPersonalRuleIsNeverAFleetRulesAddress(t *testing.T) {
+	t.Parallel()
+	p := newPeople(t)
+	p.person("alice", "viewer", "all", "")
+	p.person("bob", "viewer", "all", "")
+	p.c.do(p.owner, http.MethodPost, "/user-groups", map[string]any{"name": "ops"}, http.StatusCreated)
+	p.c.do(p.owner, http.MethodPost, "/user-groups/ops/members", map[string]any{"user_id": "alice"}, http.StatusNoContent)
+	p.c.do(p.owner, http.MethodPost, "/notification-targets", map[string]any{"name": "ops-page", "kind": "user_group",
+		"user_group": "ops", "channels": []string{"inbox"}}, http.StatusCreated)
+	p.c.do(p.owner, http.MethodPost, "/action-rules", map[string]any{"name": "shared-name", "on": []string{"raised"},
+		"targets": []string{"ops-page"}}, http.StatusCreated)
+	var bobs struct{ ID string }
+	if err := json.Unmarshal(p.c.do(p.toks["bob"], http.MethodPost, "/auth/me/action-rules", map[string]any{"name": "shared-name",
+		"on": []string{"raised"}, "channels": []string{"inbox"}}, http.StatusCreated), &bobs); err != nil {
+		t.Fatal(err)
+	}
+	p.c.do(p.toks["bob"], http.MethodPost, "/auth/me/action-rules", map[string]any{"name": "bobs-secret",
+		"on": []string{"raised"}, "channels": []string{"inbox"}}, http.StatusCreated)
+
+	_, unknown := p.c.send(p.toks["alice"], http.MethodPost, "/action-rules/local/no-such-rule:optOut", nil)
+	status, probed := p.c.send(p.toks["alice"], http.MethodPost, "/action-rules/local/bobs-secret:optOut", nil)
+	if status != http.StatusNotFound || strings.ReplaceAll(string(probed), "bobs-secret", "no-such-rule") != string(unknown) {
+		t.Errorf("probing bob's personal rule answered %d %s, want the unknown-name answer %s", status, probed, unknown)
+	}
+	p.c.do(p.owner, http.MethodPatch, "/action-rules/local/"+bobs.ID, map[string]any{"enabled": false}, http.StatusNotFound)
+	var fleet struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.Unmarshal(p.c.do(p.owner, http.MethodGet, "/action-rules/local/shared-name", nil, http.StatusOK), &fleet); err != nil || !fleet.Enabled {
+		t.Errorf("the fleet rule shared-name = %+v (err %v), want it untouched and enabled", fleet, err)
+	}
+}
