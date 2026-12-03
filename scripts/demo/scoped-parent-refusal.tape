@@ -24,25 +24,25 @@ Wait
 Type "# A parent system that exists at headquarters, outside what tech-regional can read"
 Enter
 Wait
-Type `omniglass system create --name probe --parent "$hqsys" 2>/dev/null | jq -c '{status, detail}' || true`
+Type `omniglass system create --name probe --parent "$hqsys" 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c '{status, detail}' || true`
 Enter
 Wait
 Type "# A parent that exists nowhere: the same answer, so nothing is disclosed"
 Enter
 Wait
-Type `omniglass system create --name probe --parent nowhere 2>/dev/null | jq -c '{status, detail}' || true`
+Type `omniglass system create --name probe --parent nowhere 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c '{status, detail}' || true`
 Enter
 Wait
 Type "# The draft a create form shows answers the same way"
 Enter
 Wait
-Type `omniglass system renderLabel --name probe --parent "$hqsys" 2>/dev/null | jq -c '{status, detail}' || true`
+Type `omniglass system renderLabel --name probe --parent "$hqsys" 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c '{status, detail}' || true`
 Enter
 Wait
 Type "# A root with no location: the refusal says what would admit it"
 Enter
 Wait
-Type `omniglass system create --name probe 2>/dev/null | jq -r '.status, .detail' | fold -s -w 110 || true`
+Type `omniglass system create --name probe 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.status, .detail' | fold -s -w 110 || true`
 Enter
 Wait
 Type "# Inside the grant, the create is served, and so is a child under it"

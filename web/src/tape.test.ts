@@ -446,6 +446,15 @@ describe("the tapes in the tree", () => {
     expect(tapeMinSeconds(t)).toBeLessThan(MAX_SECONDS);
   });
 
+  // The CLI writes a non-OK response's problem body to stderr (#2954), so a tape that
+  // sends stderr to /dev/null before jq records a refusal blank (#3026). `mcp call` is
+  // exempt: it prints a tool error to stdout.
+  it.each(tapes)("%s never discards a refused call's stderr into jq (#3026)", (f) => {
+    const lines = readFileSync(join(dir, f), "utf8").split("\n");
+    const blank = lines.filter((l) => /^Type `/.test(l) && /omniglass (?!mcp )[^|]*2>\/dev\/null\s*\|\s*jq/.test(l) && !/__complete/.test(l));
+    expect(blank).toEqual([]);
+  });
+
   it("names no demo twice: a tape's id is never a walkthrough's", () => {
     const walkthroughs = new Set(readdirSync(join(__dirname, "../e2e/walkthroughs")).filter((f) => f.endsWith(".yaml")).map((f) => f.slice(0, -".yaml".length)));
     expect(tapes.map((f) => f.slice(0, -".tape".length)).filter((id) => walkthroughs.has(id))).toEqual([]);
