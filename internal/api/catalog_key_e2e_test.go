@@ -120,6 +120,59 @@ func TestAChildRouteOnAQualifiedParentReadsItsOwnRows(t *testing.T) {
 	}
 }
 
+// A contract line's key is read in its own namespace even where it is a
+// shadowed og row (#1434): the edge hands storage that row's uuid, since its
+// bare name reaches the operator's row, and every contract route (product,
+// standard and location type, metric and property lanes) declares, reads and
+// withdraws exactly that row, never the operator's twin and never a 500.
+func TestAContractLineBindsAShadowedOgKeyExactly(t *testing.T) {
+	t.Parallel()
+	c, tok, gw := catalogKeyServer(t)
+	c.do(tok, http.MethodPost, "/metric-types", map[string]any{"name": "twin-count", "data_type": "int"}, http.StatusCreated)
+	c.do(tok, http.MethodPost, "/property-types", map[string]any{"name": "twin-mode", "data_type": "string"}, http.StatusCreated)
+	if err := gw.UpsertMetricType(c.ctx, storage.MetricType{Name: "twin-count", DataType: "int", Official: true}); err != nil {
+		t.Fatalf("seed og/twin-count: %v", err)
+	}
+	if err := gw.UpsertPropertyType(c.ctx, storage.PropertyType{Name: "twin-mode", DataType: "string", Official: true}); err != nil {
+		t.Fatalf("seed og/twin-mode: %v", err)
+	}
+	ogID := func(collection, name string) string {
+		var row catalogKeyRow
+		if err := json.Unmarshal(c.do(tok, http.MethodGet, "/"+collection+"/og/"+name, nil, http.StatusOK), &row); err != nil {
+			t.Fatal(err)
+		}
+		return row.ID
+	}
+	ogMetric, ogProperty := ogID("metric-types", "twin-count"), ogID("property-types", "twin-mode")
+
+	c.do(tok, http.MethodPost, "/products", map[string]any{"name": "twin-panel", "label": "Twin panel", "kind": "device", "component_type": "generic-device"}, http.StatusCreated)
+	c.do(tok, http.MethodPost, "/standards", map[string]any{"name": "twin-room", "label": "Twin room"}, http.StatusCreated)
+	c.do(tok, http.MethodPost, "/location-types", map[string]any{"name": "twin-wing", "label": "Twin wing", "allowed_parent_types": []string{"campus"}}, http.StatusCreated)
+
+	for _, parent := range []string{"/products/local/twin-panel", "/standards/local/twin-room", "/location-types/local/twin-wing"} {
+		for _, lane := range []struct{ child, key, wantID, idField string }{
+			{"metrics", "twin-count", ogMetric, "metric_type_id"},
+			{"properties", "twin-mode", ogProperty, "property_type_id"},
+		} {
+			line := parent + "/" + lane.child + "/og/" + lane.key
+			status, body := c.send(tok, http.MethodPut, line, map[string]any{"required": false})
+			if status != http.StatusOK {
+				t.Errorf("PUT %s = %d %s, want 200", line, status, body)
+				continue
+			}
+			var got map[string]any
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got[lane.idField] != lane.wantID {
+				t.Errorf("PUT %s bound %v = %v, want og's row %s", line, lane.idField, got[lane.idField], lane.wantID)
+			}
+			c.do(tok, http.MethodDelete, parent+"/"+lane.child+"/local/"+lane.key, nil, http.StatusNotFound)
+			c.do(tok, http.MethodDelete, line, nil, http.StatusNoContent)
+		}
+	}
+}
+
 // A create naming no namespace lands in local; one naming og is refused,
 // since only the boot seed writes og (#1434).
 func TestACreateLandsInLocalAndNeverInOg(t *testing.T) {

@@ -82,7 +82,7 @@ func upsertLocationTypePropertyRow(ctx context.Context, q querier, locationTypeI
 	if err := requireCatalogRow(ctx, q, "location_type", locationTypeID); err != nil {
 		return nil, err
 	}
-	if err := contractKey(spec.PropertyTypeName); err != nil {
+	if err := contractKeyRef(ctx, q, "property_type", spec.PropertyTypeName); err != nil {
 		return nil, err
 	}
 	if err := requireProperty(ctx, q, spec.PropertyTypeName); err != nil {
@@ -90,7 +90,7 @@ func upsertLocationTypePropertyRow(ctx context.Context, q querier, locationTypeI
 	}
 	pp, err := scanLocationTypeProperty(q.QueryRow(ctx, `
 		insert into location_type_property (location_type_id, property_type_id, default_value, required)
-		values ((select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1), (select id from property_type_in_effect() property_type where name = $2), $3, $4)
+		values ((select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1), (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2), $3, $4)
 		on conflict (location_type_id, property_type_id) do update
 			set default_value = excluded.default_value,
 			    required      = excluded.required,
@@ -148,7 +148,7 @@ func (p *PG) SetLocationTypeProperty(ctx context.Context, actorID, locationTypeI
 		return nil, err
 	}
 	// A reserved key is refused as such before its default is judged.
-	if err := contractKey(spec.PropertyTypeName); err != nil {
+	if err := contractKeyRef(ctx, tx, "property_type", spec.PropertyTypeName); err != nil {
 		return nil, err
 	}
 	if err := checkContractDefault(ctx, tx, spec.PropertyTypeName, spec.DefaultValue); err != nil {
@@ -157,7 +157,7 @@ func (p *PG) SetLocationTypeProperty(ctx context.Context, actorID, locationTypeI
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanLocationTypeProperty(tx.QueryRow(ctx,
-		`select `+locationTypePropertyCols+` from location_type_property where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and property_type_id = (select id from property_type_in_effect() property_type where name = $2)`,
+		`select `+locationTypePropertyCols+` from location_type_property where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`,
 		locationTypeID, spec.PropertyTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -202,7 +202,7 @@ func (p *PG) DeleteLocationTypeProperty(ctx context.Context, actorID, locationTy
 	// the withdrawn declaration and a missing row is caught without a second read.
 	before, err := scanLocationTypeProperty(tx.QueryRow(ctx, `
 		delete from location_type_property
-		where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
+		where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and property_type_id = (select id from `+refRows("property_type", propertyName)+` property_type where `+catalogRefCol(propertyName)+` = $2)
 		returning `+locationTypePropertyCols, locationTypeID, propertyName))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrTypeNotFound

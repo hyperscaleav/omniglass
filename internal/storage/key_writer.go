@@ -504,6 +504,24 @@ func contractKey(name string) error {
 	return nil
 }
 
+// contractKeyRef is contractKey for a contract line's catalog reference, which
+// the API edge hands as a uuid where the row is a shipped one the operator's
+// row of the same name shadows (#1434): the reserved check reads the name that
+// uuid's row carries, so a uuid is never a way past it. A uuid naming no row
+// passes here, and the line's own type check refuses it.
+func contractKeyRef(ctx context.Context, q querier, table, ref string) error {
+	if isUUID(ref) {
+		err := q.QueryRow(ctx, `select name from `+table+` where id = $1`, ref).Scan(&ref)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("storage: read %s %s: %w", table, ref, err)
+		}
+	}
+	return contractKey(ref)
+}
+
 // writeIdentity is what a writer stamps on every row it lands beyond the
 // row's own fields: its collecting outpost, its conduit, its provenance and
 // lineage. Writers of one identity land their rows in one statement (#1582).
