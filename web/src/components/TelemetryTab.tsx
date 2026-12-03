@@ -20,6 +20,8 @@ import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
 import { rel } from "../lib/format";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
+import { calcRuleHref } from "../lib/calc_rules";
+import { ruleHref } from "./RuleLink";
 import type { DetailHost } from "../lib/tabstate";
 import {
   DEFAULT_GROUP,
@@ -580,17 +582,21 @@ function targetOf(e: TelemetryEntry, active?: TelemetryItem): Target | undefined
   return x ? { key: x.key, label: x.label, instance: x.instance || undefined, item: x, probe: x.probe } : { key: e.row.key, label: e.row.label, probe: e.row.probe };
 }
 
-// The menu's groups: Inspect (Source, History), Act (Alarm on this, Remove a
-// missing instance). Only what this viewer may do is passed; a probe's
+// The menu's groups: Inspect (Source, the rule that wrote the value,
+// History), Act (Alarm on this, Remove a missing instance). Only what this viewer may do is passed; a probe's
 // result has no history of its own here and no rule reads it.
-export function rowMenuGroups(t: Target, c: { canAlarm: boolean; canRemove: boolean; onHistory: () => void; onAlarm: () => void; onRemove: () => void }): MenuGroupDef[] {
+export function rowMenuGroups(t: Target, c: { canAlarm: boolean; canRemove: boolean; onHistory: () => void; onAlarm: () => void; onRemove: () => void; onRule: (href: string) => void }): MenuGroupDef[] {
   const origin = t.item?.origin;
+  // A rule's output keeps the way to its rule (#2864): the calc rule or event
+  // rule that wrote the value, by id so a rename leaves it working.
+  const rule = origin?.rule && origin.rule_id && (origin.kind === "calculated" || origin.kind === "derived") ? origin : undefined;
   const missing = !!t.item && t.item.presence === "missing" && !!t.item.group;
   return [
     {
       label: "Inspect",
       items: [
         ...(origin ? [{ label: "Source", testid: "menu-source", detail: <span data-testid="menu-source-detail">{origin.summary}</span> }] : []),
+        ...(rule ? [{ label: `${rule.kind === "calculated" ? "Calc rule" : "Event rule"} ${rule.rule}`, testid: "menu-rule", onSelect: () => c.onRule(rule.kind === "calculated" ? calcRuleHref(rule.rule_id!) : ruleHref(rule.rule_id!)) }] : []),
         ...(!t.probe ? [{ label: "History", testid: "menu-history", onSelect: c.onHistory }] : []),
       ],
     },
@@ -617,6 +623,7 @@ function RowActions(p: { entry: TelemetryEntry; ctx: RowCtx; active?: TelemetryI
             canRemove: p.ctx.canRemove(),
             onHistory: p.ctx.onHistory,
             onAlarm: () => navigate(alarmOnThisHref(t().key, p.ctx.componentId())),
+            onRule: (href) => navigate(href),
             onRemove: () => t().item?.group && p.ctx.remove(t().item!.group!, t().instance ?? ""),
           });
         return (

@@ -214,6 +214,16 @@ describe("TelemetryTab", () => {
     expect((await screen.findByTestId("menu-source-detail")).textContent).toBe("Read by the system poll of snmp.");
   });
 
+  it("leads from a calculated value to the calc rule that wrote it", async () => {
+    const r = mount();
+    r.qc.setQueryData([...effectiveMetricsKey(CID)], [
+      { metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 120, is_sampled: true, from_contract: false, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "", value_origin: { kind: "calculated", label: "calc rule up", summary: "Calculated by calc rule up.", rule: "up", rule_id: "r-up" } },
+    ]);
+    const menu = await openMenu(await screen.findByTestId("key-row-uptime"));
+    await choose(menu, /Calc rule up/);
+    await waitFor(() => expect(`${loc.pathname}${loc.search}`).toBe("/web/calc-rules?open=r-up"));
+  });
+
   it("leaves Alarm on this out for a viewer who may not create rules", async () => {
     mount({ me: viewer });
     const menu = await openMenu(await screen.findByTestId("key-row-firmware"));
