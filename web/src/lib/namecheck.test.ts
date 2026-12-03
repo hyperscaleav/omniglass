@@ -6,10 +6,15 @@ describe("nameCheckOf", () => {
   it("reads a served dry run as an available name", () => {
     expect(nameCheckOf(undefined, "av-2")).toEqual({ valid: true, available: true });
   });
-  it("reads a 409 as a taken name", () => {
+  it("reads a 409 as a taken name, in the server's words where it gives them", () => {
     expect(nameCheckOf({ status: 409, detail: "a system named av-2 already exists" }, "av-2")).toEqual({
-      valid: true, available: false, reason: "That name is already taken.",
+      valid: true, available: false, reason: "a system named av-2 already exists",
     });
+    expect(nameCheckOf({ status: 409 }, "av-2")).toEqual({ valid: true, available: false, reason: "That name is already taken." });
+  });
+  it("says the server's reason for a 409 that is not about the name, such as a platform row", () => {
+    const detail = "the platform system is reserved to Omniglass: it may be relabeled, not renamed, retyped, moved, deleted or given a child system";
+    expect(nameCheckOf({ status: 409, detail }, "any-free-name")).toEqual({ valid: true, available: false, reason: detail });
   });
   it("reads a 422 on a bad slug in the words the form has always used", () => {
     expect(nameCheckOf({ status: 422, detail: "validation failed" }, "Bad Name")).toEqual({

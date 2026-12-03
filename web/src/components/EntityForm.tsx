@@ -69,7 +69,7 @@ const SECTION = "flex flex-col gap-3";
 const EYEBROW = "eyebrow";
 
 // The name field with its advisory precheck: shared verbatim by the three
-// kinds, differing only in which :checkName it asks.
+// kinds, differing only in which rename dry run it asks (ADR-3008).
 function NameField(props: {
   slot: BladeEdit;
   name: () => string;

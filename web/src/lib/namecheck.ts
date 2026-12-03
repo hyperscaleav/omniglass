@@ -17,7 +17,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function nameCheckOf(error: unknown, to: string): NameCheck {
   if (!error) return { valid: true, available: true };
   const problem = error as { status?: number; detail?: string };
-  if (problem.status === 409) return { valid: true, available: false, reason: "That name is already taken." };
+  // A 409 is usually the name taken in its placement, and the server says where;
+  // it is also a row whose name is not the operator's to move (a platform row),
+  // so the server's own reason is what the form shows.
+  if (problem.status === 409) return { valid: true, available: false, reason: problem.detail ?? "That name is already taken." };
   if (problem.status === 422) {
     if (UUID.test(to)) return { valid: false, available: false, reason: "A name cannot be a uuid: that form is reserved for an entity's id." };
     if (!SLUG.test(to)) return { valid: false, available: false, reason: "Use lowercase letters, digits, and hyphens." };
