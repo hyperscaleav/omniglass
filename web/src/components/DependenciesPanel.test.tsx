@@ -293,6 +293,15 @@ describe("DependenciesPanel", () => {
     expect(q.getByTestId("dep-port-unknown").textContent).toContain("Ge3: no link reported");
   });
 
+  it("marks a dependent's port the switch reports down or no link on, on the switch's own card", () => {
+    const down = { ...edge("panel-1", "bar-a", "path"), port: "ge2", port_state: "down" } as Dependency;
+    const unknown = { ...edge("display-1", "bar-a", "path"), port: "ge33", port_state: "unknown" } as Dependency;
+    const q = mount({ deps: { ...trio, dependents: [down, unknown] } });
+    const rows = within(q.getByTestId("dep-downstream"));
+    expect(within(rows.getByTestId(`dep-down-${PANEL}`)).getByTestId("dep-port-down").textContent).toContain("port ge2 down");
+    expect(within(rows.getByTestId(`dep-down-${DISPLAY}`)).getByTestId("dep-port-unknown").textContent).toContain("ge33: no link reported");
+  });
+
   it("offers an optional port on a path edge and sends it", async () => {
     let body: unknown;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

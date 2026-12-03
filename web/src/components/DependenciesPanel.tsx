@@ -240,7 +240,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const DownstreamRow = (p: { dep: Dependent }) => (
     <li data-testid={`dep-down-${p.dep.id}`} class="flex items-center gap-2 px-3 py-1.5">
       <A href={`/components/${p.dep.id}`} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.dep.id, p.dep.name)}</A>
-      <For each={p.dep.edges}>{(e) => <><KindBadge kind={e.kind} outlet={e.outlet} port={e.port} /><PortDown d={e} upstream="This component" /></>}</For>
+      <For each={p.dep.edges}>{(e) => <><KindBadge kind={e.kind} outlet={e.outlet} port={e.port} /><PortDown d={e} upstream="This component" /><PortUnknown d={e} upstream="This component" /></>}</For>
       <HealthBadge health={healthOf(p.dep.id)} size="sm" />
     </li>
   );
