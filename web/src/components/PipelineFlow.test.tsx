@@ -134,7 +134,7 @@ describe("PipelineFlow", () => {
     for (const k of KEYS) expect(within(detail).getByText(k)).toBeInTheDocument();
     expect(detail).toHaveTextContent("The share of what went in that did not come out.");
     const alpha = within(detail).getByTestId("pipeline-component-edge-alpha");
-    expect(within(alpha).getByRole("link", { name: "edge-alpha" })).toHaveAttribute("href", `/components/${uuidFor("alpha")}`);
+    expect(within(alpha).getByRole("link", { name: "edge-alpha" })).toHaveAttribute("href", `/components/${uuidFor("alpha")}?tab=telemetry`);
     expect(within(alpha).getByTestId("hop-loss")).toHaveTextContent("50%");
     expect(within(detail).getByTestId("pipeline-component-edge-bravo")).toBeInTheDocument();
   });

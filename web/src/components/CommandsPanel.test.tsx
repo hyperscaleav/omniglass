@@ -417,7 +417,7 @@ describe("CommandsPanel", () => {
     await waitFor(() => expect(within(toast).getByTestId("command-toast").textContent).toContain("settled"));
     expect(within(toast).getByTestId("command-toast").textContent).toContain("the reply carried 42");
     fireEvent.click(within(toast).getByRole("button", { name: "Open" }));
-    await waitFor(() => expect(where).toBe(`/web/components/${comp}?tab=activity&command=9`));
+    await waitFor(() => expect(where).toBe(`/web/components/${comp}?tab=timeline&command=9`));
     expect(screen.queryByTestId("toast")).toBeNull();
   });
 });

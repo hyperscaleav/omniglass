@@ -54,7 +54,7 @@
     {
       "n": 9,
       "kind": "goto",
-      "caption": "Back on the component, collection has begun. Its Overview reads the display as it is collected.",
+      "caption": "Back on the component, collection has begun. Its Telemetry lists the display's values as they are collected.",
       "still": "step-09.png"
     },
     {
@@ -66,21 +66,27 @@
     {
       "n": 11,
       "kind": "click",
-      "caption": "Under the endpoint in Collection, test the poll now instead of waiting for the next cycle.",
+      "caption": "Its Overview holds how it is collected.",
       "still": "step-11.png"
     },
     {
       "n": 12,
+      "kind": "click",
+      "caption": "Under the endpoint in Collection, test the poll now instead of waiting for the next cycle.",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
       "kind": "wait",
       "caption": "The outpost ran it and shows each sample it read, with its value and the round trip.",
-      "still": "step-12.png"
+      "still": "step-13.png"
     }
   ],
-  "poster": "step-12.png",
+  "poster": "step-13.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 44.4,
-    "bytes": 672750,
-    "previewBytes": 490962
+    "seconds": 53.1,
+    "bytes": 707550,
+    "previewBytes": 525884
   }
 }

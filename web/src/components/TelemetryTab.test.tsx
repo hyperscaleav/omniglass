@@ -1,0 +1,337 @@
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { Route, Router, useLocation } from "@solidjs/router";
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import TelemetryTab from "./TelemetryTab";
+import { ME_KEY, type Me } from "../lib/auth";
+import { effectivePropertiesKey } from "../lib/component_properties";
+import { effectiveMetricsKey } from "../lib/component_metrics";
+import { componentInstancesKey, type ComponentInstance, type ComponentKeyInstances } from "../lib/component_instances";
+import { DRIVERS_KEY } from "../lib/drivers";
+import type { ProbeRow } from "../lib/component_leaf";
+import type { DetailHost } from "../lib/tabstate";
+import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
+import { axeViolations } from "../test-axe";
+import { uuidFor } from "../lib/testids";
+import { api } from "../api/client";
+
+// The Telemetry tab (#3093): every value of a component in one list,
+// grouped by key, instance, kind or not at all, its ⋯ menu offering only
+// what the viewer may do. These replace the retired Vitals, instance table
+// and Overview metrics grid tests: each behavior those pinned (a probe's
+// state, a contract default, a ratio as a percent, a table's noun, a missing
+// row and its remove, Alarm on this) is pinned here on the list.
+
+const CID = "c-switch";
+const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+const root: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
+const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "viewer" }, permissions: ["component:read", "driver:read"], grants: [] };
+
+const cell = (instance: string, value: unknown, extra: Partial<ComponentInstance> = {}): ComponentInstance => ({
+  instance, value, ts: iso(5), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(5), ...extra,
+});
+const tkey = (key: string, label: string, lane: "metric" | "property", poll: string, row: string, instances: ComponentInstance[], unit?: string): ComponentKeyInstances => ({
+  key, label, lane, unit, data_type: lane === "metric" ? "float" : "string", table: true, static: false, tables: [], polls: [{ endpoint: "snmp", poll, row }], instances,
+});
+const probe: ProbeRow = { key: "snmp:icmp-reachable", check: "icmp-reachable", label: "Ping Answers", word: "answers", up: true, ts: iso(30), endpoint: "snmp" };
+
+function seed(me: Me = root) {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData([...ME_KEY], me);
+  qc.setQueryData([...effectivePropertiesKey(CID)], [
+    { property_type_name: "firmware", label: "Firmware", value: "2.4.1", is_set: false, from_contract: true, value_origin: { kind: "polled", label: "polled", summary: "Read by the system poll of snmp." } },
+    { property_type_name: "model-number", label: "Model Number", value: "SW-8", is_set: false, from_contract: true, value_origin: { kind: "default", label: "default", summary: "The contract's default." } },
+  ]);
+  qc.setQueryData([...effectiveMetricsKey(CID)], [
+    { metric_type_name: "cpu-utilization", label: "CPU Utilization", data_type: "float", unit: "ratio", value: 0.04, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m1", source: "snmp", instances: [{ instance: "snmp", ts: iso(10), value: 0.04, source: "snmp", endpoint: true, presence: "live" }] },
+    // Last sampled ten minutes ago on a 30 s poll: stale.
+    { metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 3600, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "snmp", instances: [{ instance: "snmp", ts: iso(600), value: 3600, source: "snmp", endpoint: true, presence: "live" }] },
+  ]);
+  qc.setQueryData([...componentInstancesKey(CID)], [
+    tkey("link-state", "Link State", "property", "ports", "port", [cell("ge1", "up"), cell("ge2", "down"), cell("ge3", "up", { presence: "missing", missing_since: iso(120), ends_at: iso(-3600) })]),
+    tkey("link-speed", "Link Speed", "metric", "port-stats", "port", [cell("ge1", 1000), cell("ge2", 100)], "Mbps"),
+    tkey("outlet-state", "Outlet State", "property", "outlets", "outlet", [cell("1", "on")]),
+  ]);
+  qc.setQueryData([...DRIVERS_KEY], [{ id: uuidFor("tt-driver"), name: "sw-snmp", label: "Switch", official: true, spec: { version: 1, transport: "snmp", polls: [{ name: "system", schedule: { every: "30s" }, request: {}, emits: [{ name: "uptime" }, { name: "cpu-utilization" }] }] } }]);
+  return qc;
+}
+
+let loc: ReturnType<typeof useLocation>;
+function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i: string) => Promise<unknown>; onHistory?: () => void; canRemove?: boolean } = {}) {
+  window.history.pushState({}, "", opts.path ?? "/web/components/c-switch");
+  const qc = seed(opts.me);
+  const r = render(() => (
+    <QueryClientProvider client={qc}>
+      <Router base="/web">
+        <Route
+          path="/components/:id"
+          component={() => {
+            loc = useLocation();
+            return (
+              <TelemetryTab
+                id={CID}
+                componentId={CID}
+                host={opts.host ?? "page"}
+                probes={[probe]}
+                drivers={["sw-snmp"]}
+                reporter="the switch"
+                canRemove={opts.canRemove ?? true}
+                onRemove={(i) => opts.onRemove?.(i) ?? Promise.resolve()}
+                onHistory={() => opts.onHistory?.()}
+              />
+            );
+          }}
+        />
+        <Route path="/rules" component={() => <div data-testid="rules-page" />} />
+      </Router>
+    </QueryClientProvider>
+  ));
+  return Object.assign(r, { qc });
+}
+
+afterEach(() => {
+  cleanup();
+  resetAnswers();
+});
+
+const openMenu = async (row: HTMLElement) => {
+  fireEvent.keyDown(within(row).getByTestId("row-menu"), { key: "Enter" });
+  return screen.findByRole("menu");
+};
+// Kobalte selects an item from the keyboard (jsdom models no pointer menu).
+const choose = async (menu: HTMLElement, label: RegExp) => {
+  const item = within(menu).getByRole("menuitem", { name: label });
+  item.focus();
+  fireEvent.keyDown(item, { key: "Enter" });
+};
+
+describe("TelemetryTab", () => {
+  it("lists one row per key by default, each with its kind icon, name, unit and value", async () => {
+    mount();
+    const tab = await screen.findByTestId("telemetry-tab");
+    expect(tab.dataset.group).toBe("key");
+    const keys = within(tab).getAllByTestId(/^key-row-/).map((r) => r.dataset.testid);
+    expect(keys).toEqual(["key-row-cpu-utilization", "key-row-firmware", "key-row-link-speed", "key-row-link-state", "key-row-model-number", "key-row-outlet-state", "key-row-probe:snmp:icmp-reachable", "key-row-uptime"]);
+    for (const r of within(tab).getAllByTestId(/^key-row-/)) expect(within(r).getByTestId("kind-icon")).toBeInTheDocument();
+    const cpu = screen.getByTestId("key-row-cpu-utilization");
+    expect(within(cpu).getByTestId("kind-icon").dataset.kind).toBe("metric");
+    // A ratio reads as a percent, through the shared formatter.
+    expect(within(cpu).getByTestId("value").textContent).toBe("4%");
+    expect(within(screen.getByTestId("key-row-uptime")).getByTestId("name-unit").textContent).toBe("s");
+    expect(within(screen.getByTestId("key-row-firmware")).getByTestId("kind-icon").dataset.kind).toBe("property");
+    // A probe's state reads as a property row.
+    expect(screen.getByTestId("key-row-probe:snmp:icmp-reachable").textContent).toContain("answers");
+    expect(screen.getByTestId("telemetry-count").textContent).toBe("11 of 11 values");
+  });
+
+  it("shows a key's instances as chips, and expands to a sub-row each", async () => {
+    mount();
+    const row = await screen.findByTestId("key-row-link-state");
+    expect(within(row).getByTestId("instance-tag").textContent).toBe("3 ports");
+    expect(within(row).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["ge1up", "ge2down", "ge3up"]);
+    fireEvent.click(within(row).getByRole("button", { name: "Expand Link State, 3 ports" }));
+    expect(screen.getAllByTestId(/^sub-row-link-state-/).map((r) => r.textContent?.slice(0, 8))).toEqual(["Port ge1", "Port ge2", "Port ge3"]);
+    expect(within(row).getByTestId("key-expand")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("groups by instance under the driver's row noun, keeps the choice in the address, and folds a one-key instance", async () => {
+    mount();
+    fireEvent.click(within(await screen.findByTestId("group-by")).getByText("Instance"));
+    await waitFor(() => expect(loc.search).toContain("group=instance"));
+    const heads = screen.getAllByTestId(/^group-head-/).map((h) => h.textContent);
+    expect(heads).toEqual(["This component · 5", "Outlets · 1", "Ports · 3", "Port ge1", "Port ge2"]);
+    expect(within(screen.getByTestId("item-row-outlet-state-1")).getByTestId("folded-name").textContent).toBe("Outlet 1Outlet State");
+    expect(within(screen.getByTestId("item-row-link-state-ge3")).getByTestId("folded-name").textContent).toContain("Port ge3");
+  });
+
+  it("reads its grouping and filters from the address, so a link lands on the same list", async () => {
+    mount({ path: "/web/components/c-switch?group=none&kind=metric&q=link" });
+    const tab = await screen.findByTestId("telemetry-tab");
+    expect(tab.dataset.group).toBe("none");
+    expect(screen.getByRole("columnheader", { name: "Instance" })).toBeInTheDocument();
+    expect(within(tab).getAllByTestId(/^item-row-/).map((r) => r.dataset.testid)).toEqual(["item-row-link-speed-ge1", "item-row-link-speed-ge2"]);
+    expect(screen.getByTestId("telemetry-count").textContent).toBe("2 of 11 values");
+  });
+
+  it("writes the kind filter and the text filter to the address", async () => {
+    mount();
+    fireEvent.click(within(await screen.findByTestId("kind-filter")).getByText("Properties"));
+    await waitFor(() => expect(loc.search).toContain("kind=property"));
+    fireEvent.input(screen.getByTestId("text-filter"), { target: { value: "ge2" } });
+    await waitFor(() => expect(loc.search).toContain("q=ge2"));
+    expect(screen.getAllByTestId(/^key-row-/).map((r) => r.dataset.testid)).toEqual(["key-row-link-state"]);
+  });
+
+  it("keeps a blade's grouping in its own state, never in the page's address", async () => {
+    mount({ host: "blade" });
+    fireEvent.click(within(await screen.findByTestId("group-by")).getByText("Kind"));
+    await waitFor(() => expect(screen.getByTestId("telemetry-tab").dataset.group).toBe("kind"));
+    expect(loc.search).toBe("");
+    expect(screen.getAllByTestId(/^group-head-/).map((h) => h.textContent)).toEqual(["Properties · 7", "Metrics · 4"]);
+  });
+
+  it("shows every value once under each grouping", async () => {
+    mount();
+    await screen.findByTestId("telemetry-tab");
+    const count = () =>
+      screen.queryAllByTestId(/^item-row-/).length +
+      screen.queryAllByTestId(/^key-row-/).reduce((n, r) => n + Math.max(1, within(r).queryAllByTestId(/^chip-face-/).length), 0);
+    for (const g of ["None", "Instance", "Kind", "Key"]) {
+      fireEvent.click(within(screen.getByTestId("group-by")).getByText(g));
+      await waitFor(() => expect(count(), g).toBe(11));
+    }
+  });
+
+  it("marks a stale value with a warning age and a trailing clock, and a contract default with a tag", async () => {
+    mount();
+    const stale = within(await screen.findByTestId("key-row-uptime")).getByTestId("stale-marker");
+    expect(stale).toHaveClass("text-warning");
+    expect(stale.textContent).toBe("10m ago");
+    // The clock follows the age, never leads it.
+    expect(stale.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(stale.getAttribute("aria-label")).toContain("its poll runs every 30 s");
+    expect(within(screen.getByTestId("key-row-cpu-utilization")).queryByTestId("stale-marker")).toBeNull();
+    expect(within(screen.getByTestId("key-row-model-number")).getByTestId("default-tag").textContent).toBe("default");
+    expect(within(screen.getByTestId("key-row-firmware")).queryByTestId("default-tag")).toBeNull();
+    // The properties read carries no time yet: no age, never a stale mark.
+    expect(within(screen.getByTestId("key-row-firmware")).getByTestId("observed-none")).toBeInTheDocument();
+  });
+
+  // A single-series metric's read lists no instance, so no sample time: its
+  // Last observed is the series' newest point (#3093, until #3091).
+  it("reads a single-series metric's Last observed from its series' newest point", async () => {
+    const get = vi.spyOn(api, "GET").mockImplementation(async (path: string) =>
+      (path.includes("/samples") ? { data: { samples: [{ ts: iso(20), value: 1, provenance: "observed" }] }, error: undefined } : { data: undefined, error: { status: 404 } }) as never,
+    );
+    try {
+      const r = mount();
+      r.qc.setQueryData([...effectiveMetricsKey(CID)], [
+        { metric_type_name: "due-polls", label: "Due Polls", data_type: "float", value: 4, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m3", source: "snmp", instances: [] },
+      ]);
+      const row = await screen.findByTestId("key-row-due-polls");
+      await waitFor(() => expect(within(row).queryByTestId("observed-none")).toBeNull());
+      expect(row.textContent).toContain("20s ago");
+      expect(get).toHaveBeenCalledWith("/components/{name}/metrics/{metric}/samples", { params: { path: { name: CID, metric: "due-polls" }, query: { hours: 24, limit: 1 } } });
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  it("offers Source, History and Alarm on this to a viewer who may create rules", async () => {
+    const onHistory = vi.fn();
+    mount({ onHistory });
+    const menu = await openMenu(await screen.findByTestId("key-row-firmware"));
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace("›", "").trim())).toEqual(["Source", "History", "Alarm on this"]);
+    expect(menu.textContent).toContain("Firmware");
+    await choose(menu, /History/);
+    await waitFor(() => expect(onHistory).toHaveBeenCalled());
+  });
+
+  it("opens Source in the menu with the sentence of what collection did", async () => {
+    mount();
+    const menu = await openMenu(await screen.findByTestId("key-row-firmware"));
+    await choose(menu, /Source/);
+    expect((await screen.findByTestId("menu-source-detail")).textContent).toBe("Read by the system poll of snmp.");
+  });
+
+  it("leads from a calculated value to the calc rule that wrote it", async () => {
+    const r = mount();
+    r.qc.setQueryData([...effectiveMetricsKey(CID)], [
+      { metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 120, is_sampled: true, from_contract: false, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "", value_origin: { kind: "calculated", label: "calc rule up", summary: "Calculated by calc rule up.", rule: "up", rule_id: "r-up" } },
+    ]);
+    const menu = await openMenu(await screen.findByTestId("key-row-uptime"));
+    await choose(menu, /Calc rule up/);
+    await waitFor(() => expect(`${loc.pathname}${loc.search}`).toBe("/web/calc-rules?open=r-up"));
+  });
+
+  it("leaves Alarm on this out for a viewer who may not create rules", async () => {
+    mount({ me: viewer });
+    const menu = await openMenu(await screen.findByTestId("key-row-firmware"));
+    expect(within(menu).queryByText("Alarm on this")).toBeNull();
+    expect(within(menu).getByText("History")).toBeInTheDocument();
+  });
+
+  it("offers a probe's result neither a history nor a rule", async () => {
+    mount();
+    const row = await screen.findByTestId("key-row-probe:snmp:icmp-reachable");
+    expect(within(row).queryByTestId("row-menu")).toBeNull();
+  });
+
+  it("acts on the instance chosen in the chip popover, and lists every instance there", async () => {
+    mount();
+    const row = await screen.findByTestId("key-row-link-speed");
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    fireEvent.click(within(row).getByTestId("chip-strip"));
+    const pop = await screen.findByTestId("chip-popover");
+    expect(within(pop).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Link Speed, Port ge1: 1000 Mbps", "Link Speed, Port ge2: 100 Mbps"]);
+    fireEvent.click(within(pop).getByTestId("chip-ge2"));
+    expect(within(row).getByTestId("row-menu")).toHaveAttribute("aria-label", "Actions for Link Speed, ge2");
+  });
+
+  it("reaches the chips from the keyboard: Enter opens the panel on a chip, the arrows move", async () => {
+    mount();
+    const strip = within(await screen.findByTestId("key-row-link-speed")).getByTestId("chip-strip");
+    strip.focus();
+    fireEvent.keyDown(strip, { key: "Enter" });
+    fireEvent.click(strip);
+    const pop = await screen.findByTestId("chip-popover");
+    await waitFor(() => expect(document.activeElement).toBe(within(pop).getByTestId("chip-ge1")));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(within(pop).getByTestId("chip-ge2"));
+  });
+
+  // The prototype's ⋯ remounted on every poll and dropped the focus (#3061
+  // pass 15): a poll hands back fresh objects, and the open menu and its
+  // row stay.
+  it("keeps an open menu and its row across a poll", async () => {
+    const r = mount();
+    const row = await screen.findByTestId("key-row-firmware");
+    const trigger = within(row).getByTestId("row-menu");
+    await openMenu(row);
+    r.qc.setQueryData([...effectivePropertiesKey(CID)], (old: unknown[] | undefined) => (old ?? []).map((p) => ({ ...(p as object) })));
+    await new Promise((res) => setTimeout(res, 20));
+    expect(screen.getByTestId("key-row-firmware")).toBe(row);
+    expect(within(row).getByTestId("row-menu")).toBe(trigger);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+
+  it("offers Remove on a missing instance to a viewer who may update the component", async () => {
+    const onRemove = vi.fn(() => Promise.resolve());
+    const asked = answerConfirms(true);
+    mount({ path: "/web/components/c-switch?group=none", onRemove });
+    const row = await screen.findByTestId("item-row-link-state-ge3");
+    expect(within(row).getByTestId("missing-tag").textContent).toBe("missing");
+    expect(within(row).getByTestId("value")).toHaveClass("opacity-50");
+    const menu = await openMenu(row);
+    await choose(menu, /Remove port ge3/);
+    await waitFor(() => expect(onRemove).toHaveBeenCalledWith("ge3"));
+    expect(asked.mock.calls[0][0]).toContain("Remove port ge3 from the list?");
+    cleanup();
+    mount({ path: "/web/components/c-switch?group=none", canRemove: false });
+    const menu2 = await openMenu(await screen.findByTestId("item-row-link-state-ge3"));
+    expect(within(menu2).queryByText(/^Remove/)).toBeNull();
+  });
+
+  it("teaches an empty component what will land here", async () => {
+    const qc = seed();
+    qc.setQueryData([...effectivePropertiesKey(CID)], []);
+    qc.setQueryData([...effectiveMetricsKey(CID)], []);
+    qc.setQueryData([...componentInstancesKey(CID)], []);
+    window.history.pushState({}, "", "/web/components/c-switch");
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <Router base="/web">
+          <Route path="/components/:id" component={() => <TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onHistory={() => {}} />} />
+        </Router>
+      </QueryClientProvider>
+    ));
+    expect((await screen.findByTestId("telemetry-empty")).textContent).toContain("Nothing collected yet");
+  });
+
+  it("is clean under axe, with no nested interactive control", async () => {
+    const r = mount();
+    await screen.findByTestId("key-row-link-state");
+    expect(await axeViolations(r.container)).toEqual([]);
+  });
+});

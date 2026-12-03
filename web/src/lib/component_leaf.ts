@@ -8,7 +8,7 @@ import { locationIndex, type FleetSystem, type FleetView } from "./fleet";
 import { systemAddress } from "./system_name";
 import { sortAlarms, type Alarm } from "./alarms";
 import type { SeverityLevel } from "./severity";
-import type { EffectiveMetricBody, EffectivePropertyBody, ValueOriginBody } from "../api/api.gen";
+import type { EffectivePropertyBody } from "../api/api.gen";
 import type { Member } from "./members";
 import type { Outpost } from "./outposts";
 import { outpostStatus } from "./outposts";
@@ -16,10 +16,10 @@ import type { ReachEndpoint } from "./reachability";
 import { STALENESS_WINDOW_MS, endpointWord, lastSeenAt, layerUp, layerWord } from "./reachability";
 import { pollsHeld, portClosedDatagram, silentDatagram } from "./session";
 import { entityLabel } from "./entities";
-import { isLifecycleDate, isLifecycleMetric } from "./lifecycle";
+import { isLifecycleDate } from "./lifecycle";
 
 // The leaf's poll (#934): a monitoring console's component view moves as
-// collection arrives. The component's own reads (reachability, vitals, and
+// collection arrives. The component's own reads (reachability, values, and
 // its alarms with the health they make) poll at the cadence of the sibling
 // live surfaces (a rule's detail, the Simulation section); the outpost behind
 // each endpoint (usually one) at a slower cadence, its heartbeat moving no
@@ -146,52 +146,8 @@ export function identityRows(props: EffectivePropertyBody[]): IdentityRow[] {
     });
 }
 
-// sourceRule and sourceRuleId name the calc rule that derived the value, when
-// one did (#999). spread is present only when the metric has more than one
-// live instance (#1020): the row shows the newest, and says which and of how
-// many; a single-instance metric carries none and reads as it always did.
-export type VitalRow = { name: string; label: string; value: unknown; unit?: string; sampled: boolean; sourceRule?: string; sourceRuleId?: string; origin?: ValueOriginBody; spread?: VitalSpread };
-
-// unit is the metric type's display unit, carried by the read (#1550) so the
-// row never shows a bare number; absent when the type names none.
-
-// One live instance's latest sample, and the spread a multi-instance row
-// carries: the instance shown, how many there are, and each one's latest,
-// newest first (the server's order). A key with one instance and several
-// observers spreads over its observers instead, each line's instance then
-// naming the observer.
-export type VitalInstance = { instance: string; value: unknown; ts: string; endpoint: boolean; origin?: ValueOriginBody };
-export type VitalSpread = { shown: string; count: number; instances: VitalInstance[] };
-
-// vitalRows is the same rule over the metric lane, with the live-series
-// marker: a sampled row is the component speaking, an unsampled one is the
-// contract's default standing in.
-export function vitalRows(metrics: EffectiveMetricBody[]): VitalRow[] {
-  return (metrics ?? [])
-    .filter((m) => m.value !== null && m.value !== undefined && !isLifecycleMetric(m.metric_type_name))
-    .map((m) => {
-      const row: VitalRow = { name: m.metric_type_name, label: entityLabel({ name: m.metric_type_name, label: m.label }), value: m.value, sampled: m.is_sampled };
-      if (m.unit) row.unit = m.unit;
-      if (m.value_origin) row.origin = m.value_origin;
-      if (m.source_rule && m.source_rule_id) Object.assign(row, { sourceRule: m.source_rule, sourceRuleId: m.source_rule_id });
-      if ((m.instance_count ?? 0) > 1 && m.instances?.length) {
-        // The read lists missing and ended table rows too (#2887); the spread
-        // is the live series alone.
-        const live = m.instances.filter((i) => (i.presence ?? "live") === "live");
-        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: live.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint, origin: i.value_origin })) };
-      } else if ((m.observers?.length ?? 0) > 1) {
-        // One instance, several observers (ADR-2877): two endpoints reading
-        // the component's own value. The row shows the newest observer's and
-        // spreads over each one's latest, named by its observer.
-        const obs = m.observers!;
-        row.spread = { shown: m.source ?? "", count: obs.length, instances: obs.map((o) => ({ instance: o.source, value: o.value, ts: o.ts, endpoint: o.endpoint, origin: o.value_origin })) };
-      }
-      return row;
-    });
-}
-
 // A probe's result is a state kept on transition only (#1595), a property and
-// not a metric, so the Vitals card's metric lane never carries it. The
+// not a metric, so the metrics read never carries it. The
 // component's reachability read does: each endpoint's ping and port layers,
 // with the time of the last result. The row's label is the property type's own,
 // read from the catalog (labels), and the check's name while the catalog has
@@ -224,15 +180,6 @@ export function vitalValueText(value: unknown): string {
 // named no endpoint), which is no endpoint at all.
 export function instanceName(instance: string): string {
   return instance || "owner-level";
-}
-
-// spreadSummary is a multi-instance row's caption: "latest of 2 endpoints
-// (tcp)". It counts endpoints when every instance names one the component
-// has (the server says which), and instances otherwise: the owner-level
-// series, or an instance a push named, is no endpoint.
-export function spreadSummary(spread: VitalSpread): string {
-  const noun = spread.instances.every((i) => i.endpoint) ? "endpoints" : "instances";
-  return `latest of ${spread.count} ${noun} (${instanceName(spread.shown)})`;
 }
 
 // leafAlarmSince: the component has no transitions read, so since-when comes

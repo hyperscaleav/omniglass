@@ -114,7 +114,7 @@
     {
       "id": "alarm-on-what-you-are-looking-at",
       "title": "Alarm on what you are looking at",
-      "description": "From a component's vitals, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.",
+      "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.",
       "lab": [],
       "setup": []
     },
@@ -321,8 +321,8 @@
     },
     {
       "id": "read-a-multi-endpoint-vital",
-      "title": "Read a vital several endpoints collect",
-      "description": "Open the conference room's touch panel, read which endpoint its TCP connect time comes from and of how many, and open the row for each endpoint's latest value.",
+      "title": "Read a value several endpoints collect",
+      "description": "Open the conference room's touch panel on Telemetry, read how many endpoints measure its TCP connect time, and point at the row for each endpoint's latest value.",
       "lab": [],
       "setup": []
     },

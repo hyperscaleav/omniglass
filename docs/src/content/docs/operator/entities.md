@@ -71,7 +71,7 @@ Enter to open it.
 ::screenshot{#entity-blade}
 
 A fleet entity's blade (a location, a system, a component) is its detail page in a side
-panel: the same card, the same tabs (Overview, Activity, Configure) and the same actions,
+panel: the same card, the same tabs (a component's Overview, Telemetry, Timeline and Configure) and the same actions,
 reflowed to the narrower panel, so you never leave Explore to answer a question about an
 entity. Switching a tab inside the blade changes only the blade; the page behind it keeps its
 own address. A blade has no breadcrumb, so where the entity sits is said by a location card
@@ -392,10 +392,10 @@ location owns no observed value.
 ## Where a value came from
 
 Every value the console shows says where it came from, so a number on a room's page is never an
-unexplained fact. The surfaces that show a value among others stay quiet: on a property row, a vital, a
+unexplained fact. The surfaces that show a value among others stay quiet: on a property row, a
 metric card and an event row a small source mark sits beside the value, and hovering it, or tabbing to it,
-tells one sentence of what collection did. The instance table says it in full in its **Read by** column,
-the reconciliation beside the observed value, and a property's detail blade and an event's open row carry
+tells one sentence of what collection did; on a component's Telemetry list it is the **Source** in each
+row's menu. The reconciliation says it beside the observed value, and a property's detail blade and an event's open row carry
 it as the **Origin** line. A property with no current value shows no origin; where a value was only observed,
 the origin is in the reconciliation, beside it.
 
@@ -429,30 +429,25 @@ Some keys hold several values on one component: a power conditioner's **outlet s
 outlet; a switch's ports; a mixer's channels. Each value is an **instance**, named by the row of the
 table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever endpoint reads it, or
 by the driver itself when it declares a fixed set (`fan-speed[intake]`, `fan-speed[exhaust]`). A
-component's **Overview** draws **one table per table read**, under the **Vitals**: every key one poll
-reads is a column of the same table, one row per instance. A PoE switch's ports read as **Port | Link
-State | Link Speed | Port PoE Power | Port Error Count | Last observed | Read by**, each cell that key's latest
-value with its unit; a PDU, whose outlet poll reads one key, shows **Outlet | Value | Last observed | Read by**
-and each row's sparkline beside it. The first column, the count (*3 outlets live, 1 missing*), the
-remove's confirm and the alarm rule's field are named by the noun the driver gives one row of that read
-(`row: outlet`, `row: port`), and say **Instance** when it gives none. Last observed is when a read of
-the table last saw the row (for a value no table reads, when a state last changed or a number was last
-sampled). On a table of several columns, the chevron beside a row's name opens it in place to each
-key's recent series as a sparkline (a state's last day as steps, a number's last hour), so one port's
-history is a click away; each column header carries its own **Alarm on this**. Live rows come first,
-in the order you count them (outlet 2 before outlet 10). The keys then leave **What it is**, **Vitals**
-and the **Metrics** charts (on Overview and on Timeline), so they are read only there: one value for
-the whole component
-would be a single port's or outlet's, standing in for all of them. The (i) beside the table's name says what one row is. A probe's reading per endpoint
-(the round trip to each of a component's endpoints) is not a table: it stays in **Vitals**, the newest
-shown and the rest a click away, as are the platform's own per-route figures.
+component's **Telemetry** tab lists them: grouped by key, a key with instances is one row whose value
+is a line of chips, one per instance (`ge1 up`, `ge2 down`), opening to a row each; grouped by
+instance, each kind of instance is a group named by the noun the driver gives one row of its read
+(`row: port`, so **Ports**, then **Port ge1** with each key it holds), and **Instance** when the
+driver gives none. The remove's confirm and the alarm rule's field use the same noun. Two polls that
+declare the same noun read one set of instances, matched by id; two nouns never merge. Last observed
+is when a complete read of the table last saw the row (for a value no table reads, when a number was
+last sampled). Live instances come first, in the order you count them (outlet 2 before outlet 10).
+The keys then leave **What it is** and the Timeline's **Metrics** charts, so they are read only on
+Telemetry: one value for the whole component would be a single port's or outlet's, standing in for
+all of them. A probe's reading per endpoint (the round trip to each of a component's endpoints) is
+not a table: Telemetry lists it by endpoint the same way, as are the platform's own per-route
+figures.
 
 **A row goes missing, then ends.** A complete read of the table that no longer sees a row makes it
-**missing**: the row dims, keeps its last value, and says so, for example *Missing since 02:02 PM.
-Leaves the list Dec 6, 02:01 PM unless it returns.* (the table's footer says its expiry, 7 days by
-default). A read that failed (a timeout, a
-refusal, a cap) makes nothing missing, since not reaching the PDU is not outlet 3 being gone: the
-table says its reads are failing and its rows stay as the last complete read left them. A missing row
+**missing**: its value dims, keeps its last value, and a missing tag says so, for example *Missing
+since 02:02 PM. Leaves the list Dec 6, 02:01 PM unless it returns.* A read that failed (a timeout, a
+refusal, a cap) makes nothing missing, since not reaching the PDU is not outlet 3 being gone: its
+rows stay as the last complete read left them, and their Last observed ages until they read stale. A missing row
 **ends** at its table's expiry (the poll's `expiry`, 7 days when it declares none), and an ended row
 leaves the table; its history stays readable. A row a later read sees again is live on the series it
 had, missing or ended. An alarm on a missing instance is held, not cleared, until the row returns or
@@ -511,7 +506,7 @@ this panel is where they get staffed.
 
 ## Read what a system or component has been saying
 
-A system's **Activity** tab and a component's both list their **events** and **log lines**, and both
+A system's **Activity** tab and a component's **Timeline** both list their **events** and **log lines**, and both
 list them the same way, so what you learn on one carries to the other. A row is the **time** (relative,
 with the exact time on hover), a **badge** (an event's key, or a log's severity in its level's color), the
 **member** that wrote it when the list spans several (a system's), and the **message** on one line, however
