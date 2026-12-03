@@ -126,9 +126,19 @@ Polled against `{"fans":[{"id":"intake","rpm":1200},{"id":"exhaust","rpm":1400}]
 is missing, empty, carries a control character or more than 256 bytes, or names a transport, lands at
 its index instead, and the run reports one fault counting such rows. Two rows sharing a name in one
 read land as `<name>#<index>` (`lag#0`, `lag#2`) with a fault naming the duplicate; the read still
-counts as complete. The save refuses a poll declaring both `identity` and `instance`, naming both, an
-`instance` with no `records`, an `instance` read by anything but one `jsonpath`, and a table emit with
-a `name[instance]` suffix (the row is its instance).
+counts as complete. The save refuses an `instance` with no `records`, an `instance` read by anything
+but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is its instance).
+
+A poll declaring both an `identity` and an `instance` reads an **identified table**
+([ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes),
+amending ADR-2877 point 11): each record is fanned out to the owner its identity's binding names, and
+lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
+instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
+a name shared within one owner lands as `<name>#<index>`, the index its position among that owner's rows,
+with a fault. No complete read is accounted for an identified table, so its rows are not tracked
+missing or ended and it takes no `expiry`: a row a read stops listing holds its last value, live to the
+owner's reads, until the poll stops emitting the key or the identity's binding goes. The shipped `ucc-rooms` driver reads each
+room's peripherals this way (`records: peripherals`, `identity` the room, `instance: { jsonpath: id }`).
 
 A row instance is **live** while the latest complete read of its table saw it: a read that no longer
 lists `exhaust` takes exhaust out of every owner-level read, its history kept, and a later read that

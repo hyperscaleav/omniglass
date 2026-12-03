@@ -1351,40 +1351,51 @@ drivers:
               attributes:
                 meeting: { extract: { jsonpath: meeting } }
             - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.ended: idle } } }
-        # The account-wide platform's posts (#1282, ADR-1282): each names the
-        # room it is about by id, so the driver declares an identity and the
-        # ingest lands the call on the system or component bound to that room
-        # on this component (the conduit). A room nobody bound lands in the
-        # conduit's unbound inbox. The per-room posts above name no identity
-        # and land on this component, as before.
+        # The account-wide platform's meeting and participant posts (#1282,
+        # #2865) are the reference's envelope: {event, event_ts, payload:
+        # {account_id, object}}, the object the meeting. It names no room: the
+        # room is the meeting's host, the room's own account, so the driver
+        # reads payload.object.host_id as the room's identity and the ingest
+        # lands the call on the system bound to it on this component (the
+        # conduit). A host no binding places (a meeting no room hosts) lands on
+        # no system, counted in the conduit's unbound inbox.
         - name: room-meeting-started
           match: { header: { name: X-UCC-Event, equals: room.meeting.started } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: call-started
               message: { value: "Meeting started" }
               attributes:
-                meeting: { extract: { jsonpath: meeting } }
-            - { name: call-state, extract: { jsonpath: event }, transform: { map: { room.meeting.started: active } } }
+                meeting: { extract: { jsonpath: payload.object.uuid } }
+                topic: { extract: { jsonpath: payload.object.topic } }
+            - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.started: active } } }
         - name: room-meeting-ended
           match: { header: { name: X-UCC-Event, equals: room.meeting.ended } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
-            - { name: call-ended, message: { value: "Meeting ended" } }
-            - { name: call-state, extract: { jsonpath: event }, transform: { map: { room.meeting.ended: idle } } }
-        # A participant joins or leaves a room's meeting (#2790): the post names
-        # the room by id and the headcount after, which lands as the room's
-        # participant count.
+            - name: call-ended
+              message: { value: "Meeting ended" }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
+            - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.ended: idle } } }
+        # A participant joins or leaves a room's meeting: the post names the
+        # participant, not the headcount (the dashboard poll reads that).
         - name: room-participant-joined
           match: { header: { name: X-UCC-Event, equals: room.participant.joined } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
-            - { name: participant-count, extract: { jsonpath: participants } }
+            - name: participant-joined
+              message: { extract: { jsonpath: payload.object.participant.user_name } }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
         - name: room-participant-left
           match: { header: { name: X-UCC-Event, equals: room.participant.left } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
-            - { name: participant-count, extract: { jsonpath: participants } }
+            - name: participant-left
+              message: { extract: { jsonpath: payload.object.participant.user_name } }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
         # A device's status on the platform changes (#2790): the post names the
         # device by its id, which lands on the component bound to it.
         - name: device-status-changed
@@ -1392,6 +1403,19 @@ drivers:
           identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
           emits:
             - { name: platform-state, extract: { jsonpath: status } }
+        # A room issue post (#2865), in the shape a real platform's reference
+        # documents: the room by id under payload.object, the issue as the
+        # message, and whether it was triggered or cleared and which part of
+        # the room it concerns as attributes.
+        - name: room-issue
+          match: { header: { name: X-UCC-Event, equals: room.issue } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.id } }
+          emits:
+            - name: room-issue
+              message: { extract: { jsonpath: payload.object.issue } }
+              attributes:
+                kind: { extract: { jsonpath: payload.object.alert_kind }, transform: { map: { "1": triggered, "2": cleared, "3": observed, "4": other } } }
+                component: { extract: { jsonpath: payload.object.component }, transform: { map: { "0": other, "1": room-computer, "2": controller, "3": scheduling-display, "4": microphone, "5": camera, "6": speaker } } }
         # The batched report names every room at once: one record per room.
         - name: rooms-state
           match: { header: { name: X-UCC-Event, equals: rooms.state } }
@@ -1447,19 +1471,23 @@ drivers:
     version: "1.0.0"
     spec:
       version: 1
-      # The account-wide meeting platform's room list (#1282, #2790): one poll
-      # of GET /api/rooms reads every room on the account, one record per room,
-      # each naming its room by id, with the room's status (available, in a
-      # meeting, offline) and the meeting it holds, so each room's call state
-      # and participant count land on the system bound to that id on this
-      # component (the conduit). A second poll reads GET /api/devices the same
-      # way, one record per device naming it by the id the platform gives it
-      # (not the room's), so each device's status on the platform and the
-      # firmware it reports land on the component bound to that id. An endpoint
-      # is named for its transport and the account is one component, so both
-      # lists are one driver's polls on its one https endpoint. The platform
-      # answers over https on 443, its key pinned on first use, every request
-      # carrying its token.
+      # The account-wide UCC platform's room admin plane (#1282, #2790), in
+      # the shapes a real platform's reference documents (#2865; the reference
+      # fixtures sit beside the simulated platform, sim/component/uccplatform/
+      # reference). Four polls of one https endpoint, each walking a
+      # token-paged list and fanning each record out by its id to the system or
+      # component bound to it on this component (the conduit):
+      #   rooms        GET /api/rooms: each room's status and call state
+      #   dashboard    GET /api/metrics/rooms: each room's health, its first
+      #                issue, and the meeting it holds (topic, host, headcount)
+      #   peripherals  the same pages' peripherals: each camera, microphone
+      #                and speaker of a room, by name, kind and whether it is
+      #                connected, an instance of the room's per peripheral
+      #   devices      GET /api/devices: each managed component's status,
+      #                model, manufacturer and app version; a camera or a
+      #                microphone is a room's peripheral, not a managed device
+      # The platform answers over https on 443, its key pinned on first use,
+      # every request carrying its token.
       transport: https
       inputs:
         - { name: host, kind: string, required: true }
@@ -1489,8 +1517,57 @@ drivers:
           records: rooms
           identity: { key: ucc-room-id, extract: { jsonpath: id } }
           emits:
-            - { name: call-state, extract: { jsonpath: status }, transform: { map: { in-meeting: active, available: idle, offline: idle } } }
-            - { name: participant-count, extract: { jsonpath: meeting.participants } }
+            - { name: room-status, extract: { jsonpath: status }, transform: { map: { Available: available, InMeeting: in-meeting, Offline: offline, UnderConstruction: under-construction } } }
+            - { name: call-state, extract: { jsonpath: status }, transform: { map: { InMeeting: active, Available: idle, Offline: idle, UnderConstruction: idle } } }
+        - name: dashboard
+          schedule: { every: 30s }
+          request:
+            path: /api/metrics/rooms
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 10
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 400
+          records: rooms
+          identity: { key: ucc-room-id, extract: { jsonpath: id } }
+          emits:
+            - { name: platform-health, extract: { jsonpath: health } }
+            # The issues are a list; the path reads scalars, so a regex over the
+            # record takes the first issue, empty when the list is.
+            - { name: platform-issue, extract: { regex: '"issues":\["?([^"\]]*)' } }
+            - { name: participant-count, extract: { jsonpath: live_meeting.participants } }
+            - { name: meeting-topic, extract: { jsonpath: live_meeting.topic } }
+            - { name: meeting-host, extract: { jsonpath: live_meeting.host } }
+        # Each room's peripherals (#2865), read off the same dashboard pages
+        # as an identified table (ADR-2865, amending ADR-2877 point 11): one
+        # record per camera, microphone and speaker, fanned out to the room by
+        # its room_id and landed at the peripheral's own id, so a room with two
+        # cameras holds two instances.
+        - name: peripherals
+          schedule: { every: 30s }
+          request:
+            path: /api/metrics/rooms
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 10
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 400
+              # A page of ten rooms holds about three peripherals a room
+              # (a built-in camera, microphone and speaker, more with
+              # dedicated ones): sized past the 4,000 rooms the pages hold.
+              max_records: 50000
+          records: peripherals
+          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          instance: { jsonpath: id }
+          row: peripheral
+          emits:
+            - { name: peripheral-name, extract: { jsonpath: name } }
+            - { name: peripheral-kind, extract: { jsonpath: kind } }
+            - { name: peripheral-connection, extract: { jsonpath: status }, transform: { map: { Online: connected, Offline: disconnected } } }
         - name: devices
           schedule: { every: 30s }
           request:
@@ -1504,7 +1581,9 @@ drivers:
               max_pages: 600
               max_records: 50000
           records: devices
-          identity: { key: ucc-device-id, extract: { jsonpath: id } }
+          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
           emits:
-            - { name: platform-state, extract: { jsonpath: status } }
-            - { name: firmware-version, extract: { jsonpath: firmware } }
+            - { name: platform-state, extract: { jsonpath: device_status }, transform: { map: { "1": online, "0": offline, "-1": offline } } }
+            - { name: model-number, extract: { jsonpath: model } }
+            - { name: manufacturer, extract: { jsonpath: vendor } }
+            - { name: software-version, extract: { jsonpath: app_version } }

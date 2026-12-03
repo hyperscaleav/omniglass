@@ -87,6 +87,28 @@ func TestGoFamilyServesItsModelTableBesideYAMLProfiles(t *testing.T) {
 	}
 }
 
+// A route that names a segment (#2865) answers any one segment there and hands
+// it to its handler by name; an exact route beside it still answers itself.
+func TestGoFamilyRouteNamesAPathSegment(t *testing.T) {
+	e := familyEngine(t, spectest.Spec())
+	if err := e.Sync([]ComponentSnapshot{familySnap("tf-1", "127.88.20.9", "tf-display-55")}); err != nil {
+		t.Fatal(err)
+	}
+	url := "http://" + faceAddr(t, componentNamed(t, e, "tf-1"), "api")
+	if code, body := dspDo(t, "GET", url+"/api/inputs/hdmi2", ""); code != 200 || !strings.Contains(body, `"input":"hdmi2"`) {
+		t.Fatalf("GET /api/inputs/hdmi2 = %d %s", code, body)
+	}
+	if code, _ := dspDo(t, "GET", url+"/api/inputs/sdi", ""); code != 404 {
+		t.Fatalf("an input the display lacks = %d, want the handler's 404", code)
+	}
+	if code, _ := dspDo(t, "GET", url+"/api/inputs/hdmi2/x", ""); code != 404 {
+		t.Fatalf("a path one segment longer = %d, want no route", code)
+	}
+	if code, _ := dspDo(t, "GET", url+"/api/info", ""); code != 200 {
+		t.Fatalf("the exact route beside it = %d", code)
+	}
+}
+
 // A handler writes state the way a route's mutation does: the version
 // advances, the diff reaches the publisher, and the next read answers the new
 // value. A request the handler refuses changes nothing.

@@ -3,6 +3,7 @@ package uccplatform
 import (
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/calendar"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -22,28 +23,20 @@ func topicOf(organizer string) string {
 
 // placedRoom is a room the world places, as the calendar reads it now: in a call
 // exactly when its meeting has somebody in it, the meeting named by its start and the
-// room, who came, the booking that holds the room and the next booked one. A booked
-// meeting nobody came to leaves the room available but still booked, and a room whose
-// codec or bar the arbiter has unplugged reads offline.
+// room, who came and who booked it, and where the room is. A booked meeting nobody
+// came to leaves the room available, and a room whose codec or bar the arbiter has
+// unplugged reads offline. What the calendar books is the scheduling platform's to
+// report, not this one's (#2865).
 func placedRoom(world spec.Rooms, s spec.ServedRoom) map[string]any {
 	room := s.Calendar()
 	var in bool
-	var meeting, topic string
+	var meeting, topic, host string
 	var participants, start int64
 	if e, ok := world.MeetingNow(room); ok {
 		if m, isMeeting := e.AsMeeting(); isMeeting && m.Outcome != calendar.OutcomeNoShow {
 			in, meeting, participants, start = true, fmt.Sprintf("m-%d-%s", e.Start.Unix(), s.System), int64(m.Actual), e.Start.Unix()
-			topic = topicOf(m.Organizer)
+			topic, host = topicOf(m.Organizer), m.Organizer
 		}
-	}
-	books := world.Bookings(room)
-	booking := map[string]any{"topic": "", "start": int64(0), "end": int64(0)}
-	if books.Now != nil {
-		booking = map[string]any{"topic": topicOf(books.Now.Organizer), "start": books.Now.SlotStart, "end": books.Now.SlotEnd}
-	}
-	next := map[string]any{"topic": "", "start": int64(0)}
-	if books.Next != nil {
-		next = map[string]any{"topic": topicOf(books.Next.Organizer), "start": books.Next.SlotStart}
 	}
 	state := "idle"
 	switch {
@@ -53,19 +46,19 @@ func placedRoom(world spec.Rooms, s spec.ServedRoom) map[string]any {
 		state = "in-call"
 	}
 	return map[string]any{
-		"name": orText(s.Label, s.Room), "address": s.Room, "state": state, "meeting": meeting, "participants": participants,
-		"topic": topic, "start": start, "booking": booking, "next": next,
+		"name": orText(s.Label, s.Room), "address": s.Room, "location": s.Building, "location_id": locationID(s.Site, s.Building),
+		"state": state, "meeting": meeting, "participants": participants, "topic": topic, "host": host, "start": start,
 	}
 }
 
 // keptRoom is a room the world does not place, as its routes left it, with the
-// fields a placed room has: it keeps the state its routes gave it, and no booking.
+// fields a placed room has: it keeps the state its routes gave it.
 func keptRoom(id string, held map[string]any) map[string]any {
 	return map[string]any{
-		"name": orText(held["name"], id), "address": orText(held["address"], ""), "state": orText(held["state"], "idle"),
+		"name": orText(held["name"], id), "address": orText(held["address"], ""), "location": orText(held["location"], ""),
+		"location_id": orText(held["location_id"], ""), "state": orText(held["state"], "idle"),
 		"meeting": orText(held["meeting"], ""), "participants": spec.Whole(held["participants"]), "topic": orText(held["topic"], ""),
-		"start":   spec.Whole(held["start"]),
-		"booking": map[string]any{"topic": "", "start": int64(0), "end": int64(0)}, "next": map[string]any{"topic": "", "start": int64(0)},
+		"host": orText(held["host"], ""), "start": spec.Whole(held["start"]),
 	}
 }
 
@@ -87,7 +80,7 @@ func (a announcement) value() map[string]any {
 func calendarTick() spec.Tick {
 	return spec.Tick{
 		Name: "rooms_calendar", Interval: bind.Seconds(15), OnStart: true,
-		Writes: []string{pathRooms, pathAnnounce, pathTold},
+		Writes: []string{pathRooms, pathAnnounce, pathTold, pathIssues},
 		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			world := spec.RoomsOf(d)
 			rooms := map[string]any{}
@@ -154,9 +147,53 @@ func calendarTick() spec.Tick {
 				}
 			}
 			if out.kind != "" {
-				post(d, "room.meeting."+out.kind, fmt.Sprintf(`{"event":"room.meeting.%s","room_id":"%s","meeting":"%s","ts":%d}`, out.kind, out.room, out.meeting, c.Now.Unix()))
+				m := meetingOf{room: out.room, uuid: out.meeting}
+				if r, _ := rooms[out.room].(map[string]any); out.kind == "started" && r != nil {
+					m.topic, m.start = orText(r["topic"], ""), spec.Whole(r["start"])
+				}
+				post(d, "room.meeting."+out.kind, meetingBody("room.meeting."+out.kind, m, c.Now))
 			}
-			return []surface.Change{{Path: pathRooms, Value: rooms}, {Path: pathAnnounce, Value: out.value()}, {Path: pathTold, Value: newTold}}
+			issues := announceIssues(d, rooms, subscribed, c.Now)
+			return []surface.Change{{Path: pathRooms, Value: rooms}, {Path: pathAnnounce, Value: out.value()}, {Path: pathTold, Value: newTold}, {Path: pathIssues, Value: issues}}
 		},
 	}
+}
+
+// announceIssues compares each room's issues with the ones the platform last told of
+// and, once subscribed, posts a room issue post for each (#2865): triggered for an issue
+// that appeared, cleared, in the words that clear it, for one that went. A room it
+// has not told of before is learned quietly, as a meeting already running is, so a
+// lab does not announce every issue it starts with. It returns what it now holds
+// told, every room's issues by id.
+func announceIssues(d spec.Component, rooms map[string]any, subscribed bool, now time.Time) map[string]any {
+	told, _ := d.Read(pathIssues).(map[string]any)
+	out := map[string]any{}
+	for _, r := range roomsFrom(d, rooms) {
+		was, known := told[r.id].([]any)
+		list := make([]any, len(r.issues))
+		for i, s := range r.issues {
+			list[i] = s
+		}
+		out[r.id] = list
+		if !subscribed || !known {
+			continue
+		}
+		had := map[string]bool{}
+		for _, v := range was {
+			had[fmt.Sprint(v)] = true
+		}
+		has := map[string]bool{}
+		for _, s := range r.issues {
+			has[s] = true
+			if k, ok := issueKinds[s]; ok && !had[s] {
+				post(d, eventIssue, issueBody(r, k, issueTriggered, now))
+			}
+		}
+		for _, v := range was {
+			if k, ok := issueKinds[fmt.Sprint(v)]; ok && !has[k.issue] {
+				post(d, eventIssue, issueBody(r, k, issueCleared, now))
+			}
+		}
+	}
+	return out
 }

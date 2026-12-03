@@ -229,6 +229,11 @@ func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error)
 		}
 		out, faults = fn.tableRead(prefix, "records", out, labels, capped == nil, ts)
 	}
+	if fn.IsIdentifiedTable() {
+		var named []error
+		out, named = fn.identifiedRows(prefix, out, payloads)
+		faults = append(faults, named...)
+	}
 	faults = append(faults, rt.faults(prefix, fn, len(records), "records")...)
 	if capped != nil {
 		faults = append(faults, capped)
@@ -301,6 +306,72 @@ func (fn *BakedFunction) tableRead(prefix, noun string, out []Emitted, labels []
 	}
 	if complete {
 		out = append(out, Emitted{Lane: LaneTable, TS: ts, Rows: names})
+	}
+	return out, faults
+}
+
+// IsIdentifiedTable reports whether the function reads an identified table
+// (ADR-2865, amending ADR-2877 point 11): records with an identity and an
+// instance, each record a row of the table of the owner its identity names.
+func (fn *BakedFunction) IsIdentifiedTable() bool {
+	return fn.Records != "" && fn.Identity != nil && fn.Instance != nil
+}
+
+// identifiedRows names an identified table's rows and stamps each record's
+// samples with its row's instance. Rows are named within their owner (two
+// rooms may each hold a camera of one name), a name shared within one owner
+// landing as `<name>#<index>` with a fault, a name the record lacks at its
+// index with a fault, the index the row's position among its owner's rows. No table lane is emitted: the complete read's account
+// of rows is kept for a table on the poll's own component, and an identified
+// table's rows are not tracked missing or ended.
+func (fn *BakedFunction) identifiedRows(prefix string, out []Emitted, payloads []Payload) ([]Emitted, []error) {
+	owners := map[string][]int{}
+	var order []string
+	for i, p := range payloads {
+		v, err := identityValue(fn.Identity.Key, fn.Identity.Extract, p)
+		if err != nil {
+			continue // the record landed nothing; its miss is already a fault
+		}
+		if _, seen := owners[v]; !seen {
+			order = append(order, v)
+		}
+		owners[v] = append(owners[v], i)
+	}
+	names := make([]string, len(payloads))
+	var unnamed faultTally
+	var dups []string
+	for _, owner := range order {
+		idx := owners[owner]
+		labels := make([]rowLabel, len(idx))
+		for j, i := range idx {
+			// Indexed within the owner, so a row's fallback name holds
+			// while another owner's rows come and go.
+			labels[j].index = strconv.Itoa(j)
+			labels[j].name, labels[j].err = rowName(*fn.Instance, payloads[i])
+			labels[j].declared = true
+		}
+		got, _, d := rowNames(labels)
+		for j, i := range idx {
+			names[i] = got[j]
+			if labels[j].err != nil {
+				unnamed.add(i, labels[j].err)
+			}
+		}
+		if d != "" {
+			dups = append(dups, owner+": "+d)
+		}
+	}
+	for i := range out {
+		if out[i].Lane != LaneLog && out[i].Identity != nil {
+			out[i].Instance = names[out[i].Record]
+		}
+	}
+	var faults []error
+	if unnamed.count > 0 {
+		faults = append(faults, fmt.Errorf("%s instance %q named no row on %d of %d records (%s): %w; those rows land at their index", prefix, fn.Instance.selector(), unnamed.count, len(payloads), unnamed.which("records"), unnamed.first))
+	}
+	if len(dups) > 0 {
+		faults = append(faults, fmt.Errorf("%s instance %q names more than one row of one owner: %s", prefix, fn.Instance.selector(), strings.Join(dups, "; ")))
 	}
 	return out, faults
 }

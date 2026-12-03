@@ -266,13 +266,20 @@ func (s *pollSchedule) commitChanged(taskID string, seen []collection.Sample) {
 // occurrenceSlot names the emit an occurrence came from: its index in the
 // poll's function, since two log lines share a name ("") and two events may
 // share a type; and, for a function reading records (#1386), the record's
-// identity, or a table row's instance (#2853: a row leaving the table
+// identity (with its row's instance on an identified table, ADR-2865), or a
+// table row's instance (#2853: a row leaving the table
 // shifts the others' positions), or else its index, so two rooms' events are
 // remembered apart.
 func occurrenceSlot(d collection.Sample) string {
 	slot := d.Lane + "\x00" + strconv.Itoa(d.Emit)
 	if d.Identity != nil {
-		return slot + "\x00" + d.Identity.Key + "\x00" + d.Identity.Value
+		// An identified table's rows (ADR-2865) share their owner: each is
+		// remembered by its row too.
+		slot += "\x00" + d.Identity.Key + "\x00" + d.Identity.Value
+		if d.Instance != "" {
+			slot += "\x00[" + d.Instance
+		}
+		return slot
 	}
 	if d.Instance != "" {
 		return slot + "\x00[" + d.Instance

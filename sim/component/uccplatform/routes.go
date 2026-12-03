@@ -45,8 +45,12 @@ func ack() spec.HTTPResponse {
 func routes() []spec.HTTPRoute {
 	return []spec.HTTPRoute{
 		{Match: "GET /", Summary: "UCC platform dashboard: every room on the account", Handle: dashboardRoute},
-		{Match: "GET /api/rooms", Summary: "Every room on the account with its meeting state, a page at a time", Handle: roomsRoute},
-		{Match: "GET /api/devices", Summary: "Every device on the account with its status and firmware, a page at a time", Handle: componentsRoute},
+		{Match: "GET /api/rooms", Summary: "Every room on the account with its status, a page at a time", Handle: roomsRoute},
+		{Match: "GET /api/devices", Summary: "Every managed device on the account with its model, app version and status, a page at a time", Handle: componentsRoute},
+		// The reference's per-room reads and the dashboard (#2865).
+		{Match: "GET /api/rooms/{id}/devices", Summary: "One room's managed devices with their model, address and status", Handle: roomComponentsRoute},
+		{Match: "GET /api/metrics/rooms", Summary: "Every room's status, health, issues and selected peripherals, a page at a time", Handle: dashboardRoomsRoute},
+		{Match: "GET /api/metrics/rooms/{id}", Summary: "One room's status, health, issues, peripherals and live meeting", Handle: dashboardRoomRoute},
 		// The webhook subscription (#1024): where the platform posts its room events
 		// and how each post is signed.
 		{Match: "POST /api/webhooks", Summary: "Subscribe a webhook receiver to every room's meeting events", Handle: webhooksRoute,
@@ -266,7 +270,7 @@ func startRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	); err != nil {
 		return spec.Failure(500, err.Error())
 	}
-	post(d, eventStarted, meetingBody(eventStarted, room, id, now))
+	post(d, eventStarted, meetingBody(eventStarted, meetingOf{room: room, uuid: id, topic: topic, start: now}, d.Now()))
 	return ack()
 }
 
@@ -279,6 +283,7 @@ func endRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if !ok {
 		return badSegment("room")
 	}
+	held := heldMeeting(d, room)
 	if err := d.WriteMany(
 		surface.Change{Path: roomPath(room, "state"), Value: "idle"}, surface.Change{Path: roomPath(room, "meeting"), Value: ""},
 		surface.Change{Path: roomPath(room, "participants"), Value: int64(0)}, surface.Change{Path: roomPath(room, "topic"), Value: ""},
@@ -286,7 +291,7 @@ func endRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	); err != nil {
 		return spec.Failure(500, err.Error())
 	}
-	post(d, eventEnded, meetingBody(eventEnded, room, "", d.Now().Unix()))
+	post(d, eventEnded, meetingBody(eventEnded, held, d.Now()))
 	return ack()
 }
 
@@ -308,7 +313,7 @@ func participantRoute(event string, def int64) spec.HTTPHandler {
 		if err := d.Write(roomPath(room, "participants"), n); err != nil {
 			return spec.Failure(500, err.Error())
 		}
-		post(d, event, participantBody(event, room, n, d.Now().Unix()))
+		post(d, event, participantBody(event, heldMeeting(d, room), n, d.Now()))
 		return ack()
 	}
 }

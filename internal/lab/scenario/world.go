@@ -43,7 +43,8 @@ func DeviceID(name string) string {
 
 // platformDeviceTypes is the kind a meeting platform lists a device as, by the
 // component type of its product (a type within it counts): the codec, bar,
-// controller, scheduling panel, camera and microphone a real account manages.
+// controller, scheduling panel, camera and microphone a platform knows in a room,
+// of which PlatformManages are its managed devices and the rest its peripherals.
 // A display, an amplifier or a power strip is no part of its account.
 var platformDeviceTypes = []struct{ componentType, kind string }{
 	{"codec", "codec"},
@@ -53,6 +54,15 @@ var platformDeviceTypes = []struct{ componentType, kind string }{
 	{"camera", "camera"},
 	{"mic", "microphone"},
 }
+
+// platformManaged is the kinds a UCC platform manages as devices (#2865): a camera
+// or a microphone is a room's peripheral on it, named on the room's dashboard, not
+// a device it lists or that an installer binds.
+var platformManaged = map[string]bool{"codec": true, "bar": true, "controller": true, "scheduling-panel": true}
+
+// PlatformManages reports whether a UCC platform lists a component of this kind as
+// a managed device. Pure.
+func PlatformManages(kind string) bool { return platformManaged[kind] }
 
 // PlatformDeviceType is the kind a meeting platform lists the product as, ""
 // when it lists none. Pure over the catalog.

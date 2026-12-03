@@ -66,7 +66,14 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	if conduit == "" || len(covers) != systems {
 		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", conduit, len(covers), systems)
 	}
-	listed := w.Listed(conduit)
+	// The platform lists the components it manages; a camera or a microphone
+	// is a room's peripheral on it (#2865).
+	var listed []world.Listing
+	for _, l := range w.Listed(conduit) {
+		if scenario.PlatformManages(l.Type) {
+			listed = append(listed, l)
+		}
+	}
 	if len(listed) <= pageOfDevices {
 		t.Fatalf("the world lists %d devices, want more than the %d a page holds so the poll must walk", len(listed), pageOfDevices)
 	}
@@ -179,8 +186,8 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	}
 
 	// Devices: each judged device's component carries the platform's status
-	// for it (online) and the firmware the world says it reports, through the
-	// fan-out, from the first page of devices and the last.
+	// for it (online) and, as its app version, the version the world says it
+	// reports, through the fan-out, from the first page of devices and the last.
 	var judgedDevices = append(append([]string{}, idsOf(listed[:3])...), idsOf(listed[len(listed)-3:])...)
 	byID := map[string]string{}
 	firmware := map[string]string{}
@@ -195,13 +202,13 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 				t.Fatalf("the platform fanned platform-state %s to %s at %s, want online (nothing in the lab has it unplugged)", v, name, s.TS)
 			}
 		}
-		fw := read("/components/" + url.PathEscape(name) + "/properties/firmware-version/samples?hours=1")
+		fw := read("/components/" + url.PathEscape(name) + "/properties/software-version/samples?hours=1")
 		seen := false
 		for _, s := range fw.Samples {
 			seen = seen || fmt.Sprint(s.Value) == firmware[id]
 		}
 		if firmware[id] != "" && !seen {
-			t.Fatalf("%s carries firmware samples %v, none the world's %q", name, fw.Samples, firmware[id])
+			t.Fatalf("%s carries software-version samples %v, none the world's %q", name, fw.Samples, firmware[id])
 		}
 	}
 

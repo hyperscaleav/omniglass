@@ -254,7 +254,7 @@ func TestIntegrationCorporateWorldReachesDevices(t *testing.T) {
 			}
 		}
 		lo := time.Now().Add(-40 * time.Second) // the platform ticks every fifteen seconds
-		body, err := fireOnComponent(ctx, client, base, uccID, labcheck.Fire{Surface: "http-api", Method: "GET", Path: "/api/rooms?page_size=300"})
+		body, err := fireOnComponent(ctx, client, base, uccID, labcheck.Fire{Surface: "http-api", Method: "GET", Path: "/api/metrics/rooms?page_size=300"})
 		hi := time.Now()
 		if err == nil {
 			var doc struct {
@@ -263,11 +263,11 @@ func TestIntegrationCorporateWorldReachesDevices(t *testing.T) {
 					Status  string `json:"status"`
 					Meeting struct {
 						Participants int `json:"participants"`
-					} `json:"meeting"`
+					} `json:"live_meeting"`
 				} `json:"rooms"`
 			}
 			if jerr := json.Unmarshal([]byte(body), &doc); jerr != nil {
-				t.Fatalf("GET /api/rooms answered %q: %v", body, jerr)
+				t.Fatalf("GET /api/metrics/rooms answered %q: %v", body, jerr)
 			}
 			for _, r := range doc.Rooms {
 				at, ok := w.PlaceSystem(r.ID)
@@ -277,11 +277,11 @@ func TestIntegrationCorporateWorldReachesDevices(t *testing.T) {
 				could, couldNot, most := held(at.CalRoom(), lo, hi)
 				uccReads++
 				switch {
-				case r.Status == "in-meeting" && !could:
+				case r.Status == "InMeeting" && !could:
 					t.Fatalf("the platform has %s in a call with nobody in it on the calendar between %s and %s", r.ID, lo.Format("15:04:05"), hi.Format("15:04:05"))
-				case r.Status == "available" && !couldNot:
+				case r.Status == "Available" && !couldNot:
 					t.Fatalf("the platform has %s idle while the calendar has it in a meeting from %s to %s", r.ID, lo.Format("15:04:05"), hi.Format("15:04:05"))
-				case r.Status == "in-meeting":
+				case r.Status == "InMeeting":
 					uccCalls++
 					if r.Meeting.Participants < 1 || r.Meeting.Participants > most {
 						t.Fatalf("the platform has %d in %s's meeting, at most %d came", r.Meeting.Participants, r.ID, most)

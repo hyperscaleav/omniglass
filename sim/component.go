@@ -280,6 +280,12 @@ type Component struct {
 	// arbSrc reaches the engine's impairment arbiter (#2799), nil on a component
 	// standing alone.
 	arbSrc func() *Arbiter
+	// productSrc names a product's manufacturer and model as the catalog holds
+	// them, and addrSrc the address each component the engine serves answers
+	// on by hostname (#2865): what a meeting platform reports of a component it
+	// manages. Both nil on a component standing alone.
+	productSrc func(product string) (manufacturer, model string)
+	addrSrc    func() map[string]string
 	// outlets is the family's power face (#2915), nil for a component that
 	// powers nothing; bootDelay is its product's boot delay.
 	outlets   spec.OutletsFunc
@@ -1020,7 +1026,18 @@ func (d *Component) serveHTTP(w http.ResponseWriter, r *http.Request, face *face
 
 	for _, route := range d.routes {
 		if r.Method == route.Method && r.URL.Path == route.Path {
-			d.serveFamilyRoute(rec, r, route.Go, reqCtx)
+			d.serveFamilyRoute(rec, r, route.Go, reqCtx, nil)
+			return
+		}
+	}
+	// A route naming a segment answers after every exact one (#2865), so a
+	// literal path beside it is never taken for one of its ids.
+	for _, route := range d.routes {
+		if r.Method != route.Method || !spec.Templated(route.Path) {
+			continue
+		}
+		if params, ok := spec.MatchPath(route.Path, r.URL.Path); ok {
+			d.serveFamilyRoute(rec, r, route.Go, reqCtx, params)
 			return
 		}
 	}

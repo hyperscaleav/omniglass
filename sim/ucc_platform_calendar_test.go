@@ -48,81 +48,98 @@ func uccWorld(t *testing.T, at *time.Time) (*Component, *calendar.Calendar, map[
 var uccRoomLabels = map[string]string{"r1": "Curie", "r2": "Hopper", "r3": "Huddle 3"}
 
 type uccRoom struct {
-	Status, Meeting, Topic string
-	Participants           int
-	Start                  int64
-	Booking                struct {
-		Topic      string
-		Start, End int64
-	}
-	Next struct {
-		Topic string
-		Start int64
+	Status, Meeting, Topic, Health string
+	Participants                   int
+	Start                          int64
+}
+
+// walkPages reads a token-paged list two at a time to its last page, handing
+// each page's body to read, which returns how many records it held.
+func walkPages(t *testing.T, d *Component, path string, read func([]byte) int) {
+	t.Helper()
+	token := ""
+	for pages := 0; ; pages++ {
+		target := path + "?page_size=2"
+		if token != "" {
+			target += "&next_page_token=" + token
+		}
+		body := uccCall(t, d, http.MethodGet, target, "")
+		if n := read(body); n > 2 {
+			t.Fatalf("a page of two of %s holds %d records", path, n)
+		}
+		var doc struct {
+			NextPageToken string `json:"next_page_token"`
+		}
+		if err := json.Unmarshal(body, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if token = doc.NextPageToken; token == "" {
+			return
+		}
+		if pages > 50 {
+			t.Fatalf("%s never ends", path)
+		}
 	}
 }
 
+// readRoomDocs reads every room off the room list (its status) and the dashboard
+// (its health and the meeting it holds), each through pages of two (#2865).
 func readRoomDocs(t *testing.T, d *Component) map[string]uccRoom {
 	t.Helper()
 	out := map[string]uccRoom{}
-	token := ""
-	for pages := 0; ; pages++ {
+	walkPages(t, d, "/api/rooms", func(body []byte) int {
 		var doc struct {
-			Rooms []struct {
-				ID, Status string
-				Meeting    struct {
-					ID, Topic    string
-					Start        int64
-					Participants int
-				}
-				Booking struct {
-					Topic      string
-					Start, End int64
-				}
-				Next struct {
-					Topic string
-					Start int64
-				}
-			}
-			NextPageToken string `json:"next_page_token"`
+			Rooms []struct{ ID, Status string }
 		}
-		path := "/api/rooms?page_size=2"
-		if token != "" {
-			path += "&next_page_token=" + token
-		}
-		if err := json.Unmarshal(uccCall(t, d, http.MethodGet, path, ""), &doc); err != nil {
+		if err := json.Unmarshal(body, &doc); err != nil {
 			t.Fatal(err)
-		}
-		if len(doc.Rooms) > 2 {
-			t.Fatalf("a page of two holds %d rooms", len(doc.Rooms))
 		}
 		for _, r := range doc.Rooms {
 			if _, dup := out[r.ID]; dup {
 				t.Fatalf("room %s is on two pages", r.ID)
 			}
-			out[r.ID] = uccRoom{Status: r.Status, Meeting: r.Meeting.ID, Topic: r.Meeting.Topic, Participants: r.Meeting.Participants,
-				Start: r.Meeting.Start, Booking: r.Booking, Next: r.Next}
+			out[r.ID] = uccRoom{Status: r.Status}
 		}
-		if token = doc.NextPageToken; token == "" {
-			return out
+		return len(doc.Rooms)
+	})
+	walkPages(t, d, "/api/metrics/rooms", func(body []byte) int {
+		var doc struct {
+			Rooms []struct {
+				ID, Health  string
+				LiveMeeting struct {
+					UUID, Topic  string
+					StartTime    string `json:"start_time"`
+					Participants int
+				} `json:"live_meeting"`
+			}
 		}
-		if pages > 50 {
-			t.Fatal("the room list never ends")
+		if err := json.Unmarshal(body, &doc); err != nil {
+			t.Fatal(err)
 		}
-	}
+		for _, r := range doc.Rooms {
+			got := out[r.ID]
+			got.Health, got.Meeting, got.Topic, got.Participants = r.Health, r.LiveMeeting.UUID, r.LiveMeeting.Topic, r.LiveMeeting.Participants
+			if ts, err := time.Parse(time.RFC3339, r.LiveMeeting.StartTime); err == nil {
+				got.Start = ts.Unix()
+			}
+			out[r.ID] = got
+		}
+		return len(doc.Rooms)
+	})
+	return out
 }
 
 // The platform's room list is the lab calendar's (#2767, #2790): over a
 // simulated day on a pinned clock, after every tick each room the world places
-// reads in-meeting exactly when somebody is in it (a no-show reads available,
-// but its booking still holds the room), names the meeting by its start and the
-// room, counts who came, and says which booking holds it now and which is next,
-// all read through pages of two; a room the world does not name keeps the state
-// its routes gave it.
+// reads InMeeting exactly when somebody is in it (a no-show reads Available),
+// and its dashboard names the meeting by its start and the room and counts who
+// came, all read through pages of two; a room the world does not name keeps the
+// state its routes gave it. What is booked is no part of the account (#2865).
 func TestTheUCCPlatformsRoomsFollowTheLabCalendar(t *testing.T) {
 	day := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC)
 	at := day
 	d, cal, rooms := uccWorld(t, &at)
-	var inCall, noShow, walkIn, booked int
+	var inCall, noShow, walkIn int
 	for i := range 24 * 60 * 4 {
 		at = day.Add(time.Duration(i) * 15 * time.Second)
 		tickByName(t, d, "rooms_calendar")
@@ -133,8 +150,7 @@ func TestTheUCCPlatformsRoomsFollowTheLabCalendar(t *testing.T) {
 		for sys, room := range rooms {
 			e, in := held(cal, room, at)
 			r := got[sys]
-			bk := RoomBookingsAt(cal, room, at)
-			if r.Status != map[bool]string{true: "in-meeting", false: "available"}[in] {
+			if r.Status != map[bool]string{true: "InMeeting", false: "Available"}[in] || r.Health != "healthy" {
 				t.Fatalf("at %s %s reads %q, want in-meeting %v", at.Format("15:04:05"), sys, r.Status, in)
 			}
 			wantMeeting := ""
@@ -155,27 +171,9 @@ func TestTheUCCPlatformsRoomsFollowTheLabCalendar(t *testing.T) {
 			}
 			if now, ok := cal.Now(room, at, calendar.MeetingKinds); ok && caltest.M(now).Outcome == calendar.OutcomeNoShow {
 				noShow++
-				if caltest.M(now).Origin == calendar.OriginBooked && (r.Status != "available" || r.Booking.Start == 0) {
-					t.Fatalf("at %s %s holds a booked no-show and reads %+v, want available with its booking", at.Format("15:04:05"), sys, r)
+				if r.Status != "Available" {
+					t.Fatalf("at %s %s holds a no-show and reads %+v, want available", at.Format("15:04:05"), sys, r)
 				}
-			}
-			// The booking is the booked slot holding the room now, the next one
-			// the first booked meeting to begin after: a booked no-show leaves
-			// the room available with its booking.
-			if m, ok := bk["now"].(map[string]any); ok {
-				booked++
-				if r.Booking.Start != m["slot_start"] || r.Booking.End != m["slot_end"] || r.Booking.Topic == "" {
-					t.Fatalf("at %s %s booking %+v, want the slot %v to %v", at.Format("15:04:05"), sys, r.Booking, m["slot_start"], m["slot_end"])
-				}
-			} else if r.Booking.Start != 0 || r.Booking.End != 0 {
-				t.Fatalf("at %s %s reads a booking %+v the calendar does not hold", at.Format("15:04:05"), sys, r.Booking)
-			}
-			if n, ok := bk["next"].(map[string]any); ok {
-				if r.Next.Start != n["slot_start"] {
-					t.Fatalf("at %s %s next %+v, want the slot at %v", at.Format("15:04:05"), sys, r.Next, n["slot_start"])
-				}
-			} else if r.Next.Start != 0 {
-				t.Fatalf("at %s %s reads a next booking %+v the calendar does not hold", at.Format("15:04:05"), sys, r.Next)
 			}
 		}
 		// The account's rooms are the world's (#2932): the dev fleet's
@@ -184,8 +182,8 @@ func TestTheUCCPlatformsRoomsFollowTheLabCalendar(t *testing.T) {
 			t.Fatalf("at %s the dev fleet's fixture room is listed beside the world's: %+v", at.Format("15:04"), z)
 		}
 	}
-	if inCall == 0 || noShow == 0 || walkIn == 0 || booked == 0 {
-		t.Fatalf("the day sampled %d in-meeting, %d no-show, %d walk-in and %d booked room-minutes; want all", inCall, noShow, walkIn, booked)
+	if inCall == 0 || noShow == 0 || walkIn == 0 {
+		t.Fatalf("the day sampled %d in-meeting, %d no-show and %d walk-in room-minutes; want all", inCall, noShow, walkIn)
 	}
 }
 
@@ -244,18 +242,7 @@ func TestTheUCCPlatformPostsAMeetingsBoundaries(t *testing.T) {
 	got := map[string][]told{}
 	for _, p := range posts {
 		var b struct{ Event, RoomID, Meeting string }
-		var raw struct {
-			Event   string `json:"event"`
-			RoomID  string `json:"room_id"`
-			Meeting string `json:"meeting"`
-		}
-		if err := json.Unmarshal(p.Body, &raw); err != nil {
-			t.Fatalf("a post is not JSON: %v: %s", err, p.Body)
-		}
-		b.Event, b.RoomID, b.Meeting = raw.Event, raw.RoomID, raw.Meeting
-		if p.Header.Get("X-UCC-Event") != b.Event {
-			t.Errorf("post %s carries event header %q", p.Body, p.Header.Get("X-UCC-Event"))
-		}
+		b.Event, b.RoomID, b.Meeting = readUCCPost(t, p)
 		if b.Event == "rooms.state" {
 			continue
 		}
@@ -276,25 +263,37 @@ func TestTheUCCPlatformPostsAMeetingsBoundaries(t *testing.T) {
 	}
 }
 
-// The platform lists each room by the name a company gave it, the address
-// beside it as a field of its own, as a rooms API lists a room and where it is
-// (#2757); the id stays the system.
-func TestTheUCCPlatformListsEachRoomByNameWithItsAddress(t *testing.T) {
+// The platform lists each room by the name a company gave it (#2757), and its
+// dashboard says where it is, the building and a location id, as the reference
+// does (#2865); the id stays the system.
+func TestTheUCCPlatformListsEachRoomByNameWithItsLocation(t *testing.T) {
 	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	d, _, _ := uccWorld(t, &at)
 	var doc struct {
-		Rooms []struct{ ID, Name, Address string }
+		Rooms []struct {
+			ID, Name, Location string
+			LocationID         string `json:"location_id"`
+		}
 	}
-	if err := json.Unmarshal(uccCall(t, d, http.MethodGet, "/api/rooms", ""), &doc); err != nil {
+	if err := json.Unmarshal(uccCall(t, d, http.MethodGet, "/api/metrics/rooms", ""), &doc); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string][2]string{}
 	for _, r := range doc.Rooms {
-		got[r.ID] = [2]string{r.Name, r.Address}
+		got[r.ID] = [2]string{r.Name, r.Location}
+		if r.LocationID == "" {
+			t.Errorf("room %s names no location id", r.ID)
+		}
+	}
+	if err := json.Unmarshal(uccCall(t, d, http.MethodGet, "/api/rooms", ""), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range doc.Rooms {
+		got[r.ID] = [2]string{r.Name, got[r.ID][1]}
 	}
 	for n, label := range uccRoomLabels {
-		if want := [2]string{label, n}; got["hq-"+n] != want {
-			t.Errorf("room hq-%s lists as %v, want name %q and address %q", n, got["hq-"+n], want[0], want[1])
+		if want := [2]string{label, "tower"}; got["hq-"+n] != want {
+			t.Errorf("room hq-%s lists as %v, want name %q in building %q", n, got["hq-"+n], want[0], want[1])
 		}
 	}
 }

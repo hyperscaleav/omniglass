@@ -431,6 +431,14 @@ func (p Poll) ReadsTable() bool {
 	return (p.Records != "" && p.Identity == nil) || p.Request.Walk != nil
 }
 
+// ReadsIdentifiedTable reports whether the poll reads an identified table
+// (ADR-2865, amending ADR-2877 point 11): records with an identity and an
+// instance, each record a row of the table of the owner its identity names.
+// No complete read is accounted for it, so its rows take no expiry.
+func (p Poll) ReadsIdentifiedTable() bool {
+	return p.Records != "" && p.Identity != nil && p.Instance != nil
+}
+
 // ExpiryOr is the poll's table expiry: the declared one, else
 // DefaultTableExpiry, and the default on a malformed value too (Validate
 // refuses those, so a validated spec never reads one).
@@ -475,7 +483,7 @@ func validateRow(p Poll) error {
 			return fmt.Errorf("driver: poll %q row %q is not one lowercase word: a row noun is letters a to z alone (outlet, port)", p.Name, p.Row)
 		}
 	}
-	if !p.ReadsTable() && !emitsStatic(p.Emits) {
+	if !p.ReadsTable() && !p.ReadsIdentifiedTable() && !emitsStatic(p.Emits) {
 		return fmt.Errorf("driver: poll %q declares a row and names no rows: a row noun says what one row of a table is, so declare it on a poll reading a table, or one whose emits declare static instances (name[instance])", p.Name)
 	}
 	return nil
@@ -1118,16 +1126,12 @@ func pollAnswer(tr string, r Request) string {
 }
 
 // validateTable holds a poll's table read to its shape (#2886, ADR-2877
-// points 3 and 11): an instance key names a row of records, so it needs
-// records and reads its record's JSON by one jsonpath; a poll declaring an
-// identity as well is refused naming both, since an identified record fans
-// out to its owner's own value and an instance names a row on the poll's own
-// component; and a table poll's emit names no static instance, since the row
-// is its instance. Pure.
+// points 3 and 11 as ADR-2865 amends point 11): an instance key names a row of
+// records, so it needs records and reads its record's JSON by one jsonpath; a
+// poll declaring an identity as well reads an identified table, each record
+// fanned out to its owner as a row of that owner's; and a table poll's emit
+// names no static instance, since the row is its instance. Pure.
 func validateTable(p Poll) error {
-	if p.Identity != nil && p.Instance != nil {
-		return fmt.Errorf("driver: poll %q declares both identity and instance: an identity fans each record out to its owner's own value, and an instance names each record as a row of a table on the poll's own component; declare one (ADR-2877 point 11)", p.Name)
-	}
 	if p.Instance != nil && p.Request.Walk != nil {
 		// A walk's rows are named by one of its columns (#2853), checked
 		// with the walk's shape (validateWalk).
@@ -1183,9 +1187,8 @@ func validateIdentity(family, fn string, id *IdentitySpec, records string, emits
 		return nil
 	}
 	// An identified record fans out to the owner its identity's binding
-	// names, at that owner's own value (ADR-1282), so an emit's instance
-	// would be dropped on the way: refused, as ADR-2877 point 11 refuses
-	// identity and instance together on a records poll.
+	// names (ADR-1282); its row, if it is one, is named by the poll's
+	// instance key (ADR-2865), never by an emit's static suffix: refused.
 	for _, em := range emits {
 		if _, instance, err := SplitEmitName(em.Name); err == nil && instance != "" {
 			return fmt.Errorf("driver: %s %q emit %q names an instance, and an identified function fans each record out to its owner's own value; drop the instance or the identity", family, fn, em.Name)

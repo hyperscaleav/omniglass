@@ -157,3 +157,22 @@ func TestATableRowsEventIsRememberedByItsRow(t *testing.T) {
 		t.Fatalf("a row that changed was judged against the row before it in the read: %+v", got)
 	}
 }
+
+// Two rows of one owner's identified table (ADR-2865) are remembered apart: an
+// unchanged event of each lands once, not on every run because the other row
+// took their shared slot.
+func TestAnIdentifiedRowsEventIsRememberedByItsRow(t *testing.T) {
+	t.Parallel()
+	s := newPollSchedule()
+	id := &driver.Identity{Key: "ucc-room-id", Value: "r1"}
+	run := func() []collection.Sample {
+		return []collection.Sample{
+			{Lane: driver.LaneEvent, Name: "peripheral-changed", Text: "cam-a Online", Instance: "cam-a", Identity: id, Record: 0},
+			{Lane: driver.LaneEvent, Name: "peripheral-changed", Text: "cam-b Offline", Instance: "cam-b", Identity: id, Record: 1},
+		}
+	}
+	s.commitChanged("t-1", run())
+	if got := s.changed("t-1", run()); len(got) != 0 {
+		t.Fatalf("an unchanged run landed %d events again: %+v", len(got), got)
+	}
+}

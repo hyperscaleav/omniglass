@@ -43,13 +43,46 @@ func uccCall(t *testing.T, d *Component, method, path, body string) []byte {
 	return rec.Body.Bytes()
 }
 
+// readUCCPost reads a platform post: its event (the header, which a body's own
+// event must agree with), the room it is about and the meeting it names. A
+// meeting or participant post is the reference's envelope (#2865), the room
+// its meeting's host; the platform's own posts name their room_id.
+func readUCCPost(t *testing.T, p ingress.Post) (event, room, meeting string) {
+	t.Helper()
+	var doc struct {
+		Event   string `json:"event"`
+		RoomID  string `json:"room_id"`
+		Payload struct {
+			Object struct {
+				Host string `json:"host_id"`
+				UUID string `json:"uuid"`
+			} `json:"object"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(p.Body, &doc); err != nil {
+		t.Fatalf("a post is not JSON: %v: %s", err, p.Body)
+	}
+	event = p.Header.Get("X-UCC-Event")
+	want := map[string]string{"room.meeting.started": "meeting.started", "room.meeting.ended": "meeting.ended",
+		"room.participant.joined": "meeting.participant_joined", "room.participant.left": "meeting.participant_left"}[event]
+	if want == "" {
+		want = event
+	}
+	if doc.Event != want {
+		t.Errorf("post %s carries event header %q", p.Body, event)
+	}
+	if doc.Payload.Object.Host != "" {
+		if doc.RoomID != "" {
+			t.Errorf("a meeting post names a room the reference does not: %s", p.Body)
+		}
+		return event, doc.Payload.Object.Host, doc.Payload.Object.UUID
+	}
+	return event, doc.RoomID, ""
+}
+
 type uccRooms struct {
 	Rooms []struct {
 		ID, Name, Status string
-		Meeting          struct {
-			ID           string
-			Participants int
-		}
 	}
 }
 
@@ -69,7 +102,7 @@ func readRooms(t *testing.T, d *Component) map[string]string {
 func TestTheUCCPlatformSpeaksForManyRooms(t *testing.T) {
 	d := uccPlatform(t)
 	rooms := readRooms(t, d)
-	if len(rooms) != 5 || rooms["zr-huddle-north"] != "in-meeting" || rooms["zr-boardroom-a"] != "available" || rooms["zr-boardroom-b"] != "in-meeting" {
+	if len(rooms) != 5 || rooms["zr-huddle-north"] != "InMeeting" || rooms["zr-boardroom-a"] != "Available" || rooms["zr-boardroom-b"] != "InMeeting" {
 		t.Fatalf("rooms = %v, want the five seeded rooms with their state", rooms)
 	}
 
@@ -80,7 +113,7 @@ func TestTheUCCPlatformSpeaksForManyRooms(t *testing.T) {
 	// A meeting in a room the account has not seen: it joins the list, and
 	// the post names it.
 	uccCall(t, d, http.MethodPost, "/api/rooms/meetings/start", `{"room":"zr-annex-2","id":"m-3001","participants":5}`)
-	if got := readRooms(t, d); got["zr-annex-2"] != "in-meeting" || len(got) != 6 {
+	if got := readRooms(t, d); got["zr-annex-2"] != "InMeeting" || len(got) != 6 {
 		t.Fatalf("after the start, rooms = %v, want zr-annex-2 in a call", got)
 	}
 	uccCall(t, d, http.MethodPost, "/api/rooms/meetings/end", `{"room":"zr-huddle-north"}`)
@@ -93,10 +126,7 @@ func TestTheUCCPlatformSpeaksForManyRooms(t *testing.T) {
 	}
 	read := func(p ingress.Post) post {
 		var raw struct {
-			Event   string `json:"event"`
-			RoomID  string `json:"room_id"`
-			Meeting string `json:"meeting"`
-			Rooms   []struct {
+			Rooms []struct {
 				RoomID string `json:"room_id"`
 				State  string `json:"state"`
 			} `json:"rooms"`
@@ -107,10 +137,8 @@ func TestTheUCCPlatformSpeaksForManyRooms(t *testing.T) {
 		if err := ingress.Authenticate(driver.WebhookHMAC, uccSpec(), ingress.Credential{Key: "ucc-lab-signing-key"}, p, time.Now()); err != nil {
 			t.Fatalf("the server's check refused the post %s: %v", p.Body, err)
 		}
-		if p.Header.Get("X-UCC-Event") != raw.Event {
-			t.Errorf("post %s carries event header %q", p.Body, p.Header.Get("X-UCC-Event"))
-		}
-		out := post{Event: raw.Event, RoomID: raw.RoomID, Meeting: raw.Meeting}
+		event, room, meeting := readUCCPost(t, p)
+		out := post{Event: event, RoomID: room, Meeting: meeting}
 		for _, r := range raw.Rooms {
 			out.Rooms = append(out.Rooms, struct{ RoomID, State string }{r.RoomID, r.State})
 		}
@@ -169,7 +197,7 @@ func TestARefusedStartLeavesTheRoomListReadable(t *testing.T) {
 		if !json.Valid(raw) {
 			t.Fatalf("after start %s the room list is not JSON: %s", body, raw)
 		}
-		if readRooms(t, d)["zr-new"] == "in-meeting" {
+		if readRooms(t, d)["zr-new"] == "InMeeting" {
 			t.Errorf("a refused start %s left the room reading in a call", body)
 		}
 	}
@@ -186,7 +214,7 @@ func TestTheUCCPlatformAddsRoomsAndReportsOnItsOwn(t *testing.T) {
 	uccCall(t, d, http.MethodPost, "/api/rooms", `{"id":"hq-conf-1"}`)
 	uccCall(t, d, http.MethodPost, "/api/rooms", `{"id":"zr-huddle-north"}`)
 	rooms := readRooms(t, d)
-	if rooms["hq-conf-1"] != "available" || rooms["zr-huddle-north"] != "in-meeting" || len(rooms) != 6 {
+	if rooms["hq-conf-1"] != "Available" || rooms["zr-huddle-north"] != "InMeeting" || len(rooms) != 6 {
 		t.Fatalf("rooms = %v, want hq-conf-1 added idle and zr-huddle-north still in a call", rooms)
 	}
 	rec := httptest.NewRecorder()

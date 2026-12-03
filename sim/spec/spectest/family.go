@@ -71,6 +71,8 @@ func Spec() spec.Spec {
 		HTTP: []spec.HTTPRoute{
 			{Match: "GET /api/info", Summary: "The display and its state", Handle: info},
 			{Match: "POST /api/power", Summary: "Switch the display on or off", Example: `{"power":"off"}`, Handle: power},
+			// A named segment (#2865): one input of many, addressed in the path.
+			{Match: "GET /api/inputs/{input}", Summary: "One input by name", Handle: input},
 		},
 		Surface: panelSurface,
 		Commands: []spec.Command{{Match: "status", Summary: "The display's power", Handle: func(d spec.Component) string {
@@ -103,6 +105,15 @@ func info(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 	fw, _ := d.Read("configuration.firmware.version").(string)
 	pw, _ := d.Read("status.device.power").(string)
 	return spec.JSON(Info{Product: row.Product, Diagonal: row.Diagonal, PowerW: row.PowerW, Power: pw, Host: d.Hostname(), Firmware: fw})
+}
+
+// input answers the input its path names, refusing one the display has not.
+func input(_ spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
+	name := r.Params["input"]
+	if name != "hdmi1" && name != "hdmi2" {
+		return spec.Failure(404, "no input "+name)
+	}
+	return spec.JSON(map[string]string{"input": name})
 }
 
 func power(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {

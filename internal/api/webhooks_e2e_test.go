@@ -174,8 +174,8 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 		}
 		mustJSON(t, c.do(owner, http.MethodGet, "/components/room-1/events", nil, http.StatusOK), &out)
 		for _, e := range out.Events {
-			// A room's end post names the room, not the meeting, so its
-			// call-ended carries no meeting and counts for any.
+			// The count of ends is any meeting's: a room's end is counted
+			// whichever meeting it names.
 			switch e.Key {
 			case "call-started":
 				if e.Attributes["meeting"] == meeting {
@@ -231,7 +231,7 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 			Logs []struct{ Message, Instance string } `json:"logs"`
 		}
 		_ = json.Unmarshal(c.do(owner, http.MethodGet, "/components/ucc-1/logs", nil, http.StatusOK), &out)
-		return len(out.Logs) == 1 && out.Logs[0].Instance == "webhook" && strings.Contains(out.Logs[0].Message, `"meeting":"m-1"`)
+		return len(out.Logs) == 1 && out.Logs[0].Instance == "webhook" && strings.Contains(out.Logs[0].Message, `"uuid":"m-1"`)
 	})
 	waitFor(t, "last heard", func() bool {
 		var out struct {

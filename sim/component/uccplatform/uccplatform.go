@@ -7,16 +7,25 @@
 // webhook posts name the room in their body, so each value lands on the system its
 // room id is bound to and an unbound room lands in the conduit's inbox.
 //
-// It is designed to the shape of a real cloud meeting platform's Rooms and Components
-// admin APIs, under our own names (#2790): two token-paged lists, one record per room
-// and one per component, and a webhook for what happens to either.
+// It answers the shapes a real cloud UCC platform's reference documents (#2865,
+// reference/README.md), under our own names: a room list, the dashboard's rooms
+// with their health and issues, a room's own managed components and details, the
+// management list, and a room issue post as each issue appears and clears, beside its own room
+// webhooks.
 //
-//	GET /api/rooms    a room's id, name, status (available, in-meeting, offline), the
-//	                  meeting it holds (id, topic, start, participants), the booking
-//	                  that holds it now and the next booked one
-//	GET /api/devices  a component's id, name, the room it sits in, its type (codec, bar,
-//	                  controller, scheduling-panel, camera, microphone), status
-//	                  (online, offline), firmware and last-seen time
+//	GET /api/rooms               each room's id, name, location and status
+//	                             (Available, InMeeting, Offline), token-paged
+//	GET /api/metrics/rooms       each room's status, health, issues, selected
+//	                             camera, microphone and speaker, the address of its
+//	                             room computer and the meeting it holds, token-paged
+//	GET /api/metrics/rooms/{id}  one room's dashboard record and live meeting
+//	GET /api/rooms/{id}/devices  one room's managed components: type, model, maker,
+//	                             version, address, status
+//	GET /api/devices             every managed component (a codec, bar, controller or
+//	                             scheduling panel; a camera or a microphone is a
+//	                             room's peripheral, not managed): model,
+//	                             maker, app version, room, type and status numbers,
+//	                             token-paged
 //
 // Course datapoints (HTTP, token auth):
 //
@@ -70,6 +79,7 @@ const (
 	pathComponents = "status.devices"
 	pathTold       = "status.sim.told"
 	pathAnnounce   = "status.sim.announce"
+	pathIssues     = "status.sim.issues"
 	pathTarget     = "configuration.webhook.target_url"
 	pathScheme     = "configuration.webhook.scheme"
 	pathSecret     = "configuration.webhook.secret"
@@ -127,7 +137,9 @@ func stateFor(r Row) map[string]any {
 			"device": map[string]any{"boot_epoch": 0},
 			// What the calendar tick has told the server: the meeting each placed
 			// room was last told of ("-" for none), and this tick's post.
-			"sim":     map[string]any{"told": map[string]any{}, "announce": map[string]any{"kind": "", "room": "", "meeting": ""}},
+			"sim": map[string]any{"told": map[string]any{}, "announce": map[string]any{"kind": "", "room": "", "meeting": ""},
+				// The issues each room was last told of (#2865).
+				"issues": map[string]any{}},
 			"rooms":   seedRooms(),
 			"devices": seedComponents(),
 		},

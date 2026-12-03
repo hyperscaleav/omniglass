@@ -61,7 +61,7 @@ func (c *pagedConduit) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
 	pg.Size = 2
 	req.Paginate = &pg
 	fn := &driver.BakedFunction{Driver: "ucc-rooms", Function: poll.Name, Request: &req, Records: poll.Records, Identity: poll.Identity}
-	lanes := map[string]string{"call-state": driver.LaneProperty, "participant-count": driver.LaneMetric}
+	lanes := map[string]string{"call-state": driver.LaneProperty, "room-status": driver.LaneProperty}
 	for _, e := range poll.Emits {
 		fn.Emits = append(fn.Emits, driver.BakedEmit{Name: e.Name, Lane: lanes[e.Name], Extract: e.Extract, Transform: e.Transform})
 	}
@@ -71,11 +71,9 @@ func (c *pagedConduit) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
 	ev := &ogv1.TelemetryBatch{}
 	for _, s := range samples {
 		switch {
-		case s.Name == "call-state":
+		case s.Name == "call-state" || s.Name == "room-status":
 			v, _ := json.Marshal(s.Text)
 			ev.Properties = append(ev.Properties, &ogv1.PropertySample{Name: s.Name, ValueJson: string(v), Identity: collection.WireIdentity(s.Identity)})
-		case s.Name == "participant-count":
-			ev.Metrics = append(ev.Metrics, &ogv1.MetricSample{Name: s.Name, Value: s.Value, Identity: collection.WireIdentity(s.Identity)})
 		}
 	}
 	return ev, faults
@@ -127,7 +125,7 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 	for _, want := range []string{
 		"room-a call-state idle [] meetings-cloud/http observed",
 		"room-b call-state active [] meetings-cloud/http observed",
-		"room-b participant-count 2 [] meetings-cloud/http observed",
+		"room-b room-status in-meeting [] meetings-cloud/http observed",
 		"room-c call-state idle [] meetings-cloud/http observed",
 	} {
 		if !strings.Contains(rows, want) {

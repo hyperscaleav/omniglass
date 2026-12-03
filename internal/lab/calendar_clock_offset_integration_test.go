@@ -393,7 +393,7 @@ func TestIntegrationCorporateRoomIsMidMeetingOnAClockOffset(t *testing.T) {
 		}
 	}
 	agrees("meeting platform's room in a meeting", func() (string, error) {
-		body, err := fireOnComponent(ctx, client, base, uccID, labcheck.Fire{Surface: "http-api", Method: "GET", Path: "/api/rooms?page_size=300"})
+		body, err := fireOnComponent(ctx, client, base, uccID, labcheck.Fire{Surface: "http-api", Method: "GET", Path: "/api/metrics/rooms?page_size=300"})
 		if err != nil {
 			return "", err
 		}
@@ -403,21 +403,21 @@ func TestIntegrationCorporateRoomIsMidMeetingOnAClockOffset(t *testing.T) {
 				Status  string `json:"status"`
 				Meeting struct {
 					Participants int `json:"participants"`
-				} `json:"meeting"`
+				} `json:"live_meeting"`
 			} `json:"rooms"`
 		}
 		if err := json.Unmarshal([]byte(body), &doc); err != nil {
-			return "", fmt.Errorf("GET /api/rooms answered %q: %v", body, err)
+			return "", fmt.Errorf("GET /api/metrics/rooms answered %q: %v", body, err)
 		}
 		for _, r := range doc.Rooms {
 			if r.ID != tgt.system {
 				continue
 			}
-			if r.Status == "in-meeting" && (r.Meeting.Participants < 1 || r.Meeting.Participants > caltest.M(meeting).Actual) {
-				return fmt.Sprintf("in-meeting with %d (outside 1 to %d)", r.Meeting.Participants, caltest.M(meeting).Actual), nil
+			if r.Status == "InMeeting" && (r.Meeting.Participants < 1 || r.Meeting.Participants > caltest.M(meeting).Actual) {
+				return fmt.Sprintf("InMeeting with %d (outside 1 to %d)", r.Meeting.Participants, caltest.M(meeting).Actual), nil
 			}
 			return r.Status, nil
 		}
 		return "", fmt.Errorf("the platform lists no room %s", tgt.system)
-	}, func(time.Time) []string { return []string{"in-meeting"} })
+	}, func(time.Time) []string { return []string{"InMeeting"} })
 }

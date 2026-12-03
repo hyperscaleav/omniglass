@@ -1,0 +1,25 @@
+{
+  "event": "",
+  "event_ts": 1,
+  "payload": {
+    "account_id": "",
+    "object": {
+      "id": "",
+      "uuid": "",
+      "host_id": "",
+      "host_email": "",
+      "topic": "",
+      "type": 0,
+      "start_time": "",
+      "timezone": "",
+      "duration": 1,
+      "custom_keys": [
+        {
+          "key": "",
+          "value": ""
+        }
+      ],
+      "end_time": ""
+    }
+  }
+}

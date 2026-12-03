@@ -41,6 +41,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 
 | Term | Meaning | API | Permission | Formerly |
 | --- | --- | --- | --- | --- |
+| **UCC platform** | A unified-communications cloud service (a meeting platform) that registers rooms and the components in them and reports, over one account, each room's status, health and issues and each managed component's state. |  |  |  |
 | **action rule** | A rule that decides when a notification about an alarm is sent, and to which targets. | `/action-rules` | `rule` |  |
 | **audit event** | One recorded privileged action or sign-in, with who did it, when and to what. | `/audit-log` | `audit` |  |
 | **calc rule** | A rule that derives a new value from other signals on each owner it applies to. | `/calc-rules` | `rule` |  |

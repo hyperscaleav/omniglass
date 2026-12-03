@@ -631,3 +631,62 @@ func TestARenamedConduitIsStillOneObserver(t *testing.T) {
 	}
 	t.Fatal("call-state is not among room-a's properties")
 }
+
+// TestAnIdentifiedRowLandsAtItsInstance (ADR-2865): a sample an identified table
+// read names a row of lands on the owner its identity binds, at that row's
+// instance, beside the owner's own value of the key; two rows of one room are
+// two instances.
+func TestAnIdentifiedRowLandsAtItsInstance(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	ev := &ogv1.TelemetryBatch{Properties: []*ogv1.PropertySample{
+		{Name: "call-state", ValueJson: `"active"`, Identity: room("zr-a")},
+		{Name: "call-state", ValueJson: `"idle"`, Instance: "line-1", Identity: room("zr-a")},
+		{Name: "call-state", ValueJson: `"active"`, Instance: "line-2", Identity: room("zr-a")},
+	}}
+	subject, tick := f.outpostLane(ev)
+	f.deliver(t, subject, tick, "")
+	rows := strings.Join(f.landed(t), "\n")
+	for _, want := range []string{
+		"room-a call-state active [] meetings-cloud/http observed",
+		"room-a call-state idle [line-1] meetings-cloud/http observed",
+		"room-a call-state active [line-2] meetings-cloud/http observed",
+	} {
+		if !strings.Contains(rows, want) {
+			t.Errorf("landed rows lack %q:\n%s", want, rows)
+		}
+	}
+}
+
+// TestAnIdentifiedRowIsLiveToTheOwnersReads (ADR-2865): a row the shipped
+// ucc-rooms driver's identified table fans out is live to the owner-level read,
+// so a room's peripherals reach its properties beside its own value of a key.
+func TestAnIdentifiedRowIsLiveToTheOwnersReads(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	if _, err := f.conn.Exec(f.ctx, `update endpoint set driver_id = (select id from driver where name = 'ucc-rooms') where name = 'http'`); err != nil {
+		t.Fatal(err)
+	}
+	ev := &ogv1.TelemetryBatch{Properties: []*ogv1.PropertySample{
+		{Name: "room-status", ValueJson: `"available"`, Identity: room("zr-a")},
+		{Name: "peripheral-connection", ValueJson: `"connected"`, Instance: "cam-a", Identity: room("zr-a")},
+		{Name: "peripheral-connection", ValueJson: `"disconnected"`, Instance: "cam-b", Identity: room("zr-a")},
+	}}
+	subject, tick := f.outpostLane(ev)
+	f.deliver(t, subject, tick, "")
+	effs, err := f.gw.EffectiveProperties(f.ctx, "system", "room-a", scope.Set{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, e := range effs {
+		seen[e.PropertyTypeName] = e.Reconciliation != nil
+	}
+	if !seen["room-status"] || !seen["peripheral-connection"] {
+		t.Errorf("the owner-level read holds %v, want room-status and the peripherals' connection", seen)
+	}
+}
