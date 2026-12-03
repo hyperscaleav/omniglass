@@ -51,23 +51,46 @@ async function measure(page: Page, path: string, n: number) {
   await expect(page.getByTestId("overview-tab")).toBeVisible();
   if (n > 0) await expect(page.getByTestId("alarm-strip")).toBeVisible();
   else await expect(page.getByTestId("alarm-strip-clear")).toBeVisible();
-  await page.waitForTimeout(800);
+  // Settled is a condition, not a delay: the layout is unchanged for a run of
+  // consecutive frames. A shift that lands late (the alarm opening, the map
+  // sizing) restarts the run, so it is measured, never slept past.
+  const layout = await page.evaluate(
+    () =>
+      new Promise<{ components: number | null; map: number | null; mapHeight: number | null; why: number | null; scrollWidth: number; vw: number }>((resolve) => {
+        const top = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().top + scrollY) : null);
+        const h = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().height) : null);
+        const sample = () => {
+          const components = [...document.querySelectorAll("h2, h3, span, div")].find((e) => e.children.length === 0 && e.textContent?.trim() === "Components");
+          const map = document.querySelector('[data-testid="system-map"]');
+          const why = document.querySelector('[data-testid="alarm-strip"], [data-testid="alarm-strip-clear"]');
+          return { components: top(components ?? null), map: top(map), mapHeight: h(map), why: h(why), scrollWidth: document.documentElement.scrollWidth, vw: innerWidth };
+        };
+        let prev = JSON.stringify(sample());
+        let still = 0;
+        const frame = () => {
+          const now = JSON.stringify(sample());
+          still = now === prev ? still + 1 : 0;
+          prev = now;
+          if (still >= 45) resolve(JSON.parse(now));
+          else requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
   await page.unroute(/\/api\/v1\/systems\/[^/?]+\/health(\?.*)?$/);
-  return page.evaluate(() => {
-    const top = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().top + scrollY) : null);
-    const h = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().height) : null);
-    const components = [...document.querySelectorAll("h2, h3, span, div")].find((e) => e.children.length === 0 && e.textContent?.trim() === "Components");
-    const map = document.querySelector('[data-testid="system-map"]');
-    const why = document.querySelector('[data-testid="alarm-strip"], [data-testid="alarm-strip-clear"]');
-    return { components: top(components ?? null), map: top(map), mapHeight: h(map), why: h(why), scrollWidth: document.documentElement.scrollWidth, vw: innerWidth };
-  });
+  return layout;
 }
 
 for (const [label, viewport] of [["desktop", { width: 1320, height: 860 }], ["phone", { width: 390, height: 844 }]] as const) {
   test.describe(`the system page, ${label}`, () => {
     test.skip(!USER || !PASSWORD, "set OG_E2E_USER/OG_E2E_PASSWORD (run via `make test-e2e`)");
 
-    test("the Components section and the map keep their place as alarms open @simulator", async ({ page, request }) => {
+    test("the Components section and the map keep their place as alarms open @simulator", async ({ page }) => {
+      // The training scene's faults open their alarms only after their sustain,
+      // about half a minute into the lab's life (#3050), so the wait for two open
+      // alarms below (up to 90 s) must fit in the test's own budget, which the
+      // 30 s default does not.
+      test.setTimeout(150_000);
       await page.setViewportSize(viewport);
       // The rail collapsed, so the phone width measures the page itself; the
       // expanded rail's squeeze is the shell's own, #1879's.
