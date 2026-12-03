@@ -5,11 +5,11 @@
 # (expected, not lost), while the device's received count falls. Repair it
 # and watch the gap return to 0 once the window slides past the change.
 #
-# A fresh lab plants two faults as applied impairments (#2508): the DSP in the
+# A fresh lab plants three faults as applied impairments (#2508): the DSP in the
 # auditorium unplugged (hq-auditorium-1-dsp-1) and the signage display
-# (hq-ds55-1-panel-1) answering 400ms late, both polled
-# over snmp. Their dropped polls are real loss, so the snmp gap would never read
-# 0 after Repair. The setup lifts both off camera, as a presenter would, and
+# (hq-ds55-1-panel-1) and the auditorium's amplifier (hq-auditorium-1-amplifier-1)
+# answering 400ms late, all polled over snmp. Their dropped polls are real loss, so the snmp gap would never read
+# 0 after Repair. The setup lifts all three off camera, as a presenter would, and
 # waits for the 10s window to slide past, so the only impairment on this
 # outpost is the one the walkthrough applies.
 #
@@ -30,6 +30,8 @@ setup:
   - put: '/components/hq-auditorium-1-dsp-1/impairment'
     body: { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
   - put: '/components/hq-ds55-1-panel-1/impairment'
+    body: { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
+  - put: '/components/hq-auditorium-1-amplifier-1/impairment'
     body: { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
   - pause: 20
 title: Watch an impaired device

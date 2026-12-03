@@ -93,6 +93,9 @@ func runSeedDev(ctx context.Context, out io.Writer, f seedDevFlags) error {
 	if err := seed.Run(ctx, gw); err != nil {
 		return err
 	}
+	if err := refuseRetiredDevFleet(ctx, gw, "seed-dev", "seed an empty database"); err != nil {
+		return err
+	}
 	if scaleErr != nil {
 		fmt.Fprintln(out, "empty install: nothing beyond the boot seed.")
 		return nil
@@ -120,9 +123,6 @@ func seedDevPlan(ctx context.Context, out io.Writer, gw storage.Gateway, m *labs
 	// check a kept lab runs.
 	worlds, err := labscenario.SiteWorlds(m, cat, plan)
 	if err != nil {
-		return err
-	}
-	if err := refuseRetiredDevFleet(ctx, gw, "seed-dev", "seed an empty database"); err != nil {
 		return err
 	}
 	if err := checkKeptScaleLab(ctx, gw, plan, worlds, storage.LabPlan{}, "seed-dev", "seed an empty database"); err != nil {

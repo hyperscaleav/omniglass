@@ -286,6 +286,9 @@ func TestEveryLabsRecordingNamesOnlyPlacesItsWorldHas(t *testing.T) {
 		if c.scenario == EmptyScenario && len(calls) > 0 {
 			t.Errorf("the empty lab plays %s, which calls %d tools on a world it does not have", name, len(calls))
 		}
+		if c.scenario != EmptyScenario && len(calls) == 0 {
+			t.Errorf("the %s lab (scene %q) plays %s, whose tool calls the pattern no longer reads", c.scenario, c.scene, name)
+		}
 		for _, call := range calls {
 			ref := call[1]
 			if i := strings.LastIndex(ref, "$comp."); i >= 0 {

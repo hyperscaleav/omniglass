@@ -902,7 +902,16 @@ func TestAKeptDevFleetVolumeIsRefusedNamingFresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreatePerson(ctx, "", storage.PersonSpec{Username: "tech-east"}, scope.Set{All: true}); err != nil {
+	all := scope.Set{All: true}
+	if _, err := gw.CreatePerson(ctx, "", storage.PersonSpec{Username: "tech-east"}, all); err != nil {
+		t.Fatal(err)
+	}
+	// A person's own user of that name is not the fleet: with no system beside the
+	// platform one, the lab is not refused.
+	if err := refuseRetiredDevFleet(ctx, gw, "lab seed", "start over"); err != nil {
+		t.Errorf("a user named tech-east with no fleet was taken for the dev fleet: %v", err)
+	}
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "boardroom-a-av"}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	gw.Close()
@@ -923,14 +932,21 @@ func TestAKeptDevFleetVolumeIsRefusedNamingFresh(t *testing.T) {
 	}{
 		{"lab run (the default world)", func() error { return scaleSeed(lab.DefaultSystems) }},
 		{"lab run --scenario corporate --systems 30", func() error { return scaleSeed(30) }},
+		{"seed-dev --scenario empty", func() error {
+			return runSeedDev(ctx, io.Discard, seedDevFlags{scenario: lab.EmptyScenario})
+		}},
 		{"lab run --scenario empty", func() error {
 			return runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false)
 		}},
 	} {
 		name, run := c.name, c.run
 		err := run()
-		if err == nil || !strings.Contains(err.Error(), "--fresh") || !strings.Contains(err.Error(), "dev fleet") {
-			t.Errorf("%s over a kept dev fleet = %v, want a refusal naming the dev fleet and --fresh", name, err)
+		startOver := "--fresh"
+		if strings.HasPrefix(name, "seed-dev") {
+			startOver = "seed an empty database" // seed-dev has no --fresh; it says how to start over
+		}
+		if err == nil || !strings.Contains(err.Error(), startOver) || !strings.Contains(err.Error(), "dev fleet") {
+			t.Errorf("%s over a kept dev fleet = %v, want a refusal naming the dev fleet and how to start over", name, err)
 		}
 	}
 }

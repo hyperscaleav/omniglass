@@ -1180,23 +1180,38 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 }
 
 // devFleetMarkerUser is a user only the retired hand-seeded dev fleet seeded
-// (#2935): the field tech scoped to its East campus. No world or scene seeds it,
-// so a database holding it was kept from a build that had the dev fleet.
+// (#2935): the field tech scoped to its East campus. No world or scene seeds it.
 const devFleetMarkerUser = "tech-east"
 
 // refuseRetiredDevFleet refuses a database kept with the hand-seeded dev fleet
 // (#2935): no scenario seeds it any more and it left no plan record, so a world
-// laid over it, or an "empty" lab running on it, would be neither. startOver says
-// how to discard the database in the caller's terms.
-func refuseRetiredDevFleet(ctx context.Context, gw storage.Gateway, prefix, startOver string) error {
-	_, err := gw.ResolveUsername(ctx, devFleetMarkerUser)
-	if errors.Is(err, storage.ErrUserNotFound) {
+// laid over it, or an "empty" lab running on it, would be neither. The fleet is
+// told by its marker user together with a fleet (a system beside the reserved
+// platform one) and no recorded plan, so a person who merely made a user of that
+// name in a lab of their own is not taken for it. startOver says how to discard
+// the database in the caller's terms.
+func refuseRetiredDevFleet(ctx context.Context, gw *storage.PG, prefix, startOver string) error {
+	if _, err := gw.ResolveUsername(ctx, devFleetMarkerUser); errors.Is(err, storage.ErrUserNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if recorded, err := gw.LabPlan(ctx); err != nil {
+		return err
+	} else if recorded.Recorded() {
 		return nil
 	}
+	systems, err := gw.ListSystems(ctx, scope.Set{All: true})
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%s: this database was kept with the hand-seeded dev fleet, which no scenario seeds any more (ADR-2863); %s", prefix, startOver)
+	for _, s := range systems {
+		if s.Name != "platform" {
+			return fmt.Errorf("%s: this database was kept with the hand-seeded dev fleet (it holds the dev-only user %s and a fleet with no recorded plan), which no scenario seeds any more (ADR-2863); %s",
+				prefix, devFleetMarkerUser, startOver)
+		}
+	}
+	return nil
 }
 
 // checkKeptScaleLab is a kept scale lab's check on a later run (#1633, #2932):
