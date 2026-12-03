@@ -131,6 +131,8 @@ type HTTPRequest struct {
 	Body map[string]any
 	// Raw is the body as sent.
 	Raw []byte
+	// Params are the path's segments the route names ({id}), by name (#2865).
+	Params map[string]string
 }
 
 // HTTPResponse is a handler's answer. A Body of string or []byte is sent
@@ -403,6 +405,9 @@ func (s Spec) validate() error {
 		}
 		if method != strings.ToUpper(method) {
 			return fmt.Errorf("family %q route %q: the method is upper case", s.Name, r.Match)
+		}
+		if err := validateSegments(path); err != nil {
+			return fmt.Errorf("family %q route %q: %w", s.Name, r.Match, err)
 		}
 	}
 	for _, t := range s.Ticks {

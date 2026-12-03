@@ -1020,7 +1020,18 @@ func (d *Component) serveHTTP(w http.ResponseWriter, r *http.Request, face *face
 
 	for _, route := range d.routes {
 		if r.Method == route.Method && r.URL.Path == route.Path {
-			d.serveFamilyRoute(rec, r, route.Go, reqCtx)
+			d.serveFamilyRoute(rec, r, route.Go, reqCtx, nil)
+			return
+		}
+	}
+	// A route naming a segment answers after every exact one (#2865), so a
+	// literal path beside it is never taken for one of its ids.
+	for _, route := range d.routes {
+		if r.Method != route.Method || !spec.Templated(route.Path) {
+			continue
+		}
+		if params, ok := spec.MatchPath(route.Path, r.URL.Path); ok {
+			d.serveFamilyRoute(rec, r, route.Go, reqCtx, params)
 			return
 		}
 	}

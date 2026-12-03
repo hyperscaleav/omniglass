@@ -104,7 +104,9 @@ func conformRoutes(t *testing.T, s spec.Spec, product string) {
 				t.Errorf("%s: a value outside %v: status %d, %d writes; want 400 and nothing written", r.Match, set.Values, res.Status, len(f.Writes))
 			}
 		}
-		if method == "GET" {
+		// A read that names a segment answers per id, which the conformance run
+		// cannot name: its family's own tests hold it.
+		if method == "GET" && !spec.Templated(path) {
 			f := NewFake(s, product)
 			res := r.Handle(f, spec.HTTPRequest{Method: method, Path: path})
 			if res.Status != 0 && res.Status != 200 || res.Body == nil || len(fmt.Sprint(res.Body)) == 0 {

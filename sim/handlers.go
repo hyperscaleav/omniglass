@@ -246,8 +246,8 @@ func (g goComponent) WriteMany(changes ...surface.Change) error {
 
 // serveFamilyRoute answers a matched route with its Go handler. The handler runs
 // without the component lock, reading and writing state through its handle.
-func (d *Component) serveFamilyRoute(w http.ResponseWriter, r *http.Request, h spec.HTTPHandler, rc requestContext) {
-	req := spec.HTTPRequest{Method: rc.Method, Path: rc.Path, Query: rc.Query, Body: rc.Body}
+func (d *Component) serveFamilyRoute(w http.ResponseWriter, r *http.Request, h spec.HTTPHandler, rc requestContext, params map[string]string) {
+	req := spec.HTTPRequest{Method: rc.Method, Path: rc.Path, Query: rc.Query, Body: rc.Body, Params: params}
 	if r.Body != nil {
 		req.Raw, _ = io.ReadAll(io.LimitReader(r.Body, requestBodyLimit))
 	}
