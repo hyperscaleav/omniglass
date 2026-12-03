@@ -41,7 +41,7 @@ const (
 	KindCollected Kind = "collected"
 	// Pushed: a sender wrote it to the telemetry push API.
 	KindPushed Kind = "pushed"
-	// Probed: an outpost's own probe measured it.
+	// Probed: an outpost reported it itself (a probe, a session's own events).
 	KindProbed Kind = "probed"
 	// Platform: the Omniglass process wrote it.
 	KindPlatform Kind = "platform"
@@ -266,9 +266,9 @@ func (o Origin) Label() string {
 		return "platform"
 	case KindProbed:
 		if o.Endpoint != "" {
-			return "probe " + o.Endpoint
+			return "outpost, " + o.Endpoint
 		}
-		return "probe"
+		return "outpost"
 	case KindPushed:
 		if o.Sender != "" {
 			return "pushed by " + o.Sender
@@ -314,9 +314,9 @@ func (o Origin) Summary() string {
 		return "Written by Omniglass itself."
 	case KindProbed:
 		if o.Endpoint != "" {
-			return "Measured by the outpost's own probe of " + o.Endpoint + "."
+			return "Reported by the outpost itself over " + o.Endpoint + ", not by a driver's function."
 		}
-		return "Measured by an outpost's own probe."
+		return "Reported by an outpost itself, not by a driver's function."
 	case KindPushed:
 		if o.Sender != "" {
 			return "Pushed to the API by " + o.Sender + "."

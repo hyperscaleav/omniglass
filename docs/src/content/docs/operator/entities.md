@@ -405,6 +405,7 @@ event's open row. Hover it, or Tab to it, for one sentence of what collection di
 | ***driver*, listener *name*** | a driver's listener heard it (a webhook or a held session) | *Heard by ucc-webhook's meeting-started listener over webhook.* |
 | ***driver*, poll *name*, via *conduit*** | a [conduit](/architecture/collection/) component's poll read it for many owners and fanned it out to this one | *Read by ucc-rooms' rooms poll, via Meeting Platform, which fans each record out to the owner bound to it.* |
 | **pushed by *sender*** | a sender wrote it to the push API | |
+| **outpost, *endpoint*** | the outpost itself reported it (a probe, a failed collection), not a driver's function | *Reported by the outpost itself over https, not by a driver's function.* |
 
 A booking count on a system reads *via* the platform component it came through, because the system
 has no endpoint of its own: the platform's one poll read every room and passed each room's values to

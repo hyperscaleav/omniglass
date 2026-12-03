@@ -102,6 +102,12 @@ func TestProbeAndPlatformKeys(t *testing.T) {
 	if o.Kind != valueorigin.KindProbed || o.Endpoint != "https" {
 		t.Fatalf("probed: %+v", o)
 	}
+	if got, want := o.Label(), "outpost, https"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if got, want := o.Summary(), "Reported by the outpost itself over https, not by a driver's function."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
 	if p := lookup(t).Observed("health", "", "", writerclass.Platform); p.Kind != valueorigin.KindPlatform {
 		t.Fatalf("platform: %+v", p)
 	}
