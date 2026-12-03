@@ -85,10 +85,10 @@ describe("useHostTimeRange", () => {
   });
 });
 
-// The range given, apart from the default (#2741): a body whose tabs open on
-// different defaults reads `given`, and writes every pick to the address.
+// The range given, apart from the default (#2741): the host tells a pick from
+// the default (the view:read fallback) by it.
 function GivenProbe(props: { host: "page" | "blade" }) {
-  const { given, setRange } = useHostTimeRange(props.host, { explicit: true });
+  const { given, setRange } = useHostTimeRange(props.host);
   const loc = useLocation();
   return (
     <div>
@@ -109,12 +109,12 @@ describe("useHostTimeRange's given range (#2741)", () => {
     ));
   };
 
-  it("a page with no range in the address has none given, and an explicit pick of 24 hours lands in it", async () => {
+  it("a page with no range in the address has none given, and a pick of the default leaves the address bare", async () => {
     mountGiven("/web/g?tab=activity", "page");
     expect(screen.getByTestId("given").textContent).toBe("null");
     fireEvent.click(screen.getByText("24h"));
-    await screen.findByText("?tab=activity&range=24h");
-    expect(screen.getByTestId("given").textContent).toBe(JSON.stringify({ kind: "preset", preset: "24h" }));
+    expect(screen.getByTestId("search").textContent).toBe("?tab=activity");
+    expect(screen.getByTestId("given").textContent).toBe("null");
   });
 
   it("a blade opens with none given when its page has none, and a pick is given after", async () => {

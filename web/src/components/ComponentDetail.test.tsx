@@ -654,3 +654,39 @@ describe("Vitals origins (#2864)", () => {
     expect(spread.textContent).not.toContain("Collected by");
   });
 });
+
+// #2750: Activity offers the time picker, and its events and logs read the range.
+describe("the Activity tab follows the page's range (#2750)", () => {
+  const stubReads = () => {
+    const reads: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const req = input instanceof Request ? input : new Request(String(input));
+        const url = new URL(req.url);
+        reads.push(url);
+        const body = url.pathname.endsWith("/events") ? { component: "videobar-1", events: [] } : url.pathname.endsWith("/logs") ? { component: "videobar-1", logs: [], sources: [] } : [];
+        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+    return reads;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("offers the picker on Activity, and its Events and Logs read and label the picked range", async () => {
+    const reads = stubReads();
+    const qc = seed();
+    qc.removeQueries({ queryKey: [...EVENTS_KEY(CID)] });
+    mountPage(`/web/components/${CID}?tab=activity&range=1h`, qc);
+    expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 1 hour");
+    await waitFor(() => expect(reads.some((u) => u.pathname.endsWith("/events"))).toBe(true));
+    await waitFor(() => expect(reads.some((u) => u.pathname.endsWith("/logs"))).toBe(true));
+    for (const lane of ["events", "logs"]) {
+      const read = reads.find((u) => u.pathname.endsWith(`/${lane}`))!;
+      const since = Date.parse(read.searchParams.get("since") ?? "");
+      expect(Math.abs(Date.now() - 3600_000 - since)).toBeLessThan(60_000);
+    }
+    expect(await screen.findByText("No events in the last hour.")).toBeTruthy();
+    expect(await screen.findByText("No log lines in the last hour.")).toBeTruthy();
+  });
+});

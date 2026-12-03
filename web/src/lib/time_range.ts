@@ -11,7 +11,7 @@ import { fmtTime } from "./format";
 //   TimeRange                       a preset sliding to now, or an absolute [from, to)
 //   parseRange(searchParams)        the URL's range; anything unparseable is the default
 //   parseGivenRange(searchParams)   the same, but undefined when the URL gives none
-//   serializeRange(range, opts?)    the search-param patch that writes it back
+//   serializeRange(range)          the search-param patch that writes it back
 //   resolveRange(range, now)        [from, to] in epoch ms at an injected clock
 //   useTimeRange(opts?)             { range, given, setRange } over the router's search params
 //
@@ -21,10 +21,9 @@ import { fmtTime } from "./format";
 // rangePhrase (the range inside a sentence: "of the last hour").
 //
 // `given` is the range the address (or a blade's own pick) actually carries,
-// undefined when none: a body whose tabs open on different defaults (a
-// system's Activity on 30 days, its Overview on 24 hours, #2741) reads it, and
-// writes every pick with `explicit`, the default included, so a pick of 24
-// hours is still a pick on the tab that would otherwise open on 30 days.
+// undefined when none. Every tab opens on the same default (24 hours, #2750), so
+// a body reads `range`; `given` serves the one that must tell a pick from the
+// default (the view:read fallback).
 //
 // The address: `?range=1h|6h|24h|7d|30d` for a preset, `?from=<rfc3339>&to=<rfc3339>`
 // for an absolute range, nothing for the default (24h), the way the tab rail
@@ -55,11 +54,6 @@ export const PRESETS: readonly { key: PresetKey; label: string; phrase: string; 
 export const MAX_CUSTOM_MS = 2 * 365 * DAY;
 
 export const DEFAULT_RANGE = { kind: "preset", preset: "24h" } as const satisfies TimeRange;
-
-// HISTORY_DEFAULT_RANGE is where a health history opens with no range given:
-// the last 30 days a status page leads with (a system's Activity, #2741), and
-// the window the health read itself defaults to.
-export const HISTORY_DEFAULT_RANGE = { kind: "preset", preset: "30d" } as const satisfies TimeRange;
 
 const presetOf = (key: PresetKey) => PRESETS.find((p) => p.key === key)!;
 
@@ -98,10 +92,10 @@ export function parseRange(src: ParamSource): TimeRange {
 
 // The patch for the router's setSearchParams: every key the range owns, the
 // ones it does not use set to undefined so they leave the address. The
-// default is left out unless `explicit` asks for it (see `given` above).
-export function serializeRange(r: TimeRange, opts: { explicit?: boolean } = {}): { range: string | undefined; from: string | undefined; to: string | undefined } {
+// default is left out.
+export function serializeRange(r: TimeRange): { range: string | undefined; from: string | undefined; to: string | undefined } {
   if (r.kind === "absolute") return { range: undefined, from: new Date(r.from).toISOString(), to: new Date(r.to).toISOString() };
-  return { range: !opts.explicit && r.preset === DEFAULT_RANGE.preset ? undefined : r.preset, from: undefined, to: undefined };
+  return { range: r.preset === DEFAULT_RANGE.preset ? undefined : r.preset, from: undefined, to: undefined };
 }
 
 export function resolveRange(r: TimeRange, now: number): { from: number; to: number } {
@@ -142,6 +136,14 @@ export function rangeQuery(r: TimeRange, now: number): { since: string; until?: 
   return r.kind === "absolute" ? { since, until: new Date(to).toISOString() } : { since };
 }
 
+// rangeKey names a range in a query key: empty for the default, so a read that
+// takes no range and one that takes the default share an entry (the server's own
+// default is the last 24 hours too).
+export function rangeKey(r: TimeRange | undefined): string {
+  if (!r || (r.kind === "preset" && r.preset === DEFAULT_RANGE.preset)) return "";
+  return r.kind === "preset" ? r.preset : `${r.from}-${r.to}`;
+}
+
 // rangePhrase is the range inside a sentence ("Uptime of the last hour",
 // "Showing the last 24 hours instead"); a custom range reads by its dates.
 export function rangePhrase(r: TimeRange): string {
@@ -156,7 +158,7 @@ export function rangePhrase(r: TimeRange): string {
 type HostRange = { range: Accessor<TimeRange>; given: Accessor<TimeRange | undefined>; setRange: (r: TimeRange) => void };
 const sameRange = (a: TimeRange | undefined, b: TimeRange | undefined) => JSON.stringify(a) === JSON.stringify(b);
 
-export function useTimeRange(opts: { explicit?: boolean } = {}): HostRange {
+export function useTimeRange(): HostRange {
   const [params, setParams] = useSearchParams();
   const given = createMemo(() => parseGivenRange(params as Record<string, string | string[] | undefined>), undefined, { equals: sameRange });
   const range = createMemo(() => given() ?? DEFAULT_RANGE, DEFAULT_RANGE, { equals: sameRange });
@@ -164,7 +166,7 @@ export function useTimeRange(opts: { explicit?: boolean } = {}): HostRange {
     range,
     given,
     setRange: (r) => {
-      const patch: Record<string, string | undefined> = serializeRange(r, opts);
+      const patch: Record<string, string | undefined> = serializeRange(r);
       if (r.kind === "preset" && range().kind === "preset") {
         delete patch.from;
         delete patch.to;
@@ -179,8 +181,8 @@ export function useTimeRange(opts: { explicit?: boolean } = {}): HostRange {
 // own signal, so a pick in a blade never rewrites the page beneath it, as a
 // blade's tab never does (lib/tabstate, ADR-2423). A blade opened over a page
 // with no range given has none given either, until a pick in it.
-export function useHostTimeRange(host: "page" | "blade", opts: { explicit?: boolean } = {}): HostRange {
-  const page = useTimeRange(opts);
+export function useHostTimeRange(host: "page" | "blade"): HostRange {
+  const page = useTimeRange();
   if (host === "page") return page;
   const [given, setGiven] = createSignal<TimeRange | undefined>(page.given(), { equals: sameRange });
   return { range: () => given() ?? DEFAULT_RANGE, given, setRange: (r) => setGiven(r) };

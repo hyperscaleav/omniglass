@@ -6,7 +6,11 @@
 // timeline) share one answer. The range is the page's (#2741): a preset slides
 // to `now`, a custom range is measured to its own end, and the label names it.
 import { fmtTime } from "./format";
-import { HISTORY_DEFAULT_RANGE, rangePhrase, resolveRange, type TimeRange } from "./time_range";
+import { rangePhrase, resolveRange, type TimeRange } from "./time_range";
+
+// UPTIME_KPI_RANGE is the availability KPI's own window (#2751): the last 30
+// days, whatever range the page holds.
+export const UPTIME_KPI_RANGE = { kind: "preset", preset: "30d" } as const satisfies TimeRange;
 
 export const RANGE_30D_MS = 30 * 24 * 3600_000;
 
@@ -38,7 +42,7 @@ const NONE: UptimeResult = { pct: null, from: null, shortened: false, label: "no
 const EMPTY_RANGE: UptimeResult = { pct: null, from: null, shortened: false, label: "nothing recorded in this range" };
 
 export function uptimeOver(i: UptimeInput): UptimeResult {
-  const range = i.range ?? HISTORY_DEFAULT_RANGE;
+  const range = i.range ?? UPTIME_KPI_RANGE;
   const bounds = resolveRange(range, i.now);
   const rangeStart = bounds.from;
   // A custom range that ended before now is measured to its end.
