@@ -220,6 +220,17 @@ describe("InstanceTable", () => {
   });
 });
 
+describe("InstanceTable over a ratio key (#3089)", () => {
+  it("reads a ratio cell as a percent", () => {
+    const loss: ComponentKeyInstances = {
+      ...outlets, key: "packet-loss-ratio", lane: "metric", label: "Packet Loss", data_type: "float", unit: "ratio",
+      instances: (outlets.instances ?? []).map((i) => ({ ...i, value: 0.04 })),
+    };
+    const q = mount({ entry: loss });
+    expect(within(q.getByTestId("instance-row-1")).getByTestId("cell-packet-loss-ratio").textContent).toBe("4%");
+  });
+});
+
 describe("InstanceTable origins (#2864)", () => {
   it("names on each row the driver and poll that read it, and nothing on a row the server gave none", () => {
     const q = mount();

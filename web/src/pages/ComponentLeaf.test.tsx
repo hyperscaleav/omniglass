@@ -444,6 +444,18 @@ describe("the leaf's dispatch facts (#786)", () => {
     expect(screen.getByTestId("vital-icmp-rtt-avg").querySelector('[data-testid="vital-unit"]')).toBeNull();
   });
 
+  // #3089: a ratio vital reads as a percent, as the metrics grid card beside
+  // it does, with the raw value in the title.
+  it("a ratio vital reads as a percent", async () => {
+    mount(undefined, undefined, undefined, undefined, undefined, {
+      metrics: [{ metric_type_name: "packet-loss-ratio", label: "Packet Loss", data_type: "float", unit: "ratio", value: 0.04, is_sampled: true, from_contract: false, required: false }],
+    });
+    const row = screen.getByTestId("vital-packet-loss-ratio");
+    expect(row.textContent).toContain("4%");
+    expect(row.textContent).not.toContain("ratio");
+    expect(await tipOf(row.querySelector("[tabindex]"))).toBe("0.04");
+  });
+
   // #1379: a vitals row reads as one line. The label is the card's text and
   // the value smaller monospace; a grid row stretches its cells and starts
   // each at the top, which lifts the value above its label, so the grid

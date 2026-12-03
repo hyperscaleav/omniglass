@@ -57,7 +57,8 @@ import { getOutpost, outpostKey } from "../lib/outposts";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
-import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, instanceName, runningDrivers, leafAlarmSince, membershipRows, probeRows, spreadSummary, vitalRows, vitalValueText } from "../lib/component_leaf";
+import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, instanceName, runningDrivers, leafAlarmSince, membershipRows, probeRows, spreadSummary, vitalRows } from "../lib/component_leaf";
+import { displayUnit, formatValue, unitGap } from "../lib/value_format";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { createToggles } from "../lib/toggles";
@@ -556,11 +557,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                           <>
                             <dt class="text-faint">{row().label}</dt>
                             <dd data-testid={`vital-${key}`} class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono text-xs">
-                              <Tooltip as="span" tabIndex={0} content={vitalValueText(row().value) !== String(row().value) ? String(row().value) : undefined}>
-                                {vitalValueText(row().value)}
-                                <Show when={row().unit}>
-                                  {" "}
-                                  <span data-testid="vital-unit" class="text-faint">{row().unit}</span>
+                              <Tooltip as="span" tabIndex={0} content={formatValue(row().value, row().unit).text !== String(row().value) ? String(row().value) : undefined}>
+                                {formatValue(row().value, row().unit).text}
+                                <Show when={displayUnit(row().unit)}>
+                                  {(u) => (
+                                    <>
+                                      {unitGap(u())}
+                                      <span data-testid="vital-unit" class="text-faint">{u()}</span>
+                                    </>
+                                  )}
                                 </Show>
                               </Tooltip>
                               <Show when={row().sampled} fallback={<Show when={!row().origin}><span class="text-[10px] text-faint">contract default</span></Show>}>
@@ -605,9 +610,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                       {(it) => (
                                         <li class="flex items-baseline gap-2">
                                           <span class="min-w-14 text-muted" classList={{ "font-medium text-base-content/85": it.instance === sp().shown }}>{instanceName(it.instance)}</span>
-                                          <Tooltip as="span" tabIndex={0} class="font-data" content={vitalValueText(it.value) !== String(it.value) ? String(it.value) : undefined}>
-                                            {vitalValueText(it.value)}
-                                            <Show when={row().unit}>{" "}<span class="text-faint">{row().unit}</span></Show>
+                                          <Tooltip as="span" tabIndex={0} class="font-data" content={formatValue(it.value, row().unit).text !== String(it.value) ? String(it.value) : undefined}>
+                                            {formatValue(it.value, row().unit).text}
+                                            <Show when={displayUnit(row().unit)}>{(u) => <>{unitGap(u())}<span class="text-faint">{u()}</span></>}</Show>
                                           </Tooltip>
                                           <span class="text-[11px] text-faint">{ageWords(it.ts, pageNow())}</span>
                                           <ValueOrigin quiet origin={it.origin} />

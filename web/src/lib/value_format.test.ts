@@ -22,6 +22,15 @@ describe("formatValue", () => {
     expect(formatValue(0, "ratio")).toEqual({ text: "0", unit: "%" });
   });
 
+  // Under 1% a ratio keeps two significant figures, as platform health's loss
+  // always read: one decimal would read 0.06% as 0.1% and 0.123% as 0.1%.
+  it("keeps two significant figures under 1%", () => {
+    expect(formatValue(0.0006, "ratio").text).toBe("0.06");
+    expect(formatValue(0.00123, "ratio").text).toBe("0.12");
+    expect(formatValue(0.0049, "ratio").text).toBe("0.49");
+    expect(formatValue(0.0123, "ratio").text).toBe("1.2");
+  });
+
   it("never rounds a small nonzero ratio to a healthy 0", () => {
     expect(formatValue(0.0002, "ratio").text).toBe("0.02");
     expect(formatValue(0.000012, "ratio").text).toBe("0.0012");
