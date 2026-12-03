@@ -398,14 +398,14 @@ func TestDuplicateNamesDoNotBreakGatewayReads(t *testing.T) {
 	if err := gw.AddMember(ctx, "", sys.Name, compA.ID, all, all, all, all); err != nil {
 		t.Fatalf("add member by id: %v", err)
 	}
-	memsA, err := gw.ComponentMemberships(ctx, compA.ID, all)
+	memsA, err := gw.ComponentMemberships(ctx, compA.ID, all, all)
 	if err != nil {
 		t.Fatalf("compA memberships: %v", err)
 	}
 	if len(memsA) != 1 {
 		t.Fatalf("compA memberships = %d, want 1", len(memsA))
 	}
-	memsB, err := gw.ComponentMemberships(ctx, compB.ID, all)
+	memsB, err := gw.ComponentMemberships(ctx, compB.ID, all, all)
 	if err != nil {
 		t.Fatalf("compB memberships: %v", err)
 	}

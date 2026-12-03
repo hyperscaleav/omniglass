@@ -90,7 +90,7 @@ func TestAssignedToIsPositionOrdered(t *testing.T) {
 		t.Fatalf("assign alpha: %v", err)
 	}
 
-	slots, err := gw.EffectiveSlots(ctx, "position-order-sys", all)
+	slots, err := gw.EffectiveSlots(ctx, "position-order-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestSwapIsAtomic(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", "swap-sys", "table-mic", "second", all, all, all, all); err != nil {
 		t.Fatalf("assign second: %v", err)
 	}
-	slots, err := gw.EffectiveSlots(ctx, "swap-sys", all)
+	slots, err := gw.EffectiveSlots(ctx, "swap-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestSwapIsAtomic(t *testing.T) {
 	if err := gw.SwapPositions(ctx, "", "swap-sys", "table-mic", 1, 2, all, all); err != nil {
 		t.Fatalf("swap positions: %v", err)
 	}
-	slots, err = gw.EffectiveSlots(ctx, "swap-sys", all)
+	slots, err = gw.EffectiveSlots(ctx, "swap-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots after swap: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestConcurrentAssignsGetDistinctPositions(t *testing.T) {
 		},
 	)
 
-	slots, err := gw.EffectiveSlots(ctx, "concurrent-position-sys", all)
+	slots, err := gw.EffectiveSlots(ctx, "concurrent-position-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -249,7 +249,7 @@ func TestUnassignLeavesGapThenRefills(t *testing.T) {
 			t.Fatalf("assign %s: %v", name, err)
 		}
 	}
-	slots, err := gw.EffectiveSlots(ctx, "gap-sys", all)
+	slots, err := gw.EffectiveSlots(ctx, "gap-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestUnassignLeavesGapThenRefills(t *testing.T) {
 	if err := gw.UnassignSlot(ctx, "", "gap-sys", "table-mic", "two", all, all, all, all); err != nil {
 		t.Fatalf("unassign two: %v", err)
 	}
-	slots, err = gw.EffectiveSlots(ctx, "gap-sys", all)
+	slots, err = gw.EffectiveSlots(ctx, "gap-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots after unassign: %v", err)
 	}
@@ -276,7 +276,7 @@ func TestUnassignLeavesGapThenRefills(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", "gap-sys", "table-mic", "four", all, all, all, all); err != nil {
 		t.Fatalf("assign four: %v", err)
 	}
-	slots, err = gw.EffectiveSlots(ctx, "gap-sys", all)
+	slots, err = gw.EffectiveSlots(ctx, "gap-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots after refill: %v", err)
 	}
@@ -318,7 +318,7 @@ func TestEffectiveSlotsReportsRealPositionsAcrossAGap(t *testing.T) {
 			t.Fatalf("assign %s: %v", name, err)
 		}
 	}
-	slots, err := gw.EffectiveSlots(ctx, "gap-positions-sys", all)
+	slots, err := gw.EffectiveSlots(ctx, "gap-positions-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -329,7 +329,7 @@ func TestEffectiveSlotsReportsRealPositionsAcrossAGap(t *testing.T) {
 	if err := gw.UnassignSlot(ctx, "", "gap-positions-sys", "table-mic", "two", all, all, all, all); err != nil {
 		t.Fatalf("unassign two: %v", err)
 	}
-	slots, err = gw.EffectiveSlots(ctx, "gap-positions-sys", all)
+	slots, err = gw.EffectiveSlots(ctx, "gap-positions-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots after unassign: %v", err)
 	}
@@ -413,7 +413,7 @@ func TestAssignRefusesAtCapacity(t *testing.T) {
 		t.Fatalf("re-assign an existing occupant of a full slot: %v, want idempotent success", err)
 	}
 
-	slots, err := gw.EffectiveSlots(ctx, "capacity-full-sys", all)
+	slots, err := gw.EffectiveSlots(ctx, "capacity-full-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -486,7 +486,7 @@ func TestLoweringCapacityThenAssigningIsRefused(t *testing.T) {
 		t.Fatalf("shortfall = %+v, want 2 of 2", full)
 	}
 
-	slots, err := gw.EffectiveSlots(ctx, "capacity-bypass-sys", all)
+	slots, err := gw.EffectiveSlots(ctx, "capacity-bypass-sys", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}

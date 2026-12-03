@@ -18,7 +18,7 @@ type componentBody struct {
 	ParentID      *string `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle"`
 	Parent        *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component"`
 	SystemID      *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle"`
-	System        *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for all of them."`
+	System        *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read."`
 	SystemCount   int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
 	LocationID    *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
 	Location      *string `json:"location,omitempty" doc:"The location's name, for display"`

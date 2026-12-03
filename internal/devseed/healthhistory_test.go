@@ -113,7 +113,7 @@ func TestSeedHealthHistoryLandsOnASeededFleet(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	room := p.Sites[0].Systems[0].Name
-	members, err := gw.ListMembers(ctx, room, all)
+	members, err := gw.ListMembers(ctx, room, all, all)
 	if err != nil || len(members) == 0 {
 		t.Fatalf("members of %s: %v (%d)", room, err, len(members))
 	}

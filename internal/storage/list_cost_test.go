@@ -250,7 +250,7 @@ func TestListMembersCostIsFlatInMemberCount(t *testing.T) {
 		}
 	}
 	list := func() (int, error) {
-		ms, err := gw.ListMembers(ctx, "av", all)
+		ms, err := gw.ListMembers(ctx, "av", all, all)
 		return len(ms), err
 	}
 

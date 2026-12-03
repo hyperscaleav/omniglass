@@ -176,22 +176,30 @@ func (s SystemSlotSpec) writeFields() updatemask.Fields {
 type EffectiveSlot struct {
 	SystemSlot
 	FromStandard bool
-	AssignedTo   []string // component names filling this slot in this system
+	// AssignedTo is the components filling this slot in this system that the
+	// caller may read (its component:read set), by name (#3032). An occupant
+	// outside that set is counted in AssignedCount and never named.
+	AssignedTo []string
 	// Positions is AssignedTo's own 1-based position, index for index: a
 	// slot's occupants persist gaps (an unassign never compacts, #626), so
 	// AssignedTo[i]'s real position is Positions[i], never i+1. A caller that
 	// needs to address a specific occupant's slot (SwapPositions) must read
 	// this rather than assume the array is dense.
 	Positions []int
+	// AssignedCount is how many components fill the slot, every one whether
+	// the caller may read it or not, so the staffing reads the same for
+	// everyone who may read the system.
+	AssignedCount int
 }
 
-// Assigned reports how many components fill the slot.
-func (e EffectiveSlot) Assigned() int { return len(e.AssignedTo) }
+// Assigned reports how many components fill the slot, named or not.
+func (e EffectiveSlot) Assigned() int { return e.AssignedCount }
 
 // Understaffed reports how many more components the slot wants before its quorum
-// is met. Zero means the slot is adequately staffed.
+// is met. Zero means the slot is adequately staffed. It counts every occupant,
+// named or not.
 func (e EffectiveSlot) Understaffed() int {
-	if short := e.Quorum - len(e.AssignedTo); short > 0 {
+	if short := e.Quorum - e.AssignedCount; short > 0 {
 		return short
 	}
 	return 0
@@ -428,7 +436,16 @@ func (e *CapacityFullShortfall) Error() string {
 // its typed-slot requirement and current assignments. A one-off system has
 // only the ad-hoc arm. The system must be within the read scope; out of scope
 // is the non-disclosing ErrSystemNotFound.
-func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read scope.Set) ([]EffectiveSlot, error) {
+//
+// compRead decides which occupants a slot names (#3032, the rule a system's
+// health follows, #3021): AssignedTo and Positions carry only the components
+// compRead admits, injected into the query through the component read filter,
+// so an occupant the caller cannot read is never fetched. AssignedCount, and
+// so Assigned and Understaffed, count every occupant.
+func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRead scope.Set) ([]EffectiveSlot, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	// Resolved once via scopedByNameInScope, not scopedByName-then-
 	// inScopeTree (ruling 2, #627: ambiguity judged inside read, not
 	// fleet-wide): the query below binds sys.ID instead of re-deriving it
@@ -445,8 +462,14 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read scope.S
 	// Postgres outright (the ORDER BY expression must appear in the DISTINCT
 	// argument list), so the assigned array is resolved as its own subquery,
 	// scoped to this system, ordered by the occupant's position (#626).
-	rows, err := p.pool.Query(ctx, `
-		with sys as (
+	comp := newReadFilter(componentTable, compRead, 2)
+	with := `with `
+	if comp.cte != "" {
+		with = `with recursive ` + comp.cte + `, `
+	}
+	shown := comp.Pred("ra.component_id")
+	rows, err := p.pool.Query(ctx, with+`
+		sys as (
 			select id, name, standard_id from system where id = $1::uuid
 		),
 		slots as (
@@ -469,12 +492,14 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read scope.S
 		                  where rp.slot_id = slots.id), '{}') as products,
 		       coalesce((select array_agg(ac.name order by ra.position)
 		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
-		                  where ra.slot_id = slots.id and ra.system_id = sys.id), '{}') as assigned,
+		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as assigned,
 		       coalesce((select array_agg(ra.position order by ra.position)
 		                   from system_slot_assignment ra
-		                  where ra.slot_id = slots.id and ra.system_id = sys.id), '{}') as positions
+		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as positions,
+		       (select count(*) from system_slot_assignment ra
+		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count
 		from slots, sys
-		order by slots.name`, sys.ID)
+		order by slots.name`, append([]any{sys.ID}, comp.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: effective slots %s: %w", systemName, err)
 	}
@@ -485,7 +510,7 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read scope.S
 		var e EffectiveSlot
 		if err := rows.Scan(&e.ID, &e.Name, &e.Label, &e.Quorum, &e.Capacity, &e.PositionLabels,
 			&e.Impact, &e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
-			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions); err != nil {
+			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}
 		out = append(out, e)

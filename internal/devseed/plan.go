@@ -481,7 +481,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		}
 		sys := sysIDs[c.System]
 		if members[sys] == nil {
-			ms, err := gw.ListMembers(ctx, sys, all)
+			ms, err := gw.ListMembers(ctx, sys, all, all)
 			if err != nil {
 				return nil, nil, nil, fmt.Errorf("devseed: read the members of %q: %w", c.System, err)
 			}

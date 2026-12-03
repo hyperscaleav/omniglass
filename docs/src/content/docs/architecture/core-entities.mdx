@@ -241,7 +241,10 @@ A membership writes onto both its ends, so binding, unbinding, re-defaulting or 
 A component create that names a system writes the same row, so it costs the same
 ([ADR-0107](/architecture/decisions/#adr-0107-a-create-that-writes-a-membership-costs-what-the-membership-route-costs)).
 Membership is its own verb (`/systems/{name}/members`, `:setPrimary`), never a field on the
-component's update.
+component's update. Its list reads name only the far end the caller may read on that end's own tier:
+a system's members and slot occupants follow `component:read`, a component's memberships follow
+`system:read`, and the counts beside them still count every row
+([identity and access](/architecture/identity-access/)).
 
 <SchemaTable table="system_member" notes={{ is_primary: 'The membership that seeds the cascade for a context-free caller' }} />
 

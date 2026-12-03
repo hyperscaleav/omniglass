@@ -1091,7 +1091,7 @@ func TestDeletingASystemPromotesTheSoleSurvivingMembership(t *testing.T) {
 	if err := gw.DeleteSystem(ctx, "", board.ID, all, all); err != nil {
 		t.Fatalf("delete the primary's system: %v", err)
 	}
-	ms, err := gw.ComponentMemberships(ctx, c.ID, all)
+	ms, err := gw.ComponentMemberships(ctx, c.ID, all, all)
 	if err != nil {
 		t.Fatalf("read memberships: %v", err)
 	}

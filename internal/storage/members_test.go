@@ -69,7 +69,7 @@ func TestMembershipIsManyValued(t *testing.T) {
 			t.Fatalf("add dsp to %s: %v", s, err)
 		}
 	}
-	got, err := f.gw.ComponentMemberships(ctx, "dsp", f.all)
+	got, err := f.gw.ComponentMemberships(ctx, "dsp", f.all, all)
 	if err != nil {
 		t.Fatalf("memberships: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestMembershipIsManyValued(t *testing.T) {
 	}
 
 	// And from the other direction, a system lists who is in it.
-	members, err := f.gw.ListMembers(ctx, "room-a", f.all)
+	members, err := f.gw.ListMembers(ctx, "room-a", f.all, all)
 	if err != nil {
 		t.Fatalf("list members: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestMemberCarriesHowManySystemsItServes(t *testing.T) {
 		t.Fatalf("add: %v", err)
 	}
 
-	members, err := f.gw.ListMembers(ctx, "room-a", f.all)
+	members, err := f.gw.ListMembers(ctx, "room-a", f.all, all)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestMemberCarriesBothEndsUUIDs(t *testing.T) {
 	if err := f.gw.AddMember(ctx, "", "room-a", "dsp", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	members, err := f.gw.ComponentMemberships(ctx, "dsp", f.all)
+	members, err := f.gw.ComponentMemberships(ctx, "dsp", f.all, all)
 	if err != nil {
 		t.Fatalf("memberships: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestAddMemberIsIdempotent(t *testing.T) {
 			t.Fatalf("add: %v", err)
 		}
 	}
-	got, err := f.gw.ComponentMemberships(ctx, "mic-a", f.all)
+	got, err := f.gw.ComponentMemberships(ctx, "mic-a", f.all, all)
 	if err != nil {
 		t.Fatalf("memberships: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestFirstMembershipIsPrimary(t *testing.T) {
 	if err := f.gw.AddMember(ctx, "", "room-a", "mic-a", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	got, _ := f.gw.ComponentMemberships(ctx, "mic-a", f.all)
+	got, _ := f.gw.ComponentMemberships(ctx, "mic-a", f.all, all)
 	if len(got) != 1 || !got[0].IsPrimary {
 		t.Fatalf("sole membership = %+v, want it primary without being asked", got)
 	}
@@ -201,7 +201,7 @@ func TestFirstMembershipIsPrimary(t *testing.T) {
 	if err := f.gw.AddMember(ctx, "", "room-b", "mic-a", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("add second: %v", err)
 	}
-	got, _ = f.gw.ComponentMemberships(ctx, "mic-a", f.all)
+	got, _ = f.gw.ComponentMemberships(ctx, "mic-a", f.all, all)
 	var primaries []string
 	for _, m := range got {
 		if m.IsPrimary {
@@ -227,7 +227,7 @@ func TestSetPrimaryMemberMovesTheDefault(t *testing.T) {
 	if err := f.gw.SetPrimaryMember(ctx, "", "room-b", "dsp", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("set primary: %v", err)
 	}
-	got, _ := f.gw.ComponentMemberships(ctx, "dsp", f.all)
+	got, _ := f.gw.ComponentMemberships(ctx, "dsp", f.all, all)
 	var primaries []string
 	for _, m := range got {
 		if m.IsPrimary {
@@ -253,7 +253,7 @@ func TestAssignSlotCreatesTheMembership(t *testing.T) {
 	if err := f.gw.AssignSlot(ctx, "", "room-a", "mic", "mic-a", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
-	got, err := f.gw.ComponentMemberships(ctx, "mic-a", f.all)
+	got, err := f.gw.ComponentMemberships(ctx, "mic-a", f.all, all)
 	if err != nil {
 		t.Fatalf("memberships: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestMembershipCascadesFromBothEnds(t *testing.T) {
 	if err := f.gw.DeleteSystem(ctx, "", "room-a", f.all, f.all); err != nil {
 		t.Fatalf("delete system: %v", err)
 	}
-	got, err := f.gw.ComponentMemberships(ctx, "mic-a", f.all)
+	got, err := f.gw.ComponentMemberships(ctx, "mic-a", f.all, all)
 	if err != nil {
 		t.Fatalf("memberships: %v", err)
 	}
@@ -400,7 +400,7 @@ func TestListMembersCarriesEachMembersOwnVerdict(t *testing.T) {
 	if _, err := f.gw.RaiseAlarm(ctx, "", "dsp", storage.AlarmSpec{Severity: "high", Message: "no route to host"}); err != nil {
 		t.Fatalf("raise: %v", err)
 	}
-	members, err := f.gw.ListMembers(ctx, "room-a", f.all)
+	members, err := f.gw.ListMembers(ctx, "room-a", f.all, all)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

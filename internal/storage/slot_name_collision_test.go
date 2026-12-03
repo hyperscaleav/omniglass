@@ -88,7 +88,7 @@ func TestStandardSlotWriteRefusedBySystemsOwnSlotOfTheName(t *testing.T) {
 	if n := r.count(`select count(*) from system_slot where name = 'room-display' and standard_id = (select id from standard where name = 'seed-std')`); n != 0 {
 		t.Fatalf("the standard's slot landed over the room's own (%d rows), want it refused", n)
 	}
-	slots, err := r.gw.EffectiveSlots(r.ctx, "seed-room", all)
+	slots, err := r.gw.EffectiveSlots(r.ctx, "seed-room", all, all)
 	if err != nil {
 		t.Fatal(err)
 	}

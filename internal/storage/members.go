@@ -440,28 +440,49 @@ func (p *PG) SetPrimaryMember(ctx context.Context, actorID, systemName, componen
 	return nil
 }
 
-// ListMembers returns the components bound into a system, ordered by name.
-func (p *PG) ListMembers(ctx context.Context, systemName string, read scope.Set) ([]Member, error) {
+// ListMembers returns the components bound into a system that the caller may
+// read, ordered by name. read admits the system; compRead, the caller's
+// component:read set, decides which members it names (#3032, the rule the
+// system's health read follows, #458): the scope is injected into the query,
+// so a member the caller cannot read is never fetched.
+func (p *PG) ListMembers(ctx context.Context, systemName string, read, compRead scope.Set) ([]Member, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	sys, err := scopedGet(ctx, p, systemConfig, systemName, read)
 	if err != nil {
 		return nil, err
 	}
-	return p.membersWhere(ctx, `m.system_id = $1::uuid order by c.name`, sys.ID)
+	return p.membersWhere(ctx, `m.system_id = $1::uuid`, `c.id`, `order by c.name`, sys.ID, componentTable, compRead)
 }
 
-// ComponentMemberships returns the systems a component is bound into, ordered by
-// name. This is the many-valued direction, and the one the old single pointer
-// could not express: a shared device answers with every system it serves.
-func (p *PG) ComponentMemberships(ctx context.Context, componentName string, read scope.Set) ([]Member, error) {
+// ComponentMemberships returns the systems a component is bound into that the
+// caller may read, ordered by name. This is the many-valued direction, and the
+// one the old single pointer could not express: a shared device answers with
+// every system it serves. read admits the component; sysRead, the caller's
+// system:read set, decides which systems it names (#3032), injected into the
+// query as ListMembers injects the component scope. Each row's SystemCount
+// still counts every system the component is in, named or not.
+func (p *PG) ComponentMemberships(ctx context.Context, componentName string, read, sysRead scope.Set) ([]Member, error) {
+	if err := checkScopeWiring(sysRead, "system"); err != nil {
+		return nil, err
+	}
 	c, err := scopedGet(ctx, p, componentConfig, componentName, read)
 	if err != nil {
 		return nil, err
 	}
-	return p.membersWhere(ctx, `m.component_id = $1::uuid order by s.name`, c.ID)
+	return p.membersWhere(ctx, `m.component_id = $1::uuid`, `s.id`, `order by s.name`, c.ID, systemTable, sysRead)
 }
 
-func (p *PG) membersWhere(ctx context.Context, where string, arg string) ([]Member, error) {
-	rows, err := p.pool.Query(ctx, `select `+memberCols+memberFrom+` where `+where, arg)
+// membersWhere lists the memberships matching where (binding arg as $1) whose
+// far end, the column col of tier tbl, shown admits, in order.
+func (p *PG) membersWhere(ctx context.Context, where, col, order, arg string, tbl scopeTable, shown scope.Set) ([]Member, error) {
+	f := newReadFilter(tbl, shown, 2)
+	sql := `select ` + memberCols + memberFrom + ` where ` + where + ` and ` + f.Pred(col) + ` ` + order
+	if f.With != "" {
+		sql = f.With + ` ` + sql
+	}
+	rows, err := p.pool.Query(ctx, sql, append([]any{arg}, f.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list members: %w", err)
 	}

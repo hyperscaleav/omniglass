@@ -83,14 +83,14 @@ type effectiveSlotBody struct {
 	Impact         string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
 	Alternate      string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
 	FromStandard   bool     `json:"from_standard" doc:"True when the slot is inherited from the system's standard; false when declared on the system"`
-	AssignedTo     []string `json:"assigned_to" doc:"The component names filling this slot in this system"`
+	AssignedTo     []string `json:"assigned_to" doc:"The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one"`
 	// Positions is index-for-index with AssignedTo: Positions[i] is
 	// AssignedTo[i]'s own 1-based position. A gap left by an unassign is
 	// never compacted (#626), so the array is not assumed dense; a caller
 	// reordering occupants (the console's drag-to-reorder) must read the
 	// real position here rather than assume AssignedTo[i] sits at i+1.
 	Positions []int `json:"positions" doc:"AssignedTo's own 1-based position, index for index; not necessarily i+1, since an unassign leaves a gap rather than compacting"`
-	Assigned  int   `json:"assigned" doc:"How many components fill the slot"`
+	Assigned  int   `json:"assigned" doc:"How many components fill the slot, including any the caller may not read"`
 	// Understaffed counts assignment rows against quorum regardless of
 	// health, so it can disagree with the health read's short for the same
 	// slot at the same instant when an assigned component's own verdict is
@@ -321,9 +321,9 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/slots",
 		Summary:     "List a system's effective slots",
-		Description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemPathInput) (*listSystemSlotsOutput, error) {
-		slots, err := gw.EffectiveSlots(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
+		slots, err := gw.EffectiveSlots(ctx, in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapSlotErr(err)
 		}
