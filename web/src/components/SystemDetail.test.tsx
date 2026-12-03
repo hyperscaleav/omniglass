@@ -451,8 +451,8 @@ describe("the Activity tab's history keeps time with the poll", () => {
 });
 
 // #2741: the Activity tab follows the page's one range, as Overview and the
-// Timeline do. With no range in the address it opens on the last 30 days (its
-// status-page default); a range once picked governs every tab.
+// Timeline do. With no range in the address every tab opens on the last 24
+// hours (#2750); a range once picked governs every tab.
 describe("the Activity tab follows the page's range (#2741)", () => {
   const NOW = Date.parse("2026-08-20T16:00:00Z");
   const iso = (ms: number) => new Date(ms).toISOString();
