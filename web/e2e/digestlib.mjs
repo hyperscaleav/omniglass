@@ -160,6 +160,9 @@ export function reduce(events, overrides = {}, templates = []) {
   let planned = 0;
 
   const surfaces = new Set();
+  // Walkthroughs that reported an outcome: one visited and never reported was
+  // cut off (its test timed out, the run was killed), which is a failure.
+  const finished = new Set();
   /** @type {Map<string, number[]>} */
   const timings = new Map();
   /** @type {Map<string, Set<string>>} */
@@ -205,13 +208,18 @@ export function reduce(events, overrides = {}, templates = []) {
         break;
       }
       case 'walkthrough':
+        finished.add(e.surface);
         if (!e.ok) add('walkthrough-failed', e.surface, 'high', e.surface, `step ${e.step ?? '?'}: ${normalizeText(e.reason ?? 'failed', b.maxTextChars)}${e.still ? ` (frame: ${e.still})` : ''}`);
         break;
     }
   }
 
+  for (const s of surfaces) {
+    if (s.startsWith('walkthrough:') && !finished.has(s)) add('walkthrough-failed', s, 'high', s, 'never finished: the run ended or its test timed out before the walkthrough reported an outcome');
+  }
+
   /** @type {RouteTiming[]} */
-  const routes = [...timings].map(([route, ms]) => ({ route, count: ms.length, p95Ms: Math.round(p95(ms)) }));
+  const routes =[...timings].map(([route, ms]) => ({ route, count: ms.length, p95Ms: Math.round(p95(ms)) }));
   for (const r of routes) {
     if (r.p95Ms > b.apiP95Ms) {
       for (const s of routeSurfaces.get(r.route) ?? []) add('slow-route', r.route, 'medium', s, `p95 ${r.p95Ms}ms over ${r.count} calls, budget ${b.apiP95Ms}ms`);
@@ -266,4 +274,15 @@ export function parseRaw(text) {
         return { kind: 'console', surface: 'probe', text: `unparseable probe line: ${l}` };
       }
     });
+}
+
+/**
+ * The lines that make a one-stack replay a failure (#3077): every walkthrough
+ * that failed at a step or never finished, and a probe that did not drive every
+ * surface it planned. Empty when every walkthrough passed.
+ * @param {Digest} digest
+ * @returns {string[]}
+ */
+export function replayProblems(digest) {
+  return digest.findings.filter((f) => f.kind === 'walkthrough-failed' || f.kind === 'probe-incomplete').map((f) => `${f.key}: ${f.detail}`);
 }
