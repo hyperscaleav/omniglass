@@ -54,10 +54,29 @@ function mountLogs(data: ComponentLogs) {
   return mountList(qc, () => <OccurrenceList kind="logs" scope={{ type: "component", name: data.component }} hint={LOG_HINT} />);
 }
 
+describe("OccurrenceList range (#2750)", () => {
+  it("labels itself from the page's range and reads under that range's own entry", () => {
+    const qc = client();
+    const range = { kind: "preset", preset: "1h" } as const;
+    qc.setQueryData([...EVENTS_KEY(events.component, { range })], events);
+    const { getByText, queryByText } = mountList(qc, () => <OccurrenceList kind="events" scope={{ type: "component", name: events.component }} range={range} hint={EVENT_HINT} />);
+    expect(getByText("2 in the last hour")).toBeTruthy();
+    expect(queryByText(/last 24/)).toBeNull();
+  });
+
+  it("names a custom range by its dates", () => {
+    const qc = client();
+    const range = { kind: "absolute", from: Date.parse("2026-11-01T08:00:00Z"), to: Date.parse("2026-11-02T08:00:00Z") } as const;
+    qc.setQueryData([...LOGS_KEY("c9", { range })], { component: "c9", logs: [], sources: [] });
+    const { getByText } = mountList(qc, () => <OccurrenceList kind="logs" scope={{ type: "component", name: "c9" }} range={range} hint={LOG_HINT} />);
+    expect(getByText(/^No log lines in .* → /)).toBeTruthy();
+  });
+});
+
 describe("OccurrenceList events", () => {
   it("renders one row per event with its key badge, message and count", () => {
     const { getByText, getAllByTestId } = mountEvents();
-    expect(getByText("2 in the last 24h")).toBeTruthy();
+    expect(getByText("2 in the last 24 hours")).toBeTruthy();
     expect(getAllByTestId("occurrence-row")).toHaveLength(2);
     expect(getByText("call-started")).toBeTruthy();
     expect(getByText("call started with room-204")).toBeTruthy();

@@ -364,8 +364,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               endRef={setRailEnd}
               state={tabState}
               guard={leave}
-              // The range governs Overview's metrics grid (#2424) and the Timeline.
-              end={leafTab() === "overview" || leafTab() === "timeline" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
+              // The range governs Overview's metrics grid (#2424), the Timeline and
+              // Activity's events and logs (#2750).
+              end={leafTab() !== "configure" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
             />
             <Show when={rangeDenied()}>
               <p data-testid="range-denied" role="status" class="px-4 pt-2 text-xs text-warning">
@@ -397,7 +398,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <OccurrenceList
                   kind="events"
                   scope={{ type: "component", name: id() }}
-                  hint="Discrete occurrences a component published natively (its driver maps them to their event types) or a rule derived, as opposed to the sampled metric and state values above. Newest first, last 24 hours."
+                  range={range()}
+                  hint="Discrete occurrences a component published natively (its driver maps them to their event types) or a rule derived, as opposed to the sampled metric and state values above. Newest first, over the page's time range."
                 />
                 {/* The component's own words beside its occurrences (#1145):
                     the log lines its driver read and its listeners left
@@ -405,7 +407,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <OccurrenceList
                   kind="logs"
                   scope={{ type: "component", name: id() }}
-                  hint="Raw log lines the component emitted, the ingest lane, untyped, that a rule may later derive events from: what its driver read as a log line, and anything its listeners did not claim. Newest first, last 24 hours."
+                  range={range()}
+                  hint="Raw log lines the component emitted, the ingest lane, untyped, that a rule may later derive events from: what its driver read as a log line, and anything its listeners did not claim. Newest first, over the page's time range."
                 />
               </div>
             </Show>

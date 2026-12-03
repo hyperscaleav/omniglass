@@ -344,14 +344,14 @@ func nullableLogFields(severity, facility, correlationID string, attributes, lab
 // componentRef is resolved once (name or uuid, ADR-0062); an unknown component
 // folds into the same nil-no-error empty result the old inline subquery's
 // silent no-match gave.
-func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, window time.Duration, limit int, filter LogFilter) ([]LogLine, error) {
+func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng HistoryRange, limit int, filter LogFilter) ([]LogLine, error) {
 	c, err := scopedByName(ctx, p.pool, componentConfig, componentRef)
 	if errors.Is(err, ErrComponentNotFound) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
-	bound, args := tsSince(logArrival, window, c.ID, limit)
+	bound, args := rng.predicate(logArrival, c.ID, limit)
 	cond, args, err := filter.where(args)
 	if err != nil {
 		return nil, err
@@ -384,14 +384,14 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, window 
 
 // ListComponentLogSources lists the channels a component's lines inside
 // window arrived on (#1145), the source filter's facet, sorted.
-func (p *PG) ListComponentLogSources(ctx context.Context, componentRef string, window time.Duration) ([]string, error) {
+func (p *PG) ListComponentLogSources(ctx context.Context, componentRef string, rng HistoryRange) ([]string, error) {
 	c, err := scopedByName(ctx, p.pool, componentConfig, componentRef)
 	if errors.Is(err, ErrComponentNotFound) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
-	bound, args := tsSince(logArrival, window, c.ID)
+	bound, args := rng.predicate(logArrival, c.ID)
 	return p.logSources(ctx, fmt.Sprintf(`
 		select distinct source from log_line
 		where component_id = $1::uuid and source <> '' and %s
@@ -412,8 +412,8 @@ func (p *PG) logSources(ctx context.Context, sql string, args []any) ([]string, 
 // read from outpost_log since the #589 split. Instance stays "" (an outpost log has
 // none); the row shape is otherwise the component read's, which is what lets
 // the API serve both panels through one body mapper.
-func (p *PG) ListOutpostLogs(ctx context.Context, outpostName string, window time.Duration, limit int) ([]LogLine, error) {
-	bound, args := tsSince("ts", window, outpostName, limit)
+func (p *PG) ListOutpostLogs(ctx context.Context, outpostName string, rng HistoryRange, limit int) ([]LogLine, error) {
+	bound, args := rng.predicate("ts", outpostName, limit)
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select id, ts, '' as instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, '')
@@ -446,11 +446,11 @@ func (p *PG) ListOutpostLogs(ctx context.Context, outpostName string, window tim
 // component-owned (#589), so the system's own arc contributes nothing here.
 // compRead, the caller's component:read set, decides which members' lines it
 // names (#3040), injected into the query as ListSystemEvents does.
-func (p *PG) ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error) {
+func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRange, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
 	}
-	bound, args := tsSince(logArrival, window, systemID, limit)
+	bound, args := rng.predicate(logArrival, systemID, limit)
 	cond, args, err := filter.where(args)
 	if err != nil {
 		return nil, err
@@ -485,8 +485,8 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, window time.Du
 
 // ListSystemLogSources lists the channels the members' lines inside window
 // arrived on (#1145), sorted.
-func (p *PG) ListSystemLogSources(ctx context.Context, systemID string, window time.Duration) ([]string, error) {
-	bound, args := tsSince(logArrival, window, systemID)
+func (p *PG) ListSystemLogSources(ctx context.Context, systemID string, rng HistoryRange) ([]string, error) {
+	bound, args := rng.predicate(logArrival, systemID)
 	return p.logSources(ctx, fmt.Sprintf(`
 		select distinct source from log_line
 		where component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)

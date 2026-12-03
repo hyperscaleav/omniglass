@@ -176,34 +176,9 @@ type HealthSystem struct {
 	Location string
 }
 
-// HealthRange bounds the transitions a health read returns. Since and Until are
-// instants the caller named (a request's own query parameters); a zero value
-// is no bound on that side. With Since zero, Window is the trailing window
-// measured on the database's clock (tsSince, #719), so the default boundary is
-// never an instant the server process computed. The zero HealthRange is the
-// whole history.
-type HealthRange struct {
-	Since  time.Time
-	Until  time.Time
-	Window time.Duration
-}
-
-// predicate renders the range as a where fragment on col, appending its
-// arguments after args (the fragment's first placeholder follows them).
-func (r HealthRange) predicate(col string, args ...any) (string, []any) {
-	var bound string
-	if r.Since.IsZero() {
-		bound, args = tsSince(col, r.Window, args...)
-	} else {
-		args = append(args, r.Since)
-		bound = fmt.Sprintf("%s >= $%d", col, len(args))
-	}
-	if !r.Until.IsZero() {
-		args = append(args, r.Until)
-		bound += fmt.Sprintf(" and %s <= $%d", col, len(args))
-	}
-	return bound, args
-}
+// HealthRange is the range a health read takes: the same HistoryRange every
+// windowed history read shares.
+type HealthRange = HistoryRange
 
 // HealthTransition is one recorded edge: the moment the verdict changed and what
 // it changed to.

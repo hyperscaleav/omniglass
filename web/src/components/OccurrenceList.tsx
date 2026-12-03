@@ -1,9 +1,10 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js";
 import { useQuery } from "@tanstack/solid-query";
-import { EVENTS_KEY, getEvents, eventQuery, type ComponentEvents } from "../lib/events";
+import { EVENTS_KEY, getEvents, type ComponentEvents } from "../lib/events";
 import { LOGS_KEY, OUTPOST_LOGS_KEY, getLogs, getOutpostLogs, type ComponentLog, type ComponentLogs, type OutpostLogs } from "../lib/logs";
 import { systemEvents, systemEventsKey, systemLogs, systemLogsKey, type SystemEvent, type SystemLog, type SystemLogs } from "../lib/system_activity";
 import { EMPTY_FILTER, fromEvent, fromLog, isFiltered, keepRows, type Occurrence, type OccurrenceFilter } from "../lib/occurrence";
+import { DEFAULT_RANGE, rangePhrase, type TimeRange } from "../lib/time_range";
 import Eyebrow from "./Eyebrow";
 import OccurrenceFilters from "./OccurrenceFilters";
 import OccurrenceRow from "./OccurrenceRow";
@@ -21,12 +22,12 @@ export type OccurrenceScope = { type: "component" | "system" | "outpost"; name: 
 // with every other reader of the same read; the rows are normalized from it.
 type Raw = ComponentEvents | SystemEvent[] | ComponentLogs | SystemLogs | OutpostLogs;
 
-function read(kind: "events" | "logs", scope: OccurrenceScope, f: OccurrenceFilter): Promise<Raw> {
+function read(kind: "events" | "logs", scope: OccurrenceScope, f: OccurrenceFilter, range: TimeRange): Promise<Raw> {
   if (kind === "events") {
-    const ef = { key: f.key, source: f.source, q: f.q };
+    const ef = { key: f.key, source: f.source, q: f.q, range };
     return scope.type === "system" ? systemEvents(scope.name, ef) : getEvents(scope.name, ef);
   }
-  const lf = { severity: f.severity, source: f.source, q: f.q };
+  const lf = { severity: f.severity, source: f.source, q: f.q, range };
   if (scope.type === "system") return systemLogs(scope.name, lf);
   if (scope.type === "outpost") return getOutpostLogs(scope.name);
   return getLogs(scope.name, lf);
@@ -42,10 +43,10 @@ function normalize(kind: "events" | "logs", scope: OccurrenceScope, raw: Raw | u
   return { rows: (r.logs ?? []).map(fromLog), sources: r.sources ?? [] };
 }
 
-function keyFor(kind: "events" | "logs", scope: OccurrenceScope, f: OccurrenceFilter): readonly unknown[] {
-  if (kind === "events") return scope.type === "system" ? systemEventsKey(scope.name, eventQuery(f)) : EVENTS_KEY(scope.name, eventQuery(f));
+function keyFor(kind: "events" | "logs", scope: OccurrenceScope, f: OccurrenceFilter, range: TimeRange): readonly unknown[] {
+  if (kind === "events") return scope.type === "system" ? systemEventsKey(scope.name, { ...f, range }) : EVENTS_KEY(scope.name, { ...f, range });
   if (scope.type === "outpost") return OUTPOST_LOGS_KEY(scope.name);
-  return scope.type === "system" ? systemLogsKey(scope.name, f) : LOGS_KEY(scope.name, f);
+  return scope.type === "system" ? systemLogsKey(scope.name, { ...f, range }) : LOGS_KEY(scope.name, { ...f, range });
 }
 
 export default function OccurrenceList(p: {
@@ -53,14 +54,19 @@ export default function OccurrenceList(p: {
   scope: OccurrenceScope;
   title?: string;
   hint: string;
+  // The page's one time range (#2750), the last 24 hours when absent. An
+  // outpost's self-logs take none: they read the server's last 24 hours.
+  range?: TimeRange;
   // How often to re-read, for a page that polls.
   refetchMs?: number;
 }) {
+  const range = () => p.range ?? DEFAULT_RANGE;
+  const phrase = () => (p.scope.type === "outpost" ? "the last 24 hours" : rangePhrase(range()));
   const [filter, setFilter] = createSignal<OccurrenceFilter>(EMPTY_FILTER);
   const filterable = () => p.scope.type !== "outpost";
   const q = useQuery(() => ({
-    queryKey: [...keyFor(p.kind, p.scope, filter())],
-    queryFn: () => read(p.kind, p.scope, filter()),
+    queryKey: [...keyFor(p.kind, p.scope, filter(), range())],
+    queryFn: () => read(p.kind, p.scope, filter(), range()),
     refetchInterval: p.refetchMs,
     // A changed filter keeps the last answer on screen until the new one lands,
     // so the list does not flash empty between them.
@@ -81,7 +87,7 @@ export default function OccurrenceList(p: {
         hint={p.hint}
         right={
           <Show when={rows().length}>
-            <span class="text-[11px] text-faint">{rows().length} in the last 24h</span>
+            <span class="text-[11px] text-faint">{rows().length} in {phrase()}</span>
           </Show>
         }
       />
@@ -92,7 +98,7 @@ export default function OccurrenceList(p: {
         when={rows().length}
         fallback={
           <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
-            <Switch fallback={isFiltered(filter()) ? `No ${noun()} matches the filter in the last 24 hours.` : `No ${what()} in the last 24 hours.`}>
+            <Switch fallback={isFiltered(filter()) ? `No ${noun()} matches the filter in ${phrase()}.` : `No ${what()} in ${phrase()}.`}>
               <Match when={q.isLoading}>Loading {what()}…</Match>
               <Match when={q.isError}>Could not load {what()}.</Match>
             </Switch>

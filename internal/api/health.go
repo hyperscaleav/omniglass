@@ -51,20 +51,25 @@ type componentHealthInput struct {
 	Until time.Time `query:"until" doc:"Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-23T00:00:00Z"`
 }
 
-// healthRange turns the query into the Gateway's range. since after until is a
-// 400. An absent since is the default trailing 30 days: measured on the
-// database's clock when until is absent too (so the server never names that
-// boundary), else 30 days before the until the caller named.
+// healthRange turns the query into the Gateway's range: the default trailing 30 days.
 func healthRange(since, until time.Time) (storage.HealthRange, error) {
+	return historyRange(since, until, healthHistoryWindow)
+}
+
+// historyRange turns a read's since and until into the Gateway's range. since
+// after until is a 400. An absent since is the trailing window: measured on the
+// database's clock when until is absent too (so the server never names that
+// boundary), else window before the until the caller named.
+func historyRange(since, until time.Time, window time.Duration) (storage.HistoryRange, error) {
 	if !since.IsZero() && !until.IsZero() && since.After(until) {
-		return storage.HealthRange{}, huma.Error400BadRequest("since must not be after until")
+		return storage.HistoryRange{}, huma.Error400BadRequest("since must not be after until")
 	}
-	r := storage.HealthRange{Since: since, Until: until}
+	r := storage.HistoryRange{Since: since, Until: until}
 	if r.Since.IsZero() {
 		if r.Until.IsZero() {
-			r.Window = healthHistoryWindow
+			r.Window = window
 		} else {
-			r.Since = r.Until.Add(-healthHistoryWindow)
+			r.Since = r.Until.Add(-window)
 		}
 	}
 	return r, nil

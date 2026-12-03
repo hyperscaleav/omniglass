@@ -51,7 +51,7 @@ func waitFor(t *testing.T, what string, within time.Duration, cond func() bool) 
 // eventsOf is the component's recent events of one type.
 func eventsOf(t *testing.T, gw *storage.PG, comp, key string) []storage.Event {
 	t.Helper()
-	evs, err := gw.ListComponentEvents(context.Background(), comp, time.Hour, 200, storage.EventFilter{})
+	evs, err := gw.ListComponentEvents(context.Background(), comp, storage.Trailing(time.Hour), 200, storage.EventFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestOutpostLandsAnNVPPushOnEveryLane(t *testing.T) {
 		return v.Value
 	}
 	logs := func() []storage.LogLine {
-		l, err := gw.ListComponentLogs(ctx, comp, time.Hour, 200, storage.LogFilter{})
+		l, err := gw.ListComponentLogs(ctx, comp, storage.Trailing(time.Hour), 200, storage.LogFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -194,7 +194,7 @@ func TestOutpostLandsAnNVPPushOnEveryLane(t *testing.T) {
 	waitFor(t, "the unclaimed scene line", patience(5*time.Second), func() bool { _, ok := lineWith("EVT SCENE presentation"); return ok })
 
 	// None of the component's lines is the outpost's own.
-	self, err := gw.ListOutpostLogs(ctx, outpostName, time.Hour, 500)
+	self, err := gw.ListOutpostLogs(ctx, outpostName, storage.Trailing(time.Hour), 500)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -200,7 +200,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		evs, err := gw.ListComponentEvents(ctx, "rack-c", 0, 20, storage.EventFilter{})
+		evs, err := gw.ListComponentEvents(ctx, "rack-c", storage.HistoryRange{}, 20, storage.EventFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}

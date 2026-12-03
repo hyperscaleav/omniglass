@@ -44,7 +44,7 @@ func TestInsertEvents(t *testing.T) {
 		t.Fatalf("insert events: %v", err)
 	}
 
-	got, err := gw.ListComponentEvents(ctx, "disp-1", time.Hour, 10, storage.EventFilter{})
+	got, err := gw.ListComponentEvents(ctx, "disp-1", storage.Trailing(time.Hour), 10, storage.EventFilter{})
 	if err != nil {
 		t.Fatalf("list events: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestInsertEvents(t *testing.T) {
 	}
 
 	// The since window excludes the older occurrence.
-	windowed, err := gw.ListComponentEvents(ctx, "disp-1", time.Minute, 10, storage.EventFilter{})
+	windowed, err := gw.ListComponentEvents(ctx, "disp-1", storage.Trailing(time.Minute), 10, storage.EventFilter{})
 	if err != nil {
 		t.Fatalf("list windowed events: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestInsertEvents(t *testing.T) {
 		{"text that is a LIKE wildcard", storage.EventFilter{Text: "%"}, 0},
 		{"all three", storage.EventFilter{Key: "call-started", Source: "xapi", Text: "started"}, 1},
 	} {
-		narrowed, err := gw.ListComponentEvents(ctx, "disp-1", time.Hour, 10, c.filter)
+		narrowed, err := gw.ListComponentEvents(ctx, "disp-1", storage.Trailing(time.Hour), 10, c.filter)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -144,7 +144,7 @@ func TestListSystemEvents(t *testing.T) {
 		t.Fatalf("insert events: %v", err)
 	}
 
-	got, err := gw.ListSystemEvents(ctx, sys.ID, time.Hour, 10, storage.EventFilter{}, all)
+	got, err := gw.ListSystemEvents(ctx, sys.ID, storage.Trailing(time.Hour), 10, storage.EventFilter{}, all)
 	if err != nil {
 		t.Fatalf("list system events: %v", err)
 	}

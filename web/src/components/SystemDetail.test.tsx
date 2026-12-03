@@ -451,8 +451,8 @@ describe("the Activity tab's history keeps time with the poll", () => {
 });
 
 // #2741: the Activity tab follows the page's one range, as Overview and the
-// Timeline do. With no range in the address it opens on the last 30 days (its
-// status-page default); a range once picked governs every tab.
+// Timeline do. With no range in the address every tab opens on the last 24
+// hours (#2750); a range once picked governs every tab.
 describe("the Activity tab follows the page's range (#2741)", () => {
   const NOW = Date.parse("2026-08-20T16:00:00Z");
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -550,35 +550,57 @@ describe("the Activity tab follows the page's range (#2741)", () => {
     expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 1 hour");
   });
 
-  it("with no range given, Activity reads the last 30 days and the Timeline the last 24 hours", async () => {
+  it("with no range given, every tab reads the last 24 hours", async () => {
     const reads = stubHealth();
     mountPage(`/web/systems/${SID}?tab=activity`, unseeded());
     await waitFor(() => expect(rangedOf(reads).length).toBeGreaterThan(0));
-    expect(since(rangedOf(reads)[0])).toBe(NOW - 30 * 24 * HOUR);
+    expect(since(rangedOf(reads)[0])).toBe(NOW - 24 * HOUR);
     const kpi = await screen.findByTestId("uptime-kpi");
     await waitFor(() => expect(kpi.textContent).toContain("of the last 30 days"));
-    expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 30 days");
+    expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     await waitFor(() => expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours"));
     expect(window.location.search).not.toContain("range=");
   });
 
-  // #2943: the pill sets the health history only; the events and logs panels
-  // read a fixed 24 hours. On the tab rail it read as the whole tab's window, a
-  // 30-day pill over a "last 24 hours" empty state. It sits with the history it sets.
-  it("on Activity the range picker sits with the health history it sets, not on the tab rail above the events (#2943)", async () => {
+  // #2750: the picker sits on the rail on every tab, Activity included, since
+  // the events and logs read its range along with the history.
+  it("on Activity the range picker sits on the tab rail, as on every other tab", async () => {
     stubHealth();
     mountPage(`/web/systems/${SID}?tab=activity`, unseeded());
     const trigger = await screen.findByTestId("time-range-trigger");
-    expect(trigger.textContent).toContain("Last 30 days");
-    expect(screen.getByTestId("tab-rail").contains(trigger)).toBe(false);
-    const scope = trigger.closest("[data-testid=history-range]") as HTMLElement;
-    expect(scope).toBeTruthy();
-    expect(scope.textContent).toMatch(/history range/i);
-    expect(scope.contains(screen.getByTestId("uptime-kpi"))).toBe(false);
-    // Overview keeps it on the rail: there it governs the whole tab.
-    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    await waitFor(() => expect(screen.getByTestId("tab-rail").contains(screen.getByTestId("time-range-trigger"))).toBe(true));
+    expect(screen.getByTestId("tab-rail").contains(trigger)).toBe(true);
+    expect(screen.queryByTestId("history-range")).toBeNull();
+  });
+
+  it("with range=1h, Activity's Events and Logs read that hour and label it; with none, 24 hours", async () => {
+    const reads: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const req = input instanceof Request ? input : new Request(String(input));
+        const url = new URL(req.url);
+        reads.push(url);
+        const body = url.pathname.endsWith("/health") ? hourly : url.pathname.endsWith("/events") ? { system: SID, events: [] } : url.pathname.endsWith("/logs") ? { system: SID, logs: [], sources: [] } : [];
+        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+    const lane = (suffix: string) => reads.filter((u) => u.pathname.endsWith(`/systems/${SID}/${suffix}`));
+    mountPage(`/web/systems/${SID}?tab=activity&range=1h`, unseeded());
+    await waitFor(() => expect(lane("events").length).toBeGreaterThan(0));
+    await waitFor(() => expect(lane("logs").length).toBeGreaterThan(0));
+    expect(since(lane("events")[0])).toBe(NOW - HOUR);
+    expect(since(lane("logs")[0])).toBe(NOW - HOUR);
+    expect(await screen.findByText("No events in the last hour.")).toBeTruthy();
+    expect(await screen.findByText("No log lines in the last hour.")).toBeTruthy();
+    cleanup();
+    reads.length = 0;
+    const bare = unseeded();
+    bare.removeQueries({ queryKey: [...systemEventsKey(SID)] });
+    mountPage(`/web/systems/${SID}?tab=activity`, bare);
+    await waitFor(() => expect(lane("events").length).toBeGreaterThan(0));
+    expect(since(lane("events")[0])).toBe(NOW - 24 * HOUR);
+    expect(await screen.findByText("No events in the last 24 hours.")).toBeTruthy();
   });
 
   it("the history bar starts at the range's start, the carried-in health before the first edge", async () => {
@@ -693,17 +715,5 @@ describe("the Activity tab follows the page's range (#2741)", () => {
     await waitFor(() => expect(screen.getByTestId("history-tab").textContent).toContain("Nothing recorded in this window."));
     expect(screen.getByTestId("health-history-full").querySelectorAll("[data-segment]").length).toBe(0);
     expect(screen.queryByTestId("stretch-list")).toBeNull();
-  });
-
-  // The address leaves the 24-hour default out, so on this page a pick of 24
-  // hours has to say so: otherwise Activity would fall back to its 30 days.
-  it("a pick of the last 24 hours on Activity holds there", async () => {
-    stubHealth();
-    mountPage(`/web/systems/${SID}?tab=activity`, unseeded());
-    fireEvent.click(await screen.findByTestId("time-range-trigger"));
-    fireEvent.click(await screen.findByTestId("time-range-preset-24h"));
-    await waitFor(() => expect(window.location.search).toContain("range=24h"));
-    await waitFor(() => expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours"));
-    expect(screen.getByTestId("uptime-kpi").textContent).toContain("of the last 30 days");
   });
 });
