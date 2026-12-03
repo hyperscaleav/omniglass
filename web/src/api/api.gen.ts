@@ -2063,7 +2063,7 @@ export type EffectivePropertyBody = {
   value?: unknown;
   /** The stored value's id when set; omitted when the property is unset */
   value_id?: string;
-  /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, the contract default, or, on a property only observed, the driver, poll or listener and conduit that read it; absent when nothing gives the property a value */
+  /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here */
   value_origin?: ValueOriginBody;
 };
 
