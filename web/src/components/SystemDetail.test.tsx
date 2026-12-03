@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SystemZoom from "../pages/SystemZoom";
+import { SYSTEM_LEGACY_TABS } from "./SystemDetail";
 import BladeStack from "./BladeStack";
 import { BladesContext, createBladeController, type BladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
@@ -11,8 +12,7 @@ import { systemHealthKey, type FleetHealth } from "../lib/health";
 import { systemSlotsKey } from "../lib/system_slots";
 import { systemMetricsKey } from "../lib/system_metrics";
 import { systemMembersKey } from "../lib/members";
-import { systemAlarmsKey } from "../lib/alarms";
-import { systemEventsKey, systemLogsKey } from "../lib/system_activity";
+import { ownerPropertiesKey } from "../lib/owner_properties";
 import { SYSTEMS_KEY } from "../lib/systems";
 import { COMPONENTS_KEY } from "../lib/components";
 import { COMPONENT_TYPES_KEY } from "../lib/component_types";
@@ -76,11 +76,13 @@ function seed(actions: string[] = ["update", "delete", "rename"]) {
   qc.setQueryData([...systemSlotsKey(SID)], [
     { name: "room-mic", label: "Room Microphone", quorum: 1, assigned: 1, impact: "degraded", from_standard: true, accepted_types: [], pinned_products: [], assigned_to: ["mic-1"], positions: [1], position_labels: [] },
   ]);
-  qc.setQueryData([...systemMetricsKey(SID)], []);
+  qc.setQueryData([...systemMetricsKey(SID)], [
+    { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m-rt", source: "calc", observed_at: new Date().toISOString(), instances: [] },
+  ]);
+  qc.setQueryData([...ownerPropertiesKey("system", SID)], [
+    { property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: new Date().toISOString() },
+  ]);
   qc.setQueryData([...systemMembersKey(SID)], []);
-  qc.setQueryData([...systemAlarmsKey(SID)], []);
-  qc.setQueryData([...systemEventsKey(SID)], []);
-  qc.setQueryData([...systemLogsKey(SID, {})], { logs: [], sources: [] });
   qc.setQueryData([...SYSTEMS_KEY], [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: uuidFor("sd-room"), actions }]);
   qc.setQueryData([...COMPONENTS_KEY], [{ id: MIC, name: "mic-1", label: "", actions: [] }]);
   qc.setQueryData([...COMPONENT_TYPES_KEY], []);
@@ -134,7 +136,7 @@ const sections = (root: HTMLElement) => [...root.querySelectorAll("[data-testid]
 
 async function sectionsPerTab(root: () => HTMLElement) {
   const out: Record<string, string[]> = {};
-  for (const tab of ["Overview", "Activity", "Configure"]) {
+  for (const tab of ["Overview", "Telemetry", "Timeline", "Configure"]) {
     fireEvent.click(within(root()).getByRole("tab", { name: tab }));
     await waitFor(() => expect(within(root()).getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true"));
     if (tab === "Configure") await waitFor(() => expect(within(root()).getAllByTestId("entity-form").length).toBe(2));
@@ -168,10 +170,13 @@ describe("one body in two hosts", () => {
     const inBlade = await sectionsPerTab(() => within(blade).getByTestId("system-detail"));
     // The blade's location card says where the room sits (no breadcrumb).
     expect(inBlade.Overview.filter((t) => t !== "location-path")).toEqual(onPage.Overview);
-    expect(inBlade.Activity.filter((t) => t !== "location-path")).toEqual(onPage.Activity);
+    expect(inBlade.Telemetry.filter((t) => t !== "location-path")).toEqual(onPage.Telemetry);
+    expect(inBlade.Timeline.filter((t) => t !== "location-path")).toEqual(onPage.Timeline);
     expect(inBlade.Configure.filter((t) => t !== "location-path")).toEqual(onPage.Configure);
     expect(onPage.Overview).toEqual(expect.arrayContaining(["system-header", "tab-rail", "alarm-strip", "overview-tab"]));
-    expect(onPage.Activity).toEqual(expect.arrayContaining(["history-tab", "events-tab", "logs-tab"]));
+    expect(onPage.Overview).toEqual(expect.arrayContaining(["uptime-kpi", "health-history-30d"]));
+    expect(onPage.Telemetry).toEqual(expect.arrayContaining(["telemetry-tab", "key-row-room-temperature"]));
+    expect(onPage.Timeline).toEqual(expect.arrayContaining(["timeline-tab"]));
     expect(onPage.Configure).toEqual(expect.arrayContaining(["configure-face-location", "configure-face"]));
     expect(within(blade).getByTestId("location-path").textContent).toBe("Level 2");
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
@@ -311,8 +316,8 @@ describe("the blade's tab and edit are its own", () => {
   it("switching tabs in a blade leaves the page's address untouched", async () => {
     mountBlade("/web/explore?node=x");
     const blade = await screen.findByRole("dialog");
-    fireEvent.click(await within(blade).findByRole("tab", { name: "Activity" }));
-    expect(within(blade).getByTestId("history-tab")).toBeTruthy();
+    fireEvent.click(await within(blade).findByRole("tab", { name: "Telemetry" }));
+    expect(await within(blade).findByTestId("telemetry-tab")).toBeTruthy();
     expect(window.location.search).toBe("?node=x");
   });
 
@@ -419,10 +424,11 @@ describe("the system follows its topic live (#2731)", () => {
   });
 });
 
-// #2723: the Activity tab's history moves with the 5 s health poll that feeds
-// it, not once a minute, so right after a recovery its record catches up with
-// the header within one poll and nobody has to refresh.
-describe("the Activity tab's history keeps time with the poll", () => {
+// #2723: the Uptime KPI and its 30-day strip move with the health poll that
+// feeds them, not once a minute, so right after a recovery they catch up with
+// the header within one poll and nobody has to refresh. They are Overview's
+// since #3097 retired the Activity tab.
+describe("Overview's Uptime keeps time with the poll", () => {
   afterEach(() => vi.useRealTimers());
 
   it("a recovery's healthy time reaches Uptime within one 5 s poll", async () => {
@@ -440,20 +446,85 @@ describe("the Activity tab's history keeps time with the poll", () => {
       ],
     });
     mountPage(`/web/systems/${SID}`, qc);
-    fireEvent.click(await screen.findByRole("tab", { name: "Activity" }));
     const kpi = await screen.findByTestId("uptime-kpi");
     // Healthy 30 s of the 60 s recorded so far.
     await waitFor(() => expect(kpi.textContent).toContain("50.0"));
     vi.advanceTimersByTime(5_000);
-    // 35 s healthy of 65 s: the history took the poll's next now.
+    // 35 s healthy of 65 s: the KPI took the poll's next now.
     await waitFor(() => expect(kpi.textContent).toContain("53.8"));
   });
 });
 
-// #2741: the Activity tab follows the page's one range, as Overview and the
-// Timeline do. With no range in the address every tab opens on the last 24
-// hours (#2750); a range once picked governs every tab.
-describe("the Activity tab follows the page's range (#2741)", () => {
+// #3097: a system page has the component page's four tabs. Activity is
+// retired: its events and logs are lanes on the Timeline (#3096), its health
+// history is the Timeline's Health lane, and Uptime (the fixed 30-day KPI,
+// with the strip behind it) is Overview's, since a figure that ignores the
+// range picker does not belong on a tab the picker governs.
+describe("a system page has Overview, Telemetry, Timeline and Configure (#3097)", () => {
+  it("lists exactly those four tabs, Activity gone", async () => {
+    mountPage();
+    await screen.findByTestId("system-detail");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Configure"]);
+    expect(screen.queryByRole("tab", { name: "Activity" })).toBeNull();
+  });
+
+  it.each(["activity", "history", "events", "logs"])("the retired ?tab=%s address lands on the Timeline", async (old) => {
+    mountPage(`/web/systems/${SID}?tab=${old}`);
+    await screen.findByTestId("timeline-tab");
+    expect(screen.getByRole("tab", { name: "Timeline" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("the retired ?tab=data address lands on Telemetry, which holds the values it held", async () => {
+    mountPage(`/web/systems/${SID}?tab=data`);
+    await screen.findByTestId("telemetry-tab");
+    expect(screen.getByRole("tab", { name: "Telemetry" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("maps every retired address in one place", () => {
+    expect(SYSTEM_LEGACY_TABS).toEqual({ map: "overview", data: "telemetry", activity: "timeline", history: "timeline", events: "timeline", logs: "timeline" });
+  });
+
+  it("Overview carries Uptime with its 30-day strip; the Timeline carries neither", async () => {
+    mountPage();
+    expect(await screen.findByTestId("uptime-kpi")).toBeTruthy();
+    expect(screen.getByTestId("health-history-30d")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    await screen.findByTestId("timeline-tab");
+    expect(screen.queryByTestId("uptime-kpi")).toBeNull();
+    expect(screen.queryByTestId("history-tab")).toBeNull();
+  });
+
+  it("Telemetry lists the system's own values, and its rows never offer Alarm on this", async () => {
+    mountPage(`/web/systems/${SID}?tab=telemetry`);
+    const tab = await screen.findByTestId("telemetry-tab");
+    expect(within(tab).getByTestId("key-row-room-temperature").textContent).toContain("21.5");
+    expect(within(tab).getByTestId("key-row-occupancy-mode").textContent).toContain("meeting");
+    for (const row of within(tab).getAllByTestId(/^key-row-/)) {
+      fireEvent.keyDown(within(row).getByTestId("row-menu"), { key: "Enter" });
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).queryByRole("menuitem", { name: /alarm on this/i })).toBeNull();
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    }
+  });
+
+  it("a Telemetry row's History opens the Timeline", async () => {
+    mountPage(`/web/systems/${SID}?tab=telemetry`);
+    const row = await screen.findByTestId("key-row-room-temperature");
+    fireEvent.keyDown(within(row).getByTestId("row-menu"), { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    const item = within(menu).getByRole("menuitem", { name: /history/i });
+    item.focus();
+    fireEvent.keyDown(item, { key: "Enter" });
+    await screen.findByTestId("timeline-tab");
+    expect(window.location.search).toContain("tab=timeline");
+  });
+});
+
+// #2741 and #3097: the page's one range governs the Timeline and every tab but
+// Configure shows its picker; the Overview's Uptime and the header's since-when
+// read the current report and never the range.
+describe("the page's range and the current report (#2741, #3097)", () => {
   const NOW = Date.parse("2026-08-20T16:00:00Z");
   const iso = (ms: number) => new Date(ms).toISOString();
   const HOUR = 3600_000;
@@ -466,10 +537,7 @@ describe("the Activity tab follows the page's range (#2741)", () => {
     transitions: [{ ts: iso(NOW - HOUR / 2), health: "outage" }],
   } as unknown as FleetHealth;
 
-  // Every health read goes through fetch: a ranged read (one with since) is
-  // answered with `body`, the unranged current read with `bare`. `hold` keeps
-  // a ranged read in flight, for the moment between a pick and its answer.
-  const stubHealth = (body: unknown = hourly, bare: unknown = body, hold: (u: URL) => boolean = () => false) => {
+  const stubHealth = (body: unknown = hourly) => {
     const reads: URL[] = [];
     vi.stubGlobal(
       "fetch",
@@ -478,9 +546,7 @@ describe("the Activity tab follows the page's range (#2741)", () => {
         const url = new URL(req.url);
         if (url.pathname.endsWith(`/systems/${SID}/health`)) {
           reads.push(url);
-          const ranged = url.searchParams.has("since");
-          if (ranged && hold(url)) return new Promise<Response>(() => {});
-          return new Response(JSON.stringify(ranged ? body : bare), { status: 200, headers: { "content-type": "application/json" } });
+          return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
         }
         const out = req.method === "POST" ? { results: [], cursor: "" } : [];
         return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
@@ -494,7 +560,6 @@ describe("the Activity tab follows the page's range (#2741)", () => {
     qc.removeQueries({ queryKey: [...systemHealthKey(SID)] });
     return qc;
   };
-  const since = (u: URL) => Date.parse(u.searchParams.get("since") ?? "");
   const rangedOf = (reads: URL[]) => reads.filter((u) => u.searchParams.has("since"));
 
   beforeEach(() => {
@@ -506,169 +571,53 @@ describe("the Activity tab follows the page's range (#2741)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("a failed ranged read says so on Activity and offers Retry, which reads it again", async () => {
-    let failing = true;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const req = input instanceof Request ? input : new Request(String(input));
-        const url = new URL(req.url);
-        if (url.pathname.endsWith(`/systems/${SID}/health`)) {
-          const ranged = url.searchParams.has("since");
-          if (ranged && failing) return new Response(JSON.stringify({ title: "Bad Request", status: 400, detail: "since is malformed" }), { status: 400, headers: { "content-type": "application/problem+json" } });
-          return new Response(JSON.stringify(hourly), { status: 200, headers: { "content-type": "application/json" } });
-        }
-        const out = req.method === "POST" ? { results: [], cursor: "" } : [];
-        return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
-      }),
-    );
-    mountPage(`/web/systems/${SID}?tab=activity&range=1h`, unseeded());
-    const alert = await screen.findByTestId("history-error");
-    expect(alert.textContent).toContain("since is malformed");
-    // Uptime is the 30-day KPI from the current read: a failed ranged read
-    // leaves it standing.
-    const kpi = screen.getByTestId("uptime-kpi");
-    await waitFor(() => expect(kpi.textContent).toContain("of the last 30 days"));
-    expect(kpi.textContent).toContain("%");
-    failing = false;
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.queryByTestId("history-error")).toBeNull());
-    await waitFor(() => expect(screen.getByTestId("stretch-list").textContent).toContain("ongoing"));
-  });
-
-  it("with range=1h, the history read carries that hour while Uptime stays the 30-day KPI", async () => {
+  it("with range=1h, Uptime stays the 30-day KPI and no health read carries the range", async () => {
     const reads = stubHealth();
-    mountPage(`/web/systems/${SID}?tab=activity&range=1h`, unseeded());
-    await waitFor(() => expect(rangedOf(reads).length).toBeGreaterThan(0));
-    expect(since(rangedOf(reads)[0])).toBe(NOW - HOUR);
-    expect(rangedOf(reads)[0].searchParams.get("until")).toBeNull();
+    mountPage(`/web/systems/${SID}?range=1h`, unseeded());
     const kpi = await screen.findByTestId("uptime-kpi");
     // Out for the last half hour of 30 days: 99.9%, whatever the picker says.
     await waitFor(() => expect(kpi.textContent).toContain("of the last 30 days"));
     expect(kpi.textContent).toContain("99.9%");
     expect(kpi.textContent).not.toContain("of the last hour");
     expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 1 hour");
+    expect(rangedOf(reads)).toEqual([]);
   });
 
-  it("with no range given, every tab reads the last 24 hours", async () => {
-    const reads = stubHealth();
-    mountPage(`/web/systems/${SID}?tab=activity`, unseeded());
-    await waitFor(() => expect(rangedOf(reads).length).toBeGreaterThan(0));
-    expect(since(rangedOf(reads)[0])).toBe(NOW - 24 * HOUR);
-    const kpi = await screen.findByTestId("uptime-kpi");
-    await waitFor(() => expect(kpi.textContent).toContain("of the last 30 days"));
-    expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
-    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    await waitFor(() => expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours"));
-    expect(window.location.search).not.toContain("range=");
-  });
-
-  // #2750: the picker sits on the rail on every tab, Activity included, since
-  // the events and logs read its range along with the history.
-  it("on Activity the range picker sits on the tab rail, as on every other tab", async () => {
+  it("with no range given, every tab but Configure shows the last 24 hours, the picker on the rail", async () => {
     stubHealth();
-    mountPage(`/web/systems/${SID}?tab=activity`, unseeded());
+    mountPage(`/web/systems/${SID}`, unseeded());
     const trigger = await screen.findByTestId("time-range-trigger");
     expect(screen.getByTestId("tab-rail").contains(trigger)).toBe(true);
-    expect(screen.queryByTestId("history-range")).toBeNull();
+    expect(trigger.textContent).toContain("Last 24 hours");
+    for (const tab of ["Telemetry", "Timeline"]) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      await waitFor(() => expect(screen.getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true"));
+      expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
+    }
+    expect(window.location.search).not.toContain("range=");
+    fireEvent.click(screen.getByRole("tab", { name: "Configure" }));
+    await waitFor(() => expect(screen.queryByTestId("time-range-trigger")).toBeNull());
   });
 
-  it("with range=1h, Activity's Events and Logs read that hour and label it; with none, 24 hours", async () => {
-    const reads: URL[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const req = input instanceof Request ? input : new Request(String(input));
-        const url = new URL(req.url);
-        reads.push(url);
-        const body = url.pathname.endsWith("/health") ? hourly : url.pathname.endsWith("/events") ? { system: SID, events: [] } : url.pathname.endsWith("/logs") ? { system: SID, logs: [], sources: [] } : [];
-        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-      }),
-    );
-    const lane = (suffix: string) => reads.filter((u) => u.pathname.endsWith(`/systems/${SID}/${suffix}`));
-    mountPage(`/web/systems/${SID}?tab=activity&range=1h`, unseeded());
-    await waitFor(() => expect(lane("events").length).toBeGreaterThan(0));
-    await waitFor(() => expect(lane("logs").length).toBeGreaterThan(0));
-    expect(since(lane("events")[0])).toBe(NOW - HOUR);
-    expect(since(lane("logs")[0])).toBe(NOW - HOUR);
-    expect(await screen.findByText("No events in the last hour.")).toBeTruthy();
-    expect(await screen.findByText("No log lines in the last hour.")).toBeTruthy();
-    cleanup();
-    reads.length = 0;
-    const bare = unseeded();
-    bare.removeQueries({ queryKey: [...systemEventsKey(SID)] });
-    mountPage(`/web/systems/${SID}?tab=activity`, bare);
-    await waitFor(() => expect(lane("events").length).toBeGreaterThan(0));
-    expect(since(lane("events")[0])).toBe(NOW - 24 * HOUR);
-    expect(await screen.findByText("No events in the last 24 hours.")).toBeTruthy();
-  });
-
-  it("the history bar starts at the range's start, the carried-in health before the first edge", async () => {
+  it("a pick moves every tab's range together", async () => {
     stubHealth();
-    mountPage(`/web/systems/${SID}?tab=activity&range=1h`, unseeded());
-    const strip = await screen.findByTestId("health-history-full");
-    await waitFor(() => expect(within(strip).getByTestId("strip-start").textContent).toBe(fmtTime(iso(NOW - HOUR))));
-    const segs = [...strip.querySelectorAll("[data-segment]")].map((el) => el.getAttribute("data-segment")!.split(":")[0]);
-    expect(segs).toEqual(["healthy", "outage"]);
-  });
-
-  it("the picker shows on Activity, and a pick there moves the Timeline's range too", async () => {
-    stubHealth();
-    mountPage(`/web/systems/${SID}?tab=activity`, unseeded());
+    mountPage(`/web/systems/${SID}`, unseeded());
     fireEvent.click(await screen.findByTestId("time-range-trigger"));
     fireEvent.click(await screen.findByTestId("time-range-preset-7d"));
     await waitFor(() => expect(window.location.search).toContain("range=7d"));
-    await waitFor(() => expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 7 days"));
     expect(screen.getByTestId("uptime-kpi").textContent).toContain("of the last 30 days");
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     await waitFor(() => expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 7 days"));
   });
 
-  // The default alarm read holds the active alarms and those cleared in the
-  // last 30 days; a custom range reads its own, so an old outage keeps the
-  // alarms that explain it.
-  it("a custom range reads its health and its alarms over that range", async () => {
-    const reads: URL[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const req = input instanceof Request ? input : new Request(String(input));
-        const url = new URL(req.url);
-        reads.push(url);
-        const body = url.pathname.endsWith("/health") ? old : url.pathname.endsWith("/alarms") ? { alarms: [] } : [];
-        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-      }),
-    );
-    const from = NOW - 60 * 24 * HOUR;
-    const to = from + 2 * HOUR;
-    // Healthy when the range opened, out for its second hour.
-    const old = { ...hourly, first_recorded_at: "2026-01-01T00:00:00Z", transitions: [{ ts: iso(from + HOUR), health: "outage" }] };
-    const qc = unseeded();
-    qc.removeQueries({ queryKey: [...systemAlarmsKey(SID)] });
-    mountPage(`/web/systems/${SID}?tab=activity&from=${iso(from)}&to=${iso(to)}`, qc);
-    await waitFor(() => expect(reads.some((u) => u.pathname.endsWith(`/systems/${SID}/alarms`))).toBe(true));
-    const alarmsRead = reads.find((u) => u.pathname.endsWith(`/systems/${SID}/alarms`))!;
-    expect(alarmsRead.searchParams.get("since")).toBe(iso(from));
-    expect(alarmsRead.searchParams.get("until")).toBe(iso(to));
-    await waitFor(() => expect(reads.some((u) => u.pathname.endsWith(`/systems/${SID}/health`) && u.searchParams.has("since"))).toBe(true));
-    const healthRead = reads.find((u) => u.pathname.endsWith(`/systems/${SID}/health`) && u.searchParams.has("since"))!;
-    expect(healthRead.searchParams.get("since")).toBe(iso(from));
-    expect(healthRead.searchParams.get("until")).toBe(iso(to));
-    const kpi = await screen.findByTestId("uptime-kpi");
-    await waitFor(() => expect(kpi.textContent).toContain("of the last 30 days"));
-    // The bar ends at the range's end, not now.
-    expect(within(screen.getByTestId("health-history-full")).getByTestId("strip-end").textContent).toBe(fmtTime(iso(to)));
-  });
-
-  // Review of #2741: the header's since-when is the current report's last edge,
-  // whatever window Activity reads. An outage that began 3 h ago still reads
-  // "since then · 3h" with range=1h, though no edge falls inside that hour.
-  it("the header's since-when reads the current report, not the ranged one", async () => {
+  // The header's since-when is the current report's last edge, whatever
+  // range the picker holds: an outage that began 3 h ago still reads "since
+  // then, 3h" with range=1h, though no edge falls inside that hour.
+  it("the header's since-when reads the current report, not the range", async () => {
     const opened = NOW - 3 * HOUR;
     const bare = { ...hourly, carried_in: undefined, transitions: [{ ts: iso(NOW - 40 * 24 * HOUR), health: "healthy" }, { ts: iso(opened), health: "outage" }] };
-    const ranged = { ...hourly, carried_in: "outage", transitions: [] };
-    stubHealth(ranged, bare);
-    mountPage(`/web/systems/${SID}?tab=activity&range=1h`, unseeded());
+    stubHealth(bare);
+    mountPage(`/web/systems/${SID}?range=1h`, unseeded());
     const line = await screen.findByTestId("since-line");
     expect(line.textContent).toContain(fmtTime(iso(opened)));
     expect(line.textContent).toContain("3h");
@@ -687,33 +636,5 @@ describe("the Activity tab follows the page's range (#2741)", () => {
     const atMount = bare();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(bare()).toBe(atMount);
-  });
-
-  // A pick's own read is in flight: Activity draws nothing from the range it
-  // left, rather than that range's report measured as the new one.
-  it("while a new range's read is in flight, the history draws nothing from the old range and Uptime keeps its 30 days", async () => {
-    stubHealth(hourly, hourly, (u) => since(u) === NOW - 30 * 24 * HOUR);
-    mountPage(`/web/systems/${SID}?tab=activity&range=1h`, unseeded());
-    await screen.findByTestId("stretch-list");
-    fireEvent.click(screen.getByTestId("time-range-trigger"));
-    fireEvent.click(await screen.findByTestId("time-range-preset-30d"));
-    await waitFor(() => expect(window.location.search).toContain("range=30d"));
-    await waitFor(() => expect(screen.queryByTestId("stretch-list")).toBeNull());
-    expect(screen.getByTestId("history-tab").textContent).toContain("Reading the range.");
-    expect(screen.getByTestId("uptime-kpi").textContent).toContain("99.9%");
-    expect(screen.getByTestId("uptime-kpi").textContent).toContain("of the last 30 days");
-  });
-
-  // A custom range from before the system existed holds no record: the bar is
-  // not painted in today's health, no stretch is listed, and Uptime says so.
-  it("a past custom range before the first record draws nothing and says so", async () => {
-    const from = NOW - 60 * 24 * HOUR;
-    const to = from + 2 * HOUR;
-    const young = { ...hourly, health: "outage", carried_in: undefined, first_recorded_at: iso(NOW - 10 * 24 * HOUR), transitions: [] };
-    stubHealth(young);
-    mountPage(`/web/systems/${SID}?tab=activity&from=${iso(from)}&to=${iso(to)}`, unseeded());
-    await waitFor(() => expect(screen.getByTestId("history-tab").textContent).toContain("Nothing recorded in this window."));
-    expect(screen.getByTestId("health-history-full").querySelectorAll("[data-segment]").length).toBe(0);
-    expect(screen.queryByTestId("stretch-list")).toBeNull();
   });
 });

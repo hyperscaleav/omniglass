@@ -286,7 +286,16 @@ describe("no page-specific occurrence markup remains", () => {
   });
 
   const read = (f: string) => readFileSync(join(process.cwd(), "src", f), "utf8");
-  it.each(["components/SystemDetail.tsx", "pages/Outposts.tsx"])("%s lists events and logs only through OccurrenceList", (f) => {
+  // A system's events and logs are Timeline lanes since #3097 retired its
+  // Activity tab, so its page lists them through no list of its own.
+  it("components/SystemDetail.tsx carries no event or log list of its own", () => {
+    const src = read("components/SystemDetail.tsx");
+    expect(src).not.toContain("OccurrenceList");
+    for (const banned of ["EventRow", "LogRow", "EventsPanel", "LogsPanel", "LogFilters", "systemEvents(", "systemLogs(", "getLogs(", "getEvents("]) {
+      expect(src, `SystemDetail.tsx still carries ${banned}`).not.toContain(banned);
+    }
+  });
+  it.each(["pages/Outposts.tsx"])("%s lists events and logs only through OccurrenceList", (f) => {
     const src = read(f);
     expect(src).toContain("OccurrenceList");
     for (const banned of ["EventRow", "LogRow", "EventsPanel", "LogsPanel", "LogFilters", "systemEvents(", "systemLogs(", "getLogs(", "getEvents("]) {
