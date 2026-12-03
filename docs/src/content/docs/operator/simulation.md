@@ -235,11 +235,11 @@ out, as the slot's impact says). **Catalog > Actions > Event rules** shows the r
 lasts. Repair it and the next `up` reading clears the alarm and the health recovers. The
 [rules guide](/admin/rules/) walks the same loop with a rule of your own.
 
-### Two faults the lab starts with
+### Three faults the lab starts with
 
-The learner's lab comes up with two of these already set (the training scene's faults), so its first alarms are true ones a presenter
+The learner's lab comes up with three of these already set (the training scene's faults), so its first alarms are true ones a presenter
 can lift live. The seed sets each impairment once, as it wires the device, and never again, so a
-fault you repair stays repaired across a lab restart (`omniglass lab run --fresh` puts both back).
+fault you repair stays repaired across a lab restart (`omniglass lab run --fresh` puts all three back).
 
 - **The Hall's DSP is unplugged** (`hq-auditorium-1-dsp-1`, in the headquarters' auditorium). The
   official reachability rule opens a **High** alarm after its sustain: the DSP goes to outage and the
@@ -249,6 +249,8 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
   Response Time** sits at about 400 ms, so the scene's own `response-slow` rule (an operator's rule the
   seed adds beside the official ones; more than 250 ms, held 15 s) opens a **Warning**: the display
   reads degraded and keeps its slot.
+- **The Hall's amplifier answers 400 ms late too** (`hq-auditorium-1-amplifier-1`). The same rule opens
+  a second **Warning**, so the Hall carries two open alarms at once, the DSP's and the amplifier's.
 
 The scene also carries a rule for a fault it does not start with: `display-powered-off` opens a
 **Warning** on a display whose own power report reads `off` (standby pages no one, and a projector is

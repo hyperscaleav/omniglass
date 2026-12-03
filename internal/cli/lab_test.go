@@ -568,7 +568,7 @@ func TestLabRunScaleTakesTheDevLabsOptions(t *testing.T) {
 	slices.Sort(got.PlantedFaults)
 	slices.Sort(got.Faulted)
 	if strings.Join(got.PlantedFaults, ",") != "Panel SNMP,Panel SSH,Panel console" ||
-		strings.Join(got.Faulted, ",") != "hq-auditorium-1-dsp-1,hq-ds55-1-panel-1" || len(got.SiteOutposts) != 3 {
+		strings.Join(got.Faulted, ",") != "hq-auditorium-1-amplifier-1,hq-auditorium-1-dsp-1,hq-ds55-1-panel-1" || len(got.SiteOutposts) != 3 {
 		t.Fatalf("a corporate lab with its scene waits on planted %v and faulted %v across %d sites", got.PlantedFaults, got.Faulted, len(got.SiteOutposts))
 	}
 }

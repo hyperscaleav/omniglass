@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab"
@@ -930,5 +932,59 @@ func TestAKeptDevFleetVolumeIsRefusedNamingFresh(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "--fresh") || !strings.Contains(err.Error(), "dev fleet") {
 			t.Errorf("%s over a kept dev fleet = %v, want a refusal naming the dev fleet and --fresh", name, err)
 		}
+	}
+}
+
+// A lab kept from a build that did not declare a pusher yet holds no user for
+// it (#2194, ported to the world in #2935). The next run must seed it, not skip
+// it: the emulator pushes with the token minted for this run, and a token no
+// stored credential matches is a 401 on every push. After the kept seed the
+// run's token authenticates the pusher.
+func TestKeptWorldLabSeedsThePusherItLacks(t *testing.T) {
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	t.Setenv("OMNIGLASS_DSN", dsn)
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	plan := corporateScalePlan(t, lab.DefaultSystems)
+	seed := func(keep bool) []lab.Pusher {
+		t.Helper()
+		var outposts []lab.SiteOutpost
+		for i, site := range plan.Sites {
+			outposts = append(outposts, lab.SiteOutpost{Name: labscenario.SiteOutpost(site.Name), TokenHash: fmt.Sprintf("%02d", i)})
+		}
+		minted, tokens := scalePusherTokens(t, plan)
+		if err := runLabScaleSeed(ctx, io.Discard, lab.DefaultScenario, lab.DefaultSystems, lab.LoginUser, lab.LoginPassword,
+			lab.FormatSiteOutpostTokenHashes(outposts), tokens, scaleSeedFlags{keep: keep, noOutpost: false, scene: lab.DefaultScene}); err != nil {
+			t.Fatalf("lab seed (keep %v): %v", keep, err)
+		}
+		return minted
+	}
+	first := seed(false)
+	if len(first) == 0 {
+		t.Fatal("the default world declares no pusher; there is nothing to lose")
+	}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	name := first[0].Name
+	if _, err := conn.Exec(ctx, `delete from users where id = (select user_id from machine where name = $1)`, name); err != nil {
+		t.Fatalf("make the lab predate the pusher: %v", err)
+	}
+	second := seed(true)
+	var hash []byte
+	for _, p := range second {
+		if p.Name == name {
+			hash, _ = hex.DecodeString(p.TokenHash)
+		}
+	}
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if pr, err := gw.AuthenticateBearer(ctx, hash); err != nil || pr.Machine == nil || pr.Machine.Name != name {
+		t.Fatalf("this run's token = %+v, %v; want it to authenticate the pusher %s", pr, err, name)
 	}
 }

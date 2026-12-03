@@ -117,6 +117,13 @@ faults:
     why: the display's link is congested, so every answer takes 400 ms
     impairment: { latency_ms: 400 }
     reading: { key: snmp-response-time, instance: snmp, value: 400.6, source: snmp }
+  # A second fault in the auditorium, so one system carries two open alarms
+  # (the DSP's reachability and this amplifier's slow answers): the system page's
+  # Why slot is held for one and for two (web/e2e/system-why-slot.spec.ts).
+  - component: hq/auditorium/amplifier
+    why: the amplifier's link is congested, so every answer takes 400 ms
+    impairment: { latency_ms: 400 }
+    reading: { key: snmp-response-time, instance: snmp, value: 400.6, source: snmp }
 
 event_rules:
   - name: response-slow
