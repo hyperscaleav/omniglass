@@ -193,6 +193,18 @@ func (p *PG) decideProposal(ctx context.Context, id string, read, update scope.S
 		_ = tx.Rollback(ctx)
 		return nil, nil, err
 	}
+	// A decision serializes with its source's pass (DiscoverSwitchPorts holds
+	// the same lock): a pass that read the edge undeclared must not reopen a
+	// proposal an accept closed between its read and its write.
+	var source string
+	if err := tx.QueryRow(ctx, `select source from dependency_proposal where id = $1`, id).Scan(&source); errors.Is(err, pgx.ErrNoRows) {
+		return fail(ErrProposalNotFound)
+	} else if err != nil {
+		return fail(fmt.Errorf("storage: read dependency proposal: %w", err))
+	}
+	if err := lockAdvisory(ctx, tx, "dependency_proposal:"+source); err != nil {
+		return fail(err)
+	}
 	d, err := scanProposal(tx.QueryRow(ctx, `select `+proposalCols+proposalFrom+` where p.id = $1 for update of p`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fail(ErrProposalNotFound)
