@@ -184,6 +184,28 @@ func TestAnAdminDownPortCarriesNothing(t *testing.T) {
 	}
 }
 
+// A port whose link is lost (its peer went dark, #2875: the engine pins the
+// port's link down while the peer is unplugged or unpowered) is down and
+// carries no power, though the port is administratively up.
+func TestAPortWhoseLinkIsLostIsDown(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	plug(f, 1, "hq-bar", "02:00:00:00:00:01")
+	if v := read(t, oids(f), ifOID(8, 1)); v != 1 {
+		t.Fatalf("operStatus with the link = %v, want up (1)", v)
+	}
+	_ = f.Write(portPath(0, "link"), "down")
+	got := oids(f)
+	if v := read(t, got, ifOID(8, 1)); v != 2 {
+		t.Errorf("operStatus with the link lost = %v, want down (2)", v)
+	}
+	if v := read(t, got, ifOID(7, 1)); v != 1 {
+		t.Errorf("adminStatus with the link lost = %v, want up (1)", v)
+	}
+	if v := read(t, got, arc("2.1.1.1")); v != 0 {
+		t.Errorf("a port with no link draws %v mW, want 0", v)
+	}
+}
+
 // The error counters only rise, only on a port with a link, and the vendor's
 // per-port count is the received and sent frames together.
 func TestPortErrorsRiseOnlyOnALiveLink(t *testing.T) {
