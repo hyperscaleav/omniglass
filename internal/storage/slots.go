@@ -738,12 +738,12 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 }
 
 // UnassignSlot removes a component from a slot, returning ErrAssignmentMissing
-// when it was not filling it. The occupant must be inside componentAction, the
-// caller's component:update set (#510), or the write is ErrComponentForbidden;
-// like RemoveMember an occupant gets no non-disclosing not-found, because the
-// slot's own read names its occupants to anyone who reads the system, and a
-// name that occupies nothing here is told apart from a missing one only within
-// componentRead (see resolveMembershipEndsForRemoval).
+// when a component the caller may read was not filling it. The occupant
+// resolves through resolveRelatedComponent, as RemoveMember's member does: one
+// outside componentRead, the caller's component:read set, is the
+// ErrComponentNotFound a missing name gets (#3040), and a readable one must be
+// inside componentAction, the caller's component:update set (#510), or the
+// write is ErrComponentForbidden.
 func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -766,21 +766,13 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	if err != nil {
 		return err
 	}
-	// Resolved within THIS slot's current occupants, not fleet-wide (#627
-	// review round 3, closing #645 without a wire change): the caller is
-	// naming a component it already believes fills this slot, so a
-	// same-named component elsewhere in the fleet that never occupied it
-	// was never actually a candidate, only ambiguous under the coarser
-	// scopedByName resolve this replaced. A name matching nothing anywhere
-	// is ErrComponentNotFound; a name matching something real that just
-	// does not occupy this slot is ErrAssignmentMissing, the more specific
-	// (and pre-existing) not-found the unfiltered "all" set preserves.
-	// withoutCandidates still applies to a genuine occupancy-scoped
-	// ambiguity (two same-named components both occupying this slot, only
-	// possible at quorum > 1): defense in depth, even though every
-	// candidate here is already visible to this caller via the slot's own
-	// assigned_to read.
-	all, occupying, err := loadByRefWithin(ctx, tx, componentConfig, componentName, func(id string) (bool, error) {
+	// Resolved within THIS slot's current occupants the caller may read, not
+	// fleet-wide (#627 review round 3, closing #645 without a wire change; and
+	// #3040): a same-named component elsewhere that never occupied the slot
+	// was never a candidate, and an occupant outside component:read answers as
+	// a name matching nothing does (resolveRelatedComponent). A readable
+	// component that does not occupy this slot is ErrAssignmentMissing.
+	component, err := resolveRelatedComponent(ctx, tx, componentName, componentRead, componentAction, ErrAssignmentMissing, func(id string) (bool, error) {
 		var ok bool
 		err := tx.QueryRow(ctx, `select exists(
 			select 1 from system_slot_assignment
@@ -789,23 +781,6 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 		return ok, err
 	})
 	if err != nil {
-		return err
-	}
-	component, err := resolveMatches(componentConfig, componentName, occupying)
-	if err != nil {
-		if errors.Is(err, ErrComponentNotFound) {
-			readable, err := anyComponentInScope(ctx, tx, all, componentRead)
-			if err != nil {
-				return err
-			}
-			if readable {
-				return ErrAssignmentMissing
-			}
-			return ErrComponentNotFound
-		}
-		return withoutCandidates(err)
-	}
-	if err := requireComponentAction(ctx, tx, component.ID, componentAction); err != nil {
 		return err
 	}
 	// Same key AssignSlot and SwapPositions take: an unassign vacating a
@@ -952,8 +927,15 @@ func lockSystemStandardChange(ctx context.Context, q txQuerier, systemID string)
 // not recompute health the way AssignSlot and UnassignSlot do. Either
 // position not currently held by an occupant is ErrAssignmentMissing, the
 // same not-found the rest of the staffing surface uses for "there is
-// nothing here to act on". Swapping a position with itself is a no-op.
-func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName string, a, b int, read, action scope.Set) error {
+// nothing here to act on", and so is a position held by an occupant outside
+// componentRead, the caller's component:read set (#3040): the slot's read
+// names only the occupants and positions that set admits (#3032), so a swap
+// reaching another must not tell it from an empty position. Swapping a
+// position with itself is a no-op.
+func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName string, a, b int, read, action, componentRead scope.Set) error {
+	if err := checkScopeWiring(componentRead, "component"); err != nil {
+		return err
+	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin swap positions: %w", err)
@@ -978,6 +960,9 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 	}
 	if a == b {
 		return nil
+	}
+	if err := requireReadableOccupants(ctx, tx, sys.ID, slotID, []int{a, b}, componentRead); err != nil {
+		return err
 	}
 
 	// The uniqueness constraint on (system_id, slot_id, position) is
@@ -1017,6 +1002,37 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit swap positions: %w", err)
+	}
+	return nil
+}
+
+// requireReadableOccupants is ErrAssignmentMissing unless every one of
+// positions holds an occupant inside componentRead: an empty position and one
+// held outside the caller's component:read are one answer (#3040). The caller
+// holds the slot's position lock, so the occupants cannot move under it.
+func requireReadableOccupants(ctx context.Context, q txQuerier, systemID, slotID string, positions []int, componentRead scope.Set) error {
+	rows, err := q.Query(ctx, `
+		select component_id::text from system_slot_assignment
+		where system_id = $1::uuid and slot_id = $2 and position = any($3::int[])`,
+		systemID, slotID, positions)
+	if err != nil {
+		return fmt.Errorf("storage: read slot occupants: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: read slot occupants: %w", err)
+	}
+	if len(ids) != len(positions) {
+		return ErrAssignmentMissing
+	}
+	readable, err := inScopeIDs(ctx, q, componentTable, ids, componentRead)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if !readable[id] {
+			return ErrAssignmentMissing
+		}
 	}
 	return nil
 }

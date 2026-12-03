@@ -10339,7 +10339,7 @@ export type IssueComponentCommandParams = {
 };
 
 export type EffectiveTagsParams = {
-  /** Resolve against this system, name or uuid (ADR-0062), which the component must be a member of. Omit to resolve against its primary membership, the default for a caller with no system in hand. */
+  /** Resolve against this system, name or uuid (ADR-0062), which the component must be a member of and the caller must be able to read (system:read); one it cannot read resolves the empty band a missing one does. Omit to resolve against its primary membership, the default for a caller with no system in hand. */
   system?: string;
 };
 
@@ -14662,7 +14662,7 @@ export const getEffectiveTagsUrl = (name: string,
 }
 
 /**
- * Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
+ * Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
  * @summary Effective tags for a component
  */
 export const effectiveTags = async (name: string,
@@ -22281,7 +22281,7 @@ export const getCreateSecretUrl = () => {
 }
 
 /**
- * Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).
+ * Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).
  * @summary Create a secret
  */
 export const createSecret = async (createSecretInputBody: NonReadonly<CreateSecretInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSecretResponse> => {
@@ -24464,7 +24464,7 @@ export const getRemoveSystemMemberUrl = (name: string,
 }
 
 /**
- * Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it). Hard delete: the row is removed.
+ * Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. Hard delete: the row is removed.
  * @summary Take a component out of a system
  */
 export const removeSystemMember = async (name: string,
@@ -24556,7 +24556,7 @@ export const getSetPrimaryMemberUrl = (name: string,
 }
 
 /**
- * Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a member outside the component:update scope is a 403 (the system's member list already names it).
+ * Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403.
  * @summary Make this the component's default system
  */
 export const setPrimaryMember = async (name: string,
@@ -25031,7 +25031,7 @@ export const getUnassignSystemSlotUrl = (name: string,
 }
 
 /**
- * Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and an occupant outside the component:update scope is a 403 (the slot's own read already names it). Hard delete: the row is removed.
+ * Takes this component out of the slot, leaving the slot understaffed until another fills it. A component that was not filling the slot is a 404, and so is an occupant outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, as assigning does; read and update scopes drive the system's 404 versus 403 split, and a readable occupant outside the component:update scope is a 403. Hard delete: the row is removed.
  * @summary Unassign a component from a slot
  */
 export const unassignSystemSlot = async (name: string,
@@ -25126,7 +25126,7 @@ export const getSwapSlotPositionsUrl = (name: string,
 }
 
 /**
- * Exchanges the positions of whichever components currently hold position and with within this slot: an ordering change only, it does not affect who is assigned or the system's health. Either position missing an occupant is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Exchanges the positions of whichever components currently hold position and with within this slot: an ordering change only, it does not affect who is assigned or the system's health. Either position missing an occupant, or held by one outside the caller's component:read, is a 404. Gated by system:update; read and update scopes drive the 404 versus 403 split.
  * @summary Exchange two occupants' positions within a slot
  */
 export const swapSlotPositions = async (name: string,
@@ -28261,7 +28261,7 @@ export const getCreateVariableUrl = () => {
 }
 
 /**
- * Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier).
+ * Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier).
  * @summary Create a variable
  */
 export const createVariable = async (createVariableInputBody: NonReadonly<CreateVariableInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createVariableResponse> => {

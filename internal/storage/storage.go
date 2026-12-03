@@ -1122,7 +1122,7 @@ type Gateway interface {
 	// SwapPositions exchanges two occupants' positions within a slot: an
 	// ordering change only, so it takes no read counterpart of its own
 	// (EffectiveSlots already reports the ordered result).
-	SwapPositions(ctx context.Context, actorID, systemName, slotName string, a, b int, read, action scope.Set) error
+	SwapPositions(ctx context.Context, actorID, systemName, slotName string, a, b int, read, action, componentRead scope.Set) error
 	// The declaration side of the same tier: what a standard or a system declares
 	// it needs filled. ownerKind is "standard" or "system".
 	ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]SystemSlot, error)
@@ -1242,7 +1242,7 @@ type Gateway interface {
 	SetTagBinding(ctx context.Context, actorID, key, ownerKind string, ownerName *string, value string, read, action scope.Set) (*TagBinding, error)
 	DeleteTagBinding(ctx context.Context, actorID, key, ownerKind string, ownerName *string, read, action scope.Set) error
 	ListEntityTags(ctx context.Context, ownerKind string, ownerName *string, read scope.Set) ([]TagBinding, error)
-	ResolveTags(ctx context.Context, componentID, forSystem string, read scope.Set) ([]ResolvedTag, error)
+	ResolveTags(ctx context.Context, componentID, forSystem string, read, systemRead scope.Set) ([]ResolvedTag, error)
 	// EffectiveTags batch-resolves the winning effective tags (key -> value) for a
 	// set of owners of one kind, feeding the directory Tags column. Scopeless: the
 	// caller passes ids already in the read scope (the rowActions batch contract).

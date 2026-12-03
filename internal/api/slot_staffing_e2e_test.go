@@ -107,7 +107,7 @@ func (f *staffingFixture) component(name, product string) {
 // write. Holding no component:update at all is a 403 naming the permission; a
 // component outside the caller's component read scope is the non-disclosing 404,
 // one it may read but not write a 403; and a member or occupant it reaches
-// through the system's own read is a 403 whichever.
+// through the system is the same: outside read a 404, readable a 403 (#3040).
 func TestStaffingWritesNeedTheComponentInScope(t *testing.T) {
 	t.Parallel()
 	f := newStaffingFixture(t)
@@ -161,9 +161,9 @@ func TestStaffingWritesNeedTheComponentInScope(t *testing.T) {
 	}{
 		{"PUT /systems/{name}/members/{component}", "add-member", http.MethodPut, "/systems/probe-room/members/victim-dsp", http.StatusNotFound, http.StatusForbidden},
 		{"PUT /systems/{name}/slots/{slot}/assignments/{component}", "assign-slot", http.MethodPut, "/systems/probe-room/slots/spare/assignments/victim-dsp", http.StatusNotFound, http.StatusForbidden},
-		{"POST /systems/{name}/members/{component}:setPrimary", "set-primary", http.MethodPost, "/systems/probe-room/members/victim-member:setPrimary", http.StatusForbidden, http.StatusForbidden},
-		{"DELETE /systems/{name}/members/{component}", "remove-member", http.MethodDelete, "/systems/probe-room/members/victim-member", http.StatusForbidden, http.StatusForbidden},
-		{"DELETE /systems/{name}/slots/{slot}/assignments/{component}", "unassign-slot", http.MethodDelete, "/systems/probe-room/slots/second/assignments/victim-staffed", http.StatusForbidden, http.StatusForbidden},
+		{"POST /systems/{name}/members/{component}:setPrimary", "set-primary", http.MethodPost, "/systems/probe-room/members/victim-member:setPrimary", http.StatusNotFound, http.StatusForbidden},
+		{"DELETE /systems/{name}/members/{component}", "remove-member", http.MethodDelete, "/systems/probe-room/members/victim-member", http.StatusNotFound, http.StatusForbidden},
+		{"DELETE /systems/{name}/slots/{slot}/assignments/{component}", "unassign-slot", http.MethodDelete, "/systems/probe-room/slots/second/assignments/victim-staffed", http.StatusNotFound, http.StatusForbidden},
 	}
 	// Every cross-tier write the spec carries is driven here: a new one fails
 	// this until it gets a row (TestEveryCrossTierPathWriteGuardsBothEnds finds

@@ -70,7 +70,7 @@ func TestOwnerArcsSurviveARename(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get component: %v", err)
 	}
-	before, err := gw.ResolveTags(ctx, comp.ID, "", all)
+	before, err := gw.ResolveTags(ctx, comp.ID, "", all, all)
 	if err != nil {
 		t.Fatalf("resolve before: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestOwnerArcsSurviveARename(t *testing.T) {
 		t.Fatalf("rename location: %v", err)
 	}
 
-	after, err := gw.ResolveTags(ctx, comp.ID, "", all)
+	after, err := gw.ResolveTags(ctx, comp.ID, "", all, all)
 	if err != nil {
 		t.Fatalf("resolve after: %v", err)
 	}

@@ -423,6 +423,15 @@ An endpoint create makes the same split on the component it names, through the s
 component the caller cannot read answers the 422 a component that does not exist gets, word for word,
 and one it can read but may not attach an endpoint to is a 403 naming `endpoint:create` (#3022).
 
+The same holds for every write that names, or reaches through a relation, a row on another tier
+([ADR-3040](/architecture/decisions/#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).
+A secret's or variable's owner resolves within the caller's read on the owner's tier, so an owner it
+cannot read is the 422 a missing owner gets. Removing, re-defaulting or unassigning a component a
+system already holds resolves it among the members or occupants the caller's `component:read` admits:
+one outside it is the 404 a name matching nothing gets, and a readable one outside `component:update`
+the 403 naming that scope. A swap reaching a position held by an occupant outside `component:read` is
+the empty position's 404.
+
 ### A reference resolves within a scope
 
 A location, system or component may be addressed by uuid, bare name or dotted address
