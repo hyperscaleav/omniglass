@@ -27,6 +27,19 @@ CREATE TABLE IF NOT EXISTS public.property_observed (
     observed_at timestamp with time zone NOT NULL,
     CONSTRAINT property_observed_owner_arc_check CHECK (num_nonnulls(component_id, system_id, location_id, outpost_id) = 1),
     PRIMARY KEY (owner_id, property_type_id, instance, provenance, observer)
+) WITH (
+    -- Every delivery rewrites a stamp in place: observed_at is in no index, so
+    -- the update is heap-only (HOT) when the row's page has room, which a 70%
+    -- fill leaves. The table is small and rewritten constantly, so its own
+    -- autovacuum runs on a dead-row count rather than a share of the table,
+    -- and without cost delay, keeping its pages compact for the next update.
+    fillfactor = 70,
+    autovacuum_vacuum_scale_factor = 0,
+    autovacuum_vacuum_threshold = 1000,
+    autovacuum_vacuum_insert_scale_factor = 0,
+    autovacuum_vacuum_insert_threshold = 1000,
+    autovacuum_analyze_scale_factor = 0.1,
+    autovacuum_vacuum_cost_delay = 0
 );
 
 -- An owner's delete cascades by each arc column.

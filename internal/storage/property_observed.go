@@ -39,9 +39,17 @@ func observerStampSQL(source, conduit string) string {
 // alias, owned by the arc expression arc: when its value was last observed,
 // NULL when no batch has stamped it.
 func observedStampSQL(alias, arc string) string {
+	return observedLookupSQL(arc, alias+".property_type_id", alias+".instance", alias+".provenance", alias+".source", alias+".source_conduit_id")
+}
+
+// observedLookupSQL is the one read of a series' stamp, every reader's
+// (observedStampSQL, latestObservedPerInstanceSQL), over SQL expressions naming
+// the series: the place a move of the stamp out of Postgres changes, with
+// stampObserved its write (#3091).
+func observedLookupSQL(owner, typeID, instance, provenance, source, conduit string) string {
 	return fmt.Sprintf(`(select o.observed_at from property_observed o
-			where o.owner_id = %[2]s and o.property_type_id = %[1]s.property_type_id and o.instance = %[1]s.instance
-			  and o.provenance = %[1]s.provenance and o.observer = %[3]s)`, alias, arc, observerStampSQL(alias+".source", alias+".source_conduit_id"))
+			where o.owner_id = %s and o.property_type_id = %s and o.instance = %s
+			  and o.provenance = %s and o.observer = %s)`, owner, typeID, instance, provenance, observerStampSQL(source, conduit))
 }
 
 // observedSeries is one series a batch observed, at the latest time the batch

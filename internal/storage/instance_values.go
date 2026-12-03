@@ -52,10 +52,8 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 	walk, newest := observedPerspectivesSQL(lane, value, col)
 	stamp := ""
 	if lane == "property" {
-		stamp = `, (select o.observed_at from property_observed o
-			where o.owner_id = $2::uuid and o.property_type_id = (select k.id from property_type_in_effect() k where k.name = $3)
-			  and o.instance = x.instance and o.provenance = x.provenance
-			  and o.observer = ` + observerStampSQL("x.source", "x.source_conduit_id") + `)`
+		stamp = ", " + observedLookupSQL("$2::uuid", "(select k.id from property_type_in_effect() k where k.name = $3)",
+			"x.instance", "x.provenance", "x.source", "x.source_conduit_id")
 	}
 	return walk + `
 		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + stamp + ` from ` + newest + ` x
