@@ -61,9 +61,10 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 // pieces of systems. So this one view is what an operator lands on from a
 // room: the location as a card of context, then the system itself (health,
 // since-when, standard, slots only while something is missing) with its
-// three tabs. Overview reads top-down: why (cause before arithmetic), the
-// components as rows, the standard's map, the data. Activity is the history,
-// the events and the logs; Configure is the one form.
+// four tabs (#3097), a component's: Overview reads top-down: why (cause
+// before arithmetic), the components as rows, the standard's map, Uptime.
+// Telemetry lists the system's own values; the Timeline is the history, the
+// events and the logs on one axis; Configure is the one form.
 //
 // A sole system's view is titled by its name with its location as the address, and its path ends at the
 // location's parent, so the room is named once. A location shared by several
@@ -89,9 +90,9 @@ const UPTIME_WINDOW_MS = 30 * 24 * 3600_000;
 // (`/systems/:id`, host "page") and by the fleet blade (host "blade") alike.
 // The host decides only where the tab lives, whether Edit answers the
 // address's ?edit=, and where a Delete leaves to; sections reflow by container
-// query. Seams for the work that lands here: the Overview's Data section
-// (#2424's metrics grid), the Activity tab's history and occurrence rows
-// (#2425, #2437), the Configure faces (#2439).
+// query. Seams for the work that lands here: the Telemetry list's members'
+// aggregation (#3070), the Timeline's occurrence rows (#2425, #2437), the
+// Configure faces (#2439).
 
 // The Why slot's fixed height (#2568), sized by layout rather than by a guessed
 // one-alarm row: room for three one-line alarm rows from the small breakpoint up,
@@ -120,9 +121,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const now = createClock(CLOCK_TICK_MS);
   const coarse = createClock(HISTORY_TICK_MS);
 
-  // The one time range (#2304), held in the address: the metrics grid, the
-  // timeline, the Activity tab's history, events and logs all read it (#2741,
-  // #2750), and the picker on the tab rail writes it. With none given every tab
+  // The one time range (#2304), held in the address: Telemetry and the
+  // Timeline's lanes read it (#2741, #2750, #3097), and the picker on the tab rail writes it. With none given every tab
   // opens on the last 24 hours, so switching tabs never changes the window. A
   // blade opens on its page's range and keeps its own.
   const { given, setRange } = useHostTimeRange(props.host);
@@ -358,8 +358,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               endRef={setRailEnd}
               state={tabState}
               guard={leave}
-              // The range governs every tab but Configure, Activity's events
-              // and logs included (#2750).
+              // The range governs every tab but Configure; Overview's Uptime
+              // keeps its own fixed 30 days.
               end={tab() !== "configure" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
             />
             <Show when={rangeDenied()}>
