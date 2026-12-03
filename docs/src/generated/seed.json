@@ -4659,7 +4659,7 @@
    "fire": "value == \"down\" \u0026\u0026 instance in component.dependent_ports",
    "clear": "value == \"up\" || !(instance in component.dependent_ports)",
    "fire_sustain": "15s",
-   "severity": "average",
+   "severity": "high",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"
   },

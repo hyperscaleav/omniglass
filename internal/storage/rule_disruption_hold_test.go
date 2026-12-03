@@ -276,11 +276,19 @@ func TestAPlannedRebootHoldsThePortAlarmOfTheSwitchItIsPluggedInto(t *testing.T)
 	if portAlarmed() {
 		t.Fatal("the port of a device that is back up alarmed on the switch's stale down")
 	}
-	// It goes dark again with no reboot: the port is no longer explained.
-	r.observe(t, r.tcp, "endpoint-reachable", "down")
-	r.observe(t, r.tcp, "endpoint-rejection", r.disrupted())
+	// A cable pulled under a device reached another way: the port goes down
+	// after the device last read up, which explains nothing, so it alarms
+	// once its hold has passed.
+	if err := insertProperties(r.ctx, r.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: sw,
+		Key: storage.PortLinkKey, Instance: "ge3", Value: "up", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertProperties(r.ctx, r.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: sw,
+		Key: storage.PortLinkKey, Instance: "ge3", Value: "down", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
 	r.sweep(t, time.Until(r.delivered.Add(301*time.Second)))
 	if !portAlarmed() {
-		t.Fatal("past the reboot's backstop with the port still dark: want the port alarm")
+		t.Fatal("a port that went down under a device still reading up from before: want the port alarm, not a hold")
 	}
 }

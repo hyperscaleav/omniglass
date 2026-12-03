@@ -110,6 +110,15 @@ func TestOnlyAnOutageOrTheEdgesPortExplains(t *testing.T) {
 	if got := rootOf(t, "cam-2", edges, alarms); got != "" {
 		t.Errorf("cam-2 root = %q, want none: neither its port nor its switch is down", got)
 	}
+	// A port alarm at a level that takes its component out (the shipped
+	// port rule raises at High) still explains its port alone.
+	loud := []correlate.Alarm{{ID: "ge2-loud", Component: "switch", Instance: "ge2", Since: at(1), Outage: true}}
+	if got := rootOf(t, "cam-1", edges, loud); got != "ge2-loud" {
+		t.Errorf("cam-1 root = %q, want ge2-loud", got)
+	}
+	if got := rootOf(t, "cam-2", edges, loud); got != "" {
+		t.Errorf("cam-2 root = %q, want none: an outage-level alarm about ge2 says nothing of ge3", got)
+	}
 }
 
 // A cycle terminates, and never roots a component in its own outage.

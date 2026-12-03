@@ -25,10 +25,6 @@ func TestTheShippedPortRuleRootsWhatIsPluggedIntoTheDownPort(t *testing.T) {
 	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	// Every alarm pages here, the port's average one included.
-	if _, err := f.gw.CreateActionRule(f.ctx, "", storage.ActionRuleSpec{Name: "page-all", On: []string{"raised"}, When: "true", Targets: []string{"ops-chat"}}, f.all); err != nil {
-		t.Fatal(err)
-	}
 	link := func(port, v string) {
 		t.Helper()
 		if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switch-1",

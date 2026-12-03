@@ -65,61 +65,85 @@ func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, compon
 	return false, nil
 }
 
+// portLagBudget bounds how long a dependent reading up explains its port
+// still reading down (#2895): the switch's walk lags the device's own probe
+// by a walk interval or two, never longer.
+const portLagBudget = 2 * time.Minute
+
 // portHeld reports whether a fire on a switch's port is held back (#2895): a
 // planned disruption that darkens a device darkens the port it is plugged
-// into, so the port is held while every dependent declared on it has an
-// endpoint inside a planned disruption's hold, or reads up on every endpoint
-// (back from it, the switch's next walk not yet read). A port with no
-// dependent, or one whose dependent is down unplanned, is not held.
+// into, so the port is held while every dependent declared on it either has
+// an endpoint inside a planned disruption's hold, or reads up on every
+// endpoint since the port last read down (back from it, the switch's next walk
+// not yet read), within portLagBudget. A port with no dependent, a dependent
+// with no endpoint, one down unplanned, or one that read up before the port
+// went down (a cable pulled under a device reached another way) is not held.
 func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string, now time.Time) (bool, error) {
-	rows, err := q.Query(ctx, `select e.component::text, e.name from endpoint e
-		join component_dependency d on d.component_id = e.component
+	rows, err := q.Query(ctx, `
+		with port as (select max(p.ts) as down_at from property p
+			where p.component_id = $1::uuid and p.instance = $2
+			  and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3))
+		select d.component_id::text, coalesce(e.name, ''),
+			coalesce((select pr.value #>> '{}' = 'up' and pr.ts > (select down_at from port) and pr.ts > $5::timestamptz
+				from property pr
+				where pr.component_id = d.component_id and pr.instance = e.name
+				  and pr.property_type_id = (select id from property_type_in_effect() property_type where name = $4)
+				order by pr.id desc limit 1), false)
+		from component_dependency d left join endpoint e on e.component = d.component_id
 		where d.upstream_id = $1::uuid and d.kind = 'path' and d.port = $2
-		order by e.component, e.name`, switchID, port)
+		order by d.component_id, e.name`, switchID, port, PortLinkKey, probekeys.EndpointReachable, now.Add(-portLagBudget))
 	if err != nil {
 		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
 	}
-	refs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (endpointRef, error) {
-		var e endpointRef
-		return e, row.Scan(&e.componentID, &e.instance)
+	type dep struct {
+		ref endpointRef
+		up  bool
+	}
+	deps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (dep, error) {
+		var d dep
+		return d, row.Scan(&d.ref.componentID, &d.ref.instance, &d.up)
 	})
 	if err != nil {
 		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
 	}
-	held := map[string]bool{}
-	up := map[string]bool{}
-	for _, e := range refs {
-		if _, seen := up[e.componentID]; !seen {
-			up[e.componentID] = true
-		}
-		if !held[e.componentID] {
-			h, err := endpointHeld(ctx, q, r, e, now)
-			if err != nil {
-				return false, err
-			}
-			held[e.componentID] = h
-		}
-		var v *string
-		if err := q.QueryRow(ctx, `select (select value #>> '{}' from property
-			where component_id = $1::uuid and instance = $2
-			  and property_type_id = (select id from property_type_in_effect() property_type where name = $3)
-			order by id desc limit 1)`, e.componentID, e.instance, probekeys.EndpointReachable).Scan(&v); err != nil {
-			return false, fmt.Errorf("storage: rule %s: the reachability of %s: %w", r.Name, e.instance, err)
-		}
-		if v == nil || *v != "up" {
-			up[e.componentID] = false
-		}
-	}
-	// A dependent back up whose port still reads down is the switch's stale
-	// reading (its walk lags the device's own): it explains the port too.
-	for c := range held {
-		held[c] = held[c] || up[c]
-	}
-	if len(held) == 0 {
+	if len(deps) == 0 {
 		return false, nil
 	}
-	for _, h := range held {
-		if !h {
+	// Per dependent: held by any endpoint's planned hold, or up on every one.
+	type verdict struct{ held, up bool }
+	byDep := map[string]*verdict{}
+	var order []string
+	for _, d := range deps {
+		v, ok := byDep[d.ref.componentID]
+		if !ok {
+			v = &verdict{up: true}
+			byDep[d.ref.componentID] = v
+			order = append(order, d.ref.componentID)
+		}
+		if d.ref.instance == "" {
+			v.up = false // no endpoint: nothing says it is fine
+			continue
+		}
+		v.up = v.up && d.up
+	}
+	for _, c := range order {
+		v := byDep[c]
+		if !v.up {
+			for _, d := range deps {
+				if d.ref.componentID != c || d.ref.instance == "" {
+					continue
+				}
+				h, err := endpointHeld(ctx, q, r, d.ref, now)
+				if err != nil {
+					return false, err
+				}
+				if h {
+					v.held = true
+					break
+				}
+			}
+		}
+		if !v.held && !v.up {
 			return false, nil
 		}
 	}

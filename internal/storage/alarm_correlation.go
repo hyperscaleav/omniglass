@@ -201,10 +201,11 @@ func explainsOthers(ctx context.Context, q querier, alarmID string) (bool, strin
 		return false, "", fmt.Errorf("storage: alarm %s explains others: %w", alarmID, err)
 	}
 	switch {
+	case link && ruleKeyInstance(key) != "":
+		// A port's link alarm explains its port alone, whatever its level.
+		return true, ruleKeyInstance(key), nil
 	case outage:
 		return true, "", nil
-	case link && ruleKeyInstance(key) != "":
-		return true, ruleKeyInstance(key), nil
 	}
 	return false, "", nil
 }

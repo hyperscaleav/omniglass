@@ -79,7 +79,10 @@ refs: [2895, 3099, 3100, 3101, 3102, 2607, 1648, 1652, 2875, 1318, 2927]
      "impacted by <root>", linked, within the reader's scope.
   10. **A shipped port rule** (architect, 2026-12-03). `port-link-down`, an official event rule on
       `link-state`: `value == "down" && instance in component.dependent_ports`, 15 s sustain,
-      `average`, clearing on up or once nothing is declared on the port. The criteria environment
+      `high` (the architect, 2026-12-03: a storm's root never ranks below its consequences; it was
+      `average` until the queue showed a port root under two High consequences), clearing on up or
+      once nothing is declared on the port. An alarm about a port explains that port's dependents
+      alone, whatever its level, so a High port alarm roots nothing on the switch's other ports. The criteria environment
       gains `component.dependent_ports` (the component's ports a path dependency names), read in
       the statements that already read the component's name and type. A port with no dependent
       raises nothing: an unused port going dark is not a fault. A rule on the port's link is
@@ -87,11 +90,12 @@ refs: [2895, 3099, 3100, 3101, 3102, 2607, 1648, 1652, 2875, 1318, 2927]
       deleted, after the write commits, since a port whose link holds sends no further reading.
       A planned disruption that darkens a device darkens its switch port too, so the port rule's
       fire is held while every dependent declared on the port has an endpoint inside a planned
-      disruption's hold, or reads up on every endpoint (back, the switch's walk not yet read:
+      disruption's hold, or reads up on every endpoint since the port last read down and within
+      two minutes (back, the switch's walk not yet read; a device that read up before the port went
+      down, reached another way, explains nothing:
       ADR-2927's hold, extended to the port; seen live on the corporate lab, where an outlet
       reboot raised two Port link down alarms before it, one of them 12 s after its device was
-      back). It is the storm source a switch
-      gives without being in outage: its alarm roots only what hangs off its port.
+      back). Its alarm roots only what hangs off its port.
   11. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
      while its hold stands
      ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),

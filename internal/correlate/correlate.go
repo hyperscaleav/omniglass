@@ -41,12 +41,17 @@ func (a Alarm) rootID() string {
 }
 
 // explains reports whether a, open on e's upstream, explains e's dependent:
-// an outage of the upstream, or an alarm about the edge's own port.
+// an alarm about a port explains the edge on that port alone, whatever its
+// level (a port alarm at an outage level says nothing of another port);
+// any other alarm explains every edge when it takes the upstream out.
 func explains(a Alarm, e Edge) bool {
 	if a.Component != e.Upstream {
 		return false
 	}
-	return a.Outage || (e.Port != "" && a.Instance == e.Port)
+	if a.Instance != "" {
+		return e.Port != "" && a.Instance == e.Port
+	}
+	return a.Outage
 }
 
 // Root names the root alarm a component's alarms are consequences of, and
