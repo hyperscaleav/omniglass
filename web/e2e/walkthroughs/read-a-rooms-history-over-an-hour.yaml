@@ -1,22 +1,22 @@
-# A system's Activity history follows the page's time range (#2741): the
-# history bar and the stretches beneath it read over the range the tab rail
-# holds, the last 30 days until another is picked, so a short outage reads as
-# a block of the hour it happened in rather than a sliver of the month. Uptime
-# stays the availability KPI over a fixed 30 days.
+# A system's Timeline follows the page's time range (#2741, #3097): its health,
+# alarm, event and log lanes read over the range the tab rail holds, the last 24
+# hours until another is picked, so a short outage reads as a block of the hour
+# it happened in rather than a sliver of the day. Uptime, on Overview, stays the
+# availability KPI over a fixed 30 days.
 title: Read a room's history over the last hour
-description: Open the headquarters Huddle 1 room's Activity on its 30-day window, pick the last hour on the tab rail, and read the history redrawn over that hour while Uptime keeps its 30 days.
+description: Open the headquarters Huddle 1 room's Timeline on its 24-hour window, pick the last hour on the tab rail, and read the lanes redrawn over that hour.
 steps:
-  - goto: /systems/hq-huddle-room-1?tab=activity
-    caption: Huddle 1's Activity. With no range picked its history reads the last 30 days, and Uptime is the 30-day availability a status page leads with.
-  - wait: { selector: '[data-testid=time-range-trigger]:has-text("Last 30 days")' }
-    caption: The time range on the tab rail now governs Activity's history too.
+  - goto: /systems/hq-huddle-room-1?tab=timeline
+    caption: Huddle 1's Timeline. With no range picked its lanes read the last 24 hours.
+  - wait: { selector: '[data-testid=time-range-trigger]:has-text("Last 24 hours")' }
+    caption: The time range on the tab rail governs every lane.
   - click: '[data-testid=time-range-trigger]'
     caption: Open it to read a recent outage at the scale it happened.
   - wait: { selector: '[data-testid=time-range-panel]' }
     caption: Presets slide to now; a custom range holds a fixed start and end.
   - click: '[data-testid=time-range-preset-1h]'
-    caption: Pick the last hour. The address now says range=1h, and the Timeline and Overview read the same hour.
+    caption: Pick the last hour. The address now says range=1h, and Telemetry reads the same hour.
   - wait: { selector: '[data-testid=time-range-trigger]:has-text("Last 1 hour")' }
-    caption: The history bar and the stretch list now read the last hour, from the health the room held as it began. Uptime keeps its 30 days, because it is a KPI, not a troubleshooting readout.
+    caption: The health, alarm, event and log lanes now read the last hour, from the health the room held as it began. Uptime on Overview keeps its 30 days, because it is a KPI, not a troubleshooting readout.
     poster: true
     hold: 2000

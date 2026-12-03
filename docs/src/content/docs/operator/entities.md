@@ -71,7 +71,7 @@ Enter to open it.
 ::screenshot{#entity-blade}
 
 A fleet entity's blade (a location, a system, a component) is its detail page in a side
-panel: the same card, the same tabs (a component's Overview, Telemetry, Timeline and Configure) and the same actions,
+panel: the same card, the same tabs (Overview, Telemetry, Timeline and Configure, a system's as well as a component's) and the same actions,
 reflowed to the narrower panel, so you never leave Explore to answer a question about an
 entity. Switching a tab inside the blade changes only the blade; the page behind it keeps its
 own address. A blade has no breadcrumb, so where the entity sits is said by a location card
@@ -506,7 +506,7 @@ this panel is where they get staffed.
 
 ## Read what a system or component has been saying
 
-A system's **Activity** tab and a component's **Timeline** both list their **events** and **log lines**, and both
+A system's and a component's **Timeline** both list their **events** and **log lines**, and both
 list them the same way, so what you learn on one carries to the other. A row is the **time** (relative,
 with the exact time on hover), a **badge** (an event's key, or a log's severity in its level's color), the
 **member** that wrote it when the list spans several (a system's), and the **message** on one line, however

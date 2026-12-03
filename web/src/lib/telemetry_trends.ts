@@ -26,18 +26,22 @@ export type TelemetryTrends = {
 
 export const seriesId = (key: string, instance: string) => `${key}\u0000${instance}`;
 
-export const telemetryTrendsKey = (id: string, metrics: readonly string[], properties: readonly string[], range: TimeRange) =>
-  ["telemetry-trends", id, [...metrics].sort().join(","), [...properties].sort().join(","), rangeKey(range)] as const;
+// Whose values: a component's, or a system's own (#3097).
+export type TrendOwner = "components" | "systems";
+
+export const telemetryTrendsKey = (id: string, metrics: readonly string[], properties: readonly string[], range: TimeRange, owner: TrendOwner = "components") =>
+  ["telemetry-trends", owner, id, [...metrics].sort().join(","), [...properties].sort().join(","), rangeKey(range)] as const;
 
 const chunks = <T,>(xs: readonly T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 // trendBindings is the run's bindings for a component's keys over a window.
-export function trendBindings(id: string, metrics: readonly string[], properties: readonly string[], w: { from: number; to: number; stepSeconds: number }): ViewBindingBody[] {
+export function trendBindings(id: string, metrics: readonly string[], properties: readonly string[], w: { from: number; to: number; stepSeconds: number }, owner: TrendOwner = "components"): ViewBindingBody[] {
+  const kind = owner === "systems" ? "system" : "component";
   const from = new Date(w.from).toISOString();
   const to = new Date(w.to).toISOString();
   return [
-    ...chunks(metrics, PROPERTY_KEYS_MAX).map((keys): ViewBindingBody => ({ primitive: "metric", kind: "component", refs: [id], keys, from, to, step_seconds: w.stepSeconds })),
-    ...chunks(properties, PROPERTY_KEYS_MAX).map((keys): ViewBindingBody => ({ primitive: "property", kind: "component", refs: [id], keys, from, to })),
+    ...chunks(metrics, PROPERTY_KEYS_MAX).map((keys): ViewBindingBody => ({ primitive: "metric", kind, refs: [id], keys, from, to, step_seconds: w.stepSeconds })),
+    ...chunks(properties, PROPERTY_KEYS_MAX).map((keys): ViewBindingBody => ({ primitive: "property", kind, refs: [id], keys, from, to })),
   ];
 }
 
@@ -52,9 +56,9 @@ export function foldTrends(results: readonly ViewResultBody[], w: { from: number
   return out;
 }
 
-export async function telemetryTrends(id: string, metrics: readonly string[], properties: readonly string[], range: TimeRange, now = Date.now()): Promise<TelemetryTrends> {
+export async function telemetryTrends(id: string, metrics: readonly string[], properties: readonly string[], range: TimeRange, owner: TrendOwner = "components", now = Date.now()): Promise<TelemetryTrends> {
   const w = gridWindow(range, now);
-  const bindings = trendBindings(id, metrics, properties, w);
+  const bindings = trendBindings(id, metrics, properties, w, owner);
   if (bindings.length === 0) return foldTrends([], w, now);
   const res = await api.POST("/views:run", { body: { bindings } });
   if (res.error) throw res.error;

@@ -18,10 +18,10 @@ import (
 // of the page's reads at once, so this is the latency they feel.
 
 // SystemPageReads is every read a cold open of the console's system page
-// makes, as paths under /api/v1. {system} is the system's id. The metrics
-// read's answer names the series the page charts: one samples read for each
-// metric from the contract or sampled, the sampled ones with their instance.
-// The page's own test (web/src/pages/SystemZoom.test.tsx) records the reads a
+// makes, as paths under /api/v1. {system} is the system's id. The cold open
+// is Overview, which draws no chart since #3097: the system's values and
+// their series are the Telemetry tab's, read when it opens, so no metrics or
+// samples read belongs to the load. The page's own test (web/src/pages/SystemZoom.test.tsx) records the reads a
 // render makes and compares them to the generated copy of this list, so a
 // read the page gains or drops fails there until this list follows.
 var SystemPageReads = []string{
@@ -36,16 +36,9 @@ var SystemPageReads = []string{
 	"/systems",
 	"/systems/{system}/health",
 	"/systems/{system}/members",
-	"/systems/{system}/metrics",
-	pageSeriesRead,
-	pageSeriesRead + "&instance={instance}",
 	"/systems/{system}/slots",
 	"/views/fleet",
 }
-
-// pageSeriesRead is one chart's samples read: the page's 24 hour range at its
-// five minute resolution.
-const pageSeriesRead = "/systems/{system}/metrics/{metric}/samples?hours=24&resolution=300"
 
 // SystemPageReadsTS renders SystemPageReads for the console's test
 // (web/src/lib/system_page_reads.gen.ts, written by make gen);
@@ -124,27 +117,6 @@ func (f *SystemPageFigures) describe() string {
 		count(float64(f.Ms.N)), f.Clients, f.Errors, size(f.Bytes))
 }
 
-// pageMetric is the part of a system's effective metric the page charts by.
-type pageMetric struct {
-	Name         string `json:"metric_type_name"`
-	IsSampled    bool   `json:"is_sampled"`
-	FromContract bool   `json:"from_contract"`
-	Instance     string `json:"instance"`
-}
-
-// seriesRead is the samples read the page makes for m, or "" when the page
-// does not chart it.
-func (m pageMetric) seriesRead() string {
-	if !m.FromContract && !m.IsSampled {
-		return ""
-	}
-	r := strings.Replace(pageSeriesRead, "{metric}", url.PathEscape(m.Name), 1)
-	if m.IsSampled {
-		r += "&instance=" + url.QueryEscape(m.Instance)
-	}
-	return r
-}
-
 // PageFetch GETs a URL with the reader's credentials and reads the whole
 // body: its status code and line, and the body. Any status is returned with
 // its body; only a transport failure is an error.
@@ -156,8 +128,8 @@ func (h *harness) loadSystemPage(ctx context.Context, base, systemID string) Pag
 }
 
 // LoadSystemPage loads the system page once against base, as a cold open
-// does: every read at once, the series reads as soon as the metrics read
-// names them. The load fails on the first read that does not answer 200.
+// does: every read at once. The load fails on the first read that does not
+// answer 200.
 func LoadSystemPage(ctx context.Context, fetch PageFetch, base, systemID string) PageLoad {
 	start := time.Now()
 	var (
@@ -166,7 +138,7 @@ func LoadSystemPage(ctx context.Context, fetch PageFetch, base, systemID string)
 		bytes int64
 		first error
 	)
-	read := func(path string) []byte {
+	read := func(path string) {
 		code, status, body, err := fetch(ctx, base+"/api/v1"+path)
 		mu.Lock()
 		defer mu.Unlock()
@@ -178,46 +150,15 @@ func LoadSystemPage(ctx context.Context, fetch PageFetch, base, systemID string)
 			if first == nil {
 				first = fmt.Errorf("GET %s: %w", path, err)
 			}
-			return nil
 		}
-		return body
 	}
 	sys := url.PathEscape(systemID)
 	for _, r := range SystemPageReads {
-		if strings.Contains(r, "{metric}") {
-			continue
-		}
 		path := strings.ReplaceAll(r, "{system}", sys)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			body := read(path)
-			if body == nil || !strings.HasSuffix(path, "/metrics") {
-				return
-			}
-			var list struct {
-				Metrics []pageMetric `json:"metrics"`
-			}
-			if err := json.Unmarshal(body, &list); err != nil {
-				mu.Lock()
-				if first == nil {
-					first = fmt.Errorf("GET %s: %w", path, err)
-				}
-				mu.Unlock()
-				return
-			}
-			for _, m := range list.Metrics {
-				s := m.seriesRead()
-				if s == "" {
-					continue
-				}
-				s = strings.ReplaceAll(s, "{system}", sys)
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					read(s)
-				}()
-			}
+			read(path)
 		}()
 	}
 	wg.Wait()

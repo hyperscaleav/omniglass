@@ -13,6 +13,9 @@ describe("trendBindings", () => {
       { primitive: "property", kind: "component", refs: ["c-switch"], keys: ["firmware"], from: new Date(T0).toISOString(), to: new Date(T0 + 3600_000).toISOString() },
     ]);
   });
+  it("reads a system's own keys through system bindings", () => {
+    expect(trendBindings("hq-room", ["occupancy"], ["mode"], w, "systems").map((x) => [x.kind, x.refs])).toEqual([["system", ["hq-room"]], ["system", ["hq-room"]]]);
+  });
   it("splits a key list past the binding's cap into more bindings", () => {
     const keys = Array.from({ length: 120 }, (_, i) => `k${i}`);
     expect(trendBindings("c", keys, [], w).map((x) => x.keys?.length)).toEqual([50, 50, 20]);
@@ -25,6 +28,7 @@ describe("trendBindings", () => {
 describe("telemetryTrendsKey", () => {
   it("names the keys in any order and the range, not the instant, so a refetch slides the same read", () => {
     expect(telemetryTrendsKey("c", ["b", "a"], [], { kind: "preset", preset: "24h" })).toEqual(telemetryTrendsKey("c", ["a", "b"], [], { kind: "preset", preset: "24h" }));
+    expect(telemetryTrendsKey("c", [], [], { kind: "preset", preset: "24h" }, "systems")).not.toEqual(telemetryTrendsKey("c", [], [], { kind: "preset", preset: "24h" }));
   });
 });
 
@@ -53,7 +57,7 @@ describe("foldTrends", () => {
 });
 
 describe("row trends", () => {
-  const base = { label: "", presence: "live" as const, observed: {}, isDefault: false };
+  const base = { label: "", presence: "live" as const, observed: { exact: true }, isDefault: false };
   const port = { id: "p", noun: "port", keys: [], rows: [], reads: [] };
   const speed = (i: string) => ({ ...base, id: `link-speed@${i}`, key: "link-speed", lane: "metric" as const, instance: i, unit: "Mbps", value: 1, group: port });
   const state = (i: string) => ({ ...base, id: `link-state@${i}`, key: "link-state", lane: "property" as const, instance: i, value: "up", group: port });

@@ -173,10 +173,11 @@ export function spanWords(ms: number): string {
 export const STALE_FALLBACK_MS = 10 * 60_000;
 
 // staleness: a live value whose real last observation is older than three of
-// its poll intervals (ten minutes when the interval is unknown). A missing
-// instance says missing instead.
+// its poll intervals (ten minutes when the interval is unknown). A stored
+// time that is no observation never goes stale; a missing instance says
+// missing instead.
 export function staleness(it: TelemetryItem, now: number): { age: number; why: string } | undefined {
-  if (!it.observed.at || it.presence !== "live") return undefined;
+  if (!it.observed.exact || !it.observed.at || it.presence !== "live") return undefined;
   const age = now - Date.parse(it.observed.at);
   const limit = it.intervalMs ? 3 * it.intervalMs : STALE_FALLBACK_MS;
   if (!(age > limit)) return undefined;

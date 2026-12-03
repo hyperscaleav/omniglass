@@ -31,9 +31,7 @@ screenshots:
     # the size follow the since-line on the same line and move when it does.
     # The alarm's controls follow its age the same way, and their buttons cast
     # a shadow below the row's own box, so the Why card is masked whole: a row
-    # mask left that sliver live, moving with the age (#2117). Activity's
-    # health history entries carry a stamp or a duration on every line and are masked
-    # whole (`xpath=ancestor::li[1]`), as are its logs and the charts. The summary
+    # mask left that sliver live, moving with the age (#2117). The summary
     # card declares a box instead, since its since line ends its row.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
@@ -62,12 +60,11 @@ screenshots:
   - id: fleet-system
     path: /web/systems/hq-huddle-room-1
     alt: "A system's view: the location as a card of context, the system's header (health, since, standard, size), then Overview: its components as rows naming each one's slot, slots grouped only where they say something."
-    # The since-line ages with the capture; the history strip is Activity's
-    # now (#872). The map is cropped to its members (#2465), so the metrics
-    # grid rises into the frame; the docs lab collects nothing, so its cards
-    # read No data in range and hold still.
+    # The since-line ages with the capture. Overview ends with the Uptime card
+    # and its 30-day strip (#3097), which count from the lab's own clock.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+      - "[data-testid=uptime-section]"
   # The training room's standard declares the richest layout: displays,
   # speakers, ceiling microphones and cameras. The map sits below its
   # components, so the hover brings it into the frame.
@@ -77,74 +74,42 @@ screenshots:
       - action: hover
         selector: "[data-testid=system-map]"
     alt: "The map inside Overview: the standard's declared layout rendered top-down, one marker per slot position, each the type icon of the component holding it, in its health colour, with its label under it."
-    # The header's since-line ages with the capture. The cropped map (#2465)
-    # lifts the metrics grid into the frame, whose cards chart the room's
-    # worked series and move with the clock.
+    # The header's since-line ages with the capture.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=metrics-grid] article"
+      - "[data-testid=uptime-section]"
   # The Hall (the headquarters' auditorium) carries the fleet's live
-  # high-severity alarm, so the history tab has something real to say. Its
+  # high-severity alarm, so the Timeline has something real to say. Its
   # room holds that one system, so the room's address lands on it.
   - id: fleet-history
     path: /web/locations/hq-tower-1-01
     steps:
       - action: click
-        selector: "role=tab[name='Activity']"
-      - action: click
-        selector: "[data-testid=stretch-0] button"
-      # The lab opens with the room commissioning for about a second before
-      # it reads healthy, a stretch the list keeps or drops by whether it
-      # outlasted half a second (stretchesOf), which follows the host's speed,
-      # so the list held one row on a fast host and two on a slow one and
-      # everything below it moved with that (#2707). Only the ongoing stretch
-      # (stretch-0, ongoing first) is the shot, so the rest are taken out of
-      # both renders, and the capture refuses a list that still shows other
-      # than one row.
-      - action: hide
-        selector: "[data-testid=stretch-list] > li:not([data-testid=stretch-0])"
-      - action: expect-count
-        selector: "[data-testid=stretch-list] > li"
-        count: 1
-    alt: "The Activity tab, statuspage style: the 30-day uptime, the timeline, the ongoing unhealthy stretch expanded to the alarm that explains it, then the events and the logs."
+        selector: "role=tab[name='Timeline']"
+      - action: wait
+        selector: "[data-testid=timeline-health-row]"
+    alt: "A system's Timeline: its health across the range, a Members group folded under it, every alarm raised as its own bar, and the picked lanes, events, log lines and commands on the one axis."
+    # Every lane's marks sit at their share of the range, which runs to the
+    # capture's own now, so the lanes are masked whole.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=uptime-kpi]"
-      - "text=/ongoing/ >> xpath=ancestor::li[1]"
-      - "text=/\\u2192/ >> xpath=ancestor::li[1]"
-      - ".og-statestrip"
-      # The alarm markers under the strip sit at the raise's share of the
-      # window, which runs from the lab's first record to now, so the
-      # marker's x follows the lab's age at capture (#2802). The row holds
-      # still (full width, fixed height), the markers inside it do not.
-      - "[aria-label='Alarm raises on this timeline']"
-      # The logs under the health history render seed-run stamps.
-      - "[data-testid=logs-tab]"
-      # A rule's event lands when its sustain passes after the seed (#2434),
-      # so its stamp is the capture's own; its left edge holds, so the box
-      # is declared wide enough for any stamp.
-      - selector: "[data-testid=events-tab] li span.tabular-nums"
-        width: 130
+      - "[data-testid=timeline-tab]"
   - id: fleet-data
-    path: /web/systems/hq-training-room-1
+    path: /web/systems/hq-training-room-1?tab=telemetry
     # The training scene lands the training room's worked series on its
     # members with no outpost (its people counter's count, its control
     # processor's temperature), and the room rules compute the room's own
-    # from them, so the grid charts a value once the server's first calc tick
+    # from them, so the list holds a value once the server's first calc tick
     # has run.
     steps:
       - action: wait
-        selector: "[data-testid=metrics-grid] [data-testid=chart-end-dot]"
-        message: no metric on the training room system was sampled in range
-      - action: hover
-        selector: "[data-testid=metrics-grid] [data-testid=chart-end-dot] >> nth=0"
-    alt: "The metrics grid inside Overview: a card per declared metric with its latest value and its chart over the page's range, the pointer on one chart and the crosshair standing at the same instant on every other."
-    # The since-line ages with the capture. Each metric card masks whole in
-    # the BASELINE while the docs embed it live (the two-render pipeline): a
-    # chart's x-positions divide seed-to-shoot latency by the window.
+        selector: "[data-testid=telemetry-tab] [data-testid^=key-row-]"
+        message: the training room system holds no value of its own
+    alt: "A system's Telemetry tab: every value the system holds itself in one list, each with its kind, name and unit, its current value and when it was last observed; its row menu offers the source and the history, and no alarm."
+    # The since-line ages with the capture, and so does each value's age.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=metrics-grid] article"
+      - "[data-testid=telemetry-tab] table"
   - id: fleet-location
     path: /web/locations/hq
     alt: "A campus holding no system of its own: its card with its type, health, since-when and tags, its tabs, and the outline of what is beneath it, counted by systems."
@@ -329,15 +294,18 @@ The view reads top-down:
 - **The system card**: the health and **since when** (the last recorded change and its
   age), the standard it is built to, how many components it holds, and slot arithmetic only
   while hardware is missing. Each fact is said once; there is no counts line above it.
-- **Three tabs.** **Overview** is the system itself. **Activity** is what happened to it.
-  **Configure** is the [form](/operator/entities/) that edits it in place.
+- **Four tabs**, the same four a component has. **Overview** is the system itself, with its **Uptime**.
+  **Telemetry** lists the values the system holds itself. **Timeline** is what happened to it, in order.
+  **Configure** is the [form](/operator/entities/) that edits it in place. An old link to the retired
+  **Activity** tab (or to its history, events or logs) opens the Timeline, and one to the old data tab opens
+  Telemetry.
 
 A location holding a system and locations beneath it lists those locations under the system, as the
 outline rooted there.
 
 The system's view refreshes on its own while it is open, every 5 seconds: its health, **Why**,
-the slots and who is staffing them, each component's health light, and the metrics grid's latest
-values (a preset range's charts every 30), and on **Activity** the health history, events and logs. A component going down shows up as the system's new
+the slots and who is staffing them, each component's health light and its Uptime, and on **Telemetry**
+and **Timeline** what they list. A component going down shows up as the system's new
 health and the alarm in Why without a reload, and every age on the page (since when, how long an
 alarm has been raised) keeps counting. It reads only this system and its members, never the whole
 fleet, and stops while the browser tab is hidden.
@@ -412,26 +380,20 @@ and health as any other marker.
 
 ::screenshot{#fleet-map}
 
-Below the map, when the standard declares metrics, the **metrics** grid charts every one of
-them over the page's time range (the picker on the tab rail; the last 24 hours unless it names another), one card
-per metric: its name, unit and latest value above its chart, newest at the right. Each chart is
-drawn in buckets sized to the range (a minute for an hour, five minutes for a day, hours for a week or a month), so however busy
-the metric the whole range is there: the line is each bucket's average and the shaded band behind it
-runs from its lowest to its highest reading, so a one-sample spike shows at any zoom. A metric with no
-sample in the range keeps its card, marked **No data in range**; a series still on its contract
-default says so beside its value. The grid answers its own width: one column in a drawer, two or
-three on a wide page.
+## Telemetry: the values the system holds
 
-Every chart in the grid shares one cursor. Hover a chart and a crosshair stands at that instant on
-every chart at once, each reading its own bucket there (average, range and sample count), so the
-system's numbers compare at a moment without lining them up by eye. A chart with no bucket at that
-instant draws the line and no value: a gap is a gap. The keyboard does the same: Tab to a chart,
-and the arrow keys step its buckets (Home and End jump to the ends, Escape clears).
+**Telemetry** lists every value the system holds itself, in the same list a component's Telemetry
+uses: a property (a state it is in) or a metric (a measurement, such as a room's temperature a rule
+computes from its members), each with its unit, its current value and when it was last observed.
+Group it by key, by instance or by kind, filter it by kind or by name, and open a row's menu for its
+**Source** (where the value came from) or its **History**, which opens the Timeline. A system's menu
+offers no **Alarm on this**: an alarm is raised on a component. A system's Telemetry holds only its own values; its members'
+values are on each member's page.
 
 ::screenshot{#fleet-data}
 
 The **time range** at the end of the tab rail sets one window for every section of every tab
-except Configure, Activity's events and logs included: the last 1 hour, 6 hours, 24 hours, 7 days or
+except Configure and Overview's Uptime: the last 1 hour, 6 hours, 24 hours, 7 days or
 30 days, each sliding to now, or a custom range with a fixed start and end in your local time. With
 no range picked, every tab opens on the last 24 hours, so switching tabs never changes the window;
 the picker shows the window the tab reads. Pick a range on any tab and it holds on every tab. The range is part of the
@@ -443,38 +405,14 @@ system's own read. A link carrying a custom range, opened by someone without `vi
 tab's default and says why. A system's panel over another page keeps a range of its own: it opens on
 the page's, and a pick in the panel leaves the page's address alone.
 
-## Activity: the history, the events, the logs
+## Uptime
 
-**Activity** reads the way a status page reads: the 30-day **uptime** up top (the
-availability KPI), the timeline beside it with one marker per alarm raise, then
-the **health history**: one entry per contiguous stretch away from healthy, ongoing first, each
-expanding to the health changes inside it and the alarms that explain them. An entry reads
-ongoing only while the system is still away from healthy; the moment it recovers, the entry
-closes at the recovery. An alarm the
-system absorbed without going unhealthy lists under **other alarms**. A system that flaps
-weekly and a system that failed once look different here, which is the point.
-
-Activity follows the page's time range: the timeline, the health history, the alarms, the events and
-the logs all read over it, the last 24 hours until you pick another. Narrow it to the last hour and a
-ten-minute outage is a wide red block, not a sliver at the end of a month; pick 30 days and the history
-reaches back that far.
-
-**Uptime does not follow the range.** It is the availability KPI, the number a status page leads
-with, so it keeps its own fixed window: the healthy share of the last 30 days, never of time the
-system did not exist for. A system younger than that reads over its own life and the card says so
+**Uptime** sits at the end of Overview: the availability KPI, the number a status page leads with,
+beside the strip of recorded health changes it is measured from. It keeps its own fixed window, the
+healthy share of the last 30 days, never of time the system did not exist for, so it does **not**
+follow the page's time range. A system younger than that reads over its own life and the card says so
 ("since Nov 23, 01:56 PM"); with no health recorded yet it says so instead of showing a percentage.
-The timeline opens at the range's start, drawn in the health the system held as the range opened
-until its first change inside it. It is labelled at both ends and each segment's hover gives its health, from, to
-and duration; the red and amber triangles under it are alarm raises on that same axis.
-
-::screenshot{#fleet-history}
-
-Under the health history, the **events** are the system's story on the event lane: the system's
-own events and its members', newest first, each row labeled by the owner that raised it;
-and the **logs** are the members' raw lines merged, each naming the component that wrote
-it. Both cover the page's time range, capped at the newest 200, and each says which range it read ("4
-in the last hour"); both scope to what you can read. A component's Timeline carries its own events
-and logs as lanes, under the same picker.
+The same record, over the page's range, is the Timeline's **Health** lane below.
 
 ## Timeline: what happened, in order
 
@@ -566,8 +504,10 @@ clock after it, and pointing at it says how long and how often its poll runs. A 
 component never reported, where its contract's **default** stands in, carries a muted default tag.
 Last observed is when collection last delivered the value, not when it last changed: a property
 is stored only when it changes, so a firmware unchanged for days still reads as seen seconds ago
-while its poll keeps reading it, and a probe's result as of its last run. A value nothing observes
-(one a calc rule writes, a default standing in) shows a dash.
+while its poll keeps reading it, and a probe's result as of its last run. Where a read says only when
+a value was stored (a table row's property that no complete read has stamped yet), the age is muted,
+says so on hover and never reads stale; a value nothing observes (one a calc rule writes, a default
+standing in) shows a dash.
 
 **Group by** sets how the list is laid out, and it is part of the address (`?group=`), as are the
 **kind** filter (all, properties or metrics: `?kind=`) and the text filter (`?q=`), so a link
