@@ -27,7 +27,7 @@ type locationBody struct {
 	LocationType   string            `json:"location_type" doc:"The location_type name"`
 	LocationTypeID string            `json:"location_type_id" doc:"The location_type's uuid, the stable form of location_type"`
 	ParentID       *string           `json:"parent_id,omitempty" doc:"The parent location's id, the canonical handle"`
-	Parent         *string           `json:"parent,omitempty" doc:"The parent location's name, for display; absent for a site root"`
+	Parent         *string           `json:"parent,omitempty" doc:"The parent location's name, for display; absent for a site root, and (with parent_id) where the caller may not read the parent"`
 	Path           string            `json:"path,omitempty" doc:"The dotted address (e.g. boi.17c.415a); no accessor, since a location's own address IS its location-tree ancestor chain. Set on a GET or LIST response; empty on a create/update/move/rename response (refetch the row to see it)."`
 	PathSegments   []string          `json:"path_segments,omitempty" doc:"path split on '.'."`
 	Renders        *renderBody       `json:"renders,omitempty" doc:"Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."`

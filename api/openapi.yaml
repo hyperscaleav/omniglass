@@ -2188,18 +2188,21 @@ components:
           description: "Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back."
           type: boolean
         location:
-          description: The location's name, for display
+          description: The location's name, for display; absent, with location_id, where the caller may not read it (location:read)
           type: string
         location_id:
           description: The location's id, the canonical handle
           type: string
+        location_withheld:
+          description: "True when the component is placed at a location the caller may not read, so location and location_id are absent: it has a location of its own, and none is to be inferred from its system"
+          type: boolean
         name:
           type: string
         name_generated:
           description: Whether the platform picked this name (a server-side generator) rather than an operator typing it.
           type: boolean
         parent:
-          description: The parent component's name, for display; absent for a root component
+          description: The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent
           type: string
         parent_id:
           description: The parent component's id, the canonical handle
@@ -2224,7 +2227,7 @@ components:
           $ref: "#/components/schemas/RenderBody"
           description: "Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."
         system:
-          description: Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read.
+          description: Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it.
           type: string
         system_count:
           description: How many systems this component belongs to; more than one means it is shared.
@@ -7869,7 +7872,7 @@ components:
           description: Whether the platform picked this name (from the location_type's name rule) rather than an operator typing it.
           type: boolean
         parent:
-          description: The parent location's name, for display; absent for a site root
+          description: The parent location's name, for display; absent for a site root, and (with parent_id) where the caller may not read the parent
           type: string
         parent_id:
           description: The parent location's id, the canonical handle
@@ -13685,7 +13688,7 @@ components:
           description: "Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back."
           type: boolean
         location:
-          description: The location's name, for display
+          description: The location's name, for display; absent, with location_id, where the caller may not read it (location:read)
           type: string
         location_id:
           description: The location's id, the canonical handle
@@ -13700,7 +13703,7 @@ components:
           description: Whether the platform picked this name (from the system_type's stem) rather than an operator typing it.
           type: boolean
         parent:
-          description: The parent system's name, for display; absent for a root system
+          description: The parent system's name, for display; absent for a root system, and (with parent_id) where the caller may not read the parent
           type: string
         parent_id:
           description: The parent system's id, the canonical handle
@@ -25544,7 +25547,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/events:
     get:
-      description: Returns the system's own events and its members', newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+      description: Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
       operationId: list-system-events
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -25644,7 +25647,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/logs:
     get:
-      description: Returns the members' raw log lines merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+      description: Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
       operationId: list-system-logs
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)

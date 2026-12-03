@@ -125,6 +125,9 @@ func locationRelated(ls ...*storage.Location) []relatedRef {
 func (r relatedReads) componentBody(c *storage.Component) componentBody {
 	b := toComponentBody(c)
 	r.keep("system", &b.SystemID, &b.System)
+	// A placement it cannot name is still a placement: the console must not
+	// read the absent location as none and fall back to the system's.
+	b.LocationWithheld = b.LocationID != nil && !r.admits("location", b.LocationID)
 	r.keep("location", &b.LocationID, &b.Location)
 	r.keep("component", &b.ParentID, &b.Parent)
 	return b

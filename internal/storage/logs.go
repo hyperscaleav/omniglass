@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/logline"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/tail"
 	"github.com/jackc/pgx/v5"
 )
@@ -443,22 +444,30 @@ func (p *PG) ListOutpostLogs(ctx context.Context, outpostName string, window tim
 // (#793), each naming the component that wrote it: the workspace's Logs tab,
 // narrowed by filter (#1145). Mirrors ListSystemEvents; log lines are
 // component-owned (#589), so the system's own arc contributes nothing here.
-func (p *PG) ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter) ([]LogLine, error) {
+// compRead, the caller's component:read set, decides which members' lines it
+// names (#3040), injected into the query as ListSystemEvents does.
+func (p *PG) ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	bound, args := tsSince(logArrival, window, systemID, limit)
 	cond, args, err := filter.where(args)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
+	f := newReadFilter(componentTable, compRead, len(args)+1)
+	args = append(args, f.Args...)
+	rows, err := p.pool.Query(ctx, f.With+fmt.Sprintf(`
 		select log_line.id, ts,
 			coalesce((select c.name from component c where c.id = log_line.component_id), ''),
 			instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at
 		from log_line
 		where log_line.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		  and %s
 		  and %s%s
 		order by %s desc, log_line.id desc
-		limit $2`, bound, cond, logArrival), args...)
+		limit $2`, f.Pred("log_line.component_id"), bound, cond, logArrival), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list system logs %s: %w", systemID, err)
 	}

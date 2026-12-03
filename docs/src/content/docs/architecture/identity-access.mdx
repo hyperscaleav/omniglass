@@ -287,7 +287,7 @@ members and its health name only the components the caller's own `component:read
 component's memberships name only the systems its `system:read` admits; each is filtered in the query,
 so a row outside that scope is never fetched (#3021, #3032). The counts beside the names stay the
 relation's own, over every row: a slot's `assigned` and `understaffed`, and a membership's
-`system_count`, read the same for everyone who may read the parent. A system's member alarms follow
+`system_count`, read the same for everyone who may read the parent. A system's member alarms, events and log lines follow
 the same filter.
 
 Every field that names a row beside the one a read serves holds the same line

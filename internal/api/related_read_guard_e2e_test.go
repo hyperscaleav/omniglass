@@ -16,19 +16,20 @@ import (
 
 // relatedReadExempt is the guard's only allowance: a response field that may
 // name a row its reader cannot open, each with the decision that admits it.
-// A key here is dropped from every body before the body is scanned, wherever
-// it appears; a route is never exempt as a whole.
-var relatedReadExempt = map[string]string{
+// A field here is dropped from a body before it is scanned, on every route
+// when its route is "", else on that route alone; a route is never exempt as
+// a whole.
+var relatedReadExempt = map[string]struct{ route, why string }{
 	// The dotted address is the row's own address (ADR-0089): it spells the
 	// placement and the ancestors a reference resolves through. Whether it is
 	// served to a reader who cannot open every row it spells is the open
 	// question #3040 records for the architect; the related-row fields beside
 	// it (parent, location, system) are hardened regardless.
-	"path":            "the address (ADR-0089), open on #3040",
-	"path_segments":   "the address (ADR-0089), open on #3040",
-	"renders":         "the address (ADR-0089), open on #3040",
-	"location_path":   "the search hit's address (ADR-0089), open on #3040",
-	"location_labels": "the search hit's address as words (ADR-0089), open on #3040",
+	"path":            {"", "the address (ADR-0089), open on #3040"},
+	"path_segments":   {"", "the address (ADR-0089), open on #3040"},
+	"renders":         {"", "the address (ADR-0089), open on #3040"},
+	"location_path":   {"/search", "the search hit's address (ADR-0089), open on #3040"},
+	"location_labels": {"/search", "the search hit's address as words (ADR-0089), open on #3040"},
 }
 
 // TestNoReadNamesARowItsReaderCannotOpen is #3040's guard. Three narrowly
@@ -83,6 +84,21 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	for _, comp := range []string{"vis-comp", "zq-member"} {
 		if _, err := gw.RaiseAlarm(ctx, "", comp, storage.AlarmSpec{Severity: "high", Message: "guard", DedupKey: "guard"}); err != nil {
 			t.Fatalf("raise alarm on %s: %v", comp, err)
+		}
+	}
+	// An event and a log line on each member, so the system's event and log
+	// reads have rows.
+	now := time.Now().UTC()
+	for _, comp := range []string{"vis-comp", "zq-member"} {
+		if err := gw.InsertEvents(ctx, storage.PushWriter(), []storage.EventWrite{
+			{OwnerKind: "component", OwnerID: comp, Key: "call-started", Message: "guard", Source: "xapi", TS: now},
+		}); err != nil {
+			t.Fatalf("insert event on %s: %v", comp, err)
+		}
+		if err := gw.InsertLogLines(ctx, []storage.LogLineWrite{
+			{OwnerKind: "component", OwnerID: comp, Message: "guard", Severity: "info", TS: now},
+		}); err != nil {
+			t.Fatalf("insert log line on %s: %v", comp, err)
 		}
 	}
 
@@ -145,7 +161,7 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 			if err != nil {
 				continue // not JSON (a file download, an image): names no row
 			}
-			raw, _ := json.Marshal(stripExempt(body))
+			raw, _ := json.Marshal(stripExempt(op.path, body))
 			for name, id := range hidden {
 				if strings.Contains(string(raw), name) || strings.Contains(string(raw), id) {
 					t.Errorf("%s: GET %s (%d) names %s, which it cannot open: %s", r.name, path, resp.StatusCode, name, clip(raw, name, id))
@@ -184,20 +200,21 @@ func fillPath(route string, params []string, fill map[string]string) (string, bo
 	return out, true
 }
 
-// stripExempt drops every relatedReadExempt key from a decoded JSON value.
-func stripExempt(v any) any {
+// stripExempt drops every relatedReadExempt field that applies on route from
+// a decoded JSON value.
+func stripExempt(route string, v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		for k := range x {
-			if _, ok := relatedReadExempt[k]; ok {
+			if e, ok := relatedReadExempt[k]; ok && (e.route == "" || e.route == route) {
 				delete(x, k)
 				continue
 			}
-			x[k] = stripExempt(x[k])
+			x[k] = stripExempt(route, x[k])
 		}
 	case []any:
 		for i := range x {
-			x[i] = stripExempt(x[i])
+			x[i] = stripExempt(route, x[i])
 		}
 	}
 	return v

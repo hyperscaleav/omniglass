@@ -921,14 +921,16 @@ export type ComponentBody = {
   label?: string;
   /** Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back. */
   label_generated: boolean;
-  /** The location's name, for display */
+  /** The location's name, for display; absent, with location_id, where the caller may not read it (location:read) */
   location?: string;
   /** The location's id, the canonical handle */
   location_id?: string;
+  /** True when the component is placed at a location the caller may not read, so location and location_id are absent: it has a location of its own, and none is to be inferred from its system */
+  location_withheld?: boolean;
   name: string;
   /** Whether the platform picked this name (a server-side generator) rather than an operator typing it. */
   name_generated: boolean;
-  /** The parent component's name, for display; absent for a root component */
+  /** The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent */
   parent?: string;
   /** The parent component's id, the canonical handle */
   parent_id?: string;
@@ -945,7 +947,7 @@ export type ComponentBody = {
   product_id?: string;
   /** Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy. */
   renders?: RenderBody;
-  /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. */
+  /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it. */
   system?: string;
   /** How many systems this component belongs to; more than one means it is shared. */
   system_count: number;
@@ -1037,7 +1039,7 @@ export type LocationBody = {
   name: string;
   /** Whether the platform picked this name (from the location_type's name rule) rather than an operator typing it. */
   name_generated: boolean;
-  /** The parent location's name, for display; absent for a site root */
+  /** The parent location's name, for display; absent for a site root, and (with parent_id) where the caller may not read the parent */
   parent?: string;
   /** The parent location's id, the canonical handle */
   parent_id?: string;
@@ -1130,7 +1132,7 @@ export type SystemBody = {
   label?: string;
   /** Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back. */
   label_generated: boolean;
-  /** The location's name, for display */
+  /** The location's name, for display; absent, with location_id, where the caller may not read it (location:read) */
   location?: string;
   /** The location's id, the canonical handle */
   location_id?: string;
@@ -1139,7 +1141,7 @@ export type SystemBody = {
   name: string;
   /** Whether the platform picked this name (from the system_type's stem) rather than an operator typing it. */
   name_generated: boolean;
-  /** The parent system's name, for display; absent for a root system */
+  /** The parent system's name, for display; absent for a root system, and (with parent_id) where the caller may not read the parent */
   parent?: string;
   /** The parent system's id, the canonical handle */
   parent_id?: string;
@@ -24271,7 +24273,7 @@ export const getListSystemEventsUrl = (name: string,
 }
 
 /**
- * Returns the system's own events and its members', newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's recent events, members included
  */
 export const listSystemEvents = async (name: string,
@@ -24377,7 +24379,7 @@ export const getListSystemLogsUrl = (name: string,
 }
 
 /**
- * Returns the members' raw log lines merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' recent log lines
  */
 export const listSystemLogs = async (name: string,
