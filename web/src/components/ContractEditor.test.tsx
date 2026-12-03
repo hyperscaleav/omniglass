@@ -9,6 +9,7 @@ import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
 import { ME_KEY, type Me } from "../lib/auth";
 import { BladeEditContext, createEditSlot } from "../lib/blades";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { uuidFor } from "../lib/testids";
 
 // One editor curates the declared-properties contract of all three classifiers: a
 // product (for its components), a standard (for the systems conforming to it), and
@@ -325,11 +326,11 @@ describe("ContractEditor's metric lane", () => {
     });
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
-      { metric_type_name: "room-temperature", metric_type_id: "rt-og", required: false },
+      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false },
     ]);
     qc.setQueryData([...METRICS_KEY], [
-      { id: "rt-og", name: "room-temperature", data_type: "float", namespace: "og", official: true },
-      { id: "rt-local", name: "room-temperature", data_type: "float", namespace: "local", official: false },
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "og", official: true },
+      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "float", namespace: "local", official: false },
     ]);
     qc.setQueryData([...ME_KEY], owner);
     const edit = createEditSlot();
