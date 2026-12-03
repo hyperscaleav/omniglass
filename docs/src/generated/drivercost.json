@@ -455,7 +455,9 @@
       "polls": [
         "5m0s",
         "30s",
-        "30s"
+        "30s",
+        "5m0s",
+        "5m0s"
       ],
       "measured": false,
       "reason": "not yet measured"

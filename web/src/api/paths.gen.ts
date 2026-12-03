@@ -1132,6 +1132,36 @@ export interface paths {
       error: og.renderComponentLabelResponseError["data"];
     };
   };
+  "/dependency-proposals": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.listDependencyProposals>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listDependencyProposalsResponseSuccess["data"];
+      error: og.listDependencyProposalsResponseError["data"];
+    };
+  };
+  "/dependency-proposals/{id}:accept": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.acceptDependencyProposalResponseSuccess["data"];
+      error: og.acceptDependencyProposalResponseError["data"];
+    };
+  };
+  "/dependency-proposals/{id}:dismiss": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.dismissDependencyProposalResponseSuccess["data"];
+      error: og.dismissDependencyProposalResponseError["data"];
+    };
+  };
   "/drivers": {
     get: {
       path: never;

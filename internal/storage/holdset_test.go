@@ -164,27 +164,33 @@ func TestOutletParamReadsStringOrNumber(t *testing.T) {
 }
 
 // An edge's shape is checked before any row is read: a power edge names its
-// outlet (1 to 64 characters), host and path edges name none, and no other
-// kind exists.
+// outlet (1 to 64 characters), a path edge may name the upstream's port it
+// hangs off (#2875, 1 to 64 characters), a host edge names neither, and no
+// other kind exists.
 func TestValidateDependencyEdge(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		kind, outlet string
-		ok           bool
+		kind, outlet, port string
+		ok                 bool
 	}{
-		{"power", "1", true},
-		{"power", "", false},
-		{"power", strings.Repeat("o", 64), true},
-		{"power", strings.Repeat("o", 65), false},
-		{"host", "", true},
-		{"host", "1", false},
-		{"path", "", true},
-		{"path", "a", false},
-		{"contains", "", false},
+		{"power", "1", "", true},
+		{"power", "", "", false},
+		{"power", strings.Repeat("o", 64), "", true},
+		{"power", strings.Repeat("o", 65), "", false},
+		{"power", "1", "ge1", false},
+		{"host", "", "", true},
+		{"host", "1", "", false},
+		{"host", "", "ge1", false},
+		{"path", "", "", true},
+		{"path", "a", "", false},
+		{"path", "", "ge3", true},
+		{"path", "", strings.Repeat("p", 64), true},
+		{"path", "", strings.Repeat("p", 65), false},
+		{"contains", "", "", false},
 	} {
-		err := storage.ValidateDependencyEdge(c.kind, c.outlet)
+		err := storage.ValidateDependencyEdge(c.kind, c.outlet, c.port)
 		if c.ok != (err == nil) || (err != nil && !errors.Is(err, storage.ErrDependencyInvalid)) {
-			t.Errorf("ValidateDependencyEdge(%q, %q) = %v, want ok=%v", c.kind, c.outlet, err, c.ok)
+			t.Errorf("ValidateDependencyEdge(%q, %q, %q) = %v, want ok=%v", c.kind, c.outlet, c.port, err, c.ok)
 		}
 	}
 }

@@ -266,6 +266,44 @@ property_types:
       signal device's link to its far end (an extender's cable run to its
       transmitter), or a network switch's port, one instance per port named by
       its ifName.
+  # What a network switch knows is plugged into its ports (#2875), each a
+  # table's row: the port's own index, each LLDP neighbor, each learned
+  # address. Discovery reads them to propose which component depends on
+  # which port.
+  - name: port-index
+    data_type: string
+    label: Port index
+    description: >-
+      A network switch port's interface index (ifIndex), one instance per port
+      named by its ifName: the number the switch's neighbor and forwarding
+      tables name the port by.
+  - name: lldp-neighbor-name
+    data_type: string
+    label: LLDP neighbor name
+    description: >-
+      The system name an LLDP neighbor of a network switch advertises, one
+      instance per neighbor named by its lldpRemTable index (0.3.1, the
+      neighbor on local port 3).
+  - name: lldp-neighbor-chassis-id
+    data_type: string
+    label: LLDP neighbor chassis ID
+    description: >-
+      The chassis ID an LLDP neighbor of a network switch advertises (a MAC
+      address on most devices), one instance per neighbor.
+  - name: lldp-neighbor-port-id
+    data_type: string
+    label: LLDP neighbor port ID
+    description: >-
+      The port an LLDP neighbor of a network switch says it is connected
+      from, in its own words (its interface name), one instance per neighbor.
+  - name: fdb-port
+    data_type: string
+    label: Forwarding port
+    description: >-
+      The port number a network switch learned a MAC address on, from its
+      forwarding table (dot1qTpFdbTable), one instance per learned address
+      named by its index (the filtering database, then the address's six
+      octets in decimal).
   - name: playback-state
     data_type: string
     validation: { enum: [playing, paused, stopped] }

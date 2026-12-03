@@ -2817,6 +2817,11 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "port",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -2829,6 +2834,10 @@
       "expr": "CHECK ((((kind = 'power'::text) AND (outlet IS NOT NULL) AND ((char_length(outlet) \u003e= 1) AND (char_length(outlet) \u003c= 64))) OR ((kind \u003c\u003e 'power'::text) AND (outlet IS NULL))))"
      },
      {
+      "name": "component_dependency_port_check",
+      "expr": "CHECK (((port IS NULL) OR ((kind = 'path'::text) AND ((char_length(port) \u003e= 1) AND (char_length(port) \u003c= 64)))))"
+     },
+     {
       "name": "component_dependency_self_check",
       "expr": "CHECK ((component_id \u003c\u003e upstream_id))"
      }
@@ -2837,6 +2846,119 @@
      {
       "name": "component_dependency_edge_key",
       "definition": "CREATE UNIQUE INDEX component_dependency_edge_key ON public.component_dependency USING btree (component_id, upstream_id, kind)"
+     }
+    ]
+   },
+   "dependency_proposal": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "outlet",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "port",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "evidence",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "state",
+      "type": "text",
+      "nullable": false,
+      "default": "'open'::text"
+     },
+     {
+      "name": "proposed_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "observed_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "decided_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "decided_by",
+      "type": "uuid",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "dependency_proposal_decided_check",
+      "expr": "CHECK (((state = 'open'::text) = (decided_at IS NULL)))"
+     },
+     {
+      "name": "dependency_proposal_edge_check",
+      "expr": "CHECK (((char_length(outlet) \u003c= 64) AND (char_length(port) \u003c= 64) AND ((kind = 'power'::text) OR (outlet = ''::text)) AND ((kind = 'path'::text) OR (port = ''::text))))"
+     },
+     {
+      "name": "dependency_proposal_kind_check",
+      "expr": "CHECK ((kind = ANY (ARRAY['power'::text, 'host'::text, 'path'::text])))"
+     },
+     {
+      "name": "dependency_proposal_self_check",
+      "expr": "CHECK ((component_id \u003c\u003e upstream_id))"
+     },
+     {
+      "name": "dependency_proposal_source_check",
+      "expr": "CHECK (((char_length(source) \u003e= 1) AND (char_length(source) \u003c= 64)))"
+     },
+     {
+      "name": "dependency_proposal_state_check",
+      "expr": "CHECK ((state = ANY (ARRAY['open'::text, 'accepted'::text, 'dismissed'::text])))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "dependency_proposal_edge_key",
+      "definition": "CREATE UNIQUE INDEX dependency_proposal_edge_key ON public.dependency_proposal USING btree (component_id, upstream_id, kind, outlet, port)"
      }
     ]
    },

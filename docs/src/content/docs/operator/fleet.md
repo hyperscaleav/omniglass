@@ -601,9 +601,13 @@ again. The CLI does the same with `omniglass component identity-binding` (`list`
 dependency edge is one of three kinds: **power** (fed from an outlet of the upstream, a PDU),
 **host** (hosted by the upstream, a codec and the peripheral it reboots) or **path** (reached
 through the upstream, a gateway or a switch). **Upstream** lists what this component depends on,
-each linked, with its kind (and the outlet, on a power edge), its health, and **holding this** when
+each linked, with its kind (and the outlet, on a power edge, or the port, on a path edge to a switch), its health, **port ge2 down** when
+the switch reports that port down (no link and no PoE through it, which explains this component being
+dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
+a port it has: check the spelling), and **holding this** when
 that upstream's gate is closed on this component's endpoints right now, so they are held until it
-opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each, with every kind it
+opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each (with its port, and the
+same **port down** or **no link reported** mark, on a switch's card), with every kind it
 depends by: when this one goes down it holds them, so "the switch is down, which holds these six
 devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
 cannot see**), never named. A component with no edges says so in one line.
@@ -612,7 +616,8 @@ cannot see**), never named. A component with no edges says so in one line.
 
 **Add upstream** (with update on this component) opens a form in place: filter the fleet by label,
 name or product, pick the component it depends on (never the component itself), choose the kind,
-and for a power edge name the outlet that feeds it. The server stays the authority and says why in
+and for a power edge name the outlet that feeds it, or for a path edge to a switch, optionally, the
+port it is plugged into, as the switch names it (`ge2`). The server stays the authority and says why in
 the form when it refuses: an edge that would close a cycle (the upstream already depends on this
 component through edges of the same kind), a repeat of an edge already recorded, or a power edge
 with no outlet. The X on an upstream row removes that edge after a confirm. A downstream row is the
@@ -621,6 +626,19 @@ component, the card is read-only. The CLI does the same with `omniglass componen
 (`list`, `create`, `delete`).
 
 ::walkthrough{#add-a-dependency}
+
+**Proposed** lists, under the card's lists, the edges discovery found evidence for and nobody has
+decided yet: today, a component plugged into a network switch's port, read from the switch's LLDP
+neighbor table (the neighbor's own name and MAC address) and its forwarding table (the MAC addresses
+it learned on each port). Each proposal names the component, the switch and the port, and lists its
+evidence in words (*LLDP neighbor: the neighbor on ge1 names itself boi-17c-300-bar*, *Forwarding
+table: learned this component's MAC address on ge1*); when the tables put it on different ports, the
+row says so. **Accept** records the edge (or moves the existing one to the proposed port), and the
+row moves into Upstream on the component's page and Downstream on the switch's. **Dismiss** turns it
+down, and the same edge is not proposed again. Adding an upstream by hand that a proposal already
+names takes that proposal off the list at once. Nothing is recorded until someone accepts it. A switch's
+page lists every proposal on its ports; a component's page lists its own. The CLI does the same with
+`omniglass dependency-proposal` (`list`, `accept`, `dismiss`).
 
 The component's view refreshes on its own while it is open: its Collection, Vitals, and its alarms
 with the health they make every 5 seconds, the outpost behind Collection every 10, so an endpoint you

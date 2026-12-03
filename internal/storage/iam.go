@@ -1328,13 +1328,39 @@ func (e *ErrAmbiguousRole) Error() string {
 	return fmt.Sprintf("role %s is held by both %s; name the one you mean by its uuid", e.Name, strings.Join(e.Rows, " and "))
 }
 
+// AmbiguousRole is ErrAmbiguousRole for a bare role name both local and
+// builtin hold among roles, local first, or nil: the check refuseAmbiguousRole
+// makes in the write, for a caller holding the role list (the API's escalation
+// guard, which must answer the same 409 rather than an unknown role).
+func AmbiguousRole(roles []Role, ref string) *ErrAmbiguousRole {
+	if isUUID(ref) {
+		return nil
+	}
+	var local, builtin []string
+	for _, r := range roles {
+		if r.Name != ref {
+			continue
+		}
+		switch r.Namespace {
+		case NamespaceLocal:
+			local = append(local, fmt.Sprintf("%s/%s (%s)", r.Namespace, ref, r.ID))
+		case NamespaceBuiltin:
+			builtin = append(builtin, fmt.Sprintf("%s/%s (%s)", r.Namespace, ref, r.ID))
+		}
+	}
+	if held := append(local, builtin...); len(held) > 1 {
+		return &ErrAmbiguousRole{Name: ref, Rows: held}
+	}
+	return nil
+}
+
 // refuseAmbiguousRole is ErrAmbiguousRole for a bare role name both local and
 // builtin hold; a uuid, or a name at most one of them holds, passes.
 func refuseAmbiguousRole(ctx context.Context, q querier, ref string) error {
 	if isUUID(ref) {
 		return nil
 	}
-	rows, err := q.Query(ctx, `select namespace, id::text from role where name = $1 and namespace in ('local', 'builtin') order by namespace`, ref)
+	rows, err := q.Query(ctx, `select namespace, id::text from role where name = $1 and namespace in ('local', 'builtin') order by namespace <> 'local', namespace`, ref)
 	if err != nil {
 		return fmt.Errorf("storage: read role %q: %w", ref, err)
 	}

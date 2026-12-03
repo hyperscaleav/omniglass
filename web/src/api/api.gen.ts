@@ -32,6 +32,138 @@ type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
     : T[P];
 } : DistributeReadOnlyOverUnions<T>;
 
+/**
+ * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway or the network switch it is plugged into)
+ */
+export type ComponentDependencyBodyKind = typeof ComponentDependencyBodyKind[keyof typeof ComponentDependencyBodyKind];
+
+
+export const ComponentDependencyBodyKind = {
+  power: 'power',
+  host: 'host',
+  path: 'path',
+} as const;
+
+/**
+ * The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is
+ */
+export type ComponentDependencyBodyPortState = typeof ComponentDependencyBodyPortState[keyof typeof ComponentDependencyBodyPortState];
+
+
+export const ComponentDependencyBodyPortState = {
+  up: 'up',
+  down: 'down',
+  unknown: 'unknown',
+} as const;
+
+export type ComponentDependencyBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Name of the dependent component, the one that goes down with the upstream */
+  component: string;
+  /** The dependent component's uuid */
+  component_id: string;
+  /** When the edge was recorded */
+  created_at: string;
+  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway or the network switch it is plugged into) */
+  kind: ComponentDependencyBodyKind;
+  /** The upstream's outlet that feeds the component; set on a power edge only */
+  outlet?: string;
+  /** The upstream's port the component is plugged into, as the upstream's port table names it (ge3); set on a path edge that names one, absent otherwise */
+  port?: string;
+  /** The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is */
+  port_state?: ComponentDependencyBodyPortState;
+  /** Name of the component it depends on */
+  upstream: string;
+  /** The upstream component's uuid */
+  upstream_id: string;
+};
+
+export type ProposalEvidenceBody = {
+  /** The field that matched the component: lldpRemSysName (its name or hostname), lldpRemChassisId or dot1qTpFdbAddress (its MAC address) */
+  field: string;
+  /** The port this entry puts the component on. An entry whose port differs from the proposal's disagrees with it: LLDP, the neighbor's own word, names the proposed port */
+  port?: string;
+  /** The entry's row, its index in the table (0.3.1, the LLDP neighbor on local port 3; 1.2.0.0.0.0.1, the address 02:00:00:00:00:01 in filtering database 1) */
+  row: string;
+  /** The table the entry was read from, in its MIB's name: lldpRemTable (the switch's LLDP neighbors) or dot1qTpFdbTable (the MAC addresses it learned) */
+  table: string;
+  /** The field's value as the table carries it */
+  value: string;
+};
+
+/**
+ * The kind of edge proposed: path, for a switch port
+ */
+export type DependencyProposalBodyKind = typeof DependencyProposalBodyKind[keyof typeof DependencyProposalBodyKind];
+
+
+export const DependencyProposalBodyKind = {
+  power: 'power',
+  host: 'host',
+  path: 'path',
+} as const;
+
+/**
+ * open (waiting for an operator; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)
+ */
+export type DependencyProposalBodyState = typeof DependencyProposalBodyState[keyof typeof DependencyProposalBodyState];
+
+
+export const DependencyProposalBodyState = {
+  open: 'open',
+  accepted: 'accepted',
+  dismissed: 'dismissed',
+} as const;
+
+/**
+ * A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+ */
+export type DependencyProposalBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Name of the component that would depend on the upstream */
+  component: string;
+  /** The dependent component's uuid */
+  component_id: string;
+  /** When an operator accepted or dismissed it; absent while open */
+  decided_at?: string;
+  /**
+     * The table entries behind the proposal, each with the port it puts the component on
+     * @nullable
+     */
+  evidence: ProposalEvidenceBody[] | null;
+  /** The proposal's uuid, the address its :accept and :dismiss take */
+  id: string;
+  /** The kind of edge proposed: path, for a switch port */
+  kind: DependencyProposalBodyKind;
+  /** When the source last found it in the tables */
+  observed_at: string;
+  /** The outlet the proposed edge names, on a power edge */
+  outlet?: string;
+  /** The upstream's port the proposed edge names, on a path edge */
+  port?: string;
+  /** When the source first proposed it */
+  proposed_at: string;
+  /** What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables */
+  source: string;
+  /** open (waiting for an operator; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again) */
+  state: DependencyProposalBodyState;
+  /** Name of the component it would depend on (the switch) */
+  upstream: string;
+  /** The upstream component's uuid */
+  upstream_id: string;
+};
+
+export type AcceptDependencyProposalOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The edge as now declared: recorded, or the existing edge of the kind between the two components moved to the proposed port or outlet */
+  dependency: ComponentDependencyBody;
+  /** The proposal, now accepted */
+  proposal: DependencyProposalBody;
+};
+
 export type AcceptedStruct = {
   events: number;
   logs: number;
@@ -1828,37 +1960,6 @@ export type CommandTypeBody = {
 };
 
 /**
- * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway)
- */
-export type ComponentDependencyBodyKind = typeof ComponentDependencyBodyKind[keyof typeof ComponentDependencyBodyKind];
-
-
-export const ComponentDependencyBodyKind = {
-  power: 'power',
-  host: 'host',
-  path: 'path',
-} as const;
-
-export type ComponentDependencyBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Name of the dependent component, the one that goes down with the upstream */
-  component: string;
-  /** The dependent component's uuid */
-  component_id: string;
-  /** When the edge was recorded */
-  created_at: string;
-  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway) */
-  kind: ComponentDependencyBodyKind;
-  /** The upstream's outlet that feeds the component; set on a power edge only */
-  outlet?: string;
-  /** Name of the component it depends on */
-  upstream: string;
-  /** The upstream component's uuid */
-  upstream_id: string;
-};
-
-/**
  * live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
  */
 export type MetricInstanceBodyPresence = typeof MetricInstanceBodyPresence[keyof typeof MetricInstanceBodyPresence];
@@ -2568,6 +2669,11 @@ export type CreateComponentDependencyInputBody = {
      * @maxLength 64
      */
   outlet?: string;
+  /**
+     * The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component
+     * @maxLength 64
+     */
+  port?: string;
   /**
      * Name or uuid of the component this one depends on, or a dotted address
      * @minLength 1
@@ -5310,6 +5416,16 @@ export type ListComponentsOutputBody = {
   next_page_token?: string;
   /** How many components matched the filters, before limit capped the page. With no filter, how many the caller may read. */
   total: number;
+};
+
+export type ListDependencyProposalsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The proposals whose both ends the caller may read: open first, then by upstream, port and dependent
+     * @nullable
+     */
+  proposals: DependencyProposalBody[] | null;
 };
 
 export type ListDriversOutputBody = {
@@ -10663,6 +10779,22 @@ export type ListComponentPropertySeriesParams = {
   instance?: string;
 };
 
+export type ListDependencyProposalsParams = {
+  /** Only proposals in this state; absent, every state (open first) */
+  state?: ListDependencyProposalsState;
+  /** Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address */
+  component?: string;
+};
+
+export type ListDependencyProposalsState = typeof ListDependencyProposalsState[keyof typeof ListDependencyProposalsState];
+
+
+export const ListDependencyProposalsState = {
+  open: 'open',
+  accepted: 'accepted',
+  dismissed: 'dismissed',
+} as const;
+
 export type RunEndpointPollParams = {
   /**
    * How long the outpost may take (default 15, at most 30)
@@ -14715,7 +14847,7 @@ export const getListComponentDependenciesUrl = (name: string,) => {
 }
 
 /**
- * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List what a component depends on and what depends on it
  */
 export const listComponentDependencies = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDependenciesResponse> => {
@@ -14759,7 +14891,7 @@ export const getCreateComponentDependencyUrl = (name: string,) => {
 }
 
 /**
- * Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
+ * Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
  * @summary Record that a component depends on another
  */
 export const createComponentDependency = async (name: string,
@@ -16506,6 +16638,145 @@ export const renderComponentLabel = async (renderComponentLabelInputBody: NonRea
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(renderComponentLabelInputBody)
+  }
+);}
+
+
+
+export type listDependencyProposalsResponse200 = {
+  data: ListDependencyProposalsOutputBody
+  status: 200
+}
+
+export type listDependencyProposalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listDependencyProposalsResponseSuccess = (listDependencyProposalsResponse200) & {
+  headers: Headers;
+};
+export type listDependencyProposalsResponseError = (listDependencyProposalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listDependencyProposalsResponse = (listDependencyProposalsResponseSuccess | listDependencyProposalsResponseError)
+
+export const getListDependencyProposalsUrl = (params?: ListDependencyProposalsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/dependency-proposals?${stringifiedParams}` : `/dependency-proposals`
+}
+
+/**
+ * The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.
+ * @summary List the dependency edges discovery proposes
+ */
+export const listDependencyProposals = async (params?: ListDependencyProposalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listDependencyProposalsResponse> => {
+
+  return ogFetch<listDependencyProposalsResponse>(getListDependencyProposalsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type acceptDependencyProposalResponse200 = {
+  data: AcceptDependencyProposalOutputBody
+  status: 200
+}
+
+export type acceptDependencyProposalResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type acceptDependencyProposalResponseSuccess = (acceptDependencyProposalResponse200) & {
+  headers: Headers;
+};
+export type acceptDependencyProposalResponseError = (acceptDependencyProposalResponseDefault) & {
+  headers: Headers;
+};
+
+export type acceptDependencyProposalResponse = (acceptDependencyProposalResponseSuccess | acceptDependencyProposalResponseError)
+
+export const getAcceptDependencyProposalUrl = (id: string,) => {
+
+
+
+
+  return `/dependency-proposals/${id}:accept`
+}
+
+/**
+ * Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+ * @summary Accept a proposed dependency, making it the declared edge
+ */
+export const acceptDependencyProposal = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<acceptDependencyProposalResponse> => {
+
+  return ogFetch<acceptDependencyProposalResponse>(getAcceptDependencyProposalUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type dismissDependencyProposalResponse200 = {
+  data: DependencyProposalBody
+  status: 200
+}
+
+export type dismissDependencyProposalResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type dismissDependencyProposalResponseSuccess = (dismissDependencyProposalResponse200) & {
+  headers: Headers;
+};
+export type dismissDependencyProposalResponseError = (dismissDependencyProposalResponseDefault) & {
+  headers: Headers;
+};
+
+export type dismissDependencyProposalResponse = (dismissDependencyProposalResponseSuccess | dismissDependencyProposalResponseError)
+
+export const getDismissDependencyProposalUrl = (id: string,) => {
+
+
+
+
+  return `/dependency-proposals/${id}:dismiss`
+}
+
+/**
+ * Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+ * @summary Dismiss a proposed dependency
+ */
+export const dismissDependencyProposal = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<dismissDependencyProposalResponse> => {
+
+  return ogFetch<dismissDependencyProposalResponse>(getDismissDependencyProposalUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
   }
 );}
 

@@ -103,6 +103,12 @@ terms:
     schema: ComponentBody
     permission: component
     nav: /components
+  - word: dependency proposal
+    plural: dependency proposals
+    definition: A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+    audience: operator
+    collection: dependency-proposals
+    schema: DependencyProposalBody
   - word: component type
     plural: component types
     definition: The device class a product belongs to, such as display, projector or microphone.

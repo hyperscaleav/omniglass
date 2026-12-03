@@ -193,6 +193,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"assistant_message": {Shape: ShapeIDOnly, Reason: "one message of a conversation (#2113), keyed by its conversation and place in it; read as the transcript, never named"},
 	"audit_log":         {Shape: ShapeIDOnly}, "command": {Shape: ShapeIDOnly},
 	"component_dependency": {Shape: ShapeIDOnly, Reason: "a dependency edge (#1648), keyed by its dependent, upstream and kind; addressed through its dependent by kind and upstream, never named"},
+	"dependency_proposal":  {Shape: ShapeIDOnly, Reason: "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named"},
 	"credential":           {Shape: ShapeIDOnly},
 	"oauth_client": {Shape: ShapeIDOnly, Reason: "an MCP client that registered itself (#2048) or is named by its metadata document URL (#2074), addressed by its client id; " +
 		"the name it declared is shown at consent, is not unique and is no key"},

@@ -745,6 +745,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <DependenciesPanel
                   component={c().id}
                   canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
+                  canDecide={can(me.data, "component", "update")}
                 />
               )}
             </Show>

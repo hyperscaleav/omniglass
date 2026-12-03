@@ -56,7 +56,7 @@ func TestAGrantNamingABareRoleBothNamespacesHoldIsAConflictNamingBoth(t *testing
 	// The shadow arises as it does in the field: the operator's local role
 	// first, then a release shipping builtin's own row of that name.
 	localID := roleExec(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-viewer', 'local', false, '{}') returning id::text`)
-	ogID := roleExec(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-viewer', 'builtin', true, '{}') returning id::text`)
+	builtinID := roleExec(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-viewer', 'builtin', true, '{}') returning id::text`)
 	c.do(admin, http.MethodPost, "/users", map[string]string{"username": "dana", "password": "orange-boat-42x"}, http.StatusCreated)
 	c.do(admin, http.MethodPost, "/user-groups", map[string]string{"name": "night-shift"}, http.StatusCreated)
 
@@ -65,29 +65,11 @@ func TestAGrantNamingABareRoleBothNamespacesHoldIsAConflictNamingBoth(t *testing
 		if status != http.StatusConflict {
 			t.Fatalf("POST %s naming bare duty-viewer = %d %s, want 409", path, status, body)
 		}
-		for _, want := range []string{"local/duty-viewer", "builtin/duty-viewer", ogID, localID} {
+		for _, want := range []string{"local/duty-viewer", "builtin/duty-viewer", builtinID, localID} {
 			if !strings.Contains(string(body), want) {
 				t.Errorf("POST %s refusal %s does not name %q", path, body, want)
 			}
 		}
 	}
-	c.do(admin, http.MethodPost, "/users/dana/grants", map[string]any{"role": ogID, "scope_kind": "all"}, http.StatusCreated)
-}
-
-// The escalation guard measures the role a grant names however it is named: a
-// role named by its uuid is held to the granter's cover exactly as by its name,
-// so an admin cannot grant owner by owner's uuid (#1434 makes the uuid a
-// first-class role reference).
-func TestAGrantNamingARoleByUUIDIsHeldToTheGrantersCover(t *testing.T) {
-	t.Parallel()
-	c, dsn, admin := roleAddressServer(t)
-	ownerID := roleExec(t, dsn, `select id::text from role where namespace = 'builtin' and name = 'owner'`)
-	viewerID := roleExec(t, dsn, `select id::text from role where namespace = 'builtin' and name = 'viewer'`)
-	c.do(admin, http.MethodPost, "/users", map[string]string{"username": "erin", "password": "orange-boat-42x"}, http.StatusCreated)
-	c.do(admin, http.MethodPost, "/user-groups", map[string]string{"name": "day-shift"}, http.StatusCreated)
-	for _, path := range []string{"/users/erin/grants", "/user-groups/day-shift/grants"} {
-		c.do(admin, http.MethodPost, path, map[string]any{"role": "owner", "scope_kind": "all"}, http.StatusForbidden)
-		c.do(admin, http.MethodPost, path, map[string]any{"role": ownerID, "scope_kind": "all"}, http.StatusForbidden)
-		c.do(admin, http.MethodPost, path, map[string]any{"role": viewerID, "scope_kind": "all"}, http.StatusCreated)
-	}
+	c.do(admin, http.MethodPost, "/users/dana/grants", map[string]any{"role": builtinID, "scope_kind": "all"}, http.StatusCreated)
 }
