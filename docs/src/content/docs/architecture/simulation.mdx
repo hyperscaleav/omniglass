@@ -713,35 +713,56 @@ Components that read the calendar:
   existing `people-count`, so the plan's `room-occupancy` rule fills `occupancy-count` in every room with
   a bar, a huddle room included, with no rule of its own. A huddle room's temperature stays empty: no
   component in it is the source of one.
-- **The meeting platform** (#2767, #2790): one account for the whole fleet, a conduit
+- **The UCC platform** (#2767, #2790, #2865), the meeting platform the rooms are registered on:
+  one account for the whole fleet, a conduit
   ([ADR-1282](/architecture/decisions/#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)),
-  designed to the shape of a real cloud meeting platform's rooms and devices admin APIs under our own
-  names. The lab places it once, at the headquarters, covering every room of every site, and its
-  world owns the ids: a room is its system's name, a component has the stable id the world gives it.
-  - **The rooms list** is token-paged (`page_size`, `next_page_token`, the last room of the page, empty
-    on the last), one record per room: its `id`, its `name` (the name a company gave the room, "Curie" or
-    "Huddle 3", the world's label for it) with the room's `address` (its location) as a field beside it,
-    its `status` (`available`, `in-meeting`,
-    `offline`), the `meeting` it holds (`id`, `topic`, `start`, `participants`, empty when there is none),
-    the `booking` that holds it now (a booked no-show leaves the room available with its booking) and the
-    `next` booked one, all from the calendar. A room is in a meeting exactly when somebody is in it.
-  - **The components list** is paged the same way, one record per component in those rooms that a meeting
-    platform manages (a codec, bar, controller, scheduling panel, camera or microphone, not a display or an
-    amplifier): its `id`, `name`, `room_id`, `type`, `status` (`online`, `offline`), `firmware` (the version
-    the component itself reports) and `last_seen`. The world's components read online; a component the platform
-    holds itself, which no room names, keeps the status its own route gave it.
+  answering the room and device shapes a real cloud UCC platform's API reference documents, under our
+  own names ([ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes)).
+  The reference's example bodies are committed beside the family as fixtures (`sim/component/uccplatform/reference/`,
+  with a README citing each doc page and the date it was read, and how to refresh them), and a shape test
+  fails when the simulator answers a field the reference does not document. The lab places it once, at
+  the headquarters, covering every room of every site, and its world owns the ids: a room is its system's
+  name, a component has the stable id the world gives it.
+  - **The room list** is token-paged (`page_size`, `next_page_token`, the last room
+    of the page, empty on the last), one record per room: its `id` (and `room_id`), its `name` (the name a
+    company gave the room, "Curie" or "Huddle 3"), a `location_id` for its building, and its `status`
+    (`Available`, `InMeeting`, `Offline`). A room is in a meeting exactly when somebody is in it.
+  - **The dashboard** (paged the same way, with a page number and a total, and one room's details
+    beside it) rates each room: `health` is `critical` while the room is
+    offline, `warning` while it lists an issue, else `healthy`; `issues` names, in the reference's words,
+    each managed component or peripheral the arbiter has unplugged (`Room Controller disconnected`,
+    `Selected camera has disconnected`, `Room is offline`); `camera`, `microphone` and `speaker` name the
+    room's selected peripherals (its own camera or microphone, else its room computer); `device_ip` is the
+    room computer's address where this simulator serves it; and `live_meeting` carries the meeting it
+    holds (topic, host, start, duration, participants). The reference carries the live meeting on one
+    room's details only; the list carries it too, so one poll reads every room's meeting.
+  - **The management list** (paged) lists every component the platform manages: a
+    codec, bar, controller or scheduling panel. A camera or a microphone is a room's peripheral, named on
+    the dashboard, not a managed device. Each record carries the world's id (`device_id`), its room, its
+    `model` and `vendor` as the catalog names its product, its `app_version` (the version the component
+    itself reports), and the reference's numbers for its type and status (`1` online, `0` offline).
+    One room's own list names its managed components with their address.
   - **Webhooks**, signed as every post is: `room.meeting.started` and `room.meeting.ended` at each
     calendar boundary, one a tick, none for what was already running when it was subscribed;
-    `room.participant.joined` and `room.participant.left` and `device.status.changed` when the platform's
-    own routes post them. Each names its `room_id` (and the `device_id` where it applies).
-  - **Omniglass learns it from configuration.** The `ucc-rooms` driver walks both lists in one poll each
-    (`request.paginate`, [paged lists](/admin/drivers/#paged-lists)) and fans each room's call state and headcount to the
-    system the lab's installer bound its id to, and each component's platform status and firmware to the
-    component bound to its id; `ucc-webhook` routes a post by the same ids. A room id or a component id nobody
-    bound lands in the conduit's unbound inbox. On a corporate lab the seed binds every room and every
-    listed device in the world, so the inbox starts empty; a room a demo adds through the simulated
-    platform's own add-a-room route, or a meeting started in a room the account has not seen, is one
-    nobody bound, and lands there.
+    `room.participant.joined`, `room.participant.left` and `device.status.changed` when the platform's
+    own routes post them, each naming its `room_id` (and the `device_id` where it applies); and a
+    `room.issue` in the reference's shape (`payload.object` naming the room, the issue, its type, the
+    component it concerns and whether it was triggered or cleared) for each issue that appears or clears.
+    The reference's meeting and participant events describe the meeting and name no room, and it has no
+    device-status event; the platform's own posts keep naming the room, which is how they fan out.
+  - **Omniglass learns it from configuration.** The `ucc-rooms` driver walks three lists in one poll each
+    (`request.paginate`, [paged lists](/admin/drivers/#paged-lists)): the room list fans each room's
+    `room-status` and call state to the system bound to its id; the dashboard its `platform-health`, its
+    first `platform-issue`, its `camera-name`, `microphone-name` and `speaker-name` with whether each is
+    connected, and its meeting's headcount, topic and host; the management list each managed component's
+    platform status, model, manufacturer and app version to the component bound to its id. `ucc-webhook`
+    routes a post by the same ids, a room issue post landing as a `room-issue` event on the room's system. A
+    room id or a component id nobody bound lands in the conduit's unbound inbox. On a corporate lab the
+    seed binds every room and every managed component in the world, so the inbox starts empty; a room a
+    demo adds through the simulated platform's own add-a-room route, or a meeting started in a room the
+    account has not seen, is one nobody bound, and lands there. What the platform knows of bookings and of
+    a meeting's participants is recorded in the reference and not collected: bookings are their own
+    design, and meetings and participants become records of their own in #3063.
   - A platform with no world keeps its own fixture rooms and components, two of them
     deliberately unbound; on a world, the account's rooms and components are the world's alone, and the
     fixture's are not listed beside them (#2932). An id a demo invents through the platform's routes is
