@@ -172,8 +172,8 @@ func TestListFleetAlarmsFiltersPagesAndNamesLocationAndSystems(t *testing.T) {
 	}
 
 	eq(list(storage.AlarmFilter{Severities: []string{"disaster", "warning"}}), "crit", "warn")
-	eq(list(storage.AlarmFilter{Location: "q-hq"}), "crit", "warn")
-	eq(list(storage.AlarmFilter{Location: "q-other"}), "far")
+	eq(list(storage.AlarmFilter{Location: "q-hq", LocationRead: all}), "crit", "warn")
+	eq(list(storage.AlarmFilter{Location: "q-other", LocationRead: all}), "far")
 	eq(list(storage.AlarmFilter{Acknowledged: &tr}), "warn")
 	eq(list(storage.AlarmFilter{Acknowledged: &fa}), "crit", "far")
 	eq(list(storage.AlarmFilter{Snoozed: &tr}), "far")

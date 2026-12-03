@@ -14568,7 +14568,7 @@
             "type": "string"
           },
           "source": {
-            "description": "What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe",
+            "description": "What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read), or one since deleted, leaves it empty: the reason still says the endpoint is held upstream",
             "type": "string"
           }
         },
@@ -22682,12 +22682,12 @@
             }
           },
           {
-            "description": "Only alarms whose component sits in this location or any location below it, by name",
+            "description": "Only alarms whose component sits in this location or any location below it, by name; a location the caller may not read (location:read) matches nothing, as one that does not exist does",
             "explode": false,
             "in": "query",
             "name": "location",
             "schema": {
-              "description": "Only alarms whose component sits in this location or any location below it, by name",
+              "description": "Only alarms whose component sits in this location or any location below it, by name; a location the caller may not read (location:read) matches nothing, as one that does not exist does",
               "type": "string"
             }
           },

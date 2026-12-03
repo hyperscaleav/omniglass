@@ -114,7 +114,7 @@ type reachRejectionBody struct {
 type reachGateReasonBody struct {
 	Kind      string    `json:"kind" doc:"The reason's kind: disrupted, a disruptive command (a reboot) delivered to the endpoint's component, which lifts on the endpoint's first up reading after the command type's quiet period or at its hold backstop; unreachable, two consecutive down readings from the endpoint's reachability probe, which lifts on its next up reading; upstream, a component the endpoint's component is reached through (a path dependency, #1652) has a closed gate on this outpost, which holds the endpoint's probes as well as its polls until the upstream opens, then lifts on the endpoint's own next up reading (at once when it has no probe)"`
 	Since     time.Time `json:"since" doc:"When the reason began: for disrupted, the command's delivery; for unreachable, the first of the down readings that closed the gate; for upstream, when the upstream's gate closed this endpoint's"`
-	Source    string    `json:"source" doc:"What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe"`
+	Source    string    `json:"source" doc:"What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read), or one since deleted, leaves it empty: the reason still says the endpoint is held upstream"`
 	Component string    `json:"component,omitempty" doc:"An upstream reason only: the name of the component source names, when the caller may read it; absent otherwise, and for every other kind"`
 }
 
@@ -208,8 +208,10 @@ func registerReachabilityRoutes(api huma.API, a *authenticator, gw storage.Gatew
 
 // nameUpstreams serves each upstream reason's component name beside the uuid
 // the outpost published as its source (#1652), resolved under the caller's read:
-// a component outside it, or gone, leaves the name absent rather than
-// disclosing it. Each source is looked up once per read.
+// a component outside it, or gone, leaves both the name and the uuid absent
+// rather than disclosing either (#3040); the reason itself stays, since the
+// endpoint is held upstream whoever holds it. Each source is looked up once
+// per read.
 func nameUpstreams(ctx context.Context, gw storage.Gateway, read scope.Set, rows []reachEndpointBody) error {
 	names := map[string]string{}
 	for i := range rows {
@@ -234,6 +236,9 @@ func nameUpstreams(ctx context.Context, gw storage.Gateway, read scope.Set, rows
 				names[r.Source] = name
 			}
 			r.Component = name
+			if name == "" {
+				r.Source = ""
+			}
 		}
 	}
 	return nil

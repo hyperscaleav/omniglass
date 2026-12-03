@@ -90,13 +90,15 @@ export function dependencyChoices(components: Component[], selfId: string, query
 // reachability read of the component itself: each endpoint's gate carries an
 // upstream reason whose source is the uuid of the component holding it (the
 // root of the chain). Keyed by that uuid; the value is the holder's name when
-// the caller may read it.
+// the caller may read it. A holder the caller may not open comes with no
+// source (#3040) and is kept under the key "": the component is still held,
+// only by something this reader is not shown.
 export function upstreamHolds(reach: Reachability | undefined): Map<string, string> {
   const out = new Map<string, string>();
   for (const ep of reach?.endpoints ?? []) {
     const reasons = (ep as { gate_reasons?: ReachGateReasonBody[] | null }).gate_reasons ?? [];
     for (const r of reasons) {
-      if (r.kind === "upstream" && r.source) out.set(r.source, r.component ?? "");
+      if (r.kind === "upstream") out.set(r.source ?? "", r.source ? (r.component ?? "") : "");
     }
   }
   return out;

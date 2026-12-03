@@ -73,7 +73,7 @@ function mount(opts: { deps?: Dependencies; canUpdate?: boolean; holdBy?: string
   qc.setQueryData([...FLEET_VIEW_KEY], fleet);
   qc.setQueryData([...REACHABILITY_KEY(BAR)], {
     component: "bar-a",
-    endpoints: opts.holdBy ? [{ endpoint: "tcp", gate_reasons: [{ kind: "upstream", source: opts.holdBy, since: new Date(now).toISOString(), component: "power-1" }] }] : [],
+    endpoints: opts.holdBy !== undefined ? [{ endpoint: "tcp", gate_reasons: [{ kind: "upstream", source: opts.holdBy, since: new Date(now).toISOString(), component: "power-1" }] }] : [],
   });
   const result = render(() => (
     <QueryClientProvider client={qc}>
@@ -117,6 +117,13 @@ describe("DependenciesPanel", () => {
     expect(within(q.getByTestId("dep-upstream")).queryByTestId("dep-holding")).toBeNull();
     const note = q.getByTestId("dep-held-through");
     expect(within(note).getByRole("link", { name: "Core switch" }).getAttribute("href")).toBe(`/components/${SWITCH}`);
+  });
+
+  it("still says it is held when the holder is one the reader cannot open, naming nothing (#3040)", () => {
+    const q = mount({ holdBy: "" });
+    const note = q.getByTestId("dep-held-through");
+    expect(note.textContent).toContain("a component you cannot open");
+    expect(within(note).queryByRole("link")).toBeNull();
   });
 
   it("shows no hold when nothing gates it", () => {

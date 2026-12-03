@@ -242,7 +242,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
             </Show>
             <Show when={further().length > 0}>
               <p data-testid="dep-held-through" class="text-xs text-base-content/70">
-                Held through <For each={further()}>{(h, i) => <>{i() > 0 ? ", " : ""}<A href={`/components/${h.id}`} class="underline">{labelOf(h.id, h.name)}</A></>}</For>, further up the chain.
+                Held through <For each={further()}>{(h, i) => <>{i() > 0 ? ", " : ""}<Show when={h.id} fallback={<>a component you cannot open</>}><A href={`/components/${h.id}`} class="underline">{labelOf(h.id, h.name)}</A></Show></>}</For>, further up the chain.
               </p>
             </Show>
           </div>

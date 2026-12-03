@@ -40,6 +40,13 @@ describe("upstreamHolds", () => {
     expect([...upstreamHolds(reach)]).toEqual([["u1", "switch-1"]]);
     expect(upstreamHolds(undefined).size).toBe(0);
   });
+
+  it("keeps a hold whose holder the reader may not open, unnamed (#3040)", () => {
+    const reach = { component: "x", endpoints: [{ gate_reasons: [{ kind: "upstream", source: "", since: "" }] }] } as unknown as Reachability;
+    expect([...upstreamHolds(reach)]).toEqual([["", ""]]);
+    const held = distantHolders(upstreamHolds(reach), [{ upstream_id: uuidFor("sw") }]);
+    expect(held.map((h) => [h.id, h.name])).toEqual([["", ""]]);
+  });
 });
 
 it("kindLabel falls back to the raw kind", () => {

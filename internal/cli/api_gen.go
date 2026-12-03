@@ -300,7 +300,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().BoolVar(&qUnacknowledged, "unacknowledged", false, "Only the alarms nobody has looked at: the queue an operator, or an agent, works")
 				cmd.Flags().IntVar(&qLimit, "limit", 0, "At most this many, the worst first; 0 or absent means 200")
 				cmd.Flags().StringSliceVar(&qSeverity, "severity", nil, "Only alarms at these severity levels, by name (see /severity-levels); repeat the parameter for several")
-				cmd.Flags().StringVar(&qLocation, "location", "", "Only alarms whose component sits in this location or any location below it, by name")
+				cmd.Flags().StringVar(&qLocation, "location", "", "Only alarms whose component sits in this location or any location below it, by name; a location the caller may not read (location:read) matches nothing, as one that does not exist does")
 				cmd.Flags().StringVar(&qAcknowledged, "acknowledged", "", "true keeps the acknowledged alarms, false the unacknowledged ones; absent keeps both")
 				cmd.Flags().StringVar(&qSnoozed, "snoozed", "", "true keeps the snoozed alarms, false the ones not snoozed; absent keeps both")
 				cmd.Flags().StringVar(&qPageToken, "page-token", "", "The next_page_token of the previous page: resumes the same worst-first order after it, however many alarms there are")
