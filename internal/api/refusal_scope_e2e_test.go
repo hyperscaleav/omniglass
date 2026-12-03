@@ -44,7 +44,7 @@ func TestARefusalAnswersARowOutsideReadAsItAnswersNoRow(t *testing.T) {
 	owner := userWithGrants(t, ctx, dsn, "owner-all", []grant{{role: "owner", scopeKind: "all"}})
 
 	c.do(owner, http.MethodPost, "/standards", map[string]any{"name": "refusal-room", "label": "Refusal Room"}, http.StatusCreated)
-	c.do(owner, http.MethodPatch, "/standards/refusal-room/slots/display", map[string]any{
+	c.do(owner, http.MethodPatch, "/standards/local/refusal-room/slots/display", map[string]any{
 		"label": "Display", "quorum": 3, "accepted_types": []string{"generic-device"}, "impact": "outage",
 	}, http.StatusOK)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "room-av", "standard_id": "refusal-room"}, http.StatusCreated)
