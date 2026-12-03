@@ -2,19 +2,19 @@
 # room's touch panel (hq-divisible-conference-1-touch-control-1, the training
 # scene's every-method panel) is collected over its control line, ssh, telnet
 # and its web admin, and each of those endpoints measures its TCP connect time.
-# The Vitals row shows the newest, names the endpoint it came from and how many
-# there are, and opens to each endpoint's latest.
-title: Read a vital several endpoints collect
-description: Open the conference room's touch panel, read which endpoint its TCP connect time comes from and of how many, and open the row for each endpoint's latest value.
+# Telemetry (#3093) lists it by endpoint: the row says how many, its chips
+# show each one's latest, and every one is a hover away.
+title: Read a value several endpoints collect
+description: Open the conference room's touch panel on Telemetry, read how many endpoints measure its TCP connect time, and point at the row for each endpoint's latest value.
 steps:
-  - goto: /components/hq-divisible-conference-1-touch-control-1
+  - goto: /components/hq-divisible-conference-1-touch-control-1?tab=telemetry
     caption: The conference room's touch panel. Several of its endpoints measure its TCP connect time.
-  - wait: { selector: '[data-testid=vital-tcp-connect-time]' }
-    caption: Its Vitals row shows the newest sample and says which endpoint it came from, and of how many.
+  - wait: { selector: '[data-testid=key-row-tcp-connect-time] [data-testid=instance-tag]' }
+    caption: Its row says how many endpoints measure it, and shows each one's latest.
     hold: 1500
-  - click: '[data-testid=vital-spread-tcp-connect-time] button[aria-expanded]'
-    caption: Open the row to compare the endpoints.
-  - wait: { selector: '[data-testid=vital-instances-tcp-connect-time] li >> nth=1' }
-    caption: Each endpoint's latest value and its age. The row shows the newest; a deleted endpoint is never counted.
+  - hover: '[data-testid=key-row-tcp-connect-time] [data-testid=chip-strip]'
+    caption: Point at the values to compare the endpoints.
+  - wait: { selector: '[data-testid=chip-popover] button >> nth=1' }
+    caption: Each endpoint's latest value. A deleted endpoint is never counted.
     poster: true
     hold: 2000

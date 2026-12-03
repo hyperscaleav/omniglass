@@ -4,11 +4,13 @@
 # preview says in words what the rule would have done over the last day, the
 # series it names and plainly that it cannot hold the sustain you typed.
 title: Alarm on what you are looking at
-description: From a component's vitals, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.
+description: From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.
 steps:
-  - goto: /components/hq-mr86-1-touch-control-1
-    caption: The Hubble room's touch panel, with its vitals. Each metric has a way to raise an alarm on it.
-  - click: { role: link, name: Alarm on Poll Duration }
+  - goto: /components/hq-mr86-1-touch-control-1?tab=telemetry
+    caption: The Hubble room's touch panel, with every value it holds. Each metric has a way to raise an alarm on it.
+  - click: '[data-testid="key-row-poll-duration"] [data-testid=row-menu]'
+    caption: Its row's menu offers what you may do with the value.
+  - click: '[data-testid=menu-alarm]'
     caption: Alarm on this opens a new rule that already reads this metric on this component.
   - wait: { selector: '[aria-label="Selected"]:has-text("Touch Panel")' }
     caption: The component is filled in, and the picker names where it sits, so two panels with one label are not mistaken.

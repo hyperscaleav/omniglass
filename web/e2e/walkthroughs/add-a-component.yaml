@@ -43,7 +43,9 @@ steps:
     hold: 1500
   - click: { role: button, name: Open the component }
     caption: Done. The new display opens on its Overview.
-  - wait: { selector: '[data-testid="leaf-vitals"]', timeout: 30000 }
+  - click: { role: tab, name: Telemetry }
+    caption: Telemetry lists every value it holds.
+  - wait: { selector: '[data-testid=telemetry-tab] [data-testid^="key-row-"]', timeout: 30000 }
     caption: Its first values are already collected, with no detour to another page.
     hold: 1500
     poster: true

@@ -465,7 +465,7 @@ shots:
 
   # Collection: everything one device says (the architect's storyboard, its
   # first half). The conference room's video bar, in a call since lab start:
-  # who it is (its identity), what it measures (its vitals, moving), how it is
+  # who it is (its identity), what it measures (its Telemetry, moving), how it is
   # read (two endpoints, https and its websocket, each authenticated). Its
   # timeline beats (lanes from both protocols, metrics picked in, its own
   # events and logs, one event opened) return once the simulator plays a
@@ -475,7 +475,7 @@ shots:
     kind: loop
     # 20: five beats, each closed in on (#2752).
     max_seconds: 20
-    alt: "Everything one device says in Omniglass: a conference room's video bar in a call, its identity (firmware, hardware revision, serial, MAC, IP, hostname, resolution), its vitals moving (packet loss, jitter, bitrate, frame rate, levels, CPU, temperature, fan), and its two endpoints over https and websocket, each reachable, responsive and authenticated."
+    alt: "Everything one device says in Omniglass: a conference room's video bar in a call, its identity (firmware, hardware revision, serial, MAC, IP, hostname, resolution), its values moving (packet loss, jitter, bitrate, frame rate, levels, CPU, temperature, fan), and its two endpoints over https and websocket, each reachable, responsive and authenticated."
     start: '/components/{@hq-divisible-conference-1/hq-divisible-conference-1-video-bar-1}'
     ready: { selector: '[data-testid=leaf-identity]' }
     steps:
@@ -496,14 +496,18 @@ shots:
         expect: ["MAC address", "Serial number"]
         zoom: 1.9
         hold: 1600
-      # 3. What it measures: its vitals, moving. The pointer goes to a row low in
-      # the list, so the whole card scrolls into view.
-      - hover: '[data-testid=leaf-vitals] dt:text-is("Temperature")'
-        focus: '[data-testid=leaf-vitals]'
+      # 3. What it measures: its Telemetry, moving (#3093). The pointer goes to
+      # a row low in the list, so the whole list scrolls into view.
+      - click: '[role=tab]:text-is("Telemetry")'
+        hold: 300
+      - hover: '[data-testid=telemetry-tab] tr:has-text("Temperature")'
+        focus: '[data-testid=telemetry-tab]'
         expect: ["Bitrate", "Temperature"]
         zoom: 1.5
         hold: 2200
-      # 4. How it is read: two endpoints, each up its ladder.
+      # 4. How it is read: two endpoints, each up its ladder, on Overview.
+      - click: '[role=tab]:text-is("Overview")'
+        hold: 300
       - hover: '[data-testid=leaf-collection] :text-is("https") >> nth=0'
         focus: '[data-testid=leaf-collection]'
         expect: ["authenticated", "wss"]

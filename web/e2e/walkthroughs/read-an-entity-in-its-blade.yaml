@@ -29,7 +29,7 @@ steps:
   - click: "aside[data-blade] [data-testid=alarm-strip] button:has-text('hq-mr86-1-video-bar-1')"
     caption: Opening the video bar stacks its blade over the system's, rather than leaving the page.
   - wait: { selector: 'aside[data-blade] [data-testid=leaf-collection]' }
-    caption: The component's whole detail, what it is, the systems it serves, its vitals and how it is collected.
+    caption: The component's whole detail, what it is, the systems it serves and how it is collected; its values on Telemetry.
     poster: true
   - click: { role: tab, name: Configure }
     caption: Configure carries the one form and every configuration panel, as on the page; Edit and the actions menu with Delete sit at the right of the tab rail.
