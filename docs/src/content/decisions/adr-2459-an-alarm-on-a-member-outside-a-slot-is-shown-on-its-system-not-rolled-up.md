@@ -3,7 +3,7 @@ title: "An alarm on a member outside a slot is shown on its system, not rolled u
 date: 2026-11-23
 status: Accepted
 summary: "A system's page and drawer show every open alarm on every member, slotted or not, and name the members outside every slot with the way to place them; the system health read carries the members and a reason line naming the slots behind the verdict. Health still rolls up through slots alone: an alarm on a member outside a slot moves nothing above its component, because the slot and its impact are the system-level health rule."
-refs: [2459, 1002]
+refs: [2459, 1002, 3021]
 ---
 
 - **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [health](/architecture/health/#reading-health), [Explore](/operator/fleet/), [alarms](/operator/alarms/)
@@ -19,7 +19,8 @@ refs: [2459, 1002]
      **Amended (#3021):** the slots follow the component read scope too. A slot's assigned
      components, the ones down and their alarms name only components the caller may read, as the
      members do; what is the same for everyone who may read the system is the verdict, the reason
-     and each slot's counts, taken over every assigned component (the rule #2487 sets for a
+     and each slot's counts, taken over every assigned component (the rule
+     [ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open) sets for a
      location's systems).
   2. **Not rolled up.** A system's health is still decided by its slots alone: an alarm on a member
      outside every slot moves nothing above the component, whatever its severity, exactly as the

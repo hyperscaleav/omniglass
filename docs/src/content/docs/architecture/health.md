@@ -251,7 +251,8 @@ a slot's assigned components, the ones down and their alarms, is one the caller'
 admits. The health, the reason and each slot's counts are the system's own, counted over every assigned
 component, so they are the same for everyone who may read the system, and the reason still tells
 short-staffed from broken when the component at fault is one the reader cannot open (#3021, the rule a
-location's explanation follows for the systems beneath it, #2487).
+location's explanation follows for the systems beneath it,
+[ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)).
 
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
