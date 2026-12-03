@@ -36,6 +36,13 @@ var wireCaseAllowed = map[string]string{
 	filepath.Join("contributing", "design-system.md") + "|labelGenerated": "a retired console function, named to say it is gone",
 }
 
+// plannedNames are the snake_case names the API pages describe as its target
+// (architecture/api.md, the AIP list parameters, #522 and #1011) but that no
+// route serves yet, so the OpenAPI document cannot supply them. They are the
+// names #3028 was filed for; once a route serves one, it is in the document and
+// its entry here is redundant, not wrong.
+var plannedNames = []string{"order_by", "page_size", "update_mask", "validate_only", "expected_name"}
+
 // servedNames reads every query parameter name and every schema property name
 // from an OpenAPI document.
 func servedNames(doc []byte) (map[string]bool, error) {
@@ -134,6 +141,9 @@ func ScanWireCase() ([]Finding, error) {
 	served, err := servedNames(doc)
 	if err != nil {
 		return nil, err
+	}
+	for _, n := range plannedNames {
+		served[n] = true
 	}
 	variants := camelVariants(served)
 	var findings []Finding

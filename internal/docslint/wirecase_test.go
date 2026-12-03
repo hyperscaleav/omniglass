@@ -25,6 +25,22 @@ func TestCamelVariants(t *testing.T) {
 	}
 }
 
+// TestPlannedNamesHaveVariants pins that the target names no route serves yet
+// (order_by, page_size) still have their camelCase spelling refused, the pair the
+// ticket was filed for, which an OpenAPI-only derivation would miss.
+func TestPlannedNamesHaveVariants(t *testing.T) {
+	served := map[string]bool{}
+	for _, n := range plannedNames {
+		served[n] = true
+	}
+	v := camelVariants(served)
+	for _, want := range []string{"orderBy", "pageSize"} {
+		if _, ok := v[want]; !ok {
+			t.Errorf("%q is not refused: %v", want, v)
+		}
+	}
+}
+
 // TestScanWireCase pins the line rule: a camelCase variant of a served name is a
 // finding; the snake_case name, a longer identifier containing it, a
 // component prop, bare prose and a function signature are not (only a bare
