@@ -7,6 +7,8 @@ import TelemetryTab from "./TelemetryTab";
 import { ME_KEY, type Me } from "../lib/auth";
 import { effectivePropertiesKey } from "../lib/component_properties";
 import { effectiveMetricsKey } from "../lib/component_metrics";
+import { systemMetricsKey } from "../lib/system_metrics";
+import { ownerPropertiesKey } from "../lib/owner_properties";
 import { componentInstancesKey, type ComponentInstance, type ComponentKeyInstances } from "../lib/component_instances";
 import { DRIVERS_KEY } from "../lib/drivers";
 import type { ProbeRow } from "../lib/component_leaf";
@@ -333,5 +335,55 @@ describe("TelemetryTab", () => {
     const r = mount();
     await screen.findByTestId("key-row-link-state");
     expect(await axeViolations(r.container)).toEqual([]);
+  });
+});
+
+// A system's own values (#3097): the same list on the system's reads, with
+// the actions a system supports. Aggregating its members is #3070.
+describe("TelemetryTab on a system", () => {
+  const SID = "sys-room";
+  function mountSystem(me: Me = root, onHistory: () => void = () => {}) {
+    window.history.pushState({}, "", "/web/systems/sys-room");
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData([...ME_KEY], me);
+    qc.setQueryData([...ownerPropertiesKey("system", SID)], [
+      { property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: iso(40), value_origin: { kind: "polled", label: "polled", summary: "Written by the room scene." } },
+    ]);
+    qc.setQueryData([...systemMetricsKey(SID)], [
+      { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m9", source: "calc", observed_at: iso(12), instances: [], value_origin: { kind: "calculated", label: "calculated", summary: "Averaged from the room sensors." } },
+    ]);
+    return render(() => (
+      <QueryClientProvider client={qc}>
+        <Router base="/web">
+          <Route
+            path="/systems/:id"
+            component={() => <TelemetryTab owner="systems" id={SID} componentId="" host="page" probes={[]} drivers={[]} reporter="the system" canRemove={false} onRemove={() => Promise.resolve()} onHistory={onHistory} />}
+          />
+        </Router>
+      </QueryClientProvider>
+    ));
+  }
+
+  it("lists the system's own properties and metrics, each with when it was last observed", async () => {
+    mountSystem();
+    const tab = await screen.findByTestId("telemetry-tab");
+    const keys = within(tab).getAllByTestId(/^key-row-/).map((r) => r.dataset.testid);
+    expect(keys).toEqual(["key-row-occupancy-mode", "key-row-room-temperature"]);
+    expect(within(screen.getByTestId("key-row-room-temperature")).getByTestId("value").textContent).toContain("21.5");
+    // observed_at (#3091) reads, so no row says "-".
+    expect(within(tab).queryByTestId("observed-none")).toBeNull();
+    expect(screen.getByTestId("telemetry-count").textContent).toBe("2 of 2 values");
+  });
+
+  it("offers Source and History but never Alarm on this: an alarm needs a component", async () => {
+    const onHistory = vi.fn();
+    mountSystem(root, onHistory);
+    // root may create rules (the component's menu offers it), so the omission is the system's.
+    const menu = await openMenu(await screen.findByTestId("key-row-room-temperature"));
+    expect(within(menu).getByRole("menuitem", { name: /source/i })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: /history/i })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: /alarm on this/i })).toBeNull();
+    await choose(menu, /history/i);
+    expect(onHistory).toHaveBeenCalled();
   });
 });

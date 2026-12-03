@@ -14,6 +14,8 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { confirmAction } from "../lib/confirm";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
 import { effectiveProperties, effectivePropertiesKey } from "../lib/component_properties";
+import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
+import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
 import { componentInstances, componentInstancesKey, missingWords } from "../lib/component_instances";
 import { instanceName, type ProbeRow } from "../lib/component_leaf";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
@@ -55,8 +57,8 @@ import { displayUnit, formatValue, valueWords } from "../lib/value_format";
 // what the viewer may do with the value: its Source, its History on the
 // Timeline, a rule on it, and Remove on a missing instance.
 
-const TELEMETRY_HINT =
-  "Every value this component holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it. A key read from a table lists its instances inline; open it for a row each, or point at the chips to see every one. A stale age means collection has not seen the value for three of its polls; a default tag means the contract's default stands in for a value the component never reported. Each row's menu says where the value came from, opens its history, or starts a rule on it.";
+const telemetryHint = (system: boolean) =>
+  `Every value this ${system ? "system" : "component"} holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it. A key read from a table lists its instances inline; open it for a row each, or point at the chips to see every one. A stale age means collection has not seen the value for three of its polls; a default tag means the contract's default stands in for a value the ${system ? "system" : "component"} never reported. Each row's menu says where the value came from, opens its history${system ? "" : ", or starts a rule on it"}.`;
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -82,6 +84,10 @@ function createListState(host: DetailHost) {
 }
 
 export type TelemetryTabProps = {
+  // Whose values the list holds (#3097): a component's (the default) or a
+  // system's own. A system has no instances, probes or drivers of its own, and
+  // an alarm needs a component, so its rows offer no "Alarm on this".
+  owner?: "components" | "systems";
   // The component's address (its name), which the reads key on.
   id: string;
   componentId: string;
@@ -103,12 +109,21 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const state = createListState(props.host);
   // The same reads (and query keys) the detail body around it keeps fresh,
   // so the tab adds no poll and no request of its own but the driver catalog.
-  const propsQ = useQuery(() => ({ queryKey: effectivePropertiesKey(props.id), queryFn: () => effectiveProperties(props.id) }));
-  const metricsQ = useQuery(() => ({ queryKey: effectiveMetricsKey(props.id), queryFn: () => effectiveMetrics(props.id) }));
-  const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id) }));
+  const ofSystem = () => props.owner === "systems";
+  const propsQ = useQuery(() =>
+    ofSystem()
+      ? { queryKey: ownerPropertiesKey("system", props.id), queryFn: () => ownerProperties("system", props.id) }
+      : { queryKey: effectivePropertiesKey(props.id), queryFn: () => effectiveProperties(props.id) },
+  );
+  const metricsQ = useQuery(() =>
+    ofSystem()
+      ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id) }
+      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id) },
+  );
+  const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() }));
   const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
   const intervals = createMemo(() => driverIntervals(driversQ.data ?? [], props.drivers));
-  const seriesNewest = createSeriesNewest({ kind: () => "components", owner: () => props.id, metrics: () => metricsQ.data ?? [], readAt: () => metricsQ.dataUpdatedAt });
+  const seriesNewest = createSeriesNewest({ kind: () => props.owner ?? "components", owner: () => props.id, metrics: () => metricsQ.data ?? [], readAt: () => metricsQ.dataUpdatedAt });
   const items = createMemo(() =>
     telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals(), seriesNewest: seriesNewest() }),
   );
@@ -121,17 +136,17 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
       else n.add(key);
       return n;
     });
-  const entries = createMemo(() => listEntries(shown(), state.group(), expanded(), "This component"));
+  const entries = createMemo(() => listEntries(shown(), state.group(), expanded(), ofSystem() ? "This system" : "This component"));
   // A key row's active instance: the chip chosen in its popover, which the
   // row's ⋯ menu then acts on, until the menu closes.
   const [active, setActive] = createSignal<Record<string, TelemetryItem | undefined>>({});
   const setActiveFor = (key: string, x: TelemetryItem | undefined) => setActive((a) => ({ ...a, [key]: x }));
-  const pending = () => propsQ.isPending || metricsQ.isPending || instancesQ.isPending;
+  const pending = () => propsQ.isPending || metricsQ.isPending || (!ofSystem() && instancesQ.isPending);
 
   const ctx: RowCtx = {
     now,
     componentId: () => props.componentId,
-    canAlarm: () => canFleet(me.data, "rule", "create"),
+    canAlarm: () => !ofSystem() && canFleet(me.data, "rule", "create"),
     canRemove: () => props.canRemove,
     onHistory: () => props.onHistory(),
     remove: (g, instance) => {
@@ -172,7 +187,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
       <div data-testid="telemetry-toolbar" class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 py-1">
         <span class="inline-flex items-center gap-1.5">
           <span class="text-xs text-muted" aria-hidden="true">Group by</span>
-          <InfoTip label="About telemetry" text={TELEMETRY_HINT} />
+          <InfoTip label="About telemetry" text={telemetryHint(ofSystem())} />
         </span>
         <SegmentedControl
           data-testid="group-by"
@@ -246,7 +261,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
         }
       >
         <p data-testid="telemetry-empty" class="py-6 text-center text-muted">
-          Nothing collected yet: no property or metric has a value here. Once an endpoint is collecting from this component, its values land in this list.
+          Nothing collected yet: no property or metric has a value here. {ofSystem() ? "Once the system has a value of its own, it lands in this list." : "Once an endpoint is collecting from this component, its values land in this list."}
         </p>
       </Show>
     </section>
