@@ -44,8 +44,9 @@ func observedStampSQL(alias, arc string) string {
 
 // observedLookupSQL is the one read of a series' stamp, every reader's
 // (observedStampSQL, latestObservedPerInstanceSQL), over SQL expressions naming
-// the series: the place a move of the stamp out of Postgres changes, with
-// stampObserved its write (#3091).
+// the series. A move of the stamp out of Postgres changes it, stampObserved
+// (the write), the table-instance retention prunes in table_instances.go, and
+// the owner and property type cascades the table's foreign keys carry (#3091).
 func observedLookupSQL(owner, typeID, instance, provenance, source, conduit string) string {
 	return fmt.Sprintf(`(select o.observed_at from property_observed o
 			where o.owner_id = %s and o.property_type_id = %s and o.instance = %s

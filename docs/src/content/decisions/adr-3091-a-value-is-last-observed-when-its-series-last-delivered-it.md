@@ -31,8 +31,9 @@ refs: [3091, 3061, 455, 2877, 1282, 38]
      has its own autovacuum settings, triggered by a dead-row count rather than a share of the table.
   4. **The store sits behind the Storage Gateway.** The write is one function on the ingest path
      (`stampObserved`) and every read one lookup (`observedLookupSQL`), both inside the gateway's
-     property reads; no reader above the gateway names the table, so moving the stamp does not touch
-     them.
+     property reads. The only other touches are the gateway's own deletes: the table-instance
+     retention prunes and the owner and property type cascades. No reader above the gateway names
+     the table, so moving the stamp touches only the gateway.
   5. **It is gated on scale.** The default lab measured the stamp at about 4,900 row writes a minute
      (an 86% rise in the lab's writes). Before the #3061 rollup merges, its write rate and vacuum load
      are measured on the 3,000-system scale soak. If the table does not hold there, the fallbacks are,
