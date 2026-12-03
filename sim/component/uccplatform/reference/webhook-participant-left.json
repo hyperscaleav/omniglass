@@ -1,0 +1,36 @@
+{
+  "event": "",
+  "event_ts": 1,
+  "payload": {
+    "account_id": "",
+    "object": {
+      "id": "",
+      "uuid": "",
+      "host_id": "",
+      "topic": "",
+      "type": 0,
+      "start_time": "",
+      "timezone": "",
+      "duration": 1,
+      "custom_keys": [
+        {
+          "key": "",
+          "value": ""
+        }
+      ],
+      "participant": {
+        "user_id": "",
+        "user_name": "",
+        "id": "",
+        "participant_uuid": "",
+        "leave_time": "",
+        "leave_reason": "",
+        "email": "",
+        "registrant_id": "",
+        "participant_user_id": "",
+        "customer_key": "",
+        "phone_number": "8615250064084"
+      }
+    }
+  }
+}
