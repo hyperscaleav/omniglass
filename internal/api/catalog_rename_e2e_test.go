@@ -122,7 +122,7 @@ func TestCatalogRenameAPI(t *testing.T) {
 			c.do(adminTok, http.MethodPost, "/"+tc.collection+"/local/"+tc.created.ID+":rename", map[string]any{"name": tc.old}, http.StatusOK)
 			if tc.official != "" {
 				c.do(adminTok, http.MethodPost, "/"+tc.collection+"/local/"+tc.old+":rename", map[string]any{"name": tc.official}, http.StatusConflict)
-				c.do(adminTok, http.MethodPost, "/"+tc.collection+"/og/"+tc.official+":rename", map[string]any{"name": "renamed-official"}, http.StatusUnprocessableEntity)
+				c.do(adminTok, http.MethodPost, "/"+tc.collection+"/builtin/"+tc.official+":rename", map[string]any{"name": "renamed-official"}, http.StatusUnprocessableEntity)
 			}
 			c.do(adminTok, http.MethodPost, "/"+tc.collection+"/local/no-such-row:rename", map[string]any{"name": "anything"}, http.StatusNotFound)
 		})

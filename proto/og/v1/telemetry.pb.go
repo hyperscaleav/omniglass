@@ -873,10 +873,10 @@ type MetricSample struct {
 	// sample lands on the conduit as before.
 	Identity *Identity `protobuf:"bytes,6,opt,name=identity,proto3" json:"identity,omitempty"`
 	// namespace is the catalog namespace the name is read in (#318, #1433):
-	// "og" for the platform's row, "local" for the operator's, or another the
+	// "builtin" for the platform's row, "local" for the operator's, or another the
 	// operator named. Empty walks the search path, the operator's row first,
 	// then the platform's. Set, the name is read in that namespace only, so a
-	// sample naming og lands on og's row even where the operator's row of the
+	// sample naming builtin lands on builtin's row even where the operator's row of the
 	// same name shadows it; a namespace holding no such row drops the sample.
 	Namespace     string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	unknownFields protoimpl.UnknownFields

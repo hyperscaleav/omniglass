@@ -7,16 +7,16 @@ import type { Driver } from "./drivers";
 import type { Endpoint } from "./endpoints";
 
 // The command types and the target types as the seed ships them (#2466).
-const setPower: CommandTypeRow = { name: "set-power", settle_window_seconds: 15, target_property_type: "power-state", namespace: "og", official: true };
-const setVolume: CommandTypeRow = { name: "set-volume", settle_window_seconds: 15, target_metric_type: "volume", namespace: "og", official: true };
-const setMute: CommandTypeRow = { name: "set-mute", settle_window_seconds: 15, target_property_type: "mute", namespace: "og", official: true };
-const reboot: CommandTypeRow = { name: "reboot", settle_window_seconds: 0, namespace: "og", official: true };
+const setPower: CommandTypeRow = { name: "set-power", settle_window_seconds: 15, target_property_type: "power-state", namespace: "builtin", official: true };
+const setVolume: CommandTypeRow = { name: "set-volume", settle_window_seconds: 15, target_metric_type: "volume", namespace: "builtin", official: true };
+const setMute: CommandTypeRow = { name: "set-mute", settle_window_seconds: 15, target_property_type: "mute", namespace: "builtin", official: true };
+const reboot: CommandTypeRow = { name: "reboot", settle_window_seconds: 0, namespace: "builtin", official: true };
 const setOutlet: CommandTypeRow = {
   name: "set-outlet",
   settle_window_seconds: 90,
   target_property_type: "outlet-state",
   value_param: "state",
-  namespace: "og", official: true,
+  namespace: "builtin", official: true,
   params_schema: {
     type: "object",
     required: ["outlet", "state"],
@@ -24,11 +24,11 @@ const setOutlet: CommandTypeRow = {
   },
 };
 const props: PropertyRow[] = [
-  { name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, namespace: "og", official: true } as PropertyRow,
-  { name: "mute", data_type: "string", validation: { enum: ["true", "false"] }, namespace: "og", official: true } as PropertyRow,
-  { name: "free-note", data_type: "string", namespace: "og", official: true } as PropertyRow,
+  { name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, namespace: "builtin", official: true } as PropertyRow,
+  { name: "mute", data_type: "string", validation: { enum: ["true", "false"] }, namespace: "builtin", official: true } as PropertyRow,
+  { name: "free-note", data_type: "string", namespace: "builtin", official: true } as PropertyRow,
 ];
-const metrics: MetricRow[] = [{ name: "volume", data_type: "float", unit: "ratio", namespace: "og", official: true }];
+const metrics: MetricRow[] = [{ name: "volume", data_type: "float", unit: "ratio", namespace: "builtin", official: true }];
 const types = { properties: props, metrics };
 
 describe("commandControls", () => {
@@ -153,7 +153,7 @@ describe("drafts", () => {
 
 describe("commandGap", () => {
   const drv = (name: string, commands: string[]): Driver =>
-    ({ id: name, name, label: name, namespace: "og", official: true, spec: { version: 1, transport: "x", commands: commands.map((c) => ({ command_type: c, request: {} })) } }) as Driver;
+    ({ id: name, name, label: name, namespace: "builtin", official: true, spec: { version: 1, transport: "x", commands: commands.map((c) => ({ command_type: c, request: {} })) } }) as Driver;
   const ep = (driver: string): Endpoint => ({ component_id: "c-1", driver }) as Endpoint;
   const drivers = [drv("snmp-v2c", []), drv("kestrel-api", ["set-volume", "set-mute"]), drv("lumen-http", ["set-power"])];
 

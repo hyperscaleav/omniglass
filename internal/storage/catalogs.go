@@ -18,7 +18,7 @@ type PropertyType struct {
 	// property is addressed by name on the wire, and the id is the stable form the
 	// contract and telemetry foreign keys store.
 	ID string
-	// Namespace is who named the property (#318): og, local, or another.
+	// Namespace is who named the property (#318): builtin, local, or another.
 	Namespace    string
 	Name         string
 	Label        string
@@ -50,7 +50,7 @@ func (p *PG) UpsertPropertyType(ctx context.Context, prop PropertyType) error {
 	}
 	_, err := p.pool.Exec(ctx, `
 		insert into property_type (namespace, name, label, data_type, validation, fusion_policy, description, official)
-		values (case when $7 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7)
+		values (case when $7 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7)
 		on conflict (namespace, name) do update set
 			label = excluded.label, data_type = excluded.data_type,
 			validation = excluded.validation, fusion_policy = excluded.fusion_policy,

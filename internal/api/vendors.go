@@ -19,7 +19,7 @@ type vendorBody struct {
 	Icon         string `json:"icon,omitempty"`
 	SupportPhone string `json:"support_phone,omitempty"`
 	Website      string `json:"website,omitempty"`
-	Namespace    string `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace    string `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool   `json:"official"`
 }
 

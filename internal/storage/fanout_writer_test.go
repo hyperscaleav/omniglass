@@ -195,7 +195,7 @@ func TestTheInboxNeverHoldsABoundIdentity(t *testing.T) {
 
 // A fanned row's BareInEffect flag is held to the catalog in the landing
 // transaction as a group's own row's is (#1457): a kept catalog that predates
-// the operator's local/fan-in may flag a fanned og/fan-in as the row the bare
+// the operator's local/fan-in may flag a fanned builtin/fan-in as the row the bare
 // name reaches, and the landing clears it, so no rule reading fan-in judges it.
 func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 	t.Parallel()
@@ -239,8 +239,8 @@ func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 		}
 		return f.count(t, `select count(*) from calc_pending`) - before
 	}
-	if n := land("fan-stale-flag", "og", true); n != 0 {
-		t.Errorf("a fanned og/fan-in flagged by a stale catalog marked %d calc rules pending, want 0", n)
+	if n := land("fan-stale-flag", "builtin", true); n != 0 {
+		t.Errorf("a fanned builtin/fan-in flagged by a stale catalog marked %d calc rules pending, want 0", n)
 	}
 	if n := land("fan-bare", "", false); n != 1 {
 		t.Errorf("a fanned bare fan-in marked %d calc rules pending, want 1", n)

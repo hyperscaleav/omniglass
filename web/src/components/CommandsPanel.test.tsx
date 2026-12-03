@@ -95,8 +95,8 @@ const drivers = [
   { id: uuidFor("cmd-drv"), name: "kestrel-ws", label: "Kestrel Control Socket", official: true, spec: { version: 1, transport: "wss", commands: [{ command_type: "set-volume", request: {} }] } },
 ] as Driver[];
 const catalog: CommandTypeRow[] = [
-  { name: "set-volume", label: "Set Volume", settle_window_seconds: 15, target_metric_type: "volume", namespace: "og", official: true },
-  { name: "set-power", label: "Set Power", settle_window_seconds: 15, target_property_type: "power-state", namespace: "og", official: true },
+  { name: "set-volume", label: "Set Volume", settle_window_seconds: 15, target_metric_type: "volume", namespace: "builtin", official: true },
+  { name: "set-power", label: "Set Power", settle_window_seconds: 15, target_property_type: "power-state", namespace: "builtin", official: true },
   {
     name: "set-outlet",
     label: "Set Outlet",
@@ -105,12 +105,12 @@ const catalog: CommandTypeRow[] = [
     value_param: "state",
     instance_param: "outlet",
     value_map: { reboot: { intended: "on", through: "off", settle_after_seconds: 10 } },
-    namespace: "og", official: true,
+    namespace: "builtin", official: true,
     params_schema: { type: "object", required: ["outlet", "state"], properties: { outlet: { type: "integer", minimum: 1 }, state: { type: "string", enum: ["on", "off"] } } },
   },
 ];
-const propertyTypes = [{ name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, namespace: "og", official: true }] as PropertyRow[];
-const metricTypes = [{ name: "volume", data_type: "float", unit: "ratio", namespace: "og", official: true }] as MetricRow[];
+const propertyTypes = [{ name: "power-state", data_type: "string", validation: { enum: ["on", "off", "standby"] }, namespace: "builtin", official: true }] as PropertyRow[];
+const metricTypes = [{ name: "volume", data_type: "float", unit: "ratio", namespace: "builtin", official: true }] as MetricRow[];
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

@@ -87,16 +87,16 @@ func TestWriterClassOnTheWire(t *testing.T) {
 	ctx := context.Background()
 	_, c, tok := pushHarness(t, ctx)
 	for path, want := range map[string]string{
-		"/metric-types/og/tcp-connect-time":     "outpost-probe",
-		"/property-types/og/tcp-open":           "outpost-probe",
-		"/property-types/og/session-state":      "outpost-probe",
-		"/event-types/og/collection-failed":     "outpost-probe",
-		"/property-types/og/health":             "platform",
-		"/property-types/og/video-input":        "collected",
-		"/metric-types/og/uptime":               "collected",
-		"/event-types/og/call-started":          "collected",
-		"/event-types/og/command-issued":        "command-lifecycle",
-		"/property-types/og/endpoint-rejection": "outpost-probe",
+		"/metric-types/builtin/tcp-connect-time":     "outpost-probe",
+		"/property-types/builtin/tcp-open":           "outpost-probe",
+		"/property-types/builtin/session-state":      "outpost-probe",
+		"/event-types/builtin/collection-failed":     "outpost-probe",
+		"/property-types/builtin/health":             "platform",
+		"/property-types/builtin/video-input":        "collected",
+		"/metric-types/builtin/uptime":               "collected",
+		"/event-types/builtin/call-started":          "collected",
+		"/event-types/builtin/command-issued":        "command-lifecycle",
+		"/property-types/builtin/endpoint-rejection": "outpost-probe",
 	} {
 		var body struct {
 			WriterClass string `json:"writer_class"`

@@ -238,7 +238,7 @@ func pathArgs(n int) cobra.PositionalArgs {
 // catalogAddress reads a catalog key positional into the namespace and key
 // path segments its route takes (#1434, ADR-0318): "ns/key" names both, and a
 // bare name follows the search path, the operator's local row first, then the
-// platform's og one, by one lookup on the catalog's collection.
+// platform's builtin one, by one lookup on the catalog's collection.
 func catalogAddress(cmd *cobra.Command, collection, arg string) (string, string, error) {
 	if ns, key, ok := strings.Cut(arg, "/"); ok {
 		for _, s := range []string{ns, key} {
@@ -258,7 +258,7 @@ func catalogAddress(cmd *cobra.Command, collection, arg string) (string, string,
 	case res.OK():
 		return "local", key, nil
 	case res.Status == http.StatusNotFound:
-		return "og", key, nil
+		return "builtin", key, nil
 	case res.Status != http.StatusMethodNotAllowed:
 		return "", "", fmt.Errorf("resolve %s %q: the server answered %d", collection, arg, res.Status)
 	}
@@ -290,5 +290,5 @@ func catalogAddress(cmd *cobra.Command, collection, arg string) (string, string,
 			}
 		}
 	}
-	return "og", key, nil
+	return "builtin", key, nil
 }

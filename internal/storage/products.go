@@ -54,7 +54,7 @@ type Product struct {
 	// references carry both forms for the same reason the fleet bodies do: the
 	// id is what the row points at, the name is what an operator reads and types.
 	ID string
-	// Namespace is who named the product (#318): og for the platform's.
+	// Namespace is who named the product (#318): builtin for the platform's.
 	Namespace         string
 	Name              string
 	Label             string
@@ -148,11 +148,11 @@ func resolveVendorRefIn(ctx context.Context, q querier, ref, namespace string) (
 // supplied (handle or uuid) to the uuids the columns store. An unknown reference
 // is ErrProductRefNotFound rather than a NULL that would silently unlink it.
 func productRefs(ctx context.Context, q querier, m *Product) error {
-	// A shipped product's references are shipped rows: they resolve in og,
+	// A shipped product's references are shipped rows: they resolve in builtin,
 	// whatever an operator holds of the same names (#1432).
 	ns := ""
 	if m.Official {
-		ns = NamespaceOG
+		ns = NamespaceBuiltin
 	}
 	if m.VendorID != nil && *m.VendorID != "" {
 		id, err := resolveVendorRefIn(ctx, q, *m.VendorID, ns)
@@ -278,7 +278,7 @@ func (p *PG) UpsertProduct(ctx context.Context, m Product) error {
 	}
 	ns := ""
 	if m.Official {
-		ns = NamespaceOG
+		ns = NamespaceBuiltin
 	}
 	componentTypeID, err := resolveComponentTypeRefIn(ctx, tx, componentTypeRef, ns)
 	if err != nil {
@@ -286,7 +286,7 @@ func (p *PG) UpsertProduct(ctx context.Context, m Product) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		insert into product (namespace, name, label, vendor_id, driver_id, kind, parent_product_id, component_type_id, icon, label_rule, official)
-		values (case when $10 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		values (case when $10 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		on conflict (namespace, name) do update
 			set label      = excluded.label,
 			    vendor_id         = excluded.vendor_id,

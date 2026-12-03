@@ -126,7 +126,7 @@ func TestLocationTypeCRUDAPI(t *testing.T) {
 	// A shipped type is editable: the fleet shapes its own place vocabulary,
 	// through a fork since #703. TestLocationTypeForkAndClearAPI holds what the
 	// fork does on the wire.
-	c.do(ownerTok, http.MethodPatch, "/location-types/og/campus",
+	c.do(ownerTok, http.MethodPatch, "/location-types/builtin/campus",
 		map[string]any{"label": "Campus"}, http.StatusOK)
 
 	// "root" is reserved: creating a type with that id is refused (422).
@@ -215,7 +215,7 @@ func TestLocationTypeForkAndClearAPI(t *testing.T) {
 
 	// Editing a shipped type answers 200 with the SAME id, marked forked: the
 	// namespace never reaches the URL or the response.
-	shipped := decode(c.do(ownerTok, http.MethodPatch, "/location-types/og/campus",
+	shipped := decode(c.do(ownerTok, http.MethodPatch, "/location-types/builtin/campus",
 		map[string]any{"label": "Site", "name_rule": map[string]any{"stem": "site"}}, http.StatusOK))
 	if shipped.Label != "Site" || !shipped.Official || !shipped.Forked {
 		t.Fatalf("the forked shipped type = %+v, want Site with official and forked both true", shipped)
@@ -225,14 +225,14 @@ func TestLocationTypeForkAndClearAPI(t *testing.T) {
 	}
 
 	// An omitted key is still unchanged: only the mask clears.
-	kept := decode(c.do(ownerTok, http.MethodPatch, "/location-types/og/campus",
+	kept := decode(c.do(ownerTok, http.MethodPatch, "/location-types/builtin/campus",
 		map[string]any{"label": "Site 2"}, http.StatusOK))
 	if kept.NameRule == nil {
 		t.Fatal("an unrelated patch cleared the rule; an omitted key means unchanged")
 	}
 
 	// The mask plus no rule is the clear, and it is the ONLY spelling of it.
-	cleared := decode(c.do(ownerTok, http.MethodPatch, "/location-types/og/campus",
+	cleared := decode(c.do(ownerTok, http.MethodPatch, "/location-types/builtin/campus",
 		map[string]any{"update_mask": []string{"name_rule"}}, http.StatusOK))
 	if cleared.NameRule != nil {
 		t.Fatalf("the rule after a masked clear = %+v, want absent (operator-named)", cleared.NameRule)
@@ -243,31 +243,31 @@ func TestLocationTypeForkAndClearAPI(t *testing.T) {
 
 	// A mask naming a field this resource does not patch is a 422 naming it,
 	// never a silent no-op (ADR-0091).
-	c.do(ownerTok, http.MethodPatch, "/location-types/og/campus",
+	c.do(ownerTok, http.MethodPatch, "/location-types/builtin/campus",
 		map[string]any{"update_mask": []string{"official"}}, http.StatusUnprocessableEntity)
 
 	// A viewer holds location_type:read but not :update, so cannot discard the fork.
 	viewerTok := userWithGrants(t, ctx, dsn, "lt-viewer", []grant{{role: "viewer", scopeKind: "all"}})
-	c.do(viewerTok, http.MethodPost, "/location-types/og/campus:restoreDefaults", nil, http.StatusForbidden)
-	c.do(viewerTok, http.MethodPost, "/location-types/og/campus:restore", nil, http.StatusForbidden)
+	c.do(viewerTok, http.MethodPost, "/location-types/builtin/campus:restoreDefaults", nil, http.StatusForbidden)
+	c.do(viewerTok, http.MethodPost, "/location-types/builtin/campus:restore", nil, http.StatusForbidden)
 
 	// :restoreDefaults discards the whole fork, rule included.
-	restored := decode(c.do(ownerTok, http.MethodPost, "/location-types/og/campus:restoreDefaults", nil, http.StatusOK))
+	restored := decode(c.do(ownerTok, http.MethodPost, "/location-types/builtin/campus:restoreDefaults", nil, http.StatusOK))
 	if restored.Label != "Campus" || restored.Forked || restored.ID != shipped.ID {
 		t.Fatalf("the restored type = %+v, want the shipped Campus under the same id, unforked", restored)
 	}
 	// Nothing left to discard is a 409 rather than a silent success.
-	c.do(ownerTok, http.MethodPost, "/location-types/og/campus:restoreDefaults", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPost, "/location-types/builtin/campus:restoreDefaults", nil, http.StatusConflict)
 	c.do(ownerTok, http.MethodPost, "/location-types/local/no-such-type:restoreDefaults", nil, http.StatusNotFound)
 
 	// The released :restore is a deprecated alias of :restoreDefaults: fork
 	// again, and the alias discards it the same way.
-	c.do(ownerTok, http.MethodPatch, "/location-types/og/campus", map[string]any{"label": "Alias Site"}, http.StatusOK)
-	aliased := decode(c.do(ownerTok, http.MethodPost, "/location-types/og/campus:restore", nil, http.StatusOK))
+	c.do(ownerTok, http.MethodPatch, "/location-types/builtin/campus", map[string]any{"label": "Alias Site"}, http.StatusOK)
+	aliased := decode(c.do(ownerTok, http.MethodPost, "/location-types/builtin/campus:restore", nil, http.StatusOK))
 	if aliased.Label != "Campus" || aliased.Forked {
 		t.Fatalf("restored through the alias = %+v, want the shipped Campus unforked", aliased)
 	}
-	c.do(ownerTok, http.MethodPost, "/location-types/og/campus:restore", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPost, "/location-types/builtin/campus:restore", nil, http.StatusConflict)
 
 	// Both routes audit the same way: one restore row per discarded fork.
 	conn, err := pgx.Connect(ctx, dsn)

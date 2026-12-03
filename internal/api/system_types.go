@@ -30,7 +30,7 @@ type systemTypeBody struct {
 	ResolvedIcon string  `json:"resolved_icon,omitempty" doc:"The glyph this type shows: its own icon, else the nearest ancestor's. Served on the catalog listing, where the whole chain is already in hand; a single-row write response does not carry it"`
 	Abbrev       string  `json:"abbrev,omitempty" doc:"A compact form of label; empty inherits the nearest ancestor's"`
 	LabelRule    string  `json:"label_rule,omitempty" doc:"The label rule systems of this type get; empty inherits the nearest ancestor's, then the global rule for systems"`
-	Namespace    string  `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace    string  `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool    `json:"official"`
 	ParentID     *string `json:"parent_id,omitempty" doc:"The parent system_type's id, the canonical handle; absent for a root type"`
 	Parent       *string `json:"parent,omitempty" doc:"The parent system_type's name, for display; absent for a root type"`

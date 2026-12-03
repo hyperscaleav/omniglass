@@ -56,7 +56,7 @@ func TestLocationTypePropertiesAPI(t *testing.T) {
 	// PUT declares the line. The property must already exist in the catalog
 	// (model-number is seeded); the contract only names it.
 	var set locationTypePropertyWire
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPut, "/location-types/local/annex/properties/og/model-number",
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPut, "/location-types/local/annex/properties/builtin/model-number",
 		map[string]any{"default_value": "MN-UNSET", "required": true}, http.StatusOK), &set); err != nil {
 		t.Fatalf("decode set: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestLocationTypePropertiesAPI(t *testing.T) {
 	}
 
 	// A second PUT revises the same line rather than adding another.
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPut, "/location-types/local/annex/properties/og/model-number",
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPut, "/location-types/local/annex/properties/builtin/model-number",
 		map[string]any{"default_value": "MN-REVISED"}, http.StatusOK), &set); err != nil {
 		t.Fatalf("decode revise: %v", err)
 	}
@@ -89,20 +89,20 @@ func TestLocationTypePropertiesAPI(t *testing.T) {
 	}
 
 	// DELETE withdraws the line; withdrawing it twice is an explicit miss.
-	c.do(ownerTok, http.MethodDelete, "/location-types/local/annex/properties/og/model-number", nil, http.StatusNoContent)
+	c.do(ownerTok, http.MethodDelete, "/location-types/local/annex/properties/builtin/model-number", nil, http.StatusNoContent)
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/location-types/local/annex/properties", nil, http.StatusOK), &listed); err != nil {
 		t.Fatalf("decode list after delete: %v", err)
 	}
 	if len(listed.Properties) != 0 {
 		t.Fatalf("contract after delete = %+v, want empty", listed.Properties)
 	}
-	c.do(ownerTok, http.MethodDelete, "/location-types/local/annex/properties/og/model-number", nil, http.StatusNotFound)
+	c.do(ownerTok, http.MethodDelete, "/location-types/local/annex/properties/builtin/model-number", nil, http.StatusNotFound)
 
 	// A property the catalog does not know, and a type that does not exist, are
 	// request faults rather than 500s.
 	c.do(ownerTok, http.MethodPut, "/location-types/local/annex/properties/local/not_a_property",
 		map[string]any{"required": true}, http.StatusUnprocessableEntity)
-	c.do(ownerTok, http.MethodPut, "/location-types/local/no-such-type/properties/og/model-number",
+	c.do(ownerTok, http.MethodPut, "/location-types/local/no-such-type/properties/builtin/model-number",
 		map[string]any{"required": true}, http.StatusNotFound)
 
 	// A SHIPPED type's contract is writable over the wire too, which is what the
@@ -110,7 +110,7 @@ func TestLocationTypePropertiesAPI(t *testing.T) {
 	// ADR-0106). Held here and not only at the gateway, because the description
 	// that used to promise a 422 here is what the CLI, the typed client and the
 	// reference all repeat: a status is the claim, so a status is the assertion.
-	c.do(ownerTok, http.MethodPut, "/location-types/og/room/properties/og/model-number",
+	c.do(ownerTok, http.MethodPut, "/location-types/builtin/room/properties/builtin/model-number",
 		map[string]any{"required": true}, http.StatusOK)
-	c.do(ownerTok, http.MethodDelete, "/location-types/og/room/properties/og/model-number", nil, http.StatusNoContent)
+	c.do(ownerTok, http.MethodDelete, "/location-types/builtin/room/properties/builtin/model-number", nil, http.StatusNoContent)
 }

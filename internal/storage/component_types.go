@@ -50,7 +50,7 @@ const maxComponentTypeDepth = 32
 // the presence of a catalog_shadow row, never stored on the catalog itself.
 type ComponentType struct {
 	ID uuid.UUID
-	// Namespace is who named the type (#318): og for the platform's.
+	// Namespace is who named the type (#318): builtin for the platform's.
 	Namespace   string
 	Name        string
 	Label       string
@@ -224,7 +224,7 @@ func (p *PG) UpsertComponentType(ctx context.Context, ct ComponentType) (uuid.UU
 	var id uuid.UUID
 	err := p.pool.QueryRow(ctx, `
 		insert into component_type (namespace, name, label, stem, icon, abbrev, label_rule, default_tags, official, parent_id)
-		values (case when $8 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9)
+		values (case when $8 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9)
 		on conflict (namespace, name) do update
 			set label = excluded.label,
 			    stem         = excluded.stem,

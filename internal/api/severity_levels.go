@@ -17,7 +17,7 @@ type severityLevelBody struct {
 	Label        string `json:"label,omitempty"`
 	Color        string `json:"color" enum:"gray,blue,green,yellow,orange,red,darkred" doc:"The hue the console renders the level in"`
 	Rank         int    `json:"rank" doc:"Compares levels: higher is more severe"`
-	Namespace    string `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace    string `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool   `json:"official" doc:"Shipped with the platform and read-only"`
 	HealthEffect string `json:"health_effect" enum:"none,degraded,outage" doc:"What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component stops filling its slots). Declared on the level, never implied by rank"`
 	Outage       bool   `json:"outage" deprecated:"true" doc:"Deprecated alias of health_effect == outage, kept so released clients do not break; read health_effect"`

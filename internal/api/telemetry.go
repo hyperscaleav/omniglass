@@ -53,7 +53,7 @@ type TelemetryPublisher interface {
 }
 
 type pushMetric struct {
-	Namespace string    `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item"`
+	Namespace string    `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item"`
 	Name      string    `json:"name" minLength:"1" doc:"A registered metric_type name"`
 	Instance  string    `json:"instance,omitempty" doc:"Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422"`
 	Value     float64   `json:"value" doc:"The numeric observation"`
@@ -61,7 +61,7 @@ type pushMetric struct {
 }
 
 type pushProperty struct {
-	Namespace string    `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item"`
+	Namespace string    `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item"`
 	Name      string    `json:"name" minLength:"1" doc:"A registered property_type name"`
 	Instance  string    `json:"instance,omitempty" doc:"Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422"`
 	Value     any       `json:"value" doc:"The observed value, shaped by the type's data_type and validated against its validation schema"`
@@ -69,7 +69,7 @@ type pushProperty struct {
 }
 
 type pushEvent struct {
-	Namespace string    `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item"`
+	Namespace string    `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item"`
 	Name      string    `json:"name" minLength:"1" doc:"A registered event_type name"`
 	Instance  string    `json:"instance,omitempty" doc:"Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422"`
 	Message   string    `json:"message,omitempty" doc:"The occurrence's human-readable line"`
@@ -529,13 +529,19 @@ func endpointListing(names []string) string {
 // unregisteredReason is why a push's name did not resolve on its lane: it is
 // registered nowhere, or the name is held on another lane by an operator's row
 // that shadows an official one of the same name on this install (#1307), which
-// is not "unregistered": the official catalog does hold it.
+// is not "unregistered": the official catalog does hold it. A name in the
+// retired og namespace is refused, never mapped to builtin, with the reason
+// naming the address to write instead (ADR-0318).
 func unregisteredReason(reg collection.Catalog, namespace, name, kind string) string {
+	if namespace == storage.NamespaceRetiredOG {
+		return fmt.Sprintf("namespace %q is retired: the platform's namespace is %q (ADR-0318); name %s/%s",
+			namespace, storage.NamespaceBuiltin, storage.NamespaceBuiltin, name)
+	}
 	if namespace != "" {
 		return fmt.Sprintf("no %s type %q in namespace %q", kind, name, namespace)
 	}
 	if reg.IsShadowed(name) {
-		return "name is shadowed on this install: an operator's row of the same name in another catalog takes it over the official " + kind + " type; name namespace \"og\" to reach the official one"
+		return "name is shadowed on this install: an operator's row of the same name in another catalog takes it over the official " + kind + " type; name namespace \"builtin\" to reach the official one"
 	}
 	return "unregistered " + kind + " type name"
 }

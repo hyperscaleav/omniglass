@@ -18,7 +18,7 @@ type driverBody struct {
 	Name      string          `json:"name" doc:"The name an operator reads and types; renameable"`
 	Label     string          `json:"label"`
 	Version   string          `json:"version,omitempty"`
-	Namespace string          `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace string          `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official  bool            `json:"official"`
 	Spec      json.RawMessage `json:"spec,omitempty" doc:"The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet"`
 }

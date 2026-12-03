@@ -118,7 +118,7 @@ func TestCommandTypeAPI(t *testing.T) {
 		QuietSeconds int  `json:"quiet_seconds"`
 		HoldSeconds  int  `json:"hold_seconds"`
 	}{}
-	json.Unmarshal(c.do(ownerTok, http.MethodGet, "/command-types/og/reboot", nil, http.StatusOK), &disrupt)
+	json.Unmarshal(c.do(ownerTok, http.MethodGet, "/command-types/builtin/reboot", nil, http.StatusOK), &disrupt)
 	if !disrupt.Disruptive || disrupt.QuietSeconds != 15 || disrupt.HoldSeconds != 300 {
 		t.Fatalf("shipped reboot = %+v, want disruptive with quiet 15 and hold 300", disrupt)
 	}
@@ -184,8 +184,8 @@ func TestCommandTypeAPI(t *testing.T) {
 	}
 
 	// An official (seeded) command type is read-only.
-	c.do(ownerTok, http.MethodPatch, "/command-types/og/set-input", map[string]any{"label": "x"}, http.StatusConflict)
-	c.do(ownerTok, http.MethodDelete, "/command-types/og/reboot", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPatch, "/command-types/builtin/set-input", map[string]any{"label": "x"}, http.StatusConflict)
+	c.do(ownerTok, http.MethodDelete, "/command-types/builtin/reboot", nil, http.StatusConflict)
 
 	// An unknown command type is a 404.
 	c.do(ownerTok, http.MethodGet, "/command-types/local/nope", nil, http.StatusNotFound)

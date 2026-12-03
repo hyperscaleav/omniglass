@@ -14,7 +14,7 @@ import (
 
 // A reserved key held in both tiers resolves to nothing in SQL too (#1447),
 // as ResolveNameLane resolves it for the ingest catalog. An operator held
-// local/ssh-host-key before a release reserved the name and shipped og's row
+// local/ssh-host-key before a release reserved the name and shipped builtin's row
 // beside theirs: no reader serves the operator's frozen values as the outpost's.
 // An unreserved name an operator holds beside a shipped one still reaches
 // theirs.
@@ -46,7 +46,7 @@ func TestAReservedKeyHeldInBothTiersReachesNoReader(t *testing.T) {
 		t.Fatalf("create component: %v", err)
 	}
 	// The pre-release state: the operator's local rows, each with a value
-	// recorded under it, before the release lands og's.
+	// recorded under it, before the release lands builtin's.
 	for _, name := range []string{reserved, unreserved} {
 		if _, err := conn.Exec(ctx, `insert into property_type (namespace, name, data_type) values ('local', $1, 'string')`, name); err != nil {
 			t.Fatalf("plant local/%s: %v", name, err)

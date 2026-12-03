@@ -65,7 +65,7 @@ type calcRuleBody struct {
 	OutputKey    string              `json:"output_key" doc:"The property or metric the rule writes"`
 	OutputLane   string              `json:"output_lane" enum:"property,metric" doc:"Which lane the output key is on, derived from the catalogs"`
 	Enabled      bool                `json:"enabled" doc:"Whether the rule runs; an enabled rule is part of the key graph"`
-	Namespace    string              `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace    string              `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool                `json:"official" doc:"Shipped with the platform and read-only"`
 	Version      int                 `json:"version" doc:"Bumps on every update"`
 	CreatedAt    time.Time           `json:"created_at" doc:"When the rule was created"`

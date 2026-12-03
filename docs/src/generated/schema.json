@@ -265,12 +265,12 @@
     ],
     "checks": [
      {
-      "name": "component_type_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "component_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "component_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "component_type_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      }
     ],
     "uniques": [
@@ -337,12 +337,12 @@
     ],
     "checks": [
      {
-      "name": "driver_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "driver_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "driver_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "driver_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      }
     ],
     "uniques": [
@@ -441,16 +441,16 @@
     ],
     "checks": [
      {
+      "name": "product_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "product_kind_check",
       "expr": "CHECK ((kind = ANY (ARRAY['device'::text, 'app'::text, 'service'::text])))"
      },
      {
       "name": "product_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "product_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      }
     ],
     "uniques": [
@@ -631,12 +631,12 @@
     ],
     "checks": [
      {
-      "name": "standard_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "standard_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "standard_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "standard_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      }
     ],
     "uniques": [
@@ -827,12 +827,12 @@
     ],
     "checks": [
      {
-      "name": "system_type_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "system_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "system_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "system_type_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      }
     ],
     "uniques": [
@@ -912,16 +912,16 @@
     ],
     "checks": [
      {
+      "name": "vendor_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "vendor_kind_check",
       "expr": "CHECK ((kind = ANY (ARRAY['manufacturer'::text, 'integrator'::text, 'developer'::text])))"
      },
      {
       "name": "vendor_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "vendor_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      }
     ],
     "uniques": [
@@ -2273,12 +2273,12 @@
     ],
     "checks": [
      {
-      "name": "secret_type_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "secret_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "secret_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "secret_type_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      }
     ],
     "uniques": [
@@ -3088,16 +3088,16 @@
     ],
     "checks": [
      {
+      "name": "location_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "location_type_name_rule_check",
       "expr": "CHECK (((name_rule IS NULL) OR (jsonb_typeof(name_rule) = 'object'::text)))"
      },
      {
       "name": "location_type_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "location_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      }
     ],
     "uniques": [
@@ -3642,12 +3642,12 @@
     ],
     "checks": [
      {
-      "name": "role_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "role_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "role_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "role_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      }
     ],
     "uniques": [
@@ -4312,16 +4312,16 @@
     ],
     "checks": [
      {
+      "name": "action_rule_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "action_rule_channels_check",
       "expr": "CHECK ((((owner_user_id IS NULL) AND (cardinality(channels) = 0)) OR ((owner_user_id IS NOT NULL) AND (cardinality(channels) \u003e 0) AND (channels \u003c@ ARRAY['inbox'::text, 'email'::text]))))"
      },
      {
       "name": "action_rule_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "action_rule_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      },
      {
       "name": "action_rule_on_check",
@@ -4668,12 +4668,12 @@
     ],
     "checks": [
      {
-      "name": "calc_rule_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "calc_rule_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "calc_rule_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "calc_rule_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      },
      {
       "name": "calc_rule_output_check",
@@ -5190,6 +5190,10 @@
     ],
     "checks": [
      {
+      "name": "command_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "command_type_disruption_check",
       "expr": "CHECK (((quiet_seconds \u003e= 0) AND (hold_seconds \u003e= 0) AND (disruptive OR ((quiet_seconds = 0) AND (hold_seconds = 0))) AND ((NOT disruptive) OR (hold_seconds \u003e quiet_seconds))))"
      },
@@ -5204,10 +5208,6 @@
      {
       "name": "command_type_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "command_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      },
      {
       "name": "command_type_power_outlet_param_check",
@@ -5533,6 +5533,10 @@
     ],
     "checks": [
      {
+      "name": "event_rule_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "event_rule_clear_sustain_check",
       "expr": "CHECK ((clear_sustain \u003e= '00:00:00'::interval))"
      },
@@ -5543,10 +5547,6 @@
      {
       "name": "event_rule_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "event_rule_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      },
      {
       "name": "event_rule_sample_lane_check",
@@ -5707,12 +5707,12 @@
     ],
     "checks": [
      {
-      "name": "event_type_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "event_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "event_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "event_type_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      }
     ],
     "uniques": [
@@ -6265,16 +6265,16 @@
     ],
     "checks": [
      {
+      "name": "metric_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "metric_type_data_type_check",
       "expr": "CHECK ((data_type = ANY (ARRAY['int'::text, 'float'::text])))"
      },
      {
       "name": "metric_type_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "metric_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      },
      {
       "name": "metric_type_retention_days_check",
@@ -6556,16 +6556,16 @@
     ],
     "checks": [
      {
+      "name": "notification_target_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "notification_target_kind_check",
       "expr": "CHECK ((((kind = 'webhook'::text) AND (url IS NOT NULL) AND (user_group_id IS NULL) AND (user_id IS NULL) AND (role_id IS NULL) AND (cardinality(channels) = 0) AND (cardinality(addresses) = 0)) OR ((kind = 'email'::text) AND (url IS NULL) AND (user_group_id IS NULL) AND (user_id IS NULL) AND (role_id IS NULL) AND (secret_id IS NULL) AND (cardinality(channels) = 0) AND (cardinality(addresses) \u003e 0)) OR ((kind = 'user_group'::text) AND (user_group_id IS NOT NULL) AND (url IS NULL) AND (user_id IS NULL) AND (role_id IS NULL) AND (secret_id IS NULL) AND (cardinality(addresses) = 0) AND (cardinality(channels) \u003e 0) AND (channels \u003c@ ARRAY['inbox'::text, 'email'::text])) OR ((kind = 'user'::text) AND (user_id IS NOT NULL) AND (url IS NULL) AND (user_group_id IS NULL) AND (role_id IS NULL) AND (secret_id IS NULL) AND (cardinality(addresses) = 0) AND (cardinality(channels) \u003e 0) AND (channels \u003c@ ARRAY['inbox'::text, 'email'::text])) OR ((kind = 'role'::text) AND (role_id IS NOT NULL) AND (url IS NULL) AND (user_group_id IS NULL) AND (user_id IS NULL) AND (secret_id IS NULL) AND (cardinality(addresses) = 0) AND (cardinality(channels) \u003e 0) AND (channels \u003c@ ARRAY['inbox'::text, 'email'::text]))))"
      },
      {
       "name": "notification_target_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "notification_target_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      }
     ],
     "uniques": [
@@ -6639,12 +6639,12 @@
     ],
     "checks": [
      {
-      "name": "notification_type_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+      "name": "notification_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "notification_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
+      "name": "notification_type_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      }
     ],
     "uniques": [
@@ -6851,16 +6851,16 @@
     ],
     "checks": [
      {
+      "name": "property_type_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "property_type_data_type_check",
       "expr": "CHECK ((data_type = ANY (ARRAY['string'::text, 'bool'::text, 'json'::text])))"
      },
      {
       "name": "property_type_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "property_type_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      },
      {
       "name": "property_type_retention_days_check",
@@ -6946,16 +6946,16 @@
     ],
     "checks": [
      {
+      "name": "severity_level_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
       "name": "severity_level_health_effect_check",
       "expr": "CHECK ((health_effect = ANY (ARRAY['none'::text, 'degraded'::text, 'outage'::text])))"
      },
      {
       "name": "severity_level_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "severity_level_og_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'og'::text) OR official))"
      },
      {
       "name": "severity_level_rank_check",

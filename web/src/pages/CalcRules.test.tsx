@@ -57,8 +57,8 @@ const properties: PropertyRow[] = [
   { name: "busy-flag", data_type: "bool", label: "Busy", namespace: "local", official: false },
 ];
 const metrics: MetricRow[] = [
-  { name: "room-temperature", data_type: "float", label: "Room temperature", unit: "C", namespace: "og", official: true },
-  { name: "occupancy-count", data_type: "int", label: "Occupancy", namespace: "og", official: true },
+  { name: "room-temperature", data_type: "float", label: "Room temperature", unit: "C", namespace: "builtin", official: true },
+  { name: "occupancy-count", data_type: "int", label: "Occupancy", namespace: "builtin", official: true },
   { name: "avg-temp", data_type: "float", label: "Average temperature", namespace: "local", official: false },
 ];
 
@@ -86,7 +86,7 @@ function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: Property
   qc.setQueryData([...METRICS_KEY], metrics);
   qc.setQueryData([...COMPONENT_TYPES_KEY], []);
   qc.setQueryData([...COMPONENTS_KEY], []);
-  qc.setQueryData([...SYSTEM_TYPES_KEY], [{ id: uuidFor("st-av"), name: "av", label: "AV", namespace: "og", official: true }]);
+  qc.setQueryData([...SYSTEM_TYPES_KEY], [{ id: uuidFor("st-av"), name: "av", label: "AV", namespace: "builtin", official: true }]);
   qc.setQueryData([...SYSTEMS_KEY], []);
   qc.setQueryData([...ME_KEY], me);
   return render(() => (
@@ -360,7 +360,7 @@ describe("Calc rules page", () => {
       inputs: [{ alias: "video", key: "outlet-state", key_id: outlet, lane: "property", instance: "1" }, { alias: "amp", key: "outlet-state", key_id: outlet, lane: "property", instance: "3" }],
       reduce: { expr: `video[0] + "/" + amp[0]` }, output_key: "pair-state",
     };
-    const props: PropertyRow[] = [...properties, { name: "outlet-state", data_type: "string", label: "Outlet State", namespace: "og", official: true },
+    const props: PropertyRow[] = [...properties, { name: "outlet-state", data_type: "string", label: "Outlet State", namespace: "builtin", official: true },
       { name: "pair-state", data_type: "string", label: "Pair", namespace: "local", official: false }];
     const reqs = routes();
     mount(admin, [mean, pair], props);

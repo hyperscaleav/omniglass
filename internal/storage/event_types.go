@@ -20,7 +20,7 @@ import (
 // marks a seed-owned, read-only type. An event type is addressed by its name.
 type EventType struct {
 	ID string
-	// Namespace is who named the type (#318): og, local, or another.
+	// Namespace is who named the type (#318): builtin, local, or another.
 	Namespace     string
 	Name          string
 	Label         string
@@ -107,7 +107,7 @@ func (p *PG) UpsertEventType(ctx context.Context, et EventType) error {
 	}
 	_, err := p.pool.Exec(ctx, `
 		insert into event_type (namespace, name, label, description, payload_schema, official)
-		values (case when $5 then 'og' else 'local' end, $1, $2, $3, $4, $5)
+		values (case when $5 then 'builtin' else 'local' end, $1, $2, $3, $4, $5)
 		on conflict (namespace, name) do update set
 			label = excluded.label, description = excluded.description,
 			payload_schema = excluded.payload_schema, official = excluded.official`,

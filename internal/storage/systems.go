@@ -308,8 +308,8 @@ func mapStandardWriteErr(err error) error {
 func (p *PG) UpsertStandard(ctx context.Context, st Standard) error {
 	_, err := p.pool.Exec(ctx, `
 		insert into standard (namespace, name, official, label, parent_standard_id, label_rule)
-		values (case when $2 then 'og' else 'local' end, $1, $2, $3,
-			(select id from standard where name = nullif($4, '') and namespace = case when $2 then 'og' else 'local' end), $5)
+		values (case when $2 then 'builtin' else 'local' end, $1, $2, $3,
+			(select id from standard where name = nullif($4, '') and namespace = case when $2 then 'builtin' else 'local' end), $5)
 		on conflict (namespace, name) do update
 			set official           = excluded.official,
 			    label       = excluded.label,

@@ -63,7 +63,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "notification_type": {
@@ -2174,7 +2174,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -2836,7 +2836,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -3329,7 +3329,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -3394,7 +3394,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -3503,7 +3503,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -3586,7 +3586,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -3876,7 +3876,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -3923,7 +3923,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -4057,7 +4057,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -4113,7 +4113,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -4177,7 +4177,7 @@
             "type": "string"
           },
           "role": {
-            "description": "The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid",
+            "description": "The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid",
             "minLength": 1,
             "type": "string"
           },
@@ -4224,7 +4224,7 @@
             "type": "string"
           },
           "role": {
-            "description": "The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid",
+            "description": "The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid",
             "minLength": 1,
             "type": "string"
           },
@@ -4438,7 +4438,7 @@
             "description": "How the platform NAMES locations of this type; omit to have an operator name every one of them. Refused (422) if it cannot mint a legal name"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           }
@@ -4713,7 +4713,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -4842,7 +4842,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -5027,7 +5027,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -5083,7 +5083,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -5194,7 +5194,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -5274,7 +5274,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -5507,7 +5507,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -5725,7 +5725,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows",
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -6152,7 +6152,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -7037,7 +7037,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -7191,7 +7191,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -10889,7 +10889,7 @@
             "description": "How the platform NAMES locations of this type; absent means an operator names every one of them"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -11466,7 +11466,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -11965,7 +11965,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -13967,7 +13967,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -14102,7 +14102,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -14290,7 +14290,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item",
+            "description": "The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -14427,7 +14427,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item",
+            "description": "The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -14492,7 +14492,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item",
+            "description": "The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item",
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
@@ -15886,7 +15886,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -16681,7 +16681,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -17286,7 +17286,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -18366,7 +18366,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -19224,7 +19224,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -21862,7 +21862,7 @@
             "type": "string"
           },
           "namespace": {
-            "description": "The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
+            "description": "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}",
             "type": "string"
           },
           "official": {
@@ -22695,7 +22695,7 @@
         "operationId": "delete-action-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -22739,7 +22739,7 @@
         "operationId": "get-action-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -22789,7 +22789,7 @@
         "operationId": "update-action-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -22851,7 +22851,7 @@
         "operationId": "opt-in-action-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -22903,7 +22903,7 @@
         "operationId": "opt-out-action-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -24834,7 +24834,7 @@
         "operationId": "delete-calc-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -24878,7 +24878,7 @@
         "operationId": "get-calc-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -24929,7 +24929,7 @@
         "operationId": "update-calc-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -24991,7 +24991,7 @@
         "operationId": "get-calc-rule-state",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -25058,7 +25058,7 @@
         "operationId": "rename-calc-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -25229,7 +25229,7 @@
         "operationId": "delete-command-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -25273,7 +25273,7 @@
         "operationId": "get-command-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -25323,7 +25323,7 @@
         "operationId": "update-command-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -25454,7 +25454,7 @@
         "operationId": "delete-component-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -25501,7 +25501,7 @@
         "operationId": "update-component-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -25567,7 +25567,7 @@
         "operationId": "restore-component-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -25623,7 +25623,7 @@
         "operationId": "restore-component-type-defaults",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -28773,7 +28773,7 @@
         "operationId": "delete-driver",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -28820,7 +28820,7 @@
         "operationId": "get-driver",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -28874,7 +28874,7 @@
         "operationId": "update-driver",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -28940,7 +28940,7 @@
         "operationId": "rename-driver",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -29551,7 +29551,7 @@
         "operationId": "delete-event-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -29595,7 +29595,7 @@
         "operationId": "get-event-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -29646,7 +29646,7 @@
         "operationId": "update-event-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -29708,7 +29708,7 @@
         "operationId": "get-event-rule-state",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -29761,7 +29761,7 @@
         "operationId": "rename-event-rule",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -29933,7 +29933,7 @@
         "operationId": "delete-event-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -29977,7 +29977,7 @@
         "operationId": "get-event-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30027,7 +30027,7 @@
         "operationId": "update-event-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30518,7 +30518,7 @@
         "operationId": "delete-location-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30565,7 +30565,7 @@
         "operationId": "update-location-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30630,7 +30630,7 @@
         "operationId": "list-location-type-metrics",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30685,7 +30685,7 @@
         "operationId": "delete-location-type-metric",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30695,7 +30695,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "metric_namespace",
             "required": true,
@@ -30752,7 +30752,7 @@
         "operationId": "set-location-type-metric",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30762,7 +30762,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "metric_namespace",
             "required": true,
@@ -30837,7 +30837,7 @@
         "operationId": "list-location-type-properties",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30892,7 +30892,7 @@
         "operationId": "delete-location-type-property",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30902,7 +30902,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "property_namespace",
             "required": true,
@@ -30959,7 +30959,7 @@
         "operationId": "set-location-type-property",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -30969,7 +30969,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "property_namespace",
             "required": true,
@@ -31044,7 +31044,7 @@
         "operationId": "rename-location-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -31107,7 +31107,7 @@
         "operationId": "restore-location-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -31163,7 +31163,7 @@
         "operationId": "restore-location-type-defaults",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -32274,7 +32274,7 @@
         "operationId": "delete-metric-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -32318,7 +32318,7 @@
         "operationId": "get-metric-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -32368,7 +32368,7 @@
         "operationId": "update-metric-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -32430,7 +32430,7 @@
         "operationId": "set-metric-type-retention",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -32844,7 +32844,7 @@
         "operationId": "rename-notification-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -32906,7 +32906,7 @@
         "operationId": "delete-notification-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -32950,7 +32950,7 @@
         "operationId": "get-notification-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -33000,7 +33000,7 @@
         "operationId": "update-notification-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -33062,7 +33062,7 @@
         "operationId": "preview-notification-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34106,7 +34106,7 @@
         "operationId": "delete-product",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34153,7 +34153,7 @@
         "operationId": "get-product",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34207,7 +34207,7 @@
         "operationId": "update-product",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34272,7 +34272,7 @@
         "operationId": "list-product-metrics",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34327,7 +34327,7 @@
         "operationId": "delete-product-metric",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34337,7 +34337,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "metric_namespace",
             "required": true,
@@ -34394,7 +34394,7 @@
         "operationId": "set-product-metric",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34404,7 +34404,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "metric_namespace",
             "required": true,
@@ -34479,7 +34479,7 @@
         "operationId": "list-product-properties",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34534,7 +34534,7 @@
         "operationId": "delete-product-property",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34544,7 +34544,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "property_namespace",
             "required": true,
@@ -34601,7 +34601,7 @@
         "operationId": "set-product-property",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34611,7 +34611,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "property_namespace",
             "required": true,
@@ -34686,7 +34686,7 @@
         "operationId": "rename-product",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34816,7 +34816,7 @@
         "operationId": "delete-property-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34860,7 +34860,7 @@
         "operationId": "get-property-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34910,7 +34910,7 @@
         "operationId": "update-property-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -34972,7 +34972,7 @@
         "operationId": "set-property-type-retention",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -35668,7 +35668,7 @@
         "operationId": "delete-severity-level",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -35712,7 +35712,7 @@
         "operationId": "get-severity-level",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -35762,7 +35762,7 @@
         "operationId": "update-severity-level",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -35994,7 +35994,7 @@
         "operationId": "delete-standard",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36041,7 +36041,7 @@
         "operationId": "get-standard",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36094,7 +36094,7 @@
         "operationId": "update-standard",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36159,7 +36159,7 @@
         "operationId": "list-standard-metrics",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36214,7 +36214,7 @@
         "operationId": "delete-standard-metric",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36224,7 +36224,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "metric_namespace",
             "required": true,
@@ -36281,7 +36281,7 @@
         "operationId": "set-standard-metric",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36291,7 +36291,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "metric_namespace",
             "required": true,
@@ -36366,7 +36366,7 @@
         "operationId": "list-standard-properties",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36421,7 +36421,7 @@
         "operationId": "delete-standard-property",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36431,7 +36431,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "property_namespace",
             "required": true,
@@ -36488,7 +36488,7 @@
         "operationId": "set-standard-property",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36498,7 +36498,7 @@
             }
           },
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "property_namespace",
             "required": true,
@@ -36573,7 +36573,7 @@
         "operationId": "list-standard-slots",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36628,7 +36628,7 @@
         "operationId": "delete-standard-slot",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36685,7 +36685,7 @@
         "operationId": "set-standard-slot",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36760,7 +36760,7 @@
         "operationId": "rename-standard",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36931,7 +36931,7 @@
         "operationId": "delete-system-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -36978,7 +36978,7 @@
         "operationId": "update-system-type",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -39813,7 +39813,7 @@
         "x-omniglass-permission": "user_group:read:admin"
       },
       "post": {
-        "description": "Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and og hold (the refusal names both rows).",
+        "description": "Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and builtin hold (the refusal names both rows).",
         "operationId": "create-group-grant",
         "parameters": [
           {
@@ -40525,7 +40525,7 @@
     },
     "/users/{id}/grants": {
       "post": {
-        "description": "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and og hold (the refusal names both rows); an unknown role or bad scope is 422.",
+        "description": "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and builtin hold (the refusal names both rows); an unknown role or bad scope is 422.",
         "operationId": "create-grant",
         "parameters": [
           {
@@ -41710,7 +41710,7 @@
         "operationId": "delete-vendor",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -41757,7 +41757,7 @@
         "operationId": "get-vendor",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -41810,7 +41810,7 @@
         "operationId": "update-vendor",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,
@@ -41875,7 +41875,7 @@
         "operationId": "rename-vendor",
         "parameters": [
           {
-            "description": "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
             "in": "path",
             "name": "namespace",
             "required": true,

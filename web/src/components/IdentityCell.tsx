@@ -70,7 +70,7 @@ import { entityLabel, hasLabel, labelIsName, type Labelled } from "../lib/entiti
 //
 // A catalog row also carries its namespace (ADR-0318, #1434), and its identifier
 // reads as its address, namespace/name, wherever this cell prints it: a shipped
-// og row and the operator's local row that shadows it share a name, and the
+// builtin row and the operator's local row that shadows it share a name, and the
 // namespace is the only thing on the list that tells them apart. An entity with
 // no namespace (a component, a user) reads as before.
 export function IdentityCell(props: { entity: Labelled; weight?: number }) {

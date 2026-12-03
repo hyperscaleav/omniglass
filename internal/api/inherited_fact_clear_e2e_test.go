@@ -174,7 +174,7 @@ func TestClearingAStemOnAShippedTypeForksAndTheWalkResumesAPI(t *testing.T) {
 	}
 
 	var forked componentTypeWire
-	if err := json.Unmarshal(c.do(owner, http.MethodPatch, "/component-types/og/ceiling-mic",
+	if err := json.Unmarshal(c.do(owner, http.MethodPatch, "/component-types/builtin/ceiling-mic",
 		map[string]any{"stem": "ceilmic"}, http.StatusOK), &forked); err != nil {
 		t.Fatalf("decode fork: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestClearingAStemOnAShippedTypeForksAndTheWalkResumesAPI(t *testing.T) {
 	}
 
 	var cleared componentTypeWire
-	if err := json.Unmarshal(c.do(owner, http.MethodPatch, "/component-types/og/ceiling-mic",
+	if err := json.Unmarshal(c.do(owner, http.MethodPatch, "/component-types/builtin/ceiling-mic",
 		map[string]any{"stem": ""}, http.StatusOK), &cleared); err != nil {
 		t.Fatalf("decode clear: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestClearingAStemOnAShippedTypeForksAndTheWalkResumesAPI(t *testing.T) {
 
 	// Restoring the defaults is still the way back out of a fork, cleared facts included.
 	var restored componentTypeWire
-	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/component-types/og/ceiling-mic:restoreDefaults", nil, http.StatusOK), &restored); err != nil {
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/component-types/builtin/ceiling-mic:restoreDefaults", nil, http.StatusOK), &restored); err != nil {
 		t.Fatalf("decode restore: %v", err)
 	}
 	if restored.Forked {

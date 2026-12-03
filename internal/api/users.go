@@ -120,7 +120,7 @@ type updateUserInput struct {
 type createGrantInput struct {
 	ID   string `path:"id" doc:"The user, addressed by its uuid, a person's username, or a machine user's name"`
 	Body struct {
-		Role      string `json:"role" minLength:"1" doc:"The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid"`
+		Role      string `json:"role" minLength:"1" doc:"The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid"`
 		ScopeKind string `json:"scope_kind" enum:"all,location,system,component" doc:"The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered)"`
 		ScopeID   string `json:"scope_id,omitempty" doc:"The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope"`
 		ScopeOp   string `json:"scope_op,omitempty" enum:"subtree,subtree_excl_root,self" doc:"How the scope root matches the tree: subtree (root + descendants, the default), subtree_excl_root (descendants only for update/delete, root kept for read/create), or self (the root row only). Moot for the all scope."`
@@ -272,7 +272,7 @@ func registerUserRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/users/{id}/grants",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Grant a role to a user",
-		Description:   "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and og hold (the refusal names both rows); an unknown role or bad scope is 422.",
+		Description:   "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and builtin hold (the refusal names both rows); an unknown role or bad scope is 422.",
 	}, "user_grant", "create"), func(ctx context.Context, in *createGrantInput) (*grantOutput, error) {
 		id, rerr := a.resolveUserRef(ctx, in.ID)
 		if rerr != nil {
@@ -835,7 +835,7 @@ func (a *authenticator) grantCoverOK(ctx context.Context, role string) (bool, er
 // named by its uuid (#1434), that exact row's own permissions and the roles it
 // inherits, so the escalation guard never measures the empty set an unindexed
 // uuid would flatten to (a uuid is the row exactly, even one whose bare name
-// both local and og hold). A uuid naming no role measures nothing, and the
+// both local and builtin hold). A uuid naming no role measures nothing, and the
 // write refuses it as an unknown role.
 func (a *authenticator) grantedPerms(ctx context.Context, idx rbac.RoleIndex, role string) (rbac.Set, error) {
 	if !storage.IsUUID(role) {

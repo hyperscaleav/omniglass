@@ -53,7 +53,7 @@ type eventRuleBody struct {
 	ClearEventType   string              `json:"clear_event_type,omitempty" doc:"The event type the rule writes when it clears, by name; absent, it writes none"`
 	Message          string              `json:"message,omitempty" doc:"The alarm's message; empty uses the rule's label or name"`
 	Enabled          bool                `json:"enabled"`
-	Namespace        string              `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace        string              `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official         bool                `json:"official" doc:"Shipped with the platform and read-only"`
 	Version          int                 `json:"version" doc:"Bumps on every update"`
 	OpenAlarms       int                 `json:"open_alarms" doc:"How many alarms the rule raised are still open right now (its live state; GET /event-rules/{name}/state lists them)"`

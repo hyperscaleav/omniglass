@@ -86,7 +86,7 @@ var catalog = []tooldef.Def{
 		PathParams:  []string{"namespace", "name"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The rule's name (its uuid is accepted too)\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"name\",\"namespace\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The rule's name (its uuid is accepted too)\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"name\",\"namespace\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "get-calc-rule-state",
@@ -99,7 +99,7 @@ var catalog = []tooldef.Def{
 		QueryParams: []string{"limit"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"limit\":{\"default\":100,\"description\":\"The most owners to list, in state order: failing, pending, missing an input (or with no members), valued, each by name\",\"format\":\"int64\",\"maximum\":1000,\"minimum\":1,\"type\":\"integer\"},\"name\":{\"description\":\"The rule's name (its uuid is accepted too)\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"name\",\"namespace\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"limit\":{\"default\":100,\"description\":\"The most owners to list, in state order: failing, pending, missing an input (or with no members), valued, each by name\",\"format\":\"int64\",\"maximum\":1000,\"minimum\":1,\"type\":\"integer\"},\"name\":{\"description\":\"The rule's name (its uuid is accepted too)\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"name\",\"namespace\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "preview-calc-rule",
@@ -557,7 +557,7 @@ var catalog = []tooldef.Def{
 		BodyParams:  []string{"label", "name", "namespace", "spec", "version"},
 		Annotations: tooldef.Annotations{ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false},
 		Class:       tooldef.ClassWrite,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"label\":{\"description\":\"What an operator reads in pickers and lists\",\"minLength\":1,\"type\":\"string\"},\"name\":{\"description\":\"The name, unique within its namespace; renameable\",\"maxLength\":100,\"minLength\":1,\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"},\"spec\":{\"description\":\"The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422)\"},\"version\":{\"description\":\"A free-form version string, e.g. 1.0.0\",\"type\":\"string\"}},\"required\":[\"label\",\"name\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"label\":{\"description\":\"What an operator reads in pickers and lists\",\"minLength\":1,\"type\":\"string\"},\"name\":{\"description\":\"The name, unique within its namespace; renameable\",\"maxLength\":100,\"minLength\":1,\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"},\"spec\":{\"description\":\"The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422)\"},\"version\":{\"description\":\"A free-form version string, e.g. 1.0.0\",\"type\":\"string\"}},\"required\":[\"label\",\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "get-driver",
@@ -569,7 +569,7 @@ var catalog = []tooldef.Def{
 		PathParams:  []string{"namespace", "id"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The driver, by name or uuid\",\"examples\":[\"snmp-generic\"],\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"namespace\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The driver, by name or uuid\",\"examples\":[\"snmp-generic\"],\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"namespace\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "update-driver",
@@ -582,7 +582,7 @@ var catalog = []tooldef.Def{
 		BodyParams:  []string{"label", "spec", "version"},
 		Annotations: tooldef.Annotations{ReadOnly: false, Destructive: true, Idempotent: false, OpenWorld: false},
 		Class:       tooldef.ClassDestructive,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The driver, by name or uuid\",\"examples\":[\"snmp-generic\"],\"type\":\"string\"},\"label\":{\"description\":\"A new operator-facing label\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"},\"spec\":{\"description\":\"A replacement spec body; validated like the create's, refused with a 422 when it cannot be interpreted\"},\"version\":{\"description\":\"A new version string, e.g. 1.0.1\",\"type\":\"string\"}},\"required\":[\"id\",\"namespace\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The driver, by name or uuid\",\"examples\":[\"snmp-generic\"],\"type\":\"string\"},\"label\":{\"description\":\"A new operator-facing label\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"},\"spec\":{\"description\":\"A replacement spec body; validated like the create's, refused with a 422 when it cannot be interpreted\"},\"version\":{\"description\":\"A new version string, e.g. 1.0.1\",\"type\":\"string\"}},\"required\":[\"id\",\"namespace\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "preview-driver",
@@ -727,7 +727,7 @@ var catalog = []tooldef.Def{
 		PathParams:  []string{"namespace", "name"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The rule's name\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"name\",\"namespace\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The rule's name\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"name\",\"namespace\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "get-event-rule-state",
@@ -739,7 +739,7 @@ var catalog = []tooldef.Def{
 		PathParams:  []string{"namespace", "name"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The rule's name\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"name\",\"namespace\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The rule's name\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"name\",\"namespace\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "preview-event-rule",
@@ -896,7 +896,7 @@ var catalog = []tooldef.Def{
 		BodyParams:  []string{"alarm", "component", "subject", "text", "transition"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"alarm\":{\"description\":\"The alarm's id; absent previews the component's most recently raised alarm\",\"type\":\"string\"},\"component\":{\"description\":\"The component the alarm is on, by name or dotted address\",\"minLength\":1,\"type\":\"string\"},\"name\":{\"description\":\"The notification type's name or uuid\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"},\"subject\":{\"description\":\"A draft subject to render instead of the stored one, so an editor previews before it saves\",\"type\":\"string\"},\"text\":{\"description\":\"A draft text to render instead of the stored one\",\"type\":\"string\"},\"transition\":{\"description\":\"The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)\",\"enum\":[\"raised\",\"cleared\"],\"type\":\"string\"}},\"required\":[\"component\",\"name\",\"namespace\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"alarm\":{\"description\":\"The alarm's id; absent previews the component's most recently raised alarm\",\"type\":\"string\"},\"component\":{\"description\":\"The component the alarm is on, by name or dotted address\",\"minLength\":1,\"type\":\"string\"},\"name\":{\"description\":\"The notification type's name or uuid\",\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"},\"subject\":{\"description\":\"A draft subject to render instead of the stored one, so an editor previews before it saves\",\"type\":\"string\"},\"text\":{\"description\":\"A draft text to render instead of the stored one\",\"type\":\"string\"},\"transition\":{\"description\":\"The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)\",\"enum\":[\"raised\",\"cleared\"],\"type\":\"string\"}},\"required\":[\"component\",\"name\",\"namespace\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "list-notification",
@@ -967,7 +967,7 @@ var catalog = []tooldef.Def{
 		PathParams:  []string{"namespace", "id"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The product, by name or uuid\",\"examples\":[\"boreal-edge-55\"],\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"namespace\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The product, by name or uuid\",\"examples\":[\"boreal-edge-55\"],\"type\":\"string\"},\"namespace\":{\"description\":\"The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)\",\"pattern\":\"^[a-z0-9][a-z0-9-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"namespace\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "list-secret-types",

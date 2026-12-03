@@ -32,7 +32,7 @@ const reach: EventRule = {
   selector: { component_types: [], components: [] }, sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
-  fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "og", official: true, version: 1,
+  fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
   open_alarms: 0, pending_streaks: 0, firing: 0,
 };
 
@@ -271,15 +271,15 @@ describe("the data layer", () => {
 
   it("reads a rule's live state, nulls as empty", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ open: null, pending: null }));
-    expect(await getRuleState({ namespace: "og", name: "reachability-lost" })).toEqual({ firings: [], open: [], pending: [] });
+    expect(await getRuleState({ namespace: "builtin", name: "reachability-lost" })).toEqual({ firings: [], open: [], pending: [] });
   });
 
   it("PATCHes by name and throws the problem body on refusal", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ detail: "official rules are read-only" }, 409));
-    await expect(updateEventRule({ namespace: "og", name: "reachability-lost" }, { enabled: false })).rejects.toMatchObject({ detail: "official rules are read-only" });
+    await expect(updateEventRule({ namespace: "builtin", name: "reachability-lost" }, { enabled: false })).rejects.toMatchObject({ detail: "official rules are read-only" });
     const req = spy.mock.calls[0][0] as Request;
     expect(req.method).toBe("PATCH");
-    expect(req.url).toMatch(/\/event-rules\/og\/reachability-lost$/);
+    expect(req.url).toMatch(/\/event-rules\/builtin\/reachability-lost$/);
     expect(await req.json()).toEqual({ enabled: false });
   });
 });

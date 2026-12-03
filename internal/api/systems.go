@@ -78,7 +78,7 @@ type standardBody struct {
 	Label            string `json:"label"`
 	ParentStandard   string `json:"parent_standard,omitempty" doc:"The parent standard's handle"`
 	ParentStandardID string `json:"parent_standard_id,omitempty" doc:"The parent standard's uuid; the stable form of parent_standard"`
-	Namespace        string `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace        string `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official         bool   `json:"official"`
 	// The room-layout declaration (#791, ADR-0128): {aspect, positions:[{slot,
 	// position, x, y}]}, coordinates normalized to [0, 1] against the aspect.

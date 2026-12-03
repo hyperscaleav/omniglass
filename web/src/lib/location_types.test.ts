@@ -91,9 +91,9 @@ describe("location_types data layer", () => {
 
   it("restores a type's shipped values with :restoreDefaults, not the deprecated :restore", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}));
-    await restoreLocationType({ namespace: "og", id: "floor" });
+    await restoreLocationType({ namespace: "builtin", id: "floor" });
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("POST");
-    expect(req.url).toMatch(/\/api\/v1\/location-types\/og\/floor:restoreDefaults$/);
+    expect(req.url).toMatch(/\/api\/v1\/location-types\/builtin\/floor:restoreDefaults$/);
   });
 });

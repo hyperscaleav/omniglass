@@ -92,8 +92,8 @@ func TestPropertyAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPost, "/property-types", map[string]any{"name": "rack-unit", "data_type": "string"}, http.StatusConflict)
 
 	// An official (seeded) property is read-only (409).
-	c.do(ownerTok, http.MethodPatch, "/property-types/og/serial-number", map[string]any{"label": "x"}, http.StatusConflict)
-	c.do(ownerTok, http.MethodDelete, "/property-types/og/serial-number", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPatch, "/property-types/builtin/serial-number", map[string]any{"label": "x"}, http.StatusConflict)
+	c.do(ownerTok, http.MethodDelete, "/property-types/builtin/serial-number", nil, http.StatusConflict)
 
 	// An unknown property is a 404.
 	c.do(ownerTok, http.MethodGet, "/property-types/local/nope", nil, http.StatusNotFound)

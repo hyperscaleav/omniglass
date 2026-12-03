@@ -1071,7 +1071,7 @@ func latestRejections(ctx context.Context, q querier, refs []endpointRef) ([]str
 	rows, err := q.Query(ctx, `
 		select k.ord - 1, coalesce((select value #>> '{}' from property
 		 where owner_kind = 'component' and component_id = k.comp::uuid and instance = k.inst and provenance = 'observed'
-		   and property_type_id = (select id from property_type where namespace = 'og' and name = 'endpoint-rejection')
+		   and property_type_id = (select id from property_type where namespace = 'builtin' and name = 'endpoint-rejection')
 		 order by ts desc, id desc limit 1), '')
 		from unnest($1::text[], $2::text[]) with ordinality as k(comp, inst, ord)`, comps, insts)
 	if err != nil {

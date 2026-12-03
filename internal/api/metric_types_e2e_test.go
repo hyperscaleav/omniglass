@@ -85,8 +85,8 @@ func TestMetricTypeAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPost, "/metric-types", map[string]any{"name": "pump-speed", "data_type": "int"}, http.StatusConflict)
 
 	// An official (seeded) metric type is read-only (409).
-	c.do(ownerTok, http.MethodPatch, "/metric-types/og/tcp-connect-time", map[string]any{"label": "x"}, http.StatusConflict)
-	c.do(ownerTok, http.MethodDelete, "/metric-types/og/tcp-connect-time", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPatch, "/metric-types/builtin/tcp-connect-time", map[string]any{"label": "x"}, http.StatusConflict)
+	c.do(ownerTok, http.MethodDelete, "/metric-types/builtin/tcp-connect-time", nil, http.StatusConflict)
 
 	// An unknown metric type is a 404.
 	c.do(ownerTok, http.MethodGet, "/metric-types/local/nope", nil, http.StatusNotFound)

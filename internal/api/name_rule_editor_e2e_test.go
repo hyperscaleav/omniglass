@@ -149,7 +149,7 @@ func TestSettingANameRuleOnAShippedTypeForksAndRestoresAPI(t *testing.T) {
 	}
 
 	var forked locationTypeWire
-	if err := json.Unmarshal(c.do(owner, http.MethodPatch, "/location-types/og/floor",
+	if err := json.Unmarshal(c.do(owner, http.MethodPatch, "/location-types/builtin/floor",
 		map[string]any{"name_rule": map[string]any{"stem": "level", "bare_first": true}}, http.StatusOK), &forked); err != nil {
 		t.Fatalf("decode fork: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestSettingANameRuleOnAShippedTypeForksAndRestoresAPI(t *testing.T) {
 	}
 
 	var restored locationTypeWire
-	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/location-types/og/floor:restoreDefaults", nil, http.StatusOK), &restored); err != nil {
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/location-types/builtin/floor:restoreDefaults", nil, http.StatusOK), &restored); err != nil {
 		t.Fatalf("decode restore: %v", err)
 	}
 	if restored.Forked || restored.NameRule != nil {

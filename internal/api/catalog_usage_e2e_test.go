@@ -164,7 +164,7 @@ func TestCatalogUsageFilters(t *testing.T) {
 	c.do(tok, http.MethodPost, "/products", map[string]any{
 		"name": "usage-panel", "label": "Usage Panel", "kind": "device", "component_type": "generic-device",
 	}, http.StatusCreated)
-	c.do(tok, http.MethodPut, "/products/local/usage-panel/metrics/og/room-temperature", map[string]any{"required": false}, http.StatusOK)
+	c.do(tok, http.MethodPut, "/products/local/usage-panel/metrics/builtin/room-temperature", map[string]any{"required": false}, http.StatusOK)
 	var declared struct {
 		Products []struct {
 			Name string `json:"name"`

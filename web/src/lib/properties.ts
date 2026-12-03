@@ -15,7 +15,7 @@ export const PROPERTY_DATA_TYPES: PropertyDataType[] = ["string", "bool", "json"
 export type PropertyRow = {
   // The row's uuid, the stable form of name: a contract line binds it.
   id?: string;
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   name: string;
   data_type: string;

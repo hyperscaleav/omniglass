@@ -296,7 +296,7 @@ func TestEnsurePlatformSerializesConcurrentBoots(t *testing.T) {
 	var systems int
 	if err := conn.QueryRow(ctx, `
 		select count(*) from system s join system_type st on st.id = s.system_type_id
-		where st.namespace = 'og' and st.name = 'platform'`).Scan(&systems); err != nil {
+		where st.namespace = 'builtin' and st.name = 'platform'`).Scan(&systems); err != nil {
 		t.Fatalf("count platform systems: %v", err)
 	}
 	if systems != 1 {
@@ -308,7 +308,7 @@ func TestEnsurePlatformSerializesConcurrentBoots(t *testing.T) {
 	if err := conn.QueryRow(ctx, `
 		select count(*), count(n.name) from system_member m
 		join system s on s.id = m.system_id
-		join system_type st on st.id = s.system_type_id and st.namespace = 'og' and st.name = 'platform'
+		join system_type st on st.id = s.system_type_id and st.namespace = 'builtin' and st.name = 'platform'
 		left join outpost n on n.platform_component_id = m.component_id`).Scan(&members, &named); err != nil {
 		t.Fatalf("count platform members: %v", err)
 	}

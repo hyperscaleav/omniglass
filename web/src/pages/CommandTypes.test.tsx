@@ -11,8 +11,8 @@ import { ME_KEY, type Me } from "../lib/auth";
 // Official types are read-only; a custom type is writable only when the caller holds
 // command_type:create / command_type:update. Data is seeded into the query cache.
 const seed: CommandTypeRow[] = [
-  { name: "set-input", label: "Set input", target_property_type: "video-input", settle_window_seconds: 15, namespace: "og", official: true },
-  { name: "reboot", label: "Reboot", settle_window_seconds: 0, namespace: "og", official: true },
+  { name: "set-input", label: "Set input", target_property_type: "video-input", settle_window_seconds: 15, namespace: "builtin", official: true },
+  { name: "reboot", label: "Reboot", settle_window_seconds: 0, namespace: "builtin", official: true },
   { name: "set-volume", label: "Set volume", target_property_type: "audio-level", settle_window_seconds: 5, namespace: "local", official: false },
   // The other arm of the exclusive arc (#596): a metric-targeted type.
   { name: "set-gain", label: "Set gain", target_metric_type: "mic-gain", settle_window_seconds: 5, namespace: "local", official: false },
@@ -20,7 +20,7 @@ const seed: CommandTypeRow[] = [
 
 // The target picker draws its menu from both classifier catalogs.
 const properties: PropertyRow[] = [
-  { name: "video-input", data_type: "string", label: "Video input", namespace: "og", official: true },
+  { name: "video-input", data_type: "string", label: "Video input", namespace: "builtin", official: true },
   { name: "audio-level", data_type: "string", label: "Audio level", namespace: "local", official: false },
 ];
 const metrics: MetricRow[] = [

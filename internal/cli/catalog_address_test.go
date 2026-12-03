@@ -9,7 +9,7 @@ import (
 
 // A catalog positional takes ns/key or a bare name (#1434, ADR-0318): ns/key
 // goes straight to its two-segment route; a bare name follows the search
-// path, local first and og when local holds no such key, by one lookup before
+// path, local first and builtin when local holds no such key, by one lookup before
 // the qualified call; a child key on a qualified parent resolves the same way.
 func TestACatalogPositionalTakesNamespaceKeyOrABareName(t *testing.T) {
 	local := map[string]bool{"/api/v1/metric-types/local/mine": true}
@@ -28,11 +28,11 @@ func TestACatalogPositionalTakesNamespaceKeyOrABareName(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{"metric-type", "get", "og/icmp-rtt-avg"}, []string{"GET /api/v1/metric-types/og/icmp-rtt-avg"}},
+		{[]string{"metric-type", "get", "builtin/icmp-rtt-avg"}, []string{"GET /api/v1/metric-types/builtin/icmp-rtt-avg"}},
 		{[]string{"metric-type", "get", "mine"}, []string{"GET /api/v1/metric-types/local/mine", "GET /api/v1/metric-types/local/mine"}},
-		{[]string{"metric-type", "get", "icmp-rtt-avg"}, []string{"GET /api/v1/metric-types/local/icmp-rtt-avg", "GET /api/v1/metric-types/og/icmp-rtt-avg"}},
+		{[]string{"metric-type", "get", "icmp-rtt-avg"}, []string{"GET /api/v1/metric-types/local/icmp-rtt-avg", "GET /api/v1/metric-types/builtin/icmp-rtt-avg"}},
 		{[]string{"product", "metric", "delete", "local/panel", "room-temperature"}, []string{
-			"GET /api/v1/metric-types/local/room-temperature", "DELETE /api/v1/products/local/panel/metrics/og/room-temperature"}},
+			"GET /api/v1/metric-types/local/room-temperature", "DELETE /api/v1/products/local/panel/metrics/builtin/room-temperature"}},
 	} {
 		seen = nil
 		out, err := runCLI(t, append(tc.args, "--server", srv.URL)...)
@@ -43,8 +43,8 @@ func TestACatalogPositionalTakesNamespaceKeyOrABareName(t *testing.T) {
 			t.Errorf("%v sent %v, want %v", tc.args, seen, tc.want)
 		}
 	}
-	if _, err := runCLI(t, "metric-type", "get", "og/..", "--server", srv.URL); err == nil {
-		t.Error("og/.. was accepted; a dot segment addresses no resource")
+	if _, err := runCLI(t, "metric-type", "get", "builtin/..", "--server", srv.URL); err == nil {
+		t.Error("builtin/.. was accepted; a dot segment addresses no resource")
 	}
 }
 
@@ -58,7 +58,7 @@ func TestABareNameOnACollectionWithNoItemReadFollowsTheSearchPath(t *testing.T) 
 		seen = append(seen, r.Method+" "+r.URL.Path)
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/component-types":
-			_, _ = w.Write([]byte(`{"component_types":[{"namespace":"og","name":"display"},{"namespace":"local","name":"kiosk"}]}`))
+			_, _ = w.Write([]byte(`{"component_types":[{"namespace":"builtin","name":"display"},{"namespace":"local","name":"kiosk"}]}`))
 		case r.Method == http.MethodGet:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		default:
@@ -69,7 +69,7 @@ func TestABareNameOnACollectionWithNoItemReadFollowsTheSearchPath(t *testing.T) 
 	for _, tc := range []struct {
 		name, want string
 	}{
-		{"display", "POST /api/v1/component-types/og/display:restoreDefaults"},
+		{"display", "POST /api/v1/component-types/builtin/display:restoreDefaults"},
 		{"kiosk", "POST /api/v1/component-types/local/kiosk:restoreDefaults"},
 	} {
 		seen = nil

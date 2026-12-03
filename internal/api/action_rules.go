@@ -30,7 +30,7 @@ type actionRuleBody struct {
 	Targets            []string  `json:"targets" doc:"The notification targets it sends to, by name"`
 	OptOutAllowed      bool      `json:"opt_out_allowed" doc:"Whether a member of a group it targets may opt out of it for themselves (:optOut); false by default, so an on-call page cannot be opted out of unless an admin allows it"`
 	Enabled            bool      `json:"enabled"`
-	Namespace          string    `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace          string    `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official           bool      `json:"official" doc:"Shipped with Omniglass by the boot seed: only its enabled switch, its opt-out allowance and the targets added to it are the operator's, and it cannot be deleted"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`

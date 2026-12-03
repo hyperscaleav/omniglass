@@ -30,7 +30,7 @@ const quiet: ActionRule = {
 // The shipped rule (#1987): official, so its enabled switch is the only part an operator edits here.
 const shipped: ActionRule = {
   id: uuidFor("r-3"), name: "platform-alarms-to-admins", label: "Platform alarms to admins", on: ["raised", "cleared"], when: "platform",
-  targets: ["platform-admins", "platform-owners"], namespace: "og", official: true, opt_out_allowed: false, enabled: true, created_at: at, updated_at: at,
+  targets: ["platform-admins", "platform-owners"], namespace: "builtin", official: true, opt_out_allowed: false, enabled: true, created_at: at, updated_at: at,
 };
 const target = (name: string): NotificationTarget => ({ id: uuidFor(name), name, kind: "webhook", auth: "none", official: false, enabled: true, created_at: at, updated_at: at });
 const note = (over: Partial<Notification>): Notification => ({
@@ -140,7 +140,7 @@ describe("ActionRules", () => {
   it("disables the shipped rule from its blade footer, its edit greyed and no delete (#1987)", async () => {
     let body: unknown;
     stubFetch(async (req) => {
-      if (req.method === "PATCH" && req.url.endsWith("/action-rules/og/platform-alarms-to-admins")) {
+      if (req.method === "PATCH" && req.url.endsWith("/action-rules/builtin/platform-alarms-to-admins")) {
         body = await req.json();
         return json({ ...shipped, enabled: false });
       }

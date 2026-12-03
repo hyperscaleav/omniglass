@@ -47,9 +47,9 @@ import { uuidFor } from "../lib/testids";
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [], fleet_permissions: [">"] } as Me;
 
-const vendor: Vendor = { id: uuidFor("v"), name: "boreal", label: "Boreal", kind: "manufacturer", namespace: "og", official: true };
+const vendor: Vendor = { id: uuidFor("v"), name: "boreal", label: "Boreal", kind: "manufacturer", namespace: "builtin", official: true };
 const beamDriver: Driver = {
-  id: uuidFor("d-beam"), name: "boreal-beam-snmp", label: "Boreal Beam SNMP", namespace: "og", official: true, version: "1.0.0",
+  id: uuidFor("d-beam"), name: "boreal-beam-snmp", label: "Boreal Beam SNMP", namespace: "builtin", official: true, version: "1.0.0",
   spec: {
     version: 1, transport: "snmp",
     polls: [{ name: "status", schedule: { every: "30s" }, request: {}, emits: [{ name: "uptime", extract: {} }, { name: "power-state", extract: {} }] }],
@@ -59,15 +59,15 @@ const beamDriver: Driver = {
 const beam: Product = {
   id: uuidFor("p-beam"), name: "boreal-beam-340", label: "Boreal Beam 340", kind: "device",
   component_type: "projector", component_type_id: uuidFor("ct-projector"),
-  vendor: "boreal", vendor_id: vendor.id, driver: "boreal-beam-snmp", driver_id: beamDriver.id, namespace: "og", official: true,
+  vendor: "boreal", vendor_id: vendor.id, driver: "boreal-beam-snmp", driver_id: beamDriver.id, namespace: "builtin", official: true,
 };
-const projector: ComponentType = { id: uuidFor("ct-projector"), name: "projector", label: "Projector", namespace: "og", official: true, forked: false, default_tags: [] };
-const display: ComponentType = { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "og", official: true, forked: false, default_tags: [] };
+const projector: ComponentType = { id: uuidFor("ct-projector"), name: "projector", label: "Projector", namespace: "builtin", official: true, forked: false, default_tags: [] };
+const display: ComponentType = { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "builtin", official: true, forked: false, default_tags: [] };
 const projectorChild: ComponentType = { ...projector, id: uuidFor("ct-pj-child"), name: "short-throw", label: "Short throw", parent: "projector", parent_id: projector.id };
-const uptime: MetricRow = { name: "uptime", data_type: "float", label: "Uptime", namespace: "og", official: true, writer_class: "collected" };
-const probe: MetricRow = { name: "tcp-connect-time", data_type: "float", label: "TCP connect time", namespace: "og", official: true, writer_class: "outpost-probe" };
-const powerState: PropertyRow = { name: "power-state", data_type: "string", label: "Power state", namespace: "og", official: true, writer_class: "collected" };
-const power: CommandTypeRow = { name: "power-on", label: "Power on", settle_window_seconds: 0, target_property_type: "power-state", namespace: "og", official: true };
+const uptime: MetricRow = { name: "uptime", data_type: "float", label: "Uptime", namespace: "builtin", official: true, writer_class: "collected" };
+const probe: MetricRow = { name: "tcp-connect-time", data_type: "float", label: "TCP connect time", namespace: "builtin", official: true, writer_class: "outpost-probe" };
+const powerState: PropertyRow = { name: "power-state", data_type: "string", label: "Power state", namespace: "builtin", official: true, writer_class: "collected" };
+const power: CommandTypeRow = { name: "power-on", label: "Power on", settle_window_seconds: 0, target_property_type: "power-state", namespace: "builtin", official: true };
 const eventRule = { id: uuidFor("er"), name: "av-offline", label: "AV offline", sample_key: "uptime", sample_lane: "metric", severity: "high", fire_event_type: "went-offline", fire_criteria: { expr: "value == 0" }, fire_sustain: "0s", clear_sustain: "0s", namespace: "local", official: false, enabled: true } as unknown as EventRule;
 const calcRule = { id: uuidFor("cr"), name: "uptime-mean", label: "Uptime mean", owner_kind: "component", inputs: [{ alias: "u", key: "uptime" }], reduce: { expr: "avg(u)" }, output_key: "uptime-mean", output_lane: "metric", enabled: true, namespace: "local", official: false, version: 1 } as unknown as CalcRule;
 const actionRule = { id: uuidFor("ar"), name: "page-ops", label: "Page ops", notification_type: "alarm-page", targets: ["ops-channel"], on: ["raised"], enabled: true, namespace: "local", official: false, opt_out_allowed: false } as unknown as ActionRule;
@@ -114,8 +114,8 @@ describe("catalog drawers link what they reference and list what uses them", () 
   it("a product links its vendor, driver and type, lists its components, and shows what its driver collects", async () => {
     mount(Products, "/products?open=boreal-beam-340", (qc) => {
       seedCatalogs(qc);
-      qc.setQueryData([...classifierPropertiesKey("product", { namespace: "og", id: "boreal-beam-340" })], []);
-      qc.setQueryData([...classifierMetricsKey("product", { namespace: "og", id: "boreal-beam-340" })], []);
+      qc.setQueryData([...classifierPropertiesKey("product", { namespace: "builtin", id: "boreal-beam-340" })], []);
+      qc.setQueryData([...classifierMetricsKey("product", { namespace: "builtin", id: "boreal-beam-340" })], []);
       qc.setQueryData([...componentUsageKey({ product: "boreal-beam-340" })], { rows: [comp("beam-1"), comp("beam-2")], total: 12 });
     });
     const b = await blade();
@@ -165,7 +165,7 @@ describe("catalog drawers link what they reference and list what uses them", () 
   });
 
   it("a standard lists the systems built to it, linked to their pages", async () => {
-    const std: Standard = { id: uuidFor("s"), name: "huddle", label: "Huddle", namespace: "og", official: true };
+    const std: Standard = { id: uuidFor("s"), name: "huddle", label: "Huddle", namespace: "builtin", official: true };
     mount(Standards, "/standards?open=huddle", (qc) => {
       seedCatalogs(qc);
       qc.setQueryData([...STANDARDS_KEY], [std]);
@@ -216,7 +216,7 @@ describe("catalog drawers link what they reference and list what uses them", () 
   it("a severity level lists the rules that raise at it", async () => {
     mount(SeverityLevels, "/severity-levels?open=high", (qc) => {
       seedCatalogs(qc);
-      qc.setQueryData([...severityLevelsKey], [{ id: uuidFor("sev"), name: "high", label: "High", rank: 4, color: "error", outage: true, namespace: "og", official: true }]);
+      qc.setQueryData([...severityLevelsKey], [{ id: uuidFor("sev"), name: "high", label: "High", rank: 4, color: "error", outage: true, namespace: "builtin", official: true }]);
     });
     const b = await blade();
     expect(within(within(b).getByTestId("used-by-rules")).getByRole("link", { name: "AV offline" })).toHaveAttribute("href", "/event-rules?open=av-offline");
@@ -234,7 +234,7 @@ describe("catalog drawers link what they reference and list what uses them", () 
   it("an event rule links its severity, the key it reads and the events it writes", async () => {
     mount(Rules, "/event-rules?open=av-offline", (qc) => {
       seedCatalogs(qc);
-      qc.setQueryData([...severityLevelsKey], [{ id: uuidFor("sev"), name: "high", label: "High", rank: 4, color: "error", outage: true, namespace: "og", official: true }]);
+      qc.setQueryData([...severityLevelsKey], [{ id: uuidFor("sev"), name: "high", label: "High", rank: 4, color: "error", outage: true, namespace: "builtin", official: true }]);
     });
     const b = await blade();
     expect(hrefs(b)).toContain("/severity-levels?open=high");

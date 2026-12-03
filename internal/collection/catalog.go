@@ -207,7 +207,7 @@ func (r Catalog) Event(name string) (storage.EventType, bool) {
 
 // MetricIn resolves name in namespace on the metric lane (#1433): an empty
 // namespace walks the search path (Metric); a set one reads that namespace
-// only, reaching an og row the operator's row of the name shadows.
+// only, reaching a builtin row the operator's row of the name shadows.
 func (r Catalog) MetricIn(namespace, name string) (storage.MetricType, bool) {
 	if namespace == "" {
 		return r.Metric(name)
@@ -241,16 +241,16 @@ func namespaceOf(namespace string, official bool) string {
 	case namespace != "":
 		return namespace
 	case official:
-		return storage.NamespaceOG
+		return storage.NamespaceBuiltin
 	}
 	return storage.NamespaceLocal
 }
 
 // reachable reports whether a bare name could reach any of these holders: only
-// local and og answer one.
+// local and builtin answer one.
 func reachable(hs []storage.NameHolder) bool {
 	for _, h := range hs {
-		if h.Namespace == storage.NamespaceLocal || h.Namespace == storage.NamespaceOG {
+		if h.Namespace == storage.NamespaceLocal || h.Namespace == storage.NamespaceBuiltin {
 			return true
 		}
 	}

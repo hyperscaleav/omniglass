@@ -16,9 +16,9 @@ import { pickTree, treeOptions } from "../components/TreeSelect.testkit";
 // overrides it, and there is no reparent leg, so a custom type's placement is
 // fixed at create.
 const seed: SystemType[] = [
-  { id: uuidFor("st-av"), name: "av", label: "AV", namespace: "og", official: true, stem: "av", abbrev: "av", icon: "layers", resolved_icon: "layers" },
-  { id: uuidFor("st-collab"), name: "collaboration", label: "Collaboration", namespace: "og", official: true, parent: "av", parent_id: uuidFor("st-av"), stem: "collaboration", abbrev: "collab", icon: "door-open", resolved_icon: "door-open" },
-  { id: uuidFor("st-board"), name: "board", label: "Board Meeting", namespace: "og", official: true, parent: "collaboration", parent_id: uuidFor("st-collab"), stem: "boardroom", abbrev: "br", resolved_icon: "door-open" },
+  { id: uuidFor("st-av"), name: "av", label: "AV", namespace: "builtin", official: true, stem: "av", abbrev: "av", icon: "layers", resolved_icon: "layers" },
+  { id: uuidFor("st-collab"), name: "collaboration", label: "Collaboration", namespace: "builtin", official: true, parent: "av", parent_id: uuidFor("st-av"), stem: "collaboration", abbrev: "collab", icon: "door-open", resolved_icon: "door-open" },
+  { id: uuidFor("st-board"), name: "board", label: "Board Meeting", namespace: "builtin", official: true, parent: "collaboration", parent_id: uuidFor("st-collab"), stem: "boardroom", abbrev: "br", resolved_icon: "door-open" },
   {
     id: uuidFor("st-lab"), name: "lab", label: "Lab", namespace: "local", official: false,
     parent: "collaboration", parent_id: uuidFor("st-collab"), stem: "lab", abbrev: "lab", resolved_icon: "door-open",

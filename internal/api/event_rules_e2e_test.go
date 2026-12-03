@@ -342,7 +342,7 @@ func TestEventRuleTypesAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPatch, "/event-rules/local/hot-page", map[string]any{"fire_event_type": ""}, http.StatusUnprocessableEntity)
 
 	var official eventRuleBody
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/event-rules/og/reachability-lost", nil, http.StatusOK), &official); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/event-rules/builtin/reachability-lost", nil, http.StatusOK), &official); err != nil {
 		t.Fatal(err)
 	}
 	if official.FireEventType != "rule-fired" || official.ClearEventType == nil || *official.ClearEventType != "rule-cleared" {
@@ -683,7 +683,7 @@ func TestEventRuleExpressionAPI(t *testing.T) {
 		} `json:"criteria_error"`
 	}
 	var got withErr
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/event-rules/og/reachability-lost", nil, http.StatusOK), &got); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/event-rules/builtin/reachability-lost", nil, http.StatusOK), &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.CriteriaError == nil || got.CriteriaError.Field != "fire_criteria" || got.CriteriaError.Line != 1 || got.CriteriaError.Message == "" {
@@ -701,7 +701,7 @@ func TestEventRuleExpressionAPI(t *testing.T) {
 		}
 	}
 	var st withErr
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/event-rules/og/reachability-lost/state", nil, http.StatusOK), &st); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/event-rules/builtin/reachability-lost/state", nil, http.StatusOK), &st); err != nil {
 		t.Fatal(err)
 	}
 	if st.CriteriaError == nil || *st.CriteriaError != *got.CriteriaError {
@@ -846,7 +846,7 @@ func TestEventRuleRenameAPI(t *testing.T) {
 		t.Fatalf("events = %+v, want the fire event under rn-before and the clear event under rn-after, both by the rule's uuid", evs.Events)
 	}
 
-	c.do(ownerTok, http.MethodPost, "/event-rules/og/reachability-lost:rename", map[string]any{"name": "mine-now"}, http.StatusConflict)
+	c.do(ownerTok, http.MethodPost, "/event-rules/builtin/reachability-lost:rename", map[string]any{"name": "mine-now"}, http.StatusConflict)
 	c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "rn-taken", "sample_key": "room-temperature",
 		"fire_criteria": map[string]any{"expr": "value > 30.0"}, "fire_event_type": "rule-fired"}, http.StatusCreated)
 	c.do(ownerTok, http.MethodPost, "/event-rules/local/rn-after:rename", map[string]any{"name": "rn-taken"}, http.StatusConflict)

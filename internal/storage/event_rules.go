@@ -78,7 +78,7 @@ type EventRule struct {
 	CriteriaWarnings []CriteriaFault `json:"-"`
 	// The event types' ids, resolved from their names on a write.
 	fireTypeID, clearTypeID string
-	// resolveIn is the one namespace the rule's names resolve in, og for a
+	// resolveIn is the one namespace the rule's names resolve in, builtin for a
 	// rule the boot seed ships; empty is the search path (#1432).
 	resolveIn string
 	// dataType is the sample key's property data type (string, bool, json)
@@ -343,7 +343,7 @@ func resolveRuleEventTypes(ctx context.Context, q querier, r *EventRule) error {
 
 func resolveRuleLane(ctx context.Context, q querier, r *EventRule) error {
 	// The lane is the one the ingest catalog resolves the name to (#1307,
-	// #1432): the search path, local then og. A shipped rule resolves inside og
+	// #1432): the search path, local then builtin. A shipped rule resolves inside builtin
 	// (resolveIn), the catalog it shipped against.
 	holders, err := nameHolders(ctx, q, r.SampleKey)
 	if err != nil {
@@ -963,7 +963,7 @@ func sameAuthoredRule(a, b EventRule) bool {
 	return pick(a) == pick(b)
 }
 
-// UpsertEventRule installs an official rule from the boot seed, in the og
+// UpsertEventRule installs an official rule from the boot seed, in the builtin
 // namespace and authoritative over its own row only (#1431): an operator's
 // rule of the same name is left exactly as it is, and the shipped rule is
 // neither compiled nor written. A re-seed that changes
@@ -975,7 +975,7 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 	r := EventRule{Name: spec.Name, Label: spec.Label, Description: spec.Description, Selector: spec.Selector,
 		SampleKey: spec.SampleKey, FireCriteria: spec.Fire, ClearCriteria: spec.Clear, FireSustain: spec.FireSustain,
 		ClearSustain: spec.ClearSustain, SampleWindow: spec.SampleWindow, Severity: spec.Severity, FireEventType: spec.FireEventType,
-		ClearEventType: spec.ClearEventType, Message: spec.Message, Enabled: true, resolveIn: NamespaceOG}
+		ClearEventType: spec.ClearEventType, Message: spec.Message, Enabled: true, resolveIn: NamespaceBuiltin}
 	if spec.Enabled != nil {
 		r.Enabled = *spec.Enabled
 	}
@@ -987,9 +987,9 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 	if err := prepareEventRule(ctx, tx, &r, checkAll); err != nil {
 		return fmt.Errorf("storage: official event rule %q: %w", r.Name, err)
 	}
-	// The shipped rule's own og row; an operator's rule of the same name is a
+	// The shipped rule's own builtin row; an operator's rule of the same name is a
 	// different row and is never read or written here (#1432).
-	existing, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where namespace = 'og' and name = $1 for update`, r.Name))
+	existing, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where namespace = 'builtin' and name = $1 for update`, r.Name))
 	var old *EventRule
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -1008,7 +1008,7 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 	upserted, err := scanEventRule(tx.QueryRow(ctx, `insert into event_rule (namespace, name, label, description, selector, sample_key, sample_lane,
 		fire_criteria, clear_criteria, fire_sustain, clear_sustain, severity, message, enabled, official,
 		fire_event_type_id, clear_event_type_id, sample_window)
-		values ('og', $1, $2, $3, $4, $5, $6, $7, $8, make_interval(secs => $9::float8 / 1000000), make_interval(secs => $10::float8 / 1000000), $11, $12, $16, true,
+		values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, make_interval(secs => $9::float8 / 1000000), make_interval(secs => $10::float8 / 1000000), $11, $12, $16, true,
 		$13::uuid, $14::uuid, make_interval(secs => $15::float8 / 1000000))
 		on conflict (namespace, name) do update set label = excluded.label, description = excluded.description, selector = excluded.selector,
 			sample_key = excluded.sample_key, sample_lane = excluded.sample_lane, fire_criteria = excluded.fire_criteria,

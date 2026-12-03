@@ -96,9 +96,9 @@ func TestVendorsAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodDelete, "/vendors/local/acme2", nil, http.StatusNoContent)
 
 	// The seeded official row (boreal) is read-only: 422 on patch and delete.
-	c.do(ownerTok, http.MethodPatch, "/vendors/og/boreal",
+	c.do(ownerTok, http.MethodPatch, "/vendors/builtin/boreal",
 		map[string]any{"label": "X"}, http.StatusUnprocessableEntity)
-	c.do(ownerTok, http.MethodDelete, "/vendors/og/boreal", nil, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodDelete, "/vendors/builtin/boreal", nil, http.StatusUnprocessableEntity)
 
 	// Admin deletes the custom row.
 	c.do(ownerTok, http.MethodDelete, "/vendors/local/acme", nil, http.StatusNoContent)

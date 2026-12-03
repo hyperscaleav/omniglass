@@ -26,10 +26,10 @@ const comp: Component = { id: uuidFor("c-1"), name: "mic-2", label: "Ceiling Mic
 // the classification floor total for anything not yet modeled more
 // specifically.
 const products: Product[] = [
-  { id: uuidFor("prod-shure"), name: "shure-mxa920", label: "Shure MXA920", kind: "device", component_type: "ceiling-mic", component_type_id: uuidFor("ct-ceiling-mic"), namespace: "og", official: true },
-  { id: uuidFor("prod-generic-device"), name: "generic-device", label: "Generic Device", kind: "device", component_type: "generic-device", component_type_id: uuidFor("ct-generic-device"), namespace: "og", official: true },
-  { id: uuidFor("prod-generic-app"), name: "generic-app", label: "Generic App", kind: "app", component_type: "generic-app", component_type_id: uuidFor("ct-generic-app"), namespace: "og", official: true },
-  { id: uuidFor("prod-generic-service"), name: "generic-service", label: "Generic Service", kind: "service", component_type: "generic-service", component_type_id: uuidFor("ct-generic-service"), namespace: "og", official: true },
+  { id: uuidFor("prod-shure"), name: "shure-mxa920", label: "Shure MXA920", kind: "device", component_type: "ceiling-mic", component_type_id: uuidFor("ct-ceiling-mic"), namespace: "builtin", official: true },
+  { id: uuidFor("prod-generic-device"), name: "generic-device", label: "Generic Device", kind: "device", component_type: "generic-device", component_type_id: uuidFor("ct-generic-device"), namespace: "builtin", official: true },
+  { id: uuidFor("prod-generic-app"), name: "generic-app", label: "Generic App", kind: "app", component_type: "generic-app", component_type_id: uuidFor("ct-generic-app"), namespace: "builtin", official: true },
+  { id: uuidFor("prod-generic-service"), name: "generic-service", label: "Generic Service", kind: "service", component_type: "generic-service", component_type_id: uuidFor("ct-generic-service"), namespace: "builtin", official: true },
 ];
 
 // The device-class catalog the create form resolves a generated name's stem
@@ -37,12 +37,12 @@ const products: Product[] = [
 // preview that read the product's own type and stopped would answer nothing
 // where the server's inheriting walk answers "mic".
 const componentTypes: ComponentType[] = [
-  { id: uuidFor("ct-device"), name: "device", label: "Device", namespace: "og", official: true, forked: false, stem: "device", default_tags: [] },
-  { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", namespace: "og", official: true, forked: false, parent: "device", stem: "mic", default_tags: [] },
-  { id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", namespace: "og", official: true, forked: false, parent: "mic", default_tags: [] },
-  { id: uuidFor("ct-generic-device"), name: "generic-device", label: "Generic Device", namespace: "og", official: true, forked: false, stem: "device", default_tags: [] },
-  { id: uuidFor("ct-generic-app"), name: "generic-app", label: "Generic App", namespace: "og", official: true, forked: false, stem: "app", default_tags: [] },
-  { id: uuidFor("ct-generic-service"), name: "generic-service", label: "Generic Service", namespace: "og", official: true, forked: false, stem: "service", default_tags: [] },
+  { id: uuidFor("ct-device"), name: "device", label: "Device", namespace: "builtin", official: true, forked: false, stem: "device", default_tags: [] },
+  { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", namespace: "builtin", official: true, forked: false, parent: "device", stem: "mic", default_tags: [] },
+  { id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", namespace: "builtin", official: true, forked: false, parent: "mic", default_tags: [] },
+  { id: uuidFor("ct-generic-device"), name: "generic-device", label: "Generic Device", namespace: "builtin", official: true, forked: false, stem: "device", default_tags: [] },
+  { id: uuidFor("ct-generic-app"), name: "generic-app", label: "Generic App", namespace: "builtin", official: true, forked: false, stem: "app", default_tags: [] },
+  { id: uuidFor("ct-generic-service"), name: "generic-service", label: "Generic Service", namespace: "builtin", official: true, forked: false, stem: "service", default_tags: [] },
 ];
 
 // One room, so the create form's placement has both a parent candidate and a

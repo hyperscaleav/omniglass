@@ -18,7 +18,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// A push naming its namespace lands there (#1433): og/push-ns reaches the
+// A push naming its namespace lands there (#1433): builtin/push-ns reaches the
 // platform's row through the real route and bus while the operator's
 // push-ns shadows it, a bare push-ns lands on the operator's, and a
 // namespace holding no push-ns is rejected by name and namespace.
@@ -66,7 +66,7 @@ func TestAPushNamingItsNamespaceLandsThere(t *testing.T) {
 	raw := c.do(tok, http.MethodPost, "/telemetry:push", map[string]any{
 		"owner": map[string]any{"kind": "component", "ref": "codec-1"},
 		"metrics": []map[string]any{
-			{"namespace": "og", "name": "push-ns", "value": 1},
+			{"namespace": "builtin", "name": "push-ns", "value": 1},
 			{"name": "push-ns", "value": 2},
 			{"namespace": "acme", "name": "push-ns", "value": 3},
 		},
@@ -106,7 +106,7 @@ func TestAPushNamingItsNamespaceLandsThere(t *testing.T) {
 		return out
 	}
 	waitFor(t, "both samples landed", func() bool { return len(landed()) == 2 })
-	if l := landed(); l[1] != "og" || l[2] != "local" {
-		t.Errorf("landed %v, want 1 on og and 2 on local", l)
+	if l := landed(); l[1] != "builtin" || l[2] != "local" {
+		t.Errorf("landed %v, want 1 on builtin and 2 on local", l)
 	}
 }

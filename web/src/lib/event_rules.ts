@@ -36,7 +36,7 @@ export type CreateEventRule = CreateEventRuleInputBody;
 export type UpdateEventRule = UpdateEventRuleInputBody;
 
 export const EVENT_RULES_KEY = ["event_rules"] as const;
-// Keyed by the rule's namespace and name (ADR-0318), so og/x and local/x keep apart.
+// Keyed by the rule's namespace and name (ADR-0318), so builtin/x and local/x keep apart.
 export const ruleStateKey = (ref: CatalogNameRef) => ["event_rules", ref.namespace, ref.name, "state"] as const;
 
 export async function listEventRules(): Promise<EventRule[]> {

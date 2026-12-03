@@ -242,8 +242,8 @@ func TestOutpostLogWritesStampTheOutpost(t *testing.T) {
 	}
 }
 
-// A sample naming its namespace lands there (#1433): og/x while the operator's
-// x shadows it carries og to the write; a namespace that is the one the bare
+// A sample naming its namespace lands there (#1433): builtin/x while the operator's
+// x shadows it carries builtin to the write; a namespace that is the one the bare
 // name resolves to still names it (#1457), so the write reads x there exactly,
 // and is flagged as the bare row so the rules reading the key still judge it;
 // a bare sample walks the search path; a namespace holding no x drops it.
@@ -255,11 +255,11 @@ func TestDerivedSamplesCarryTheirNamespace(t *testing.T) {
 	)
 	ev := &ogv1.TelemetryBatch{
 		Metrics: []*ogv1.MetricSample{
-			{Namespace: "og", Name: "x", Value: 1}, {Namespace: "local", Name: "x", Value: 2},
+			{Namespace: "builtin", Name: "x", Value: 1}, {Namespace: "local", Name: "x", Value: 2},
 			{Name: "x", Value: 3}, {Namespace: "acme", Name: "x", Value: 4},
 		},
-		Properties: []*ogv1.PropertySample{{Namespace: "og", Name: "p", ValueJson: `"a"`}, {Namespace: "acme", Name: "p", ValueJson: `"b"`}},
-		Events:     []*ogv1.EventSample{{Namespace: "og", Name: "e", Message: "m"}, {Namespace: "acme", Name: "e", Message: "n"}},
+		Properties: []*ogv1.PropertySample{{Namespace: "builtin", Name: "p", ValueJson: `"a"`}, {Namespace: "acme", Name: "p", ValueJson: `"b"`}},
+		Events:     []*ogv1.EventSample{{Namespace: "builtin", Name: "e", Message: "m"}, {Namespace: "acme", Name: "e", Message: "n"}},
 	}
 	arc := sampleArc{Kind: "component", ID: "disp-1"}
 	w := storage.PushWriter()
@@ -267,7 +267,7 @@ func TestDerivedSamplesCarryTheirNamespace(t *testing.T) {
 	want := []struct {
 		ns   string
 		bare bool
-	}{{"og", false}, {"local", true}, {"", false}}
+	}{{"builtin", false}, {"local", true}, {"", false}}
 	if len(m) != len(want) {
 		t.Fatalf("metrics = %+v, want %d: acme holds no x", m, len(want))
 	}
@@ -276,10 +276,10 @@ func TestDerivedSamplesCarryTheirNamespace(t *testing.T) {
 			t.Errorf("metric %v carries namespace %q bare %v, want %q bare %v", m[i].Value, m[i].Namespace, m[i].BareInEffect, w.ns, w.bare)
 		}
 	}
-	if p := deriveProperties(ev, arc, storage.TaskOwner{}, reg, w, nil); len(p) != 1 || p[0].Namespace != "og" {
-		t.Errorf("properties = %+v, want og/p only", p)
+	if p := deriveProperties(ev, arc, storage.TaskOwner{}, reg, w, nil); len(p) != 1 || p[0].Namespace != "builtin" {
+		t.Errorf("properties = %+v, want builtin/p only", p)
 	}
-	if e := deriveEvents(ev, arc, storage.TaskOwner{}, reg, w, nil); len(e) != 1 || e[0].Namespace != "og" {
-		t.Errorf("events = %+v, want og/e only", e)
+	if e := deriveEvents(ev, arc, storage.TaskOwner{}, reg, w, nil); len(e) != 1 || e[0].Namespace != "builtin" {
+		t.Errorf("events = %+v, want builtin/e only", e)
 	}
 }

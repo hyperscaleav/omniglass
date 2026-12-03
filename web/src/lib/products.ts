@@ -20,7 +20,7 @@ export type ProductKind = "device" | "app" | "service";
 // vendor_id/driver_id/parent_product_id/component_type_id the uuids they
 // resolve to.
 export type Product = {
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   id: string;
   name: string;

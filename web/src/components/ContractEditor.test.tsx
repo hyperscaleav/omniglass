@@ -28,9 +28,9 @@ const contract: ClassifierProperty[] = [
 ];
 
 const catalog: PropertyRow[] = [
-  { name: "seat_count", data_type: "int", label: "Seat count", namespace: "og", official: true },
-  { name: "display_count", data_type: "int", label: "Display count", namespace: "og", official: true },
-  { name: "has_camera", data_type: "bool", label: "Has camera", namespace: "og", official: true },
+  { name: "seat_count", data_type: "int", label: "Seat count", namespace: "builtin", official: true },
+  { name: "display_count", data_type: "int", label: "Display count", namespace: "builtin", official: true },
+  { name: "has_camera", data_type: "bool", label: "Has camera", namespace: "builtin", official: true },
 ];
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
@@ -95,7 +95,7 @@ describe("ContractEditor on a standard", () => {
     fireEvent.click(getByLabelText("Declare property"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/local/meeting-room/properties/og/has_camera");
+    expect(put!.url).toContain("/standards/local/meeting-room/properties/builtin/has_camera");
     expect(await put!.json()).toEqual({ required: false, default_value: true }); // coerced to bool
   });
 
@@ -118,7 +118,7 @@ describe("ContractEditor on a standard", () => {
     fireEvent.click(getByLabelText("Save display_count"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/local/meeting-room/properties/og/display_count");
+    expect(put!.url).toContain("/standards/local/meeting-room/properties/builtin/display_count");
     expect(await put!.json()).toEqual({ required: false, default_value: 3 });
   });
 
@@ -139,7 +139,7 @@ describe("ContractEditor on a standard", () => {
 
     await waitFor(() => expect(del).toBeTruthy());
     expect(confirmSpy.mock.calls[0][0]).toContain("standard's contract"); // the copy names the classifier
-    expect(del!.url).toContain("/standards/local/meeting-room/properties/og/seat_count");
+    expect(del!.url).toContain("/standards/local/meeting-room/properties/builtin/seat_count");
   });
 
   it("renders an official standard's contract read-only", () => {
@@ -198,7 +198,7 @@ describe("ContractEditor on a location type", () => {
     fireEvent.click(getByLabelText("Declare property"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/location-types/local/meeting-room/properties/og/has_camera");
+    expect(put!.url).toContain("/location-types/local/meeting-room/properties/builtin/has_camera");
   });
 
   // A location type's contract is part of the location_type catalog, so the
@@ -227,9 +227,9 @@ const metricContract: ClassifierMetric[] = [
 ];
 
 const metricCatalog: MetricRow[] = [
-  { name: "icmp-rtt-avg", data_type: "float", label: "ICMP RTT (avg)", namespace: "og", official: true },
-  { name: "ssh-handshake-time", data_type: "float", label: "SSH Handshake Time", namespace: "og", official: true },
-  { name: "tcp-connect-time", data_type: "float", label: "TCP Connect Time", namespace: "og", official: true },
+  { name: "icmp-rtt-avg", data_type: "float", label: "ICMP RTT (avg)", namespace: "builtin", official: true },
+  { name: "ssh-handshake-time", data_type: "float", label: "SSH Handshake Time", namespace: "builtin", official: true },
+  { name: "tcp-connect-time", data_type: "float", label: "TCP Connect Time", namespace: "builtin", official: true },
 ];
 
 function mountMetric(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierMetric[]; editing?: boolean } = {}) {
@@ -286,7 +286,7 @@ describe("ContractEditor's metric lane", () => {
     fireEvent.click(getByLabelText("Declare metric"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/products/local/meeting-room/metrics/og/tcp-connect-time");
+    expect(put!.url).toContain("/products/local/meeting-room/metrics/builtin/tcp-connect-time");
     expect(await put!.json()).toEqual({ required: false, default_value: 42 }); // coerced to number
   });
 
@@ -307,13 +307,13 @@ describe("ContractEditor's metric lane", () => {
 
     await waitFor(() => expect(del).toBeTruthy());
     expect(confirmSpy.mock.calls[0][0]).toContain("standard's contract"); // the copy names the classifier
-    expect(del!.url).toContain("/standards/local/meeting-room/metrics/og/icmp-rtt-avg");
+    expect(del!.url).toContain("/standards/local/meeting-room/metrics/builtin/icmp-rtt-avg");
   });
 
   // #1434: a line binds its catalog row by uuid, so withdrawing a line bound to
-  // the shipped og row reaches og, though the operator's local row of the same
+  // the shipped builtin row reaches builtin, though the operator's local row of the same
   // name is what the bare name would read.
-  it("withdraws a line bound to a shadowed og metric under og, not the local row of its name", async () => {
+  it("withdraws a line bound to a shadowed builtin metric under builtin, not the local row of its name", async () => {
     answerConfirms(true);
     let del: Request | undefined;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -329,7 +329,7 @@ describe("ContractEditor's metric lane", () => {
       { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false },
     ]);
     qc.setQueryData([...METRICS_KEY], [
-      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "og", official: true },
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
       { id: uuidFor("rt-local"), name: "room-temperature", data_type: "float", namespace: "local", official: false },
     ]);
     qc.setQueryData([...ME_KEY], owner);
@@ -344,10 +344,10 @@ describe("ContractEditor's metric lane", () => {
     ));
     fireEvent.click(getByLabelText("Withdraw room-temperature"));
     await waitFor(() => expect(del).toBeTruthy());
-    expect(del!.url).toContain("/products/local/meeting-room/metrics/og/room-temperature");
+    expect(del!.url).toContain("/products/local/meeting-room/metrics/builtin/room-temperature");
   });
 
-  // A contract may declare both og/x and local/x: two lines of one name, each
+  // A contract may declare both builtin/x and local/x: two lines of one name, each
   // listed under its namespace and each withdrawn as itself.
   it("keeps two lines of one name apart, withdrawing the local one under local", async () => {
     answerConfirms(true);
@@ -366,7 +366,7 @@ describe("ContractEditor's metric lane", () => {
       { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: true },
     ]);
     qc.setQueryData([...METRICS_KEY], [
-      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "og", official: true },
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
       { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
     ]);
     qc.setQueryData([...ME_KEY], owner);
@@ -380,16 +380,16 @@ describe("ContractEditor's metric lane", () => {
       </QueryClientProvider>
     ));
     const keys = [...container.querySelectorAll("[data-catalog-key]")].map((el) => el.getAttribute("data-catalog-key"));
-    expect(keys).toEqual(["local/room-temperature", "og/room-temperature"]);
-    fireEvent.click(getAllByLabelText("Withdraw room-temperature")[0]);
+    expect(keys).toEqual(["builtin/room-temperature", "local/room-temperature"]);
+    fireEvent.click(getAllByLabelText("Withdraw room-temperature")[1]);
     await waitFor(() => expect(del).toBeTruthy());
     expect(del!.url).toContain("/products/local/meeting-room/metrics/local/room-temperature");
   });
 
-  // The picker names a row exactly where og and local share a name: with
-  // local/x declared, og/x is still offered, by its address, and declared under
-  // og with og's data type.
-  it("offers og/x beside a declared local/x and declares it under og", async () => {
+  // The picker names a row exactly where builtin and local share a name: with
+  // local/x declared, builtin/x is still offered, by its address, and declared under
+  // builtin with builtin's data type.
+  it("offers builtin/x beside a declared local/x and declares it under builtin", async () => {
     let put: Request | undefined;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
@@ -404,7 +404,7 @@ describe("ContractEditor's metric lane", () => {
       { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: false },
     ]);
     qc.setQueryData([...METRICS_KEY], [
-      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "og", official: true },
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
       { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
     ]);
     qc.setQueryData([...ME_KEY], owner);
@@ -418,14 +418,14 @@ describe("ContractEditor's metric lane", () => {
       </QueryClientProvider>
     ));
     const picker = getByLabelText("Metric to declare") as HTMLSelectElement;
-    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "og/room-temperature"]);
-    fireEvent.change(picker, { target: { value: "og/room-temperature" } });
+    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "builtin/room-temperature"]);
+    fireEvent.change(picker, { target: { value: "builtin/room-temperature" } });
     const def = getByLabelText("Default for the new metric") as HTMLInputElement;
     expect(def.placeholder).toContain("float");
     fireEvent.input(def, { target: { value: "21.5" } });
     fireEvent.click(getByLabelText("Declare metric"));
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/products/local/meeting-room/metrics/og/room-temperature");
+    expect(put!.url).toContain("/products/local/meeting-room/metrics/builtin/room-temperature");
     expect(await put!.json()).toEqual({ required: false, default_value: 21.5 });
   });
 

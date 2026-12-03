@@ -52,7 +52,7 @@ export type ActionRuleBody = {
   id: string;
   label?: string;
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   /** The notification type it sends, by name; absent sends the official one for the transition (alarm-raised, alarm-cleared) */
   notification_type?: string;
@@ -1503,7 +1503,7 @@ export type CalcRuleBody = {
   label?: string;
   /** The rule's name, the address an operator types; renameable */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   /** Shipped with the platform and read-only */
   official: boolean;
@@ -1804,7 +1804,7 @@ export type CommandTypeBody = {
   intended_value?: unknown;
   label?: string;
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** A JSON Schema fragment for the invocation params */
@@ -2334,7 +2334,7 @@ export type ComponentTypeBody = {
   label_rule?: string;
   /** The name an operator reads and types; renameable */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   /** True for a row this release ships. A shipped row is never written by an operator: an edit forks it */
   official: boolean;
@@ -2363,7 +2363,7 @@ export type CreateActionRuleInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -2429,7 +2429,7 @@ export type CreateCalcRuleInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -2507,7 +2507,7 @@ export type CreateCommandTypeInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -2642,7 +2642,7 @@ export type CreateComponentTypeInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -2673,7 +2673,7 @@ export type CreateDriverInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -2781,7 +2781,7 @@ export type CreateEventRuleInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -2811,7 +2811,7 @@ export type CreateEventTypeInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -2867,7 +2867,7 @@ export type CreateGrantInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid
+     * The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid
      * @minLength 1
      */
   role: string;
@@ -2908,7 +2908,7 @@ export type CreateGroupGrantInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid
+     * The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid
      * @minLength 1
      */
   role: string;
@@ -3007,7 +3007,7 @@ export type CreateLocationTypeInputBody = {
   /** How the platform NAMES locations of this type; omit to have an operator name every one of them. Refused (422) if it cannot mint a legal name */
   name_rule?: NameRuleBody;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3173,7 +3173,7 @@ export type CreateMetricTypeInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3246,7 +3246,7 @@ export type CreateNotificationTypeInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3352,7 +3352,7 @@ export type CreateProductInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3389,7 +3389,7 @@ export type CreatePropertyInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3471,7 +3471,7 @@ export type CreateSeverityLevelInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3511,7 +3511,7 @@ export type CreateStandardInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3611,7 +3611,7 @@ export type CreateSystemTypeInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3767,7 +3767,7 @@ export type CreateVendorInputBody = {
      */
   name: string;
   /**
-     * The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -3907,7 +3907,7 @@ export type DriverBody = {
   label: string;
   /** The name an operator reads and types; renameable */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet */
@@ -4357,7 +4357,7 @@ export type EventRuleBody = {
   /** The alarm's message; empty uses the rule's label or name */
   message?: string;
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   /** Shipped with the platform and read-only */
   official: boolean;
@@ -4474,7 +4474,7 @@ export type EventTypeBody = {
   id: string;
   label?: string;
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** A JSON Schema fragment for the occurrence payload */
@@ -5569,7 +5569,7 @@ export type LocationTypeBody = {
   name: string;
   /** How the platform NAMES locations of this type; absent means an operator names every one of them */
   name_rule?: NameRuleReadBody;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   /** True for a row this release ships. A shipped row is never written by an operator: an edit forks it */
   official: boolean;
@@ -5699,7 +5699,7 @@ export type MetricTypeBody = {
   id: string;
   label?: string;
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** Decimal places a rendered value keeps */
@@ -5816,7 +5816,7 @@ export type NotificationTypeBody = {
   id: string;
   label?: string;
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   /** Shipped with the platform and read-only */
   official: boolean;
@@ -5988,7 +5988,7 @@ export type ProductBody = {
   label_rule?: string;
   /** The name an operator reads and types; renameable */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** The parent product's handle */
@@ -6033,7 +6033,7 @@ export type PropertyBody = {
   id: string;
   label?: string;
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** The type's own retention window in days, overriding its lane's; absent when the lane's applies (#417) */
@@ -6074,7 +6074,7 @@ export type SecretTypeBody = {
   label: string;
   /** The name an operator reads and types; renameable */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
 };
@@ -6178,7 +6178,7 @@ export type SeverityLevelBody = {
   label?: string;
   /** The level's name; alarms and rules name it */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   /** Shipped with the platform and read-only */
   official: boolean;
@@ -6290,7 +6290,7 @@ export type StandardBody = {
   map?: unknown;
   /** The name an operator reads and types; renameable */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** The parent standard's handle */
@@ -6351,7 +6351,7 @@ export type SystemTypeBody = {
   label_rule?: string;
   /** The name an operator reads and types; renameable */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** The parent system_type's name, for display; absent for a root type */
@@ -6811,7 +6811,7 @@ export type VendorBody = {
   label: string;
   /** The name an operator reads and types; renameable */
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   support_phone?: string;
@@ -7942,7 +7942,7 @@ export type PushEvent = {
      */
   name: string;
   /**
-     * The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item
+     * The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -7979,7 +7979,7 @@ export type PushMetric = {
      */
   name: string;
   /**
-     * The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item
+     * The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -7998,7 +7998,7 @@ export type PushProperty = {
      */
   name: string;
   /**
-     * The catalog namespace the name is read in: og for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching an og type the operator's type of the same name shadows; a namespace holding no such type rejects the item
+     * The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
@@ -8567,7 +8567,7 @@ export type RoleBody = {
   inherits: string[] | null;
   label?: string;
   name: string;
-  /** The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
   namespace: string;
   official: boolean;
   /** @nullable */
@@ -27037,7 +27037,7 @@ export const getCreateGroupGrantUrl = (group: string,) => {
 }
 
 /**
- * Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and og hold (the refusal names both rows).
+ * Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and builtin hold (the refusal names both rows).
  * @summary Grant a role to a group
  */
 export const createGroupGrant = async (group: string,
@@ -27715,7 +27715,7 @@ export const getCreateGrantUrl = (id: string,) => {
 }
 
 /**
- * Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and og hold (the refusal names both rows); an unknown role or bad scope is 422.
+ * Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and builtin hold (the refusal names both rows); an unknown role or bad scope is 422.
  * @summary Grant a role to a user
  */
 export const createGrant = async (id: string,

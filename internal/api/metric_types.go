@@ -20,7 +20,7 @@ type metricTypeBody struct {
 	Description   string          `json:"description,omitempty"`
 	Unit          *string         `json:"unit,omitempty" doc:"The display unit of the series (ms, dB, percent)"`
 	Precision     *int            `json:"precision,omitempty" doc:"Decimal places a rendered value keeps"`
-	Namespace     string          `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace     string          `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official      bool            `json:"official"`
 	RetentionDays *int            `json:"retention_days,omitempty" required:"false" doc:"The type's own retention window in days, overriding its lane's; absent when the lane's applies (#417)"`
 	WrittenBy     *calcWriterBody `json:"written_by,omitempty" required:"false" doc:"The calc rule that writes this metric, absent when none does (one enabled rule writes a key; a disabled writer is named when no rule is enabled)"`

@@ -14,8 +14,8 @@ import { ME_KEY, type Me } from "../lib/auth";
 // custom rows are writable only when the caller holds metric_type:*. Data is
 // seeded into the query cache so no server is needed.
 const seed: MetricRow[] = [
-  { name: "icmp-rtt-avg", data_type: "float", label: "ICMP RTT (avg)", unit: "ms", precision: 1, namespace: "og", official: true },
-  { name: "cpu-load", data_type: "float", label: "CPU load", unit: "percent", namespace: "og", official: true },
+  { name: "icmp-rtt-avg", data_type: "float", label: "ICMP RTT (avg)", unit: "ms", precision: 1, namespace: "builtin", official: true },
+  { name: "cpu-load", data_type: "float", label: "CPU load", unit: "percent", namespace: "builtin", official: true },
   { name: "boot-count", written_by: { rule: "boot-count-calc", rule_id: "11111111-1111-7111-8111-111111111111" }, data_type: "int", namespace: "local", official: false },
 ];
 
@@ -128,14 +128,14 @@ describe("Metrics page", () => {
   });
 });
 
-// #1434 (ADR-0318): a shipped og row and the operator's local row of the same
+// #1434 (ADR-0318): a shipped builtin row and the operator's local row of the same
 // name are two rows, each listed and opened as its own namespace/key, never one
 // read as the other.
 describe("Metrics page, a name in two namespaces", () => {
   afterEach(() => vi.restoreAllMocks());
 
   const twins: MetricRow[] = [
-    { id: "00000000-0000-4000-8000-0000000000b1", name: "temperature", data_type: "float", label: "Shipped temperature", unit: "celsius", namespace: "og", official: true },
+    { id: "00000000-0000-4000-8000-0000000000b1", name: "temperature", data_type: "float", label: "Shipped temperature", unit: "celsius", namespace: "builtin", official: true },
     { id: "00000000-0000-4000-8000-0000000000b2", name: "temperature", data_type: "float", label: "Our temperature", unit: "fahrenheit", namespace: "local", official: false },
   ];
 
@@ -155,14 +155,14 @@ describe("Metrics page, a name in two namespaces", () => {
 
   it("lists each row under its namespace", () => {
     mountTwins();
-    expect(screen.getByText("Shipped temperature").closest("tr")!.textContent).toContain("og/temperature");
+    expect(screen.getByText("Shipped temperature").closest("tr")!.textContent).toContain("builtin/temperature");
     expect(screen.getByText("Our temperature").closest("tr")!.textContent).toContain("local/temperature");
   });
 
   it("opens the shipped row as itself though the operator's row shadows its name", async () => {
     mountTwins();
     const blade = await openBlade("Shipped temperature");
-    expect(bladeKey(blade)).toBe("og/temperature");
+    expect(bladeKey(blade)).toBe("builtin/temperature");
     expect(within(blade).getByText("celsius")).toBeTruthy();
   });
 

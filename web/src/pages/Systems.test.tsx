@@ -27,14 +27,14 @@ const sys: System = { id: uuidFor("s-1"), name: "boardroom", label: "Boardroom",
 // named "Boardroom": the system's own label already is, and a collision
 // would make the type assertions pass on the wrong element.
 const systemTypes: SystemType[] = [
-  { id: uuidFor("st-av"), name: "av", label: "AV", namespace: "og", official: true, stem: "av", abbrev: "av", icon: "layers" },
-  { id: uuidFor("st-room"), name: "room", label: "Room", namespace: "og", official: true, parent: "av", parent_id: uuidFor("st-av"), stem: "room", abbrev: "rm", icon: "door-open" },
-  { id: uuidFor("st-class"), name: "class", label: "Classroom", namespace: "og", official: true, parent: "room", parent_id: uuidFor("st-room"), stem: "classroom", abbrev: "cls" },
+  { id: uuidFor("st-av"), name: "av", label: "AV", namespace: "builtin", official: true, stem: "av", abbrev: "av", icon: "layers" },
+  { id: uuidFor("st-room"), name: "room", label: "Room", namespace: "builtin", official: true, parent: "av", parent_id: uuidFor("st-av"), stem: "room", abbrev: "rm", icon: "door-open" },
+  { id: uuidFor("st-class"), name: "class", label: "Classroom", namespace: "builtin", official: true, parent: "room", parent_id: uuidFor("st-room"), stem: "classroom", abbrev: "cls" },
 ];
 const standards: Standard[] = [
   // In the order ListStandards serves: by label (#757).
   { id: uuidFor("huddle-space"), name: "huddle-space", label: "Huddle space", namespace: "local", official: false },
-  { id: uuidFor("meeting-room"), name: "meeting-room", label: "Meeting room", namespace: "og", official: true },
+  { id: uuidFor("meeting-room"), name: "meeting-room", label: "Meeting room", namespace: "builtin", official: true },
 ];
 // The standard's contract, resolved against the system: one inherited default and
 // one value the system sets directly with nothing declaring it.

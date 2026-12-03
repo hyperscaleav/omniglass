@@ -35,7 +35,7 @@ type ProductPropertySpec struct {
 	DefaultValue     json.RawMessage
 	Required         bool
 	// ResolveIn is the one namespace the product and the property resolve in:
-	// og when the boot seed writes a shipped product's contract, so it lands on
+	// builtin when the boot seed writes a shipped product's contract, so it lands on
 	// the shipped rows whatever an operator holds of the same names (#1432).
 	// Empty is the search path. Never set from a request.
 	ResolveIn string `json:"-"`

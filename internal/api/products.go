@@ -29,7 +29,7 @@ type productBody struct {
 	LabelRule       string `json:"label_rule,omitempty" doc:"The label rule instances of this product get, the most specific tier; unset falls back to the component_type chain, then the global component rule"`
 	ParentProduct   string `json:"parent_product,omitempty" doc:"The parent product's handle"`
 	ParentProductID string `json:"parent_product_id,omitempty" doc:"The parent product's uuid; the stable form of parent_product"`
-	Namespace       string `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace       string `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official        bool   `json:"official"`
 }
 

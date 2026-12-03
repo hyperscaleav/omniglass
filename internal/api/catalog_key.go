@@ -76,7 +76,7 @@ func (a *authenticator) catalogKeyed(op huma.Operation) huma.Operation {
 	for _, p := range params {
 		op.Parameters = append(op.Parameters, &huma.Param{
 			Name: p.namespace, In: "path", Required: true,
-			Description: "The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318)",
+			Description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
 			Schema:      &huma.Schema{Type: "string", Pattern: `^[a-z0-9][a-z0-9-]*$`},
 		})
 	}
@@ -125,21 +125,21 @@ func (c keyedContext) Param(name string) string {
 }
 
 // catalogNamespaceOf is a catalog row's namespace, read from official: only
-// the boot seed writes og and every og row is official (ADR-0318), and a
+// the boot seed writes builtin and every builtin row is official (ADR-0318), and a
 // create lands in local (CatalogCreateNamespace), so the two never differ.
 func catalogNamespaceOf(official bool) string {
 	if official {
-		return storage.NamespaceOG
+		return storage.NamespaceBuiltin
 	}
 	return storage.NamespaceLocal
 }
 
 // CatalogCreateNamespace is the namespace field every catalog create body
-// carries (#1434): absent or local lands the row in local; og is refused,
-// since only the boot seed writes og; any other is refused until a catalog
+// carries (#1434): absent or local lands the row in local; builtin is refused,
+// since only the boot seed writes builtin; any other is refused until a catalog
 // create can land one (ADR-0318).
 type CatalogCreateNamespace struct {
-	Namespace string `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows"`
+	Namespace string `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows"`
 }
 
 // Resolve refuses a create naming a namespace it cannot land in, before the
@@ -148,8 +148,8 @@ func (n CatalogCreateNamespace) Resolve(huma.Context) []error {
 	switch n.Namespace {
 	case "", storage.NamespaceLocal:
 		return nil
-	case storage.NamespaceOG:
-		return []error{&huma.ErrorDetail{Location: "body.namespace", Message: "og is written only by the boot seed; create the row in local", Value: n.Namespace}}
+	case storage.NamespaceBuiltin:
+		return []error{&huma.ErrorDetail{Location: "body.namespace", Message: "builtin is written only by the boot seed; create the row in local", Value: n.Namespace}}
 	default:
 		return []error{&huma.ErrorDetail{Location: "body.namespace", Message: "a catalog create lands in local; another namespace is not yet creatable", Value: n.Namespace}}
 	}

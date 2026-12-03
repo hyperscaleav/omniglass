@@ -47,16 +47,16 @@ func roleExec(t *testing.T, dsn, sql string, args ...any) string {
 }
 
 // A role refuses ambiguity rather than shadow (the #318 ruling, ADR-0318): a
-// grant naming a bare role that both local and og hold is a 409 naming both
+// grant naming a bare role that both local and builtin hold is a 409 naming both
 // rows, on a user and on a group alike, never a grant of either. Naming the
 // row exactly, by its uuid, grants it.
 func TestAGrantNamingABareRoleBothNamespacesHoldIsAConflictNamingBoth(t *testing.T) {
 	t.Parallel()
 	c, dsn, admin := roleAddressServer(t)
 	// The shadow arises as it does in the field: the operator's local role
-	// first, then a release shipping og's own row of that name.
+	// first, then a release shipping builtin's own row of that name.
 	localID := roleExec(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-viewer', 'local', false, '{}') returning id::text`)
-	ogID := roleExec(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-viewer', 'og', true, '{}') returning id::text`)
+	ogID := roleExec(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-viewer', 'builtin', true, '{}') returning id::text`)
 	c.do(admin, http.MethodPost, "/users", map[string]string{"username": "dana", "password": "orange-boat-42x"}, http.StatusCreated)
 	c.do(admin, http.MethodPost, "/user-groups", map[string]string{"name": "night-shift"}, http.StatusCreated)
 
@@ -65,7 +65,7 @@ func TestAGrantNamingABareRoleBothNamespacesHoldIsAConflictNamingBoth(t *testing
 		if status != http.StatusConflict {
 			t.Fatalf("POST %s naming bare duty-viewer = %d %s, want 409", path, status, body)
 		}
-		for _, want := range []string{"local/duty-viewer", "og/duty-viewer", ogID, localID} {
+		for _, want := range []string{"local/duty-viewer", "builtin/duty-viewer", ogID, localID} {
 			if !strings.Contains(string(body), want) {
 				t.Errorf("POST %s refusal %s does not name %q", path, body, want)
 			}
@@ -81,8 +81,8 @@ func TestAGrantNamingABareRoleBothNamespacesHoldIsAConflictNamingBoth(t *testing
 func TestAGrantNamingARoleByUUIDIsHeldToTheGrantersCover(t *testing.T) {
 	t.Parallel()
 	c, dsn, admin := roleAddressServer(t)
-	ownerID := roleExec(t, dsn, `select id::text from role where namespace = 'og' and name = 'owner'`)
-	viewerID := roleExec(t, dsn, `select id::text from role where namespace = 'og' and name = 'viewer'`)
+	ownerID := roleExec(t, dsn, `select id::text from role where namespace = 'builtin' and name = 'owner'`)
+	viewerID := roleExec(t, dsn, `select id::text from role where namespace = 'builtin' and name = 'viewer'`)
 	c.do(admin, http.MethodPost, "/users", map[string]string{"username": "erin", "password": "orange-boat-42x"}, http.StatusCreated)
 	c.do(admin, http.MethodPost, "/user-groups", map[string]string{"name": "day-shift"}, http.StatusCreated)
 	for _, path := range []string{"/users/erin/grants", "/user-groups/day-shift/grants"} {

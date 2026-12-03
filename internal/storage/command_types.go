@@ -133,7 +133,7 @@ func (p *PG) UpsertCommandType(ctx context.Context, ct CommandType) error {
 	// A shipped command type targets a shipped key (#1432).
 	ns := ""
 	if ct.Official {
-		ns = NamespaceOG
+		ns = NamespaceBuiltin
 	}
 	propID, metricID, err := resolveTargets(ctx, p.pool, ct.TargetPropertyType, ct.TargetMetricType, ns)
 	if err != nil {
@@ -148,7 +148,7 @@ func (p *PG) UpsertCommandType(ctx context.Context, ct CommandType) error {
 		insert into command_type (namespace, name, label, description, params_schema, settle_window_seconds, target_property_type_id, target_metric_type_id, official,
 			disruptive, quiet_seconds, hold_seconds, power_outlet_param, instance_param, value_param, intended_value, disruptive_when,
 			settle_after_seconds, value_map)
-		values (case when $8 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), nullif($13, ''),
+		values (case when $8 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), nullif($13, ''),
 			nullif($14, ''), $15::jsonb, $16::jsonb, $17, $18::jsonb)
 		on conflict (namespace, name) do update set
 			label = excluded.label, description = excluded.description,

@@ -247,7 +247,7 @@ Returns one calc rule by name (or uuid). Gated by rule:read.
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The rule's name (its uuid is accepted too) |
-| `namespace` | string | yes | The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `get-calc-rule-state`
 
@@ -264,7 +264,7 @@ What a calc rule last did on each owner the caller may read (components by the c
 |---|---|---|---|
 | `limit` | integer | no | The most owners to list, in state order: failing, pending, missing an input (or with no members), valued, each by name |
 | `name` | string | yes | The rule's name (its uuid is accepted too) |
-| `namespace` | string | yes | The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `preview-calc-rule`
 
@@ -891,7 +891,7 @@ Creates a custom (non-official) driver. Gated by driver:create.
 |---|---|---|---|
 | `label` | string | yes | What an operator reads in pickers and lists |
 | `name` | string | yes | The name, unique within its namespace; renameable |
-| `namespace` | string | no | The namespace the new row lives in. Absent or local lands it in local, the operator's; og is refused (422), since only the boot seed writes the platform's rows |
+| `namespace` | string | no | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `spec` | any | no | The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422) |
 | `version` | string | no | A free-form version string, e.g. 1.0.0 |
 
@@ -909,7 +909,7 @@ Fetches a driver by id. Gated by driver:read.
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | yes | The driver, by name or uuid |
-| `namespace` | string | yes | The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `update-driver`
 
@@ -926,7 +926,7 @@ Patches a custom driver's label or version. Official drivers are read-only (422)
 |---|---|---|---|
 | `id` | string | yes | The driver, by name or uuid |
 | `label` | string | no | A new operator-facing label |
-| `namespace` | string | yes | The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 | `spec` | any | no | A replacement spec body; validated like the create's, refused with a 422 when it cannot be interpreted |
 | `version` | string | no | A new version string, e.g. 1.0.1 |
 
@@ -1125,7 +1125,7 @@ Returns one event rule by name, with its live state as counts over the component
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The rule's name |
-| `namespace` | string | yes | The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `get-event-rule-state`
 
@@ -1141,7 +1141,7 @@ What a rule holds right now: its firings (one per component and instance, whethe
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The rule's name |
-| `namespace` | string | yes | The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `preview-event-rule`
 
@@ -1354,7 +1354,7 @@ Renders the type's subject and text (or a draft of either, sent in the body) aga
 | `alarm` | string | no | The alarm's id; absent previews the component's most recently raised alarm |
 | `component` | string | yes | The component the alarm is on, by name or dotted address |
 | `name` | string | yes | The notification type's name or uuid |
-| `namespace` | string | yes | The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 | `subject` | string | no | A draft subject to render instead of the stored one, so an editor previews before it saves |
 | `text` | string | no | A draft text to render instead of the stored one |
 | `transition` | string | no | The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) |
@@ -1449,7 +1449,7 @@ Fetches a product by its name or its uuid. Either form resolves, so `omniglass p
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | yes | The product, by name or uuid |
-| `namespace` | string | yes | The namespace the key is read in: og for the platform's shipped rows, local for the operator's (ADR-0318) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `list-secret-types`
 

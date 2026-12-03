@@ -654,7 +654,7 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 // confirmBareInEffect holds each qualified sample's BareInEffect flag to the
 // catalog as this transaction reads it (#1457): the flag comes from the ingest
 // catalog the consumer keeps between batches (ADR-1279), which may predate the
-// operator's row that now shadows the named one, so a sample of og/K flagged
+// operator's row that now shadows the named one, so a sample of builtin/K flagged
 // as the row K reaches is judged by K's rules only while it still is. A flag
 // the catalog no longer bears out is cleared; one never set is never set
 // here, so a stale catalog can only make a sample judged by fewer rules.

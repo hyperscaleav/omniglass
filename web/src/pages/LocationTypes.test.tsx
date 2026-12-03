@@ -19,7 +19,7 @@ import { answerConfirms } from "../lib/confirm.testkit";
 // declared-property contract. Data is seeded into the query cache so no server
 // is needed (except where a test says otherwise).
 const seed: LocationType[] = [
-  { id: uuidFor("lt-campus"), name: "campus", label: "Campus", namespace: "og", official: true, forked: false, icon: "map-pin", allowed_parent_types: [] },
+  { id: uuidFor("lt-campus"), name: "campus", label: "Campus", namespace: "builtin", official: true, forked: false, icon: "map-pin", allowed_parent_types: [] },
   { id: uuidFor("lt-wing"), name: "wing", label: "Wing", namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: ["campus", "root"] },
   // A handle its label does not contain, so filtering by it can only
   // succeed through the name field (the addressing-honesty test below).
@@ -30,8 +30,8 @@ const seed: LocationType[] = [
 // joins each line to for its label and data type.
 const wingContract: ClassifierProperty[] = [{ property_type_name: "floor_area_sqm", property_type_id: "floor_area_sqm-id", default_value: 40, required: false }];
 const catalog: PropertyRow[] = [
-  { name: "floor_area_sqm", data_type: "int", label: "Floor area", namespace: "og", official: true },
-  { name: "seat_count", data_type: "int", label: "Seat count", namespace: "og", official: true },
+  { name: "floor_area_sqm", data_type: "int", label: "Floor area", namespace: "builtin", official: true },
+  { name: "seat_count", data_type: "int", label: "Seat count", namespace: "builtin", official: true },
 ];
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
@@ -45,12 +45,12 @@ function mount(me: Me = admin) {
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...PROPERTIES_KEY], catalog);
   qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "local", id: "wing" })], wingContract);
-  qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "og", id: "campus" })], []);
+  qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "builtin", id: "campus" })], []);
   // The metric lane mounts beside the property one; empty contracts and an
   // empty catalog keep it inert without a server.
   qc.setQueryData([...METRICS_KEY], []);
   qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "local", id: "wing" })], []);
-  qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "og", id: "campus" })], []);
+  qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "builtin", id: "campus" })], []);
   return render(() => (
     <QueryClientProvider client={qc}>
       <LocationTypes />
@@ -269,13 +269,13 @@ describe("LocationTypes page", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData([...LOCATION_TYPES_KEY], [
       ...seed,
-      { id: uuidFor("lt-room"), name: "room", label: "Room", namespace: "og", official: true, forked: true, icon: "map-pin", allowed_parent_types: [] },
+      { id: uuidFor("lt-room"), name: "room", label: "Room", namespace: "builtin", official: true, forked: true, icon: "map-pin", allowed_parent_types: [] },
     ]);
     qc.setQueryData([...ME_KEY], admin);
     qc.setQueryData([...PROPERTIES_KEY], catalog);
     qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "og", id: "room" })], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "og", id: "room" })], []);
+    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "builtin", id: "room" })], []);
+    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "builtin", id: "room" })], []);
     render(() => (
       <QueryClientProvider client={qc}>
         <LocationTypes />
@@ -500,7 +500,7 @@ describe("LocationTypes page", () => {
   it("sets a rule on a shipped type, which forks it and leaves Restore default", async () => {
     let sent: unknown;
     mountOne({
-      id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "og", official: true, forked: false,
+      id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "builtin", official: true, forked: false,
       icon: "layers", allowed_parent_types: [],
     }, (b) => { sent = b; });
     fireEvent.click(screen.getByText("floor"));
@@ -516,7 +516,7 @@ describe("LocationTypes page", () => {
     // the slot a custom row puts Delete.
     cleanup();
     mountOne({
-      id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "og", official: true, forked: true,
+      id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "builtin", official: true, forked: true,
       icon: "layers", allowed_parent_types: [], name_rule: { stem: "level", examples: ["level-1", "level-2"] },
     });
     fireEvent.click(screen.getByText("floor"));
@@ -533,7 +533,7 @@ describe("LocationTypes page", () => {
   // Restore had taken away.
   it("re-seeds the editor from the restored row rather than holding the discarded rule", async () => {
     const restored: LocationType = {
-      id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "og", official: true, forked: false,
+      id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "builtin", official: true, forked: false,
       icon: "layers", allowed_parent_types: [],
     };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -551,8 +551,8 @@ describe("LocationTypes page", () => {
     qc.setQueryData([...ME_KEY], admin);
     qc.setQueryData([...PROPERTIES_KEY], catalog);
     qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "og", id: "floor" })], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "og", id: "floor" })], []);
+    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "builtin", id: "floor" })], []);
+    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "builtin", id: "floor" })], []);
     render(() => (
       <QueryClientProvider client={qc}>
         <LocationTypes />
@@ -627,7 +627,7 @@ describe("LocationTypes page", () => {
     fireEvent.click(within(blade).getByLabelText("Declare property"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/location-types/local/wing/properties/og/seat_count");
+    expect(put!.url).toContain("/location-types/local/wing/properties/builtin/seat_count");
     expect(await put!.json()).toEqual({ required: false, default_value: 12 }); // coerced to the int data_type
   });
 });

@@ -25,7 +25,7 @@ const now = new Date().toISOString();
 const me: Me = { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:run"], grants: [] };
 
 const driver: Driver = {
-  id: uuidFor("ed-driver"), name: "panel-ssh", label: "Panel SSH", namespace: "og", official: true, version: "1.4.0",
+  id: uuidFor("ed-driver"), name: "panel-ssh", label: "Panel SSH", namespace: "builtin", official: true, version: "1.4.0",
   spec: {
     version: 1, transport: "ssh",
     inputs: [

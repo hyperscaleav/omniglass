@@ -203,18 +203,18 @@ export default function ContractEditor(props: {
   }));
   const catalog = useQuery(() => ({ queryKey: lane().catalogKey, queryFn: () => lane().listCatalog() }));
   // A line's key in its namespace (ADR-0318): a declared line binds a catalog
-  // row by uuid, so it is read as that row (a shipped og row an operator's
+  // row by uuid, so it is read as that row (a shipped builtin row an operator's
   // local row of the same name shadows stays itself); a line not yet declared
-  // (the picker's choice) is read as its bare name would be, local before og.
+  // (the picker's choice) is read as its bare name would be, local before builtin.
   const catalogRows = () => (catalog.data ?? []) as unknown as (catalogRow & { id?: string; namespace: string; name: string })[];
   const lineId = (line: contractLine) => line.property_type_id ?? line.metric_type_id;
   // The catalog row a line binds: by its uuid, else (a line not yet declared,
-  // the picker's choice) as its bare name reads, local before og.
+  // the picker's choice) as its bare name reads, local before builtin.
   const boundRow = (name: string, id?: string) => (id ? catalogRows().find((r) => r.id === id) : undefined) ?? findCatalogRow(catalogRows(), name);
-  const lineRef = (name: string, id?: string): CatalogNameRef => ({ namespace: boundRow(name, id)?.namespace ?? "og", name });
+  const lineRef = (name: string, id?: string): CatalogNameRef => ({ namespace: boundRow(name, id)?.namespace ?? "builtin", name });
 
   // A row is keyed by the catalog row it binds (its uuid), since a contract
-  // may declare both og/x and local/x: two lines of one name.
+  // may declare both builtin/x and local/x: two lines of one name.
   const rows = createMemo<ContractRow[]>(() =>
     (q.data ?? [])
       .map((line) => {
@@ -240,7 +240,7 @@ export default function ContractEditor(props: {
 
   // The catalog minus what the classifier already declares: an entry is declared
   // at most once, so the picker cannot offer a duplicate. A declared line takes
-  // the row it binds (by uuid), so og/x stays declarable beside a local/x line.
+  // the row it binds (by uuid), so builtin/x stays declarable beside a local/x line.
   const declarable = createMemo(() => {
     const lines = q.data ?? [];
     const takenIds = new Set(lines.map(lineId).filter(Boolean));
@@ -249,7 +249,7 @@ export default function ContractEditor(props: {
       .filter((p) => (p.id ? !takenIds.has(p.id) : !takenNames.has(p.name)))
       .sort((a, b) => a.name.localeCompare(b.name) || a.namespace.localeCompare(b.namespace));
   });
-  // A picker option's value: the bare name, or namespace/name where og and
+  // A picker option's value: the bare name, or namespace/name where builtin and
   // local both hold it, so the choice names exactly one row (ADR-0318).
   const optionValue = (p: { namespace: string; name: string }) =>
     catalogRows().filter((r) => r.name === p.name).length > 1 ? catalogAddress(p) : p.name;

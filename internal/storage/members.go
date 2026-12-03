@@ -147,7 +147,7 @@ func addMemberTx(ctx context.Context, q txQuerier, systemID, componentID string)
 	if err := q.QueryRow(ctx, `
 		with guard as (
 			select exists(select 1 from system s join system_type st on st.id = s.system_type_id
-				where s.id = $1::uuid and st.namespace = 'og' and st.name = $3) as platform_system,
+				where s.id = $1::uuid and st.namespace = 'builtin' and st.name = $3) as platform_system,
 			`+platformComponentExists("$2")+` as platform_component
 		), ins as (
 			insert into system_member (system_id, component_id, is_primary)

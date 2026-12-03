@@ -1330,7 +1330,7 @@ type roleBody struct {
 	Name        string   `json:"name"`
 	Label       string   `json:"label,omitempty"`
 	Description string   `json:"description,omitempty"`
-	Namespace   string   `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace   string   `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official    bool     `json:"official"`
 	Permissions []string `json:"permissions"`
 	Inherits    []string `json:"inherits"`

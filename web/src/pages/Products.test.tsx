@@ -24,7 +24,7 @@ import { openTree, pickTree } from "../components/TreeSelect.testkit";
 // Wire truth (api/products.go): vendor/driver/parent arrive as BOTH the kebab
 // handle (vendor) and the uuid (vendor_id).
 const seed: Product[] = [
-  { id: uuidFor("prod-crestron-tsw-1070"), name: "crestron-tsw-1070", label: "Crestron TSW-1070", kind: "device", component_type: "touch-panel", component_type_id: uuidFor("ct-touch-panel"), vendor: "crestron", vendor_id: uuidFor("ven-crestron"), driver: "crestron-ct", driver_id: uuidFor("drv-crestron-ct"), namespace: "og", official: true },
+  { id: uuidFor("prod-crestron-tsw-1070"), name: "crestron-tsw-1070", label: "Crestron TSW-1070", kind: "device", component_type: "touch-panel", component_type_id: uuidFor("ct-touch-panel"), vendor: "crestron", vendor_id: uuidFor("ven-crestron"), driver: "crestron-ct", driver_id: uuidFor("drv-crestron-ct"), namespace: "builtin", official: true },
   { id: uuidFor("prod-acme-panel"), name: "acme-panel", label: "Acme Panel", kind: "device", component_type: "display", component_type_id: uuidFor("ct-display"), vendor: "acme-av", vendor_id: uuidFor("ven-acme-av"), namespace: "local", official: false },
 ];
 
@@ -34,24 +34,24 @@ const seed: Product[] = [
 // resolved_icon is the server's answer per row (#695), which is what a product
 // with no override of its own now falls back to.
 const componentTypes: ComponentType[] = [
-  { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "og", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", resolved_icon: "monitor", default_tags: [] },
-  { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", namespace: "og", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), resolved_icon: "monitor", default_tags: [] },
-  { id: uuidFor("ct-touch-panel"), name: "touch-panel", label: "Touch Panel", namespace: "og", official: true, forked: false, stem: "panel", abbrev: "tp", icon: "touchpad", resolved_icon: "touchpad", default_tags: [] },
+  { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "builtin", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", resolved_icon: "monitor", default_tags: [] },
+  { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", namespace: "builtin", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), resolved_icon: "monitor", default_tags: [] },
+  { id: uuidFor("ct-touch-panel"), name: "touch-panel", label: "Touch Panel", namespace: "builtin", official: true, forked: false, stem: "panel", abbrev: "tp", icon: "touchpad", resolved_icon: "touchpad", default_tags: [] },
 ];
 
 const vendors: Vendor[] = [
-  { id: uuidFor("ven-crestron"), name: "crestron", label: "Crestron", kind: "manufacturer", namespace: "og", official: true },
+  { id: uuidFor("ven-crestron"), name: "crestron", label: "Crestron", kind: "manufacturer", namespace: "builtin", official: true },
   { id: uuidFor("ven-acme-av"), name: "acme-av", label: "Acme AV", kind: "integrator", namespace: "local", official: false },
 ];
-const drivers: Driver[] = [{ id: uuidFor("drv-crestron-ct"), name: "crestron-ct", label: "Crestron CT", namespace: "og", official: true }];
+const drivers: Driver[] = [{ id: uuidFor("drv-crestron-ct"), name: "crestron-ct", label: "Crestron CT", namespace: "builtin", official: true }];
 
 // The custom product's declared-property contract and the catalog its editor
 // joins each line to; the metric lane mounts beside it, kept inert with empty
 // seeds.
 const contract: ClassifierProperty[] = [{ property_type_name: "serial-number", property_type_id: "serial-number-id", required: true }];
 const propertyCatalog: PropertyRow[] = [
-  { name: "serial-number", data_type: "string", label: "Serial number", namespace: "og", official: true },
-  { name: "port-count", data_type: "int", label: "Port count", namespace: "og", official: true },
+  { name: "serial-number", data_type: "string", label: "Serial number", namespace: "builtin", official: true },
+  { name: "port-count", data_type: "int", label: "Port count", namespace: "builtin", official: true },
 ];
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
@@ -71,9 +71,9 @@ function mount(me: Me = admin, lateCatalogs = false) {
   qc.setQueryData([...PROPERTIES_KEY], propertyCatalog);
   qc.setQueryData([...METRICS_KEY], []);
   qc.setQueryData([...classifierPropertiesKey("product", { namespace: "local", id: "acme-panel" })], contract);
-  qc.setQueryData([...classifierPropertiesKey("product", { namespace: "og", id: "crestron-tsw-1070" })], []);
+  qc.setQueryData([...classifierPropertiesKey("product", { namespace: "builtin", id: "crestron-tsw-1070" })], []);
   qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "acme-panel" })], []);
-  qc.setQueryData([...classifierMetricsKey("product", { namespace: "og", id: "crestron-tsw-1070" })], []);
+  qc.setQueryData([...classifierMetricsKey("product", { namespace: "builtin", id: "crestron-tsw-1070" })], []);
   qc.setQueryData([...ME_KEY], me);
   return Object.assign(
     render(() => (

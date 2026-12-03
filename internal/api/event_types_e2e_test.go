@@ -81,8 +81,8 @@ func TestEventTypeAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPost, "/event-types", map[string]any{"name": "cable-unplugged"}, http.StatusConflict)
 
 	// An official (seeded) event type is read-only (409).
-	c.do(ownerTok, http.MethodPatch, "/event-types/og/call-started", map[string]any{"label": "x"}, http.StatusConflict)
-	c.do(ownerTok, http.MethodDelete, "/event-types/og/call-started", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPatch, "/event-types/builtin/call-started", map[string]any{"label": "x"}, http.StatusConflict)
+	c.do(ownerTok, http.MethodDelete, "/event-types/builtin/call-started", nil, http.StatusConflict)
 
 	// An unknown event type is a 404.
 	c.do(ownerTok, http.MethodGet, "/event-types/local/nope", nil, http.StatusNotFound)

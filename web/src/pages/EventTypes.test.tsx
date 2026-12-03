@@ -10,7 +10,7 @@ import { ME_KEY, type Me } from "../lib/auth";
 // the caller holds event_type:create / event_type:update. Data is seeded into the
 // query cache so no server is needed.
 const seed: EventTypeRow[] = [
-  { name: "call-started", label: "Call Started", namespace: "og", official: true },
+  { name: "call-started", label: "Call Started", namespace: "builtin", official: true },
   { name: "cable-unplugged", label: "Cable unplugged", namespace: "local", official: false },
 ];
 

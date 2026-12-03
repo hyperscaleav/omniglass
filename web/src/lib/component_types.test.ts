@@ -24,7 +24,7 @@ describe("component_types data layer", () => {
   it("lists the catalog and normalizes a missing default_tags to empty", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse({
-        component_types: [{ id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "og", official: true, stem: "display", icon: "monitor", abbrev: "fp" }],
+        component_types: [{ id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "builtin", official: true, stem: "display", icon: "monitor", abbrev: "fp" }],
       }),
     );
     const rows = await listComponentTypes();
@@ -58,10 +58,10 @@ describe("component_types data layer", () => {
 
   it("restores a type's shipped values with :restoreDefaults, not the deprecated :restore", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}));
-    await restoreComponentType({ namespace: "og", id: uuidFor("ct-mic") });
+    await restoreComponentType({ namespace: "builtin", id: uuidFor("ct-mic") });
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("POST");
-    expect(req.url).toContain(`/api/v1/component-types/og/${uuidFor("ct-mic")}:restoreDefaults`);
+    expect(req.url).toContain(`/api/v1/component-types/builtin/${uuidFor("ct-mic")}:restoreDefaults`);
   });
 });
 
@@ -74,12 +74,12 @@ describe("component_types data layer", () => {
 // where it has one, its nearest ancestor's where it does not. It is written out
 // per row rather than computed, because computing it in the fixture would
 // reintroduce the very walk this stopped being the console's job.
-const mic: ComponentType = { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", namespace: "og", official: true, forked: false, stem: "mic", abbrev: "mic", icon: "mic", resolved_icon: "mic", default_tags: [] };
-const wirelessMic: ComponentType = { id: uuidFor("ct-wireless-mic"), name: "wireless-mic", label: "Wireless Microphone", namespace: "og", official: true, forked: false, parent: "mic", parent_id: uuidFor("ct-mic"), resolved_icon: "mic", default_tags: [] };
-const ceilingMic: ComponentType = { id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", namespace: "og", official: true, forked: false, parent: "mic", parent_id: uuidFor("ct-mic"), resolved_icon: "mic", default_tags: [] };
-const display: ComponentType = { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "og", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", resolved_icon: "monitor", default_tags: [] };
-const interactiveDisplay: ComponentType = { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", namespace: "og", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), resolved_icon: "monitor", default_tags: [] };
-const genericDevice: ComponentType = { id: uuidFor("ct-generic-device"), name: "generic-device", label: "Generic Device", namespace: "og", official: true, forked: false, stem: "device", abbrev: "dev", icon: "box", resolved_icon: "box", default_tags: [] };
+const mic: ComponentType = { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", namespace: "builtin", official: true, forked: false, stem: "mic", abbrev: "mic", icon: "mic", resolved_icon: "mic", default_tags: [] };
+const wirelessMic: ComponentType = { id: uuidFor("ct-wireless-mic"), name: "wireless-mic", label: "Wireless Microphone", namespace: "builtin", official: true, forked: false, parent: "mic", parent_id: uuidFor("ct-mic"), resolved_icon: "mic", default_tags: [] };
+const ceilingMic: ComponentType = { id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", namespace: "builtin", official: true, forked: false, parent: "mic", parent_id: uuidFor("ct-mic"), resolved_icon: "mic", default_tags: [] };
+const display: ComponentType = { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "builtin", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", resolved_icon: "monitor", default_tags: [] };
+const interactiveDisplay: ComponentType = { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", namespace: "builtin", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), resolved_icon: "monitor", default_tags: [] };
+const genericDevice: ComponentType = { id: uuidFor("ct-generic-device"), name: "generic-device", label: "Generic Device", namespace: "builtin", official: true, forked: false, stem: "device", abbrev: "dev", icon: "box", resolved_icon: "box", default_tags: [] };
 
 // In the order ListComponentTypes serves: by label (#757). The tree builder
 // groups without sorting, so each level below keeps this order.

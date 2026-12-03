@@ -34,10 +34,26 @@ func TestAPushOfAShadowedNameSaysWhyItIsRefused(t *testing.T) {
 func TestAPushRejectionNamesTheNamespace(t *testing.T) {
 	t.Parallel()
 	reg := collection.NewCatalog([]storage.MetricType{{Name: "x", Official: true}}, []storage.PropertyType{{Name: "x"}}, nil)
-	if got := unregisteredReason(reg, "", "x", "metric"); !strings.Contains(got, `namespace "og"`) {
-		t.Errorf("a shadowed name's reason = %q, want it to say naming namespace og reaches the official row", got)
+	if got := unregisteredReason(reg, "", "x", "metric"); !strings.Contains(got, `namespace "builtin"`) {
+		t.Errorf("a shadowed name's reason = %q, want it to say naming namespace builtin reaches the official row", got)
 	}
 	if got := unregisteredReason(reg, "acme", "x", "metric"); got != `no metric type "x" in namespace "acme"` {
 		t.Errorf("a qualified miss's reason = %q", got)
+	}
+}
+
+// The platform's namespace was og until ADR-0318's amendment renamed it
+// builtin. A push still naming og is refused, never mapped: the reason names
+// the retirement and the namespace to write instead, so a client that was
+// never updated reads its own fix.
+func TestAPushNamingTheRetiredOgNamespaceIsToldItIsBuiltin(t *testing.T) {
+	t.Parallel()
+	reg := collection.NewCatalog([]storage.MetricType{{Name: "x", Official: true, Namespace: storage.NamespaceBuiltin}}, nil, nil)
+	if _, ok := reg.MetricIn("og", "x"); ok {
+		t.Fatal("og/x resolved; the retired namespace must not map to builtin")
+	}
+	want := `namespace "og" is retired: the platform's namespace is "builtin" (ADR-0318); name builtin/x`
+	if got := unregisteredReason(reg, "og", "x", "metric"); got != want {
+		t.Errorf("an og push's reason = %q, want %q", got, want)
 	}
 }

@@ -11,7 +11,7 @@ import type { CatalogIdRef } from "./catalog_key";
 export type VendorKind = "manufacturer" | "integrator" | "developer";
 
 export type Vendor = {
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   id: string;
   name: string;

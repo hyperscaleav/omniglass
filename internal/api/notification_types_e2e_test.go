@@ -88,9 +88,9 @@ func TestNotificationTypeAPI(t *testing.T) {
 	}
 
 	// The official types are read-only, to an admin as much as anyone.
-	c.do(ownerTok, http.MethodPatch, "/notification-types/og/alarm-raised", map[string]any{"subject": "mine"}, http.StatusConflict)
-	c.do(ownerTok, http.MethodDelete, "/notification-types/og/alarm-raised", nil, http.StatusConflict)
-	c.do(ownerTok, http.MethodPost, "/notification-types/og/alarm-raised:rename", map[string]any{"name": "raised"}, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodPatch, "/notification-types/builtin/alarm-raised", map[string]any{"subject": "mine"}, http.StatusConflict)
+	c.do(ownerTok, http.MethodDelete, "/notification-types/builtin/alarm-raised", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPost, "/notification-types/builtin/alarm-raised:rename", map[string]any{"name": "raised"}, http.StatusUnprocessableEntity)
 
 	// A viewer writes nothing; an operator creates and patches its own.
 	draft := map[string]any{"name": "page-oncall", "label": "Page on-call", "subject": "{{.SeverityLabel | upper}} {{.Component}}", "text": "{{.Message}}{{.NotAFact}}"}
@@ -146,7 +146,7 @@ func TestNotificationTypeAPI(t *testing.T) {
 		t.Fatalf("facts carry a key outside the map: %+v", p.Facts)
 	}
 	// The official raised type, for the cleared edge, and a draft that is never stored.
-	if err := json.Unmarshal(c.do(viewer, http.MethodPost, "/notification-types/og/alarm-raised:preview",
+	if err := json.Unmarshal(c.do(viewer, http.MethodPost, "/notification-types/builtin/alarm-raised:preview",
 		map[string]any{"component": "display-1", "transition": "cleared", "subject": "{{.Transition}}: {{.Component}}"}, http.StatusOK), &p); err != nil {
 		t.Fatal(err)
 	}

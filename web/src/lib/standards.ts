@@ -12,7 +12,7 @@ import type { CatalogIdRef } from "./catalog_key";
 // created. This module carries the catalog itself; the declared-property contract
 // is the classifier-generic layer in lib/classifier_properties.
 export type Standard = {
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   id: string;
   name: string;

@@ -22,22 +22,22 @@ import { TEMPLATES_KEY } from "../lib/templates";
 // and a writable declared-property contract on its detail blade. Data is seeded
 // into the query cache so no server is needed.
 const seed: Standard[] = [
-  { id: uuidFor("std-meeting-room"), name: "meeting-room", label: "Meeting room", namespace: "og", official: true },
+  { id: uuidFor("std-meeting-room"), name: "meeting-room", label: "Meeting room", namespace: "builtin", official: true },
   { id: uuidFor("std-huddle-space"), name: "huddle-space", label: "Huddle space", namespace: "local", official: false, parent_standard: "meeting-room", parent_standard_id: uuidFor("std-meeting-room") },
 ];
 
 const contract: ClassifierProperty[] = [{ property_type_name: "seat_count", property_type_id: "seat_count-id", default_value: 8, required: true }];
 const catalog: PropertyRow[] = [
-  { name: "seat_count", data_type: "int", label: "Seat count", namespace: "og", official: true },
-  { name: "has_camera", data_type: "bool", label: "Has camera", namespace: "og", official: true },
+  { name: "seat_count", data_type: "int", label: "Seat count", namespace: "builtin", official: true },
+  { name: "has_camera", data_type: "bool", label: "Has camera", namespace: "builtin", official: true },
 ];
 
 // The slots the custom standard declares (SlotEditor keys the query on the
 // standard's uuid, which is what the page passes it), plus the component_type
 // and product catalogs its typed-slot pickers read (#626).
 const slots: DeclaredSlot[] = [{ name: "table-mic", label: "Table microphone", quorum: 2, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" }];
-const componentTypes: ComponentType[] = [{ id: uuidFor("ct-video-bar"), name: "video-bar", label: "Video Bar", namespace: "og", official: true, forked: false, default_tags: [] }];
-const products: Product[] = [{ id: uuidFor("prod-cisco-room-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("ct-video-bar"), namespace: "og", official: true }];
+const componentTypes: ComponentType[] = [{ id: uuidFor("ct-video-bar"), name: "video-bar", label: "Video Bar", namespace: "builtin", official: true, forked: false, default_tags: [] }];
+const products: Product[] = [{ id: uuidFor("prod-cisco-room-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("ct-video-bar"), namespace: "builtin", official: true }];
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
@@ -49,12 +49,12 @@ function mount(me: Me = admin, path = "/standards") {
   qc.setQueryData([...STANDARDS_KEY], seed);
   qc.setQueryData([...PROPERTIES_KEY], catalog);
   qc.setQueryData([...classifierPropertiesKey("standard", { namespace: "local", id: "huddle-space" })], contract);
-  qc.setQueryData([...classifierPropertiesKey("standard", { namespace: "og", id: "meeting-room" })], []);
+  qc.setQueryData([...classifierPropertiesKey("standard", { namespace: "builtin", id: "meeting-room" })], []);
   // The metric lane mounts beside the property one; empty contracts and an
   // empty catalog keep it inert without a server.
   qc.setQueryData([...METRICS_KEY], []);
   qc.setQueryData([...classifierMetricsKey("standard", { namespace: "local", id: "huddle-space" })], []);
-  qc.setQueryData([...classifierMetricsKey("standard", { namespace: "og", id: "meeting-room" })], []);
+  qc.setQueryData([...classifierMetricsKey("standard", { namespace: "builtin", id: "meeting-room" })], []);
   // The slot panel mounts beside the contract lanes, keyed on the uuid.
   qc.setQueryData([...COMPONENT_TYPES_KEY], componentTypes);
   qc.setQueryData([...PRODUCTS_KEY], products);

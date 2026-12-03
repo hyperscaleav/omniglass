@@ -20,9 +20,9 @@ const contract: ClassifierProperty[] = [
 ];
 
 const catalog: PropertyRow[] = [
-  { name: "serial-number", data_type: "string", label: "Serial number", namespace: "og", official: true },
-  { name: "firmware-version", data_type: "string", label: "Firmware version", namespace: "og", official: true },
-  { name: "port_count", data_type: "int", label: "Port count", namespace: "og", official: true },
+  { name: "serial-number", data_type: "string", label: "Serial number", namespace: "builtin", official: true },
+  { name: "firmware-version", data_type: "string", label: "Firmware version", namespace: "builtin", official: true },
+  { name: "port_count", data_type: "int", label: "Port count", namespace: "builtin", official: true },
 ];
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
@@ -103,7 +103,7 @@ describe("ProductContractEditor", () => {
     await waitFor(() => {
       const put = vi.mocked(fetch).mock.calls.find(([i]) => (i as Request)?.method === "PUT");
       expect(put).toBeTruthy();
-      expect((put![0] as Request).url).toContain("/products/local/tsw-1070/properties/og/port_count");
+      expect((put![0] as Request).url).toContain("/products/local/tsw-1070/properties/builtin/port_count");
     });
   });
 
@@ -125,7 +125,7 @@ describe("ProductContractEditor", () => {
     await waitFor(() => {
       const put = vi.mocked(fetch).mock.calls.find(([i]) => (i as Request)?.method === "PUT");
       expect(put).toBeTruthy();
-      expect((put![0] as Request).url).toContain("/products/local/tsw-1070/properties/og/firmware-version");
+      expect((put![0] as Request).url).toContain("/products/local/tsw-1070/properties/builtin/firmware-version");
     });
   });
 
@@ -145,7 +145,7 @@ describe("ProductContractEditor", () => {
       expect(confirmSpy).toHaveBeenCalled();
       const del = vi.mocked(fetch).mock.calls.find(([i]) => (i as Request)?.method === "DELETE");
       expect(del).toBeTruthy();
-      expect((del![0] as Request).url).toContain("/products/local/tsw-1070/properties/og/serial-number");
+      expect((del![0] as Request).url).toContain("/products/local/tsw-1070/properties/builtin/serial-number");
     });
   });
 

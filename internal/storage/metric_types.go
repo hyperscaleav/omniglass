@@ -21,7 +21,7 @@ type MetricType struct {
 	// metric type is addressed by name on the wire, and the id is the stable form
 	// the contract and telemetry foreign keys store.
 	ID string
-	// Namespace is who named the type (#318, ADR-0318): og for the
+	// Namespace is who named the type (#318, ADR-0318): builtin for the
 	// platform's, local for the operator's, or another the operator chose.
 	Namespace    string
 	Name         string
@@ -135,7 +135,7 @@ func scanMetricType(row pgx.Row) (*MetricType, error) {
 func (p *PG) UpsertMetricType(ctx context.Context, mt MetricType) error {
 	_, err := p.pool.Exec(ctx, `
 		insert into metric_type (namespace, name, label, data_type, unit, "precision", fusion_policy, description, official)
-		values (case when $8 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8)
+		values (case when $8 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8)
 		on conflict (namespace, name) do update set
 			label = excluded.label, data_type = excluded.data_type,
 			unit = excluded.unit, "precision" = excluded."precision",

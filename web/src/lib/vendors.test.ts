@@ -77,7 +77,7 @@ describe("vendors data layer", () => {
 
   it("throws when update errors", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ title: "official vendor is read-only" }, 422));
-    await expect(updateVendor({ namespace: "og", id: "crestron" }, { label: "X" })).rejects.toBeTruthy();
+    await expect(updateVendor({ namespace: "builtin", id: "crestron" }, { label: "X" })).rejects.toBeTruthy();
   });
 
   it("deletes a vendor by id", async () => {
@@ -91,6 +91,6 @@ describe("vendors data layer", () => {
 
   it("throws when delete errors", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ title: "official vendor is read-only" }, 422));
-    await expect(deleteVendor({ namespace: "og", id: "crestron" })).rejects.toBeTruthy();
+    await expect(deleteVendor({ namespace: "builtin", id: "crestron" })).rejects.toBeTruthy();
   });
 });

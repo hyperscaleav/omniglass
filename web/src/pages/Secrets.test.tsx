@@ -21,7 +21,7 @@ import { pageHeader } from "../lib/handover";
 // capability it is missing rather than earn a 403. Same treatment as the Settings
 // page, which meets the same paired gate.
 const types: SecretType[] = [
-  { id: uuidFor("snmp-community"), name: "snmp-community", label: "SNMP community", namespace: "og", official: true, fields: [{ name: "community", type: "string", secret: true, origin: "operator" }] },
+  { id: uuidFor("snmp-community"), name: "snmp-community", label: "SNMP community", namespace: "builtin", official: true, fields: [{ name: "community", type: "string", secret: true, origin: "operator" }] },
 ];
 
 const seed: Secret[] = [

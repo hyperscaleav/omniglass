@@ -9,7 +9,7 @@ import type { CatalogNameRef } from "./catalog_key";
 // sets (at most one set, both empty for fire-and-forget). Official types are read-only.
 
 export type CommandTypeRow = {
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   name: string;
   label?: string;

@@ -24,14 +24,14 @@ const declared: DeclaredSlot[] = [
 ];
 
 const typeCatalog: ComponentType[] = [
-  { id: uuidFor("t-video-bar"), name: "video-bar", label: "Video Bar", namespace: "og", official: true, forked: false, default_tags: [] },
-  { id: uuidFor("t-display"), name: "display", label: "Display", namespace: "og", official: true, forked: false, default_tags: [] },
-  { id: uuidFor("t-mic"), name: "mic", label: "Mic", namespace: "og", official: true, forked: false, default_tags: [] },
+  { id: uuidFor("t-video-bar"), name: "video-bar", label: "Video Bar", namespace: "builtin", official: true, forked: false, default_tags: [] },
+  { id: uuidFor("t-display"), name: "display", label: "Display", namespace: "builtin", official: true, forked: false, default_tags: [] },
+  { id: uuidFor("t-mic"), name: "mic", label: "Mic", namespace: "builtin", official: true, forked: false, default_tags: [] },
 ];
 
 const productCatalog: Product[] = [
-  { id: uuidFor("p-qm55"), name: "samsung-qm55", label: "Samsung QM55", kind: "device", component_type: "display", component_type_id: uuidFor("t-display"), namespace: "og", official: true },
-  { id: uuidFor("p-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("t-video-bar"), namespace: "og", official: true },
+  { id: uuidFor("p-qm55"), name: "samsung-qm55", label: "Samsung QM55", kind: "device", component_type: "display", component_type_id: uuidFor("t-display"), namespace: "builtin", official: true },
+  { id: uuidFor("p-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("t-video-bar"), namespace: "builtin", official: true },
 ];
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
@@ -237,7 +237,7 @@ describe("SlotEditor on a standard", () => {
   });
 
   it("renders an official standard's slots read-only", () => {
-    const { getByText, queryByLabelText } = mount({ namespace: "og", official: true });
+    const { getByText, queryByLabelText } = mount({ namespace: "builtin", official: true });
     expect(getByText("table-mic")).toBeTruthy(); // the list still renders
     expect(getByText("official slots, read-only")).toBeTruthy();
     expect(queryByLabelText("Slot name")).toBeNull();

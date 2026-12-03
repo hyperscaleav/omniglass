@@ -27,7 +27,7 @@ type notificationTypeBody struct {
 	Description string    `json:"description,omitempty"`
 	Subject     string    `json:"subject" doc:"The one-line subject, written in the rule language"`
 	Text        string    `json:"text" doc:"The body text, written in the rule language"`
-	Namespace   string    `json:"namespace" doc:"The namespace the row lives in: og for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Namespace   string    `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official    bool      `json:"official" doc:"Shipped with the platform and read-only"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`

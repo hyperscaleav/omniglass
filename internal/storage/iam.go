@@ -18,7 +18,7 @@ import (
 // kept authoritative by the boot-seed phase.
 type Role struct {
 	ID string
-	// Namespace is who named the role (#318): og for the platform's.
+	// Namespace is who named the role (#318): builtin for the platform's.
 	Namespace   string
 	Name        string
 	Official    bool
@@ -42,7 +42,7 @@ func (p *PG) UpsertRole(ctx context.Context, r Role) error {
 	}
 	_, err := p.pool.Exec(ctx, `
 		insert into role (namespace, name, official, permissions, inherits, label, description)
-		values (case when $2 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6)
+		values (case when $2 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6)
 		on conflict (namespace, name) do update
 			set official     = excluded.official,
 			    permissions  = excluded.permissions,
@@ -124,7 +124,7 @@ func (p *PG) BootstrapOwner(ctx context.Context, spec OwnerSpec) (created bool, 
 		}
 	}
 	if _, err := tx.Exec(ctx,
-		`insert into user_grant (user_id, role_id, scope_kind) values ($1, (select id from role where namespace = 'og' and name = 'owner'), 'all')`,
+		`insert into user_grant (user_id, role_id, scope_kind) values ($1, (select id from role where namespace = 'builtin' and name = 'owner'), 'all')`,
 		pid); err != nil {
 		return false, fmt.Errorf("storage: bootstrap grant: %w", err)
 	}
@@ -1315,7 +1315,7 @@ var (
 )
 
 // ErrAmbiguousRole refuses a grant naming a bare role that both the
-// operator's local and the platform's og namespace hold (#1434, the #318
+// operator's local and the platform's builtin namespace hold (#1434, the #318
 // ruling): a role refuses ambiguity rather than shadow, so the grant must name
 // the row exactly, by its uuid. Rows are each held row's namespace/name and
 // uuid, local first. The API answers it 409.
@@ -1329,12 +1329,12 @@ func (e *ErrAmbiguousRole) Error() string {
 }
 
 // refuseAmbiguousRole is ErrAmbiguousRole for a bare role name both local and
-// og hold; a uuid, or a name at most one of them holds, passes.
+// builtin hold; a uuid, or a name at most one of them holds, passes.
 func refuseAmbiguousRole(ctx context.Context, q querier, ref string) error {
 	if isUUID(ref) {
 		return nil
 	}
-	rows, err := q.Query(ctx, `select namespace, id::text from role where name = $1 and namespace in ('local', 'og') order by namespace`, ref)
+	rows, err := q.Query(ctx, `select namespace, id::text from role where name = $1 and namespace in ('local', 'builtin') order by namespace`, ref)
 	if err != nil {
 		return fmt.Errorf("storage: read role %q: %w", ref, err)
 	}
@@ -1534,7 +1534,7 @@ func activeOwnerRemains(ctx context.Context, tx pgx.Tx) (bool, error) {
 		select exists(
 			select 1 from user_grant g
 			join users pr on pr.id = g.user_id
-			where g.role_id = (select id from role where namespace = 'og' and name = 'owner') and g.scope_kind = 'all' and pr.active
+			where g.role_id = (select id from role where namespace = 'builtin' and name = 'owner') and g.scope_kind = 'all' and pr.active
 		)`).Scan(&ok)
 	return ok, err
 }
@@ -1862,7 +1862,7 @@ func (p *PG) ListRoles(ctx context.Context) ([]Role, error) {
 
 // RolesInEffect is the roles a bare role name reaches (#1432): a role refuses
 // ambiguity rather than shadow (the #318 ruling), so a name both the operator's
-// local and the platform's og namespace hold reaches neither, and a role in any
+// local and the platform's builtin namespace hold reaches neither, and a role in any
 // other namespace is never reached by a bare name. The permission index is built
 // from these, so an ambiguous name fails closed: its holders lose the role
 // rather than gain the wrong one. (Operators have no role-create path yet;
@@ -1870,13 +1870,13 @@ func (p *PG) ListRoles(ctx context.Context) ([]Role, error) {
 func RolesInEffect(roles []Role) []Role {
 	held := map[string]int{}
 	for _, r := range roles {
-		if r.Namespace == NamespaceLocal || r.Namespace == NamespaceOG || r.Namespace == "" {
+		if r.Namespace == NamespaceLocal || r.Namespace == NamespaceBuiltin || r.Namespace == "" {
 			held[r.Name]++
 		}
 	}
 	out := make([]Role, 0, len(roles))
 	for _, r := range roles {
-		if (r.Namespace == NamespaceLocal || r.Namespace == NamespaceOG || r.Namespace == "") && held[r.Name] == 1 {
+		if (r.Namespace == NamespaceLocal || r.Namespace == NamespaceBuiltin || r.Namespace == "") && held[r.Name] == 1 {
 			out = append(out, r)
 		}
 	}
@@ -1990,7 +1990,7 @@ func (p *PG) EnsureRole(ctx context.Context, actorID string, r Role) error {
 	var perms []string
 	// A role of the name in either tier answers (#1432): a shipped one is a
 	// conflict, and an operator's is the one wanted only with these permissions.
-	err = tx.QueryRow(ctx, `select official, permissions from role where name = $1 and namespace in ('local', 'og')
+	err = tx.QueryRow(ctx, `select official, permissions from role where name = $1 and namespace in ('local', 'builtin')
 		order by official desc limit 1`, r.Name).Scan(&official, &perms)
 	if err == nil {
 		if official || !sameStrings(perms, r.Permissions) {

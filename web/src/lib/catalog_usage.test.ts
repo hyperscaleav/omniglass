@@ -9,7 +9,7 @@ import {
 } from "./catalog_usage";
 import type { Driver } from "./drivers";
 
-const driver = (name: string, spec?: Driver["spec"]): Driver => ({ id: `id-${name}`, name, label: name, namespace: "og", official: true, spec });
+const driver = (name: string, spec?: Driver["spec"]): Driver => ({ id: `id-${name}`, name, label: name, namespace: "builtin", official: true, spec });
 
 const snmp = driver("boreal-beam-snmp", {
   version: 1,

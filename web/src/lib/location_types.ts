@@ -55,7 +55,7 @@ function toNameRuleRead(r: { stem: string; bare_first?: boolean; examples?: stri
 }
 
 export type LocationType = {
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   // The uuid, the stable handle that survives a rename; name is the kebab
   // handle the rest of the fleet stores and compares (ADR-0062), so

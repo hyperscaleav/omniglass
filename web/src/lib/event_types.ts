@@ -8,7 +8,7 @@ import type { CatalogNameRef } from "./catalog_key";
 // payload_schema is an optional JSON Schema fragment for the occurrence payload.
 
 export type EventTypeRow = {
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   name: string;
   label?: string;

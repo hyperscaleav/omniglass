@@ -16,7 +16,7 @@ export type SecretTypeField = {
 };
 
 export type SecretType = {
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   id: string;
   // The name, the operator-facing address (ADR-0062): pickers post and

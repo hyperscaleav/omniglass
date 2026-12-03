@@ -853,7 +853,7 @@ func (p *PG) AuditTargetTest(ctx context.Context, actorID, targetID string, stat
 }
 
 // UpsertNotificationTarget installs a shipped role target from the boot seed
-// (#1987), official and in the og namespace: authoritative on its role and
+// (#1987), official and in the builtin namespace: authoritative on its role and
 // channels, which no operator edit can change, and leaving its label and
 // enabled switch to the operator, so a target they disabled stays disabled
 // across restarts. Only a role target ships; an operator's target of the same
@@ -869,14 +869,14 @@ func (p *PG) UpsertNotificationTarget(ctx context.Context, spec NotificationTarg
 	if err != nil {
 		return err
 	}
-	roleID, err := resolveTargetRole(ctx, p.pool, spec.Role, NamespaceOG)
+	roleID, err := resolveTargetRole(ctx, p.pool, spec.Role, NamespaceBuiltin)
 	if err != nil {
 		return err
 	}
-	// The shipped target's own og row; an operator's target of the same name
+	// The shipped target's own builtin row; an operator's target of the same name
 	// is a different row, which shadows this one by the search path (#1432).
 	if _, err := p.pool.Exec(ctx, `insert into notification_target (namespace, name, label, kind, role_id, channels, official)
-		values ('og', $1, $2, 'role', $3::uuid, $4, true)
+		values ('builtin', $1, $2, 'role', $3::uuid, $4, true)
 		on conflict (namespace, name) do update set role_id = excluded.role_id, channels = excluded.channels, updated_at = now()
 		where (notification_target.role_id, notification_target.channels)
 		      is distinct from (excluded.role_id, excluded.channels)`,

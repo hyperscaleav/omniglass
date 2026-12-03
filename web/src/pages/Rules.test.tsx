@@ -32,7 +32,7 @@ const reach: EventRule = {
   selector: { component_types: [], components: [] }, sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
-  fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "og", official: true, version: 1,
+  fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
   open_alarms: 1, pending_streaks: 1, firing: 1, last_judged_at: new Date(Date.now() - 30_000).toISOString(),
 };
 const hot: EventRule = {
@@ -53,8 +53,8 @@ const levels: SeverityLevel[] = [
   { name: "average", label: "Average", color: "orange", rank: 30, outage: false, health_effect: "degraded" },
   { name: "high", label: "High", color: "red", rank: 40, outage: true, health_effect: "outage" },
 ] as SeverityLevel[];
-const properties: PropertyRow[] = [{ name: "endpoint-reachable", data_type: "string", label: "Endpoint reachable", namespace: "og", official: true }];
-const metrics: MetricRow[] = [{ name: "temperature-c", data_type: "float", label: "Temperature", unit: "°C", namespace: "og", official: true }];
+const properties: PropertyRow[] = [{ name: "endpoint-reachable", data_type: "string", label: "Endpoint reachable", namespace: "builtin", official: true }];
+const metrics: MetricRow[] = [{ name: "temperature-c", data_type: "float", label: "Temperature", unit: "°C", namespace: "builtin", official: true }];
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], fleet_permissions: ["*:read"], grants: [{ role: "viewer", scope_kind: "all" }] };
@@ -75,9 +75,9 @@ const reachState = {
 };
 
 const eventTypes: EventTypeRow[] = [
-  { name: "rule-fired", label: "Rule Fired", namespace: "og", official: true },
-  { name: "rule-cleared", label: "Rule Cleared", namespace: "og", official: true },
-  { name: "call-started", label: "Call Started", namespace: "og", official: true },
+  { name: "rule-fired", label: "Rule Fired", namespace: "builtin", official: true },
+  { name: "rule-cleared", label: "Rule Cleared", namespace: "builtin", official: true },
+  { name: "call-started", label: "Call Started", namespace: "builtin", official: true },
 ];
 // An informational rule: no severity, so it raises no alarm; it holds one
 // firing.
@@ -116,7 +116,7 @@ function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: { state?
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...EVENT_RULES_KEY], rules);
   if (opts.state !== false) {
-    qc.setQueryData([...ruleStateKey({ namespace: "og", name: "reachability-lost" })], reachState);
+    qc.setQueryData([...ruleStateKey({ namespace: "builtin", name: "reachability-lost" })], reachState);
     for (const r of rules.filter((x) => x.name !== "reachability-lost")) qc.setQueryData([...ruleStateKey(r)], { firings: [], open: [], pending: [] });
   }
   qc.setQueryData([...severityLevelsKey], levels);
@@ -306,7 +306,7 @@ describe("Rules page", () => {
   it("caps a long live list at eight rows and counts the rest", async () => {
     const { qc } = mount();
     const open = Array.from({ length: 11 }, (_, i) => ({ ...reachState.open[0], alarm_id: uuidFor(`alarm-cap-${i}`) }));
-    qc.setQueryData([...ruleStateKey({ namespace: "og", name: "reachability-lost" })], { firings: [], open, pending: [] });
+    qc.setQueryData([...ruleStateKey({ namespace: "builtin", name: "reachability-lost" })], { firings: [], open, pending: [] });
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const region = within(b).getByRole("region", { name: "Open alarms" });

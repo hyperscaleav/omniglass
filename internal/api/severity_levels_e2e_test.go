@@ -81,8 +81,8 @@ func TestSeverityLevelAPI(t *testing.T) {
 	}
 	c.do(ownerTok, http.MethodPost, "/severity-levels", map[string]any{"name": "other", "color": "red", "rank": 35}, http.StatusConflict)
 	c.do(ownerTok, http.MethodPost, "/severity-levels", map[string]any{"name": "pink", "color": "pink", "rank": 36}, http.StatusUnprocessableEntity)
-	c.do(ownerTok, http.MethodPatch, "/severity-levels/og/high", map[string]any{"label": "Mine now"}, http.StatusConflict)
-	c.do(ownerTok, http.MethodDelete, "/severity-levels/og/info", nil, http.StatusConflict)
+	c.do(ownerTok, http.MethodPatch, "/severity-levels/builtin/high", map[string]any{"label": "Mine now"}, http.StatusConflict)
+	c.do(ownerTok, http.MethodDelete, "/severity-levels/builtin/info", nil, http.StatusConflict)
 	c.do(ownerTok, http.MethodGet, "/severity-levels/local/nope", nil, http.StatusNotFound)
 
 	// Raising names a level that exists.

@@ -1,8 +1,8 @@
 // Package seed installs ship-with reference data idempotently on every server
 // start: the boot-seed bucket. It upserts authoritative rows (the official
 // roles) through the Storage Gateway without touching operator-created data:
-// every shipped row lands in the og namespace, and an upsert's conflict update
-// applies only to an og row (#1431).
+// every shipped row lands in the builtin namespace, and an upsert's conflict update
+// applies only to a builtin row (#1431).
 // This is distinct from dbmate schema migrations (pure DDL, run once) and from
 // one-time data backfills.
 package seed
@@ -568,7 +568,7 @@ type notificationTypesDoc struct {
 }
 
 // seedNotificationTypes installs the ship-with notification types (#618),
-// authoritative over their own og rows; a template the sandbox refuses fails
+// authoritative over their own builtin rows; a template the sandbox refuses fails
 // the seed run naming the row, and an operator's type of the same name is left
 // as it is (#1431).
 func seedNotificationTypes(ctx context.Context, gw storage.Gateway) error {
@@ -809,7 +809,7 @@ func seedProducts(ctx context.Context, gw storage.Gateway) error {
 			}
 			if err := gw.UpsertProductProperty(ctx, p.ID, storage.ProductPropertySpec{
 				PropertyTypeName: prop.Name, DefaultValue: def, Required: prop.Required,
-				ResolveIn: storage.NamespaceOG,
+				ResolveIn: storage.NamespaceBuiltin,
 			}); err != nil {
 				return fmt.Errorf("seed: product %s property %s: %w", p.ID, prop.Name, err)
 			}

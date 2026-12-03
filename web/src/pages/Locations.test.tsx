@@ -27,8 +27,8 @@ const hqB1: Location = { id: uuidFor("l-b1"), name: "hq-b1", label: "HQ B1", loc
 // type, so a fixture with the handle in the id slot would hide a uuid-vs-name
 // join bug (that is how #466 shipped).
 const types: LocationType[] = [
-  { id: uuidFor("lt-campus"), name: "campus", label: "Campus", icon: "landmark", namespace: "og", official: true, forked: false, allowed_parent_types: ["root"] },
-  { id: uuidFor("lt-building"), name: "building", label: "Building", icon: "building", namespace: "og", official: true, forked: false, allowed_parent_types: ["root", "campus"] },
+  { id: uuidFor("lt-campus"), name: "campus", label: "Campus", icon: "landmark", namespace: "builtin", official: true, forked: false, allowed_parent_types: ["root"] },
+  { id: uuidFor("lt-building"), name: "building", label: "Building", icon: "building", namespace: "builtin", official: true, forked: false, allowed_parent_types: ["root", "campus"] },
   // Unconstrained: any parent. Exists so the self-exclusion test below cannot
   // lean on the allowed-parents filter to hide the node's own subtree.
   { id: uuidFor("lt-area"), name: "area", label: "Area", icon: "map-pin", namespace: "local", official: false, forked: false, allowed_parent_types: [] },

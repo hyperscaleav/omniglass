@@ -150,9 +150,9 @@ func TestProductsAPI(t *testing.T) {
 		map[string]any{"component_type": ""}, http.StatusUnprocessableEntity)
 
 	// The seeded official row (generic-device) is read-only: 422 on patch and delete.
-	c.do(ownerTok, http.MethodPatch, "/products/og/generic-device",
+	c.do(ownerTok, http.MethodPatch, "/products/builtin/generic-device",
 		map[string]any{"label": "X"}, http.StatusUnprocessableEntity)
-	c.do(ownerTok, http.MethodDelete, "/products/og/generic-device", nil, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodDelete, "/products/builtin/generic-device", nil, http.StatusUnprocessableEntity)
 
 	// Admin deletes the custom row.
 	c.do(ownerTok, http.MethodDelete, "/products/local/acme-bar", nil, http.StatusNoContent)

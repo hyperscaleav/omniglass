@@ -136,7 +136,7 @@ type listMembersOutput struct {
 type createGroupGrantInput struct {
 	Group string `path:"group" doc:"The group, by name or uuid" example:"night-shift"`
 	Body  struct {
-		Role      string `json:"role" minLength:"1" doc:"The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's og namespace hold is refused 409 naming both rows; name the one you mean by its uuid"`
+		Role      string `json:"role" minLength:"1" doc:"The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid"`
 		ScopeKind string `json:"scope_kind" enum:"all,location,system,component" doc:"The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered)"`
 		ScopeID   string `json:"scope_id,omitempty" doc:"The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope"`
 		ScopeOp   string `json:"scope_op,omitempty" enum:"subtree,subtree_excl_root,self" doc:"How the scope root matches the tree; moot for the all scope"`
@@ -325,7 +325,7 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/user-groups/{group}/grants",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Grant a role to a group",
-		Description:   "Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and og hold (the refusal names both rows).",
+		Description:   "Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and builtin hold (the refusal names both rows).",
 	}, "user_grant", "create"), func(ctx context.Context, in *createGroupGrantInput) (*grantOutput, error) {
 		ok, err := a.grantCoverOK(ctx, in.Body.Role)
 		if err != nil {

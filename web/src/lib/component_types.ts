@@ -10,7 +10,7 @@ import { pickInheritedFacts, type InheritedFacts } from "./catalog";
 // any node: empty on a child means "inherit the nearest ancestor's".
 
 export type ComponentType = {
-  // The namespace the row lives in (ADR-0318): og shipped, local the operator's.
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
   namespace: string;
   id: string;
   name: string;

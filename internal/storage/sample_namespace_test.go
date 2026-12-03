@@ -52,19 +52,19 @@ func TestAQualifiedSampleLandsOnItsNamespacesRow(t *testing.T) {
 
 	w := storage.PushWriter()
 	if err := gw.InsertMetricSamples(ctx, w, []storage.MetricSampleWrite{
-		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "og", Key: "ns-metric", Value: 1},
+		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "builtin", Key: "ns-metric", Value: 1},
 		{OwnerKind: "component", OwnerID: "codec-1", Key: "ns-metric", Value: 2},
 	}); err != nil {
 		t.Fatalf("metrics: %v", err)
 	}
 	if err := gw.InsertPropertySamples(ctx, w, []storage.PropertySampleWrite{
-		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "og", Key: "ns-prop", Value: "a"},
+		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "builtin", Key: "ns-prop", Value: "a"},
 		{OwnerKind: "component", OwnerID: "codec-1", Key: "ns-prop", Value: "b"},
 	}); err != nil {
 		t.Fatalf("properties: %v", err)
 	}
 	if err := gw.InsertEvents(ctx, w, []storage.EventWrite{
-		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "og", Key: "ns-event", Message: "a"},
+		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "builtin", Key: "ns-event", Message: "a"},
 		{OwnerKind: "component", OwnerID: "codec-1", Key: "ns-event", Message: "b"},
 	}); err != nil {
 		t.Fatalf("events: %v", err)
@@ -100,9 +100,9 @@ func TestAQualifiedSampleLandsOnItsNamespacesRow(t *testing.T) {
 			where t.name = 'ns-event'`,
 	} {
 		got := landed(sql)
-		want := map[string]string{"1": "og", "2": "local"}
+		want := map[string]string{"1": "builtin", "2": "local"}
 		if lane != "metric" {
-			want = map[string]string{"a": "og", "b": "local"}
+			want = map[string]string{"a": "builtin", "b": "local"}
 		}
 		if len(got) != len(want) {
 			t.Errorf("%s: landed %v, want %v", lane, got, want)
@@ -137,9 +137,9 @@ func TestAQualifiedSampleNeverFallsBackAlongTheSearchPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := gw.InsertMetricSamples(ctx, storage.PushWriter(), []storage.MetricSampleWrite{
-		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "og", Key: "only-local", Value: 1},
+		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "builtin", Key: "only-local", Value: 1},
 	}); err == nil {
-		t.Fatal("a sample naming og/only-local landed; og holds no such row")
+		t.Fatal("a sample naming builtin/only-local landed; builtin holds no such row")
 	}
 	if err := gw.InsertEvents(ctx, storage.PushWriter(), []storage.EventWrite{
 		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "acme", Key: "only-local", Message: "m"},
@@ -150,7 +150,7 @@ func TestAQualifiedSampleNeverFallsBackAlongTheSearchPath(t *testing.T) {
 
 // The writer check reads the row a qualified sample lands on (#1433): a calc
 // rule owns the operator's calc-out, so a push of the bare name is refused,
-// while a push naming og/calc-out, a collected row no rule outputs, lands.
+// while a push naming builtin/calc-out, a collected row no rule outputs, lands.
 func TestAQualifiedSampleIsHeldToItsOwnRowsWriter(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -186,14 +186,14 @@ func TestAQualifiedSampleIsHeldToItsOwnRowsWriter(t *testing.T) {
 		t.Error("a push of the bare calc-out landed; the operator's row is a calc rule's")
 	}
 	if err := gw.InsertMetricSamples(ctx, w, []storage.MetricSampleWrite{
-		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "og", Key: "calc-out", Value: 1},
+		{OwnerKind: "component", OwnerID: "codec-1", Namespace: "builtin", Key: "calc-out", Value: 1},
 	}); err != nil {
-		t.Errorf("a push of og/calc-out was refused: %v; no rule outputs og's row", err)
+		t.Errorf("a push of builtin/calc-out was refused: %v; no rule outputs builtin's row", err)
 	}
 }
 
 // A landed batch marks no calc rule for a qualified sample (#1433): the rule
-// reads calc-in by its bare name, the operator's row, so og/calc-in landing
+// reads calc-in by its bare name, the operator's row, so builtin/calc-in landing
 // on the platform's row leaves it un-pending, while a bare calc-in marks it.
 func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 	t.Parallel()
@@ -244,21 +244,21 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 			t.Fatalf("land %s: %v", id, err)
 		}
 	}
-	land("qualified", "og")
+	land("qualified", "builtin")
 	if n := pending(); n != 0 {
-		t.Errorf("og/calc-in marked %d calc rules pending; the rule reads the operator's calc-in", n)
+		t.Errorf("builtin/calc-in marked %d calc rules pending; the rule reads the operator's calc-in", n)
 	}
-	// A stale ingest catalog (ADR-1279) may still believe og/calc-in is the
+	// A stale ingest catalog (ADR-1279) may still believe builtin/calc-in is the
 	// row the bare name reaches, from before the operator's calc-in existed,
 	// and flag it so (#1457). The landing transaction holds the flag to the
 	// catalog as it reads it, so the sample is judged by no rule all the same.
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "stale-flag", Writer: storage.PushWriter(),
-		Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "codec-1", Namespace: "og", BareInEffect: true, Key: "calc-in", Value: 1, Source: "push"}},
+		Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "codec-1", Namespace: "builtin", BareInEffect: true, Key: "calc-in", Value: 1, Source: "push"}},
 	}); err != nil {
 		t.Fatalf("land stale-flag: %v", err)
 	}
 	if n := pending(); n != 0 {
-		t.Errorf("og/calc-in flagged BareInEffect by a stale catalog marked %d calc rules pending, want 0", n)
+		t.Errorf("builtin/calc-in flagged BareInEffect by a stale catalog marked %d calc rules pending, want 0", n)
 	}
 	land("bare", "")
 	if n := pending(); n != 1 {
@@ -270,7 +270,7 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 // bare one only when the caller says the row is also the one the bare name
 // reaches (#1457): local/calc-in so flagged marks the calc rule reading
 // calc-in, and once the operator's calc-in is deleted the same write is
-// refused rather than landing on og's calc-in by the search path.
+// refused rather than landing on builtin's calc-in by the search path.
 func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -332,7 +332,7 @@ func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T)
 		t.Error("local/calc-in landed after the operator's calc-in was deleted, want it refused")
 	}
 	if n := count(`select count(*) from metric m join metric_series s on s.id = m.series_id
-		join metric_type t on t.id = s.metric_type_id where t.namespace = 'og' and t.name = 'calc-in'`); n != 0 {
-		t.Errorf("%d samples landed on og/calc-in; a sample naming local never falls back to og", n)
+		join metric_type t on t.id = s.metric_type_id where t.namespace = 'builtin' and t.name = 'calc-in'`); n != 0 {
+		t.Errorf("%d samples landed on builtin/calc-in; a sample naming local never falls back to builtin", n)
 	}
 }

@@ -23,9 +23,9 @@ import { answerConfirms } from "../lib/confirm.testkit";
 // that climbed the chain in TypeScript would print "mic" and every assertion
 // below would fail. "from-the-server" can only have been served.
 const seed: ComponentType[] = [
-  { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "og", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", default_tags: [] },
-  { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", namespace: "og", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), default_tags: [] },
-  { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", namespace: "og", official: true, forked: false, stem: "mic", abbrev: "mic", icon: "mic", default_tags: [] },
+  { id: uuidFor("ct-display"), name: "display", label: "Display", namespace: "builtin", official: true, forked: false, stem: "display", abbrev: "fp", icon: "monitor", default_tags: [] },
+  { id: uuidFor("ct-interactive-display"), name: "interactive-display", label: "Interactive Display", namespace: "builtin", official: true, forked: false, parent: "display", parent_id: uuidFor("ct-display"), default_tags: [] },
+  { id: uuidFor("ct-mic"), name: "mic", label: "Microphone", namespace: "builtin", official: true, forked: false, stem: "mic", abbrev: "mic", icon: "mic", default_tags: [] },
   {
     id: uuidFor("ct-ceiling-mic"), name: "ceiling-mic", label: "Ceiling Microphone", namespace: "local", official: false, forked: false,
     parent: "mic", parent_id: uuidFor("ct-mic"), default_tags: [],
@@ -49,7 +49,7 @@ const seed: ComponentType[] = [
   // A shipped row the operator has overridden (#655, ADR-0095): the third
   // origin state, and the only one where what the console shows is not what
   // the release ships.
-  { id: uuidFor("ct-projector"), name: "projector", label: "House Projector", namespace: "og", official: true, forked: true, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [] },
+  { id: uuidFor("ct-projector"), name: "projector", label: "House Projector", namespace: "builtin", official: true, forked: true, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [] },
 ];
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
@@ -366,7 +366,7 @@ describe("ComponentTypes page", () => {
   it("re-seeds the editor from the restored row rather than holding the discarded fork", async () => {
     const shipped: ComponentType = {
       id: uuidFor("ct-projector"), name: "projector", label: "House Projector",
-      namespace: "og", official: true, forked: false, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [],
+      namespace: "builtin", official: true, forked: false, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [],
     };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;

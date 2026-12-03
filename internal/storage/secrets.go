@@ -38,7 +38,7 @@ var (
 type SecretType struct {
 	// ID is the uuid primary key, Name the renameable slug handle (ADR-0062).
 	ID string
-	// Namespace is who named the type (#318): og for the platform's.
+	// Namespace is who named the type (#318): builtin for the platform's.
 	Namespace             string
 	Name                  string
 	Official              bool
@@ -157,7 +157,7 @@ func (p *PG) UpsertSecretType(ctx context.Context, st SecretType) error {
 	}
 	if _, err := p.pool.Exec(ctx, `
 		insert into secret_type (namespace, name, official, label, schema, default_admin_sensitive)
-		values (case when $2 then 'og' else 'local' end, $1, $2, $3, $4, $5)
+		values (case when $2 then 'builtin' else 'local' end, $1, $2, $3, $4, $5)
 		on conflict (namespace, name) do update
 			set official = excluded.official, label = excluded.label,
 			    schema = excluded.schema, default_admin_sensitive = excluded.default_admin_sensitive`,

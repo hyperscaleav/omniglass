@@ -341,7 +341,7 @@ export function CreateProductForm(p: { onCreated: (r: Product) => void }): JSX.E
 
 // VendorSelect: a vendor picker over the vendor catalog, with a "None" option
 // (a product need not name a vendor). Stores the vendor's uuid, which names
-// exactly one row where og and local both hold the name (#1434); the write path
+// exactly one row where builtin and local both hold the name (#1434); the write path
 // takes either form.
 function VendorSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
   const vendors = useQuery(() => ({ queryKey: VENDORS_KEY, queryFn: listVendors }));
@@ -358,7 +358,7 @@ function VendorSelect(p: { value: string; onChange: (v: string) => void }): JSX.
 }
 
 // optionText is a picker option's words: its label, and its address where
-// another row of the catalog shares its name, so og/x and local/x read apart.
+// another row of the catalog shares its name, so builtin/x and local/x read apart.
 function optionText(row: Labelled & { namespace: string }, rows: { name: string }[]): string {
   const text = entityLabel(row);
   return rows.filter((r) => r.name === row.name).length > 1 ? `${text} (${row.namespace}/${row.name})` : text;

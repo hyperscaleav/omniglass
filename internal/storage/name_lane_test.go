@@ -11,13 +11,13 @@ import (
 
 // The one rule for which row a bare name resolves to (#1307, #1432): the search
 // path. A name the operator's local rows hold resolves there, in whichever of
-// the three catalogs; otherwise to the og row; one holder per tier, or nothing
+// the three catalogs; otherwise to the builtin row; one holder per tier, or nothing
 // (a collision). A reserved key (the outpost's or the platform's own) is never
-// shadowed, and a namespace other than local and og never answers a bare name.
+// shadowed, and a namespace other than local and builtin never answers a bare name.
 func TestResolveNameLane(t *testing.T) {
 	t.Parallel()
 	op := func(lane string) storage.NameHolder { return storage.NameHolder{Lane: lane, Namespace: "local"} }
-	off := func(lane string) storage.NameHolder { return storage.NameHolder{Lane: lane, Namespace: "og"} }
+	off := func(lane string) storage.NameHolder { return storage.NameHolder{Lane: lane, Namespace: "builtin"} }
 	pub := func(lane string) storage.NameHolder { return storage.NameHolder{Lane: lane, Namespace: "acme"} }
 	cases := []struct {
 		what         string
@@ -27,17 +27,17 @@ func TestResolveNameLane(t *testing.T) {
 		shadowed, ok bool
 	}{
 		{"held nowhere", "x", nil, storage.NameHolder{}, false, false},
-		{"held once, og", "x", []storage.NameHolder{off("metric")}, off("metric"), false, true},
+		{"held once, builtin", "x", []storage.NameHolder{off("metric")}, off("metric"), false, true},
 		{"held once, an operator's", "x", []storage.NameHolder{op("event")}, op("event"), false, true},
-		{"og metric, local metric", "x", []storage.NameHolder{off("metric"), op("metric")}, op("metric"), true, true},
-		{"og metric, local property", "x", []storage.NameHolder{off("metric"), op("property")}, op("property"), true, true},
-		{"og property, local metric", "x", []storage.NameHolder{op("metric"), off("property")}, op("metric"), true, true},
-		{"two og rows over one local", "x", []storage.NameHolder{off("metric"), off("event"), op("property")}, op("property"), true, true},
-		{"two og rows", "x", []storage.NameHolder{off("metric"), off("property")}, storage.NameHolder{}, false, false},
+		{"builtin metric, local metric", "x", []storage.NameHolder{off("metric"), op("metric")}, op("metric"), true, true},
+		{"builtin metric, local property", "x", []storage.NameHolder{off("metric"), op("property")}, op("property"), true, true},
+		{"builtin property, local metric", "x", []storage.NameHolder{op("metric"), off("property")}, op("metric"), true, true},
+		{"two builtin rows over one local", "x", []storage.NameHolder{off("metric"), off("event"), op("property")}, op("property"), true, true},
+		{"two builtin rows", "x", []storage.NameHolder{off("metric"), off("property")}, storage.NameHolder{}, false, false},
 		{"two local rows", "x", []storage.NameHolder{op("metric"), op("property")}, storage.NameHolder{}, false, false},
-		{"two local rows over an og one", "x", []storage.NameHolder{op("metric"), op("property"), off("event")}, storage.NameHolder{}, false, false},
+		{"two local rows over a builtin one", "x", []storage.NameHolder{op("metric"), op("property"), off("event")}, storage.NameHolder{}, false, false},
 		{"a publisher's row never answers a bare name", "x", []storage.NameHolder{pub("metric")}, storage.NameHolder{}, false, false},
-		{"a publisher's row beside og", "x", []storage.NameHolder{pub("metric"), off("property")}, off("property"), false, true},
+		{"a publisher's row beside builtin", "x", []storage.NameHolder{pub("metric"), off("property")}, off("property"), false, true},
 		{"a reserved key is never shadowed", "icmp-rtt-avg", []storage.NameHolder{off("metric"), op("property")}, storage.NameHolder{}, false, false},
 		{"a reserved key held once resolves", "icmp-rtt-avg", []storage.NameHolder{off("metric")}, off("metric"), false, true},
 	}
@@ -50,19 +50,19 @@ func TestResolveNameLane(t *testing.T) {
 }
 
 // A qualified name resolves in its own namespace only, whatever the others
-// hold: how the seed resolves a shipped row's references inside og.
+// hold: how the seed resolves a shipped row's references inside builtin.
 func TestResolveNameIn(t *testing.T) {
 	t.Parallel()
-	hs := []storage.NameHolder{{Lane: "metric", Namespace: "og"}, {Lane: "property", Namespace: "local"}}
-	if got, ok := storage.ResolveNameIn("og", hs); !ok || got.Lane != "metric" {
-		t.Errorf("og: %+v %v, want the og metric", got, ok)
+	hs := []storage.NameHolder{{Lane: "metric", Namespace: "builtin"}, {Lane: "property", Namespace: "local"}}
+	if got, ok := storage.ResolveNameIn("builtin", hs); !ok || got.Lane != "metric" {
+		t.Errorf("builtin: %+v %v, want the builtin metric", got, ok)
 	}
 	if got, ok := storage.ResolveNameIn("acme", hs); ok {
 		t.Errorf("acme: %+v, want nothing", got)
 	}
-	two := append(hs, storage.NameHolder{Lane: "event", Namespace: "og"})
-	if got, ok := storage.ResolveNameIn("og", two); ok {
-		t.Errorf("two og holders: %+v, want a collision", got)
+	two := append(hs, storage.NameHolder{Lane: "event", Namespace: "builtin"})
+	if got, ok := storage.ResolveNameIn("builtin", two); ok {
+		t.Errorf("two builtin holders: %+v, want a collision", got)
 	}
 }
 
@@ -120,14 +120,14 @@ func TestEveryNameResolverAgreesWithTheShadow(t *testing.T) {
 }
 
 // A role refuses ambiguity rather than shadow (#318 ruling): a name both local
-// and og hold reaches neither, so its holders lose the role instead of gaining
+// and builtin hold reaches neither, so its holders lose the role instead of gaining
 // the operator's; a role in another namespace is never reached by a bare name.
 func TestRolesInEffectFailClosedOnAnAmbiguousName(t *testing.T) {
 	t.Parallel()
 	got := storage.RolesInEffect([]storage.Role{
-		{Name: "admin", Namespace: "og"},
+		{Name: "admin", Namespace: "builtin"},
 		{Name: "admin", Namespace: "local"},
-		{Name: "viewer", Namespace: "og"},
+		{Name: "viewer", Namespace: "builtin"},
 		{Name: "noc", Namespace: "local"},
 		{Name: "noc-lead", Namespace: "acme"},
 	})
@@ -135,7 +135,7 @@ func TestRolesInEffectFailClosedOnAnAmbiguousName(t *testing.T) {
 	for _, r := range got {
 		names = append(names, r.Namespace+"/"+r.Name)
 	}
-	if len(names) != 2 || names[0] != "og/viewer" || names[1] != "local/noc" {
-		t.Errorf("roles in effect = %v, want [og/viewer local/noc]", names)
+	if len(names) != 2 || names[0] != "builtin/viewer" || names[1] != "local/noc" {
+		t.Errorf("roles in effect = %v, want [builtin/viewer local/noc]", names)
 	}
 }
