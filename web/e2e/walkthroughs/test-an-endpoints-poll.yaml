@@ -1,5 +1,5 @@
 # Test an endpoint's poll (#2427): a display in the headquarters conference room answers SNMP on
-# 127.60.9.9. Its endpoint is attached with the SNMP driver, and the console
+# 127.60.9.10. Its endpoint is attached with the SNMP driver, and the console
 # ends the attach with proof: Test runs the poll now through the outpost and
 # shows each sample it read, instead of waiting for the next cycle. Its
 # setup creates the component (off camera), under its own name so no sibling walkthrough shares it.
@@ -17,7 +17,7 @@ steps:
     caption: Attach a driver.
   - select: { target: '#new-iface-driver', value: snmp-generic }
     caption: The SNMP driver reads the uptime any agent reports.
-  - type: { target: '#new-iface-input-host', text: 127.60.9.9 }
+  - type: { target: '#new-iface-input-host', text: 127.60.9.10 }
     caption: The host is the display's address.
   - type: { target: '#new-iface-input-community', text: sim-community }
     caption: The community is a secret's name, never its value.

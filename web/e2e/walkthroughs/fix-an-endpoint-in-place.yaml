@@ -2,7 +2,7 @@
 # octet short collects nothing; the host is corrected on the endpoint itself,
 # checked against the driver's inputs, and samples arrive with no re-attach.
 # Its setup locations signage-spare-display (a Boreal Edge 55 in the
-# headquarters conference room, hq-tower-12-01, SNMP on 127.60.9.9) with no
+# headquarters conference room, hq-tower-12-01, SNMP on 127.60.9.11) with no
 # endpoint, off camera. It is its own component, not
 # set-up-monitoring's, which attaches SNMP to its component too (#1404). The edit moves the endpoint's connection fingerprint, so the outpost's
 # poll runs at its next 2s check-in rather than waiting out the backoff the
@@ -31,7 +31,7 @@ steps:
     caption: Attach it. The endpoint opens; nothing answers at that address, so nothing is collected.
   - click: 'button:has-text("Edit") >> nth=-1'
     caption: Its inputs edit in place, the same ones the attach asked for.
-  - type: { target: '#edit-iface-input-host', text: '.9' }
+  - type: { target: '#edit-iface-input-host', text: '.11' }
     caption: Add the missing octet. The driver checks the value, and the target moves with it.
   - click: 'button:has-text("Save") >> nth=-1'
     caption: Save. No re-attach; the outpost reconnects on the new address at its next check-in.
