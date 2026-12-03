@@ -90,6 +90,25 @@ func TestNetlinkARebootOfAnOutletDarkensWhatItFeedsUntilItBootsAndSettles(t *tes
 // until its own up reading ends it. The downs are real and land; only the
 // alarm waits. Run through make test-netadmin.
 func TestNetlinkARebootOfAnOutletRaisesNoReachabilityAlarmWhileItsFedDeviceBoots(t *testing.T) {
+	noReachabilityAlarmThroughAReboot(t, "edge-fed-alarm", 0, 13*time.Second)
+}
+
+// TestNetlinkAFortySecondBootRaisesNoReachabilityAlarm (#2927's acceptance,
+// the NET_ADMIN lane): the codec of #2915 boots for 40 s, past set-outlet's
+// 15 s quiet plus reachability-lost's own 15 s sustain, the gap that raised
+// "Reachability lost" live. Its fed device here boots for 40 s, and no
+// reachability alarm is raised on it: the hold lasts until its own first up
+// reading, however long the boot. Run through make test-netadmin.
+func TestNetlinkAFortySecondBootRaisesNoReachabilityAlarm(t *testing.T) {
+	noReachabilityAlarmThroughAReboot(t, "edge-fed-slow", 40*time.Second, 43*time.Second)
+}
+
+// noReachabilityAlarmThroughAReboot reboots the outlet feeding a sensor whose
+// boot takes boot (its product's when 0), the reachability rule's sustain cut
+// to 1 s and the sweep running, and fails on any reachability alarm on it, or
+// on a darkness shorter than minDark (the reboot proved nothing).
+func noReachabilityAlarmThroughAReboot(t *testing.T, outpost string, boot, minDark time.Duration) {
+	t.Helper()
 	// Serial: it owns the namespace's one firewall table and root qdisc, which
 	// a parallel impairing test would overwrite.
 	if os.Getenv("OMNIGLASS_NETADMIN") != "1" {
@@ -99,13 +118,13 @@ func TestNetlinkARebootOfAnOutletRaisesNoReachabilityAlarmWhileItsFedDeviceBoots
 	t.Cleanup(func() { _ = ap.Clear() })
 	sink := &netlinkSink{ap: ap, t: t}
 	var stack *httpStack
-	got := rebootAFedOutlet(t, "edge-fed-alarm", sink, func(s *httpStack, sensor string) bool {
+	got := rebootAFedOutletBooting(t, outpost, sink, func(s *httpStack, sensor string) bool {
 		c, err := net.DialTimeout("tcp", net.JoinHostPort(s.ips[sensor], strconv.Itoa(s.httpPort(sensor))), 300*time.Millisecond)
 		if err == nil {
 			c.Close()
 		}
 		return err != nil
-	}, func(s *httpStack) {
+	}, boot, func(s *httpStack) {
 		stack = s
 		conn, err := pgx.Connect(s.ctx, s.dsn)
 		if err != nil {
@@ -132,8 +151,8 @@ func TestNetlinkARebootOfAnOutletRaisesNoReachabilityAlarmWhileItsFedDeviceBoots
 	if got.cmd.Status != "settled" {
 		t.Fatalf("set-outlet reboot = %+v, want settled", got.cmd)
 	}
-	if dark := got.back - got.dark; dark < 13*time.Second {
-		t.Fatalf("the sensor was dark %v, want the 5 s cycle and its 10 s boot", dark)
+	if dark := got.back - got.dark; dark < minDark {
+		t.Fatalf("the sensor was dark %v, want at least %v: the 5 s cycle and its boot", dark, minDark)
 	}
 	// Two sweeps past its up reading, for any fire still pending.
 	time.Sleep(time.Second)

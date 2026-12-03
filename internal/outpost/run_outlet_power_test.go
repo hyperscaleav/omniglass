@@ -35,6 +35,13 @@ type fedReboot struct {
 // before the reboot is issued.
 func rebootAFedOutlet(t *testing.T, outpostName string, sink sim.NetSink, dark func(s *httpStack, sensor string) bool, before ...func(s *httpStack)) fedReboot {
 	t.Helper()
+	return rebootAFedOutletBooting(t, outpostName, sink, dark, 0, before...)
+}
+
+// rebootAFedOutletBooting is rebootAFedOutlet with the sensor's boot delay
+// overridden (boot > 0): a slower device than its product (#2927's 40 s codec).
+func rebootAFedOutletBooting(t *testing.T, outpostName string, sink sim.NetSink, dark func(s *httpStack, sensor string) bool, boot time.Duration, before ...func(s *httpStack)) fedReboot {
+	t.Helper()
 	var pduProfile, sensorProfile string
 	s := newHTTPStack(t, outpostName, nil, func(store *fleetShape) []string {
 		pduProfile = driverProfile(t, store, "ferrite-pdu-snmp")
@@ -48,6 +55,13 @@ func rebootAFedOutlet(t *testing.T, outpostName string, sink sim.NetSink, dark f
 	}
 	if err := s.engine.Sync(s.snaps); err != nil {
 		t.Fatal(err)
+	}
+	if boot > 0 {
+		for _, d := range s.engine.Components() {
+			if d.ComponentID == sensorProfile {
+				d.SetBootDelay(boot)
+			}
+		}
 	}
 	s.engine.Arbiter().SetNet(sink)
 	stop, beat := make(chan struct{}), make(chan struct{})
@@ -103,7 +117,7 @@ func rebootAFedOutlet(t *testing.T, outpostName string, sink sim.NetSink, dark f
 		return strings.HasPrefix(v, "disrupted ") && strings.Contains(v, fmt.Sprintf("command-%d", out.cmd.ID))
 	}
 	sawHeld := false
-	for deadline := time.Now().Add(patience(60 * time.Second)); out.cmd.Status != "settled" || out.back == 0 || out.holdEnded == 0; {
+	for deadline := time.Now().Add(patience(60*time.Second + boot)); out.cmd.Status != "settled" || out.back == 0 || out.holdEnded == 0; {
 		if time.Now().After(deadline) || out.cmd.Status == "failed" || out.cmd.Status == "timed-out" {
 			t.Fatalf("after %v: set-outlet reboot = %+v, sensor dark at %v back at %v hold ended at %v; want settled, back and released",
 				time.Since(issued), out.cmd, out.dark, out.back, out.holdEnded)
