@@ -27,7 +27,7 @@ func TestWalkthroughsDoNotShareASimulatedAddress(t *testing.T) {
 	}
 	// Only what a step types counts, never a comment: a full address, or a
 	// host typed short (127.60.9) that a later step completes with a suffix (.11).
-	typed := regexp.MustCompile(`text:\s*'?(\S+?)'?\s*\}`)
+	typed := regexp.MustCompile(`text:\s*['"]?(\S+?)['"]?\s*\}`)
 	full := regexp.MustCompile(`^127\.60\.\d{1,3}\.\d{1,3}$`)
 	short := regexp.MustCompile(`^127\.60\.\d{1,3}$`)
 	suffix := regexp.MustCompile(`^\.\d{1,3}$`)
@@ -50,6 +50,9 @@ func TestWalkthroughsDoNotShareASimulatedAddress(t *testing.T) {
 			}
 			m := typed.FindStringSubmatch(line)
 			if m == nil {
+				if strings.Contains(line, "127.60.") {
+					t.Errorf("%s: a simulated address on a line this guard cannot read as a typed value: %q (write it as `text: <value> }` on one line)", f, strings.TrimSpace(line))
+				}
 				continue
 			}
 			switch v := m[1]; {
@@ -61,11 +64,16 @@ func TestWalkthroughsDoNotShareASimulatedAddress(t *testing.T) {
 				suffixes = append(suffixes, v)
 			}
 		}
-		for _, p := range prefixes {
-			for _, s := range suffixes {
-				hold(p+s, filepath.Base(f))
+		for i, p := range prefixes {
+			if i < len(suffixes) {
+				hold(p+suffixes[i], filepath.Base(f))
+			} else {
+				t.Errorf("%s types the short host %s and no later step completes it", f, p)
 			}
 		}
+	}
+	if len(holders) == 0 {
+		t.Fatal("no simulated address found in any walkthrough; the pattern no longer reads the scripts")
 	}
 	for a, by := range holders {
 		if len(by) < 2 {
