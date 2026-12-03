@@ -68,8 +68,9 @@ func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, compon
 // portHeld reports whether a fire on a switch's port is held back (#2895): a
 // planned disruption that darkens a device darkens the port it is plugged
 // into, so the port is held while every dependent declared on it has an
-// endpoint inside a planned disruption's hold. A port with no dependent, or
-// one whose dependent is down unplanned, is not held.
+// endpoint inside a planned disruption's hold, or reads up on every endpoint
+// (back from it, the switch's next walk not yet read). A port with no
+// dependent, or one whose dependent is down unplanned, is not held.
 func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string, now time.Time) (bool, error) {
 	rows, err := q.Query(ctx, `select e.component::text, e.name from endpoint e
 		join component_dependency d on d.component_id = e.component
@@ -86,15 +87,33 @@ func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string
 		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
 	}
 	held := map[string]bool{}
+	up := map[string]bool{}
 	for _, e := range refs {
-		if held[e.componentID] {
-			continue
+		if _, seen := up[e.componentID]; !seen {
+			up[e.componentID] = true
 		}
-		h, err := endpointHeld(ctx, q, r, e, now)
-		if err != nil {
-			return false, err
+		if !held[e.componentID] {
+			h, err := endpointHeld(ctx, q, r, e, now)
+			if err != nil {
+				return false, err
+			}
+			held[e.componentID] = h
 		}
-		held[e.componentID] = h
+		var v *string
+		if err := q.QueryRow(ctx, `select (select value #>> '{}' from property
+			where component_id = $1::uuid and instance = $2
+			  and property_type_id = (select id from property_type_in_effect() property_type where name = $3)
+			order by id desc limit 1)`, e.componentID, e.instance, probekeys.EndpointReachable).Scan(&v); err != nil {
+			return false, fmt.Errorf("storage: rule %s: the reachability of %s: %w", r.Name, e.instance, err)
+		}
+		if v == nil || *v != "up" {
+			up[e.componentID] = false
+		}
+	}
+	// A dependent back up whose port still reads down is the switch's stale
+	// reading (its walk lags the device's own): it explains the port too.
+	for c := range held {
+		held[c] = held[c] || up[c]
 	}
 	if len(held) == 0 {
 		return false, nil

@@ -266,6 +266,19 @@ func TestAPlannedRebootHoldsThePortAlarmOfTheSwitchItIsPluggedInto(t *testing.T)
 	if portAlarmed() {
 		t.Fatal("the port of a device inside its reboot's hold alarmed")
 	}
+	// The device boots and reads up, its hold ended, before the switch's next
+	// walk reads the port up (seen live: a 12 s lag): the port's down is
+	// stale, and still held.
+	r.observe(t, r.tcp, "endpoint-reachable", "up")
+	r.observe(t, r.icmp, "endpoint-reachable", "up")
+	r.observe(t, r.tcp, "endpoint-rejection", "none")
+	r.sweep(t, time.Minute)
+	if portAlarmed() {
+		t.Fatal("the port of a device that is back up alarmed on the switch's stale down")
+	}
+	// It goes dark again with no reboot: the port is no longer explained.
+	r.observe(t, r.tcp, "endpoint-reachable", "down")
+	r.observe(t, r.tcp, "endpoint-rejection", r.disrupted())
 	r.sweep(t, time.Until(r.delivered.Add(301*time.Second)))
 	if !portAlarmed() {
 		t.Fatal("past the reboot's backstop with the port still dark: want the port alarm")

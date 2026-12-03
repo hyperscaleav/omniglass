@@ -87,8 +87,10 @@ refs: [2895, 3099, 3100, 3101, 3102, 2607, 1648, 1652, 2875, 1318, 2927]
       deleted, after the write commits, since a port whose link holds sends no further reading.
       A planned disruption that darkens a device darkens its switch port too, so the port rule's
       fire is held while every dependent declared on the port has an endpoint inside a planned
-      disruption's hold (ADR-2927's hold, extended to the port; seen live on the corporate lab,
-      where an outlet reboot raised two Port link down alarms before it). It is the storm source a switch
+      disruption's hold, or reads up on every endpoint (back, the switch's walk not yet read:
+      ADR-2927's hold, extended to the port; seen live on the corporate lab, where an outlet
+      reboot raised two Port link down alarms before it, one of them 12 s after its device was
+      back). It is the storm source a switch
       gives without being in outage: its alarm roots only what hangs off its port.
   11. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
      while its hold stands
