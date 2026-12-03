@@ -71,6 +71,15 @@ type Alarm struct {
 	// row, nil otherwise. A held alarm is never resolved by the absence; it
 	// clears when the instance ends, with that reason.
 	InstanceMissingSince *time.Time
+	// RootAlarmID names the root alarm this one is a consequence of (#3100,
+	// ADR-2895): an upstream's outage explains it. "" for a root. The root's
+	// component, message and times ride beside it, read through the root.
+	RootAlarmID       string
+	RootComponentID   string
+	RootComponentName string
+	RootMessage       string
+	RootRaisedAt      *time.Time
+	RootClearedAt     *time.Time
 	// LocationName, LocationPath and Systems are the fleet queue's context
 	// (#2333), read by ListFleetAlarms alone and zero on every other read: the
 	// room the component's plane root sits in (its name and its ancestor chain,
@@ -91,6 +100,10 @@ func (a Alarm) Active() bool { return a.ClearedAt == nil }
 // Acknowledged reports whether somebody has recorded that they have seen this
 // alarm. It says nothing about whether the alarm is still raised.
 func (a Alarm) Acknowledged() bool { return a.AcknowledgedAt != nil }
+
+// Consequential reports whether an upstream's outage explains the alarm: it
+// names a root alarm (#3100).
+func (a Alarm) Consequential() bool { return a.RootAlarmID != "" }
 
 // Snoozed reports whether the alarm is snoozed.
 func (a Alarm) Snoozed() bool { return a.SnoozedUntil != nil }
@@ -201,7 +214,17 @@ var alarmCols = `a.id, a.component_id, (select c.name from component c where c.i
 	(select r.name from event_rule r where r.id = a.raised_by_rule_id),
 	a.acknowledged_at, ` + userIdentCols("a.acknowledged_by") + `,
 	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
-	` + alarmHeldSinceSQL()
+	` + alarmHeldSinceSQL() + `,
+	coalesce(a.root_alarm_id::text, ''), ` + rootCol("r.component_id::text") + `,
+	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
+	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id)`
+
+// rootCol reads one text column of the alarm's root (#3100) as a scalar
+// subquery, ” with no root, so it rides UPDATE ... RETURNING as the snooze
+// does.
+func rootCol(col string) string {
+	return "coalesce((select " + col + " from alarm r where r.id = a.root_alarm_id), '')"
+}
 
 // snoozeOf reads one column of the snooze in force on the alarm's dedup key
 // (#1318): a scalar subquery on the primary key, so it rides the UPDATE ...
@@ -222,7 +245,8 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	var snzUsername, snzServiceName, snzOutpostName *string
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
-		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince}, extra...)
+		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
+		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
@@ -331,8 +355,26 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 		return nil, fmt.Errorf("storage: insert alarm on %q: %w", component.Name, err)
 	}
 
+	// Correlation (#3100): an upstream's outage explains the new alarm, and
+	// an alarm that can explain others may explain the open alarms below
+	// it. Both before the health recompute and the notifications, which read
+	// the root.
+	root, err := correlateAlarmTx(ctx, tx, a.ID, component.ID)
+	if err != nil {
+		return nil, err
+	}
+	a.RootAlarmID = root
 	if err := writeAuditRes(ctx, tx, actorID, "create", "alarm", a.ID, nil, a); err != nil {
 		return nil, err
+	}
+	explains, err := explainsOthers(ctx, tx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if explains {
+		if err := adoptDependentsTx(ctx, tx, component.ID); err != nil {
+			return nil, err
+		}
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
 		return nil, err

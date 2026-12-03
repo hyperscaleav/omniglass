@@ -630,6 +630,21 @@ export type AguiResumeInput = {
   [key: string]: unknown;
  };
 
+export type AlarmRootBody = {
+  /** When the root alarm cleared; absent while it is open */
+  cleared_at?: string;
+  /** The root alarm's component, by name */
+  component: string;
+  /** That component's uuid */
+  component_id: string;
+  /** The root alarm's id */
+  id: string;
+  /** The root alarm's message */
+  message: string;
+  /** When the root alarm was raised: the outage's start */
+  raised_at?: string;
+};
+
 /**
  * A raised problem on a component, with a severity, from the moment it raises until it clears.
  */
@@ -649,6 +664,8 @@ export type AlarmBody = {
   component: string;
   /** The component's uuid, the stable form of component */
   component_id: string;
+  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed naming the root while it is one. False for a root */
+  consequential: boolean;
   /** What the alarm is about: one open alarm per (component, dedup_key) */
   dedup_key: string;
   id: string;
@@ -668,6 +685,8 @@ export type AlarmBody = {
   raised_by_rule?: string;
   /** The raising rule's uuid */
   raised_by_rule_id?: string;
+  /** The root alarm this one is a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
+  root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */

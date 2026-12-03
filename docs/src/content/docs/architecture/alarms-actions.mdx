@@ -710,12 +710,49 @@ lineage (`correlation_id` and `source_event_id` on the event, stamped by the com
 expects); if the same action and owner appear upstream it is suppressed, with a depth bound as backstop.
 :::
 
-:::design[Storm and dependency suppression, tracked in #1345]
-Two primitives keep a fan-out from becoming a page storm. **Dependency suppression** mutes a child alarm
-whose parent on the owner tree is already in `outage`. **Action-level grouping** coalesces alarms
-sharing an owner, a tag or a `correlation_id` into one dispatch (one ticket with N members), the alarms
-staying distinct rows. A switch reboot that takes down twenty endpoints then reads as its cause, not
-twenty symptoms. Snooze is the primitive this consumes.
+## A parent's outage explains its dependents' alarms
+
+When a parent fails, Omniglass shows one outage, not a storm (#2895,
+[ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
+The [dependency graph](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
+is what makes it automatic: an alarm on a component whose upstream is in outage, along any kind of
+edge (`power`, `host`, `path` or `signal`) and transitively, is **consequential**, linked to its
+**root alarm**. A down network switch raises its own alarm, and the reachability alarms of the
+displays, decoders and codecs reached through it are its consequences; a down video server explains
+its decoders' "no signal", though their polls are not held (a `signal` edge holds nothing).
+
+- **The root is the nearest upstream in outage.** "In outage" is an open alarm whose
+  [severity level](#severity-a-catalog-of-named-levels) takes its component out; a degraded upstream
+  explains nothing. Among several at one distance the earliest outage wins. An upstream that is
+  itself a consequence passes its own root on, so a core switch behind an edge switch roots
+  everything under both, the way a hold names its root
+  ([ADR-1652](/architecture/decisions/#adr-1652-a-path-upstream-holds-its-dependents-on-the-node)).
+  On a `path` edge that names a port, an open alarm on the switch about that port (an alarm whose
+  instance is the port) explains the component plugged into it, and no other.
+- **It is judged when the alarm opens, and when an outage opens above it.** The rule is "an outage on
+  the parent when the child's alarm opens, or opened while it is open", with no time window: when an
+  alarm that can explain others opens, every open alarm downstream of its component is judged again.
+  A root already named is kept, except that a chain flattens to its new root. The graph is read as
+  declared and accepted; nothing is inferred from alarm timing.
+- **It stays its own row.** A consequential alarm keeps its timeline, its acknowledgement and its
+  health effect; nothing is lost. What changes is who is told: its notifications are written
+  `suppressed` with the root named as the reason ("a consequence of switch-1's outage ..."), the
+  primitive snooze built ([ADR-1318](/architecture/decisions/#adr-1318-a-snooze-is-a-fact-about-an-alarms-condition-its-notifications-are-written-suppressed-and-its-end-tells-people-again)).
+  Its raise is suppressed always; its clear only when its raise was, so an alarm already announced
+  before its parent went down always has its clear told. The delivery tick judges a queued raise again
+  before sending, so a child raised in the same instant as its root is not paged.
+- **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
+  CLI) carries `consequential` and `root_alarm` (its id, component, message and times). A reader who
+  cannot open the root's component sees `consequential` and no root, never the component that caused it.
+
+A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands
+([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),
+so it never roots one: correlation is for the outages nobody planned.
+
+:::design[Action-level grouping, tracked in #1345]
+**Action-level grouping** coalesces alarms sharing an owner, a tag or a `correlation_id` into one
+dispatch (one ticket with N members), the alarms staying distinct rows, and rolls notifications up by
+location. Dependency correlation above feeds it the dependency reason.
 :::
 
 ## Namespacing
@@ -738,6 +775,7 @@ not mutually exclusive.
     severity: 'A severity level by name (FK, ON UPDATE CASCADE); the rollup and the console sort on its rank',
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
     dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), enforced by the partial unique index while open',
+    root_alarm_id: 'The root alarm an upstream\'s outage makes this one a consequence of (ADR-2895); NULL for a root',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
     component_id: 'The component the alarm is about',

@@ -1,0 +1,239 @@
+package storage_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/seed"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+)
+
+// Dependency correlation (#3100, ADR-2895): an alarm on a component whose
+// upstream is in outage, along any kind of edge and transitively, is a
+// consequence of that outage. It is marked with its root alarm, stays its own
+// row, and its notifications are written suppressed naming the root, so a down
+// switch pages once.
+
+type corrFixture struct {
+	gw    *storage.PG
+	ctx   context.Context
+	all   scope.Set
+	comps map[string]string
+}
+
+// newCorrFixture is a switch with two displays and a decoder reached through
+// it, a video server feeding the decoder its stream, an amplifier feeding a
+// speaker, and one webhook action rule paging every high raise and clear.
+func newCorrFixture(t *testing.T) *corrFixture {
+	t.Helper()
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	f := &corrFixture{gw: gw, ctx: ctx, all: scope.Set{All: true}, comps: map[string]string{}}
+	for _, n := range []string{"switch-1", "display-1", "display-2", "decoder-1", "server-1", "amp-1", "speaker-1"} {
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, f.all, f.all, f.all, f.all, f.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.comps[n] = c.ID
+	}
+	for _, e := range []struct{ dep, up, kind, role string }{
+		{"display-1", "switch-1", "path", ""},
+		{"display-2", "switch-1", "path", ""},
+		{"decoder-1", "switch-1", "path", ""},
+		{"decoder-1", "server-1", "signal", "media"},
+		{"speaker-1", "amp-1", "signal", "audio"},
+	} {
+		if _, err := gw.CreateComponentDependency(ctx, "", e.dep, storage.ComponentDependencySpec{Upstream: e.up, Kind: e.kind, Role: e.role}, f.all, f.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := gw.CreateNotificationTarget(ctx, "", storage.NotificationTargetSpec{Name: "ops-chat", Kind: storage.ChannelWebhook,
+		URL: "https://hooks.example.com/ops"}, f.all, storage.SecretUse{}, storage.PeopleUse{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateActionRule(ctx, "", storage.ActionRuleSpec{Name: "page-ops", On: []string{"raised", "cleared"},
+		When: "severity_rank >= 40", Targets: []string{"ops-chat"}}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *corrFixture) raise(t *testing.T, comp, severity, key string) *storage.Alarm {
+	t.Helper()
+	a, err := f.gw.RaiseAlarm(f.ctx, "", comp, storage.AlarmSpec{Severity: severity, Message: comp + " " + key, DedupKey: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func (f *corrFixture) alarm(t *testing.T, comp, id string) storage.Alarm {
+	t.Helper()
+	as, err := f.gw.ListAlarms(f.ctx, comp, storage.AlarmFilter{IncludeCleared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range as {
+		if a.ID == id {
+			return a
+		}
+	}
+	t.Fatalf("alarm %s not on %s", id, comp)
+	return storage.Alarm{}
+}
+
+func (f *corrFixture) rows(t *testing.T, alarmID string) []storage.Notification {
+	t.Helper()
+	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: alarmID}, f.all, storage.RecipientView{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ns
+}
+
+// A down switch roots the alarms of what is reached through it: one root, its
+// children marked and suppressed naming it, and one notification sent.
+func TestASwitchOutageRootsItsDependentsAlarmsAndPagesOnce(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	root := f.raise(t, "switch-1", "high", "unreachable")
+	var kids []*storage.Alarm
+	for _, c := range []string{"display-1", "display-2", "decoder-1"} {
+		kids = append(kids, f.raise(t, c, "high", "unreachable"))
+	}
+	if r := f.alarm(t, "switch-1", root.ID); r.Consequential() {
+		t.Errorf("the switch's own alarm = %+v, want a root", r)
+	}
+	queued := 0
+	for _, n := range f.rows(t, root.ID) {
+		if n.Status != storage.NotificationSuppressed {
+			queued++
+		}
+	}
+	if queued != 1 {
+		t.Errorf("the root wrote %d live notifications, want 1", queued)
+	}
+	for _, k := range kids {
+		a := f.alarm(t, k.ComponentName, k.ID)
+		if !a.Consequential() || a.RootAlarmID != root.ID || a.RootComponentName != "switch-1" {
+			t.Errorf("%s's alarm = root %q on %q, want consequential of the switch's %s", k.ComponentName, a.RootAlarmID, a.RootComponentName, root.ID)
+		}
+		ns := f.rows(t, k.ID)
+		if len(ns) == 0 {
+			t.Errorf("%s's raise wrote no row; a suppressed row stays on the alarm's history", k.ComponentName)
+		}
+		for _, n := range ns {
+			if n.Status != storage.NotificationSuppressed || !strings.Contains(n.LastError, "switch-1") {
+				t.Errorf("%s's %s row = %s %q, want suppressed naming switch-1", k.ComponentName, n.Transition, n.Status, n.LastError)
+			}
+		}
+	}
+	// A degraded upstream explains nothing.
+	f.raise(t, "amp-1", "warning", "hot")
+	if s := f.alarm(t, "speaker-1", f.raise(t, "speaker-1", "high", "no-audio").ID); s.Consequential() {
+		t.Errorf("the speaker's alarm under a degraded amplifier = root %q, want a root of its own", s.RootAlarmID)
+	}
+}
+
+// A signal upstream roots too: a down video server explains its decoder's
+// "no signal". And an alarm open before its upstream's outage becomes
+// consequential when the outage opens, its clear then still notifying since
+// its raise was announced.
+func TestAnOutageRootsTheOpenAlarmsOfWhatDependsOnIt(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	early := f.raise(t, "decoder-1", "high", "no-signal")
+	if a := f.alarm(t, "decoder-1", early.ID); a.Consequential() {
+		t.Fatalf("with nothing upstream down the decoder's alarm = root %q, want a root", a.RootAlarmID)
+	}
+	server := f.raise(t, "server-1", "disaster", "down")
+	a := f.alarm(t, "decoder-1", early.ID)
+	if a.RootAlarmID != server.ID || a.RootComponentName != "server-1" {
+		t.Fatalf("after the server's outage the decoder's alarm = root %q on %q, want the server's %s", a.RootAlarmID, a.RootComponentName, server.ID)
+	}
+	if err := f.gw.ClearAlarm(f.ctx, "", "decoder-1", early.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range f.rows(t, early.ID) {
+		if n.Transition == "cleared" && n.Status == storage.NotificationSuppressed {
+			t.Errorf("the clear of an alarm whose raise was announced = %s %q, want it sent", n.Status, n.LastError)
+		}
+	}
+}
+
+// A raise still queued when its upstream's outage opens is not sent: the
+// delivery tick reads the alarm's root and writes the row suppressed, and
+// since that raise never reached anyone, its clear is suppressed too.
+func TestAQueuedRaiseIsSuppressedOnceItsUpstreamsOutageOpens(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	child := f.raise(t, "display-1", "high", "unreachable")
+	f.raise(t, "switch-1", "high", "unreachable")
+	sent := map[string]bool{}
+	for {
+		took, err := f.gw.DeliverNext(f.ctx, func(_ context.Context, n storage.NotificationSend) storage.SendResult {
+			sent[n.AlarmID] = true
+			return storage.SendResult{}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !took {
+			break
+		}
+	}
+	if sent[child.ID] {
+		t.Error("the display's raise was sent after the switch's outage explained it")
+	}
+	for _, n := range f.rows(t, child.ID) {
+		if n.Status != storage.NotificationSuppressed || !strings.Contains(n.LastError, "switch-1") {
+			t.Errorf("the display's %s row = %s %q, want suppressed naming switch-1", n.Transition, n.Status, n.LastError)
+		}
+	}
+	if err := f.gw.ClearAlarm(f.ctx, "", "display-1", child.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range f.rows(t, child.ID) {
+		if n.Transition == "cleared" && n.Status != storage.NotificationSuppressed {
+			t.Errorf("the clear of a raise nobody was told of = %s, want suppressed", n.Status)
+		}
+	}
+}
+
+// A chain names one root: a display behind an edge switch behind a core
+// switch, the core going down after the edge, reads the core as its root.
+func TestAChainOfOutagesNamesOneRoot(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	core, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "core-1"}, f.all, f.all, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = core
+	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "core-1", Kind: "path"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	edge := f.raise(t, "switch-1", "high", "unreachable")
+	disp := f.raise(t, "display-1", "high", "unreachable")
+	if a := f.alarm(t, "display-1", disp.ID); a.RootAlarmID != edge.ID {
+		t.Fatalf("display root = %q, want the edge switch's %s", a.RootAlarmID, edge.ID)
+	}
+	coreDown := f.raise(t, "core-1", "disaster", "unreachable")
+	if a := f.alarm(t, "switch-1", edge.ID); a.RootAlarmID != coreDown.ID {
+		t.Errorf("edge switch root = %q, want the core's %s", a.RootAlarmID, coreDown.ID)
+	}
+	if a := f.alarm(t, "display-1", disp.ID); a.RootAlarmID != coreDown.ID {
+		t.Errorf("display root = %q, want the core's %s: a chain names one root", a.RootAlarmID, coreDown.ID)
+	}
+}

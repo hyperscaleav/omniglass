@@ -547,6 +547,9 @@ components:
         component_id:
           description: The component's uuid, the stable form of component
           type: string
+        consequential:
+          description: "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed naming the root while it is one. False for a root"
+          type: boolean
         dedup_key:
           description: "What the alarm is about: one open alarm per (component, dedup_key)"
           type: string
@@ -579,6 +582,9 @@ components:
         raised_by_rule_id:
           description: The raising rule's uuid
           type: string
+        root_alarm:
+          $ref: "#/components/schemas/AlarmRootBody"
+          description: "The root alarm this one is a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"
         severity:
           description: The severity level the alarm was raised at, by name (see /severity-levels)
           type: string
@@ -613,6 +619,7 @@ components:
         - raised_at
         - active
         - acknowledged
+        - consequential
       type: object
     AlarmFactBody:
       additionalProperties: false
@@ -625,6 +632,35 @@ components:
       required:
         - name
         - value
+      type: object
+    AlarmRootBody:
+      additionalProperties: false
+      properties:
+        cleared_at:
+          description: When the root alarm cleared; absent while it is open
+          format: date-time
+          type: string
+        component:
+          description: The root alarm's component, by name
+          type: string
+        component_id:
+          description: That component's uuid
+          type: string
+        id:
+          description: The root alarm's id
+          type: string
+        message:
+          description: The root alarm's message
+          type: string
+        raised_at:
+          description: "When the root alarm was raised: the outage's start"
+          format: date-time
+          type: string
+      required:
+        - id
+        - component
+        - component_id
+        - message
       type: object
     AlarmTimelineEntryBody:
       additionalProperties: false

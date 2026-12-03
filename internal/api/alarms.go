@@ -67,6 +67,20 @@ type alarmBody struct {
 	Systems      []string `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
 	LocationID   string   `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
 	SystemIDs    []string `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
+	// Dependency correlation (#3100, ADR-2895).
+	Consequential bool           `json:"consequential" doc:"Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed naming the root while it is one. False for a root"`
+	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"`
+}
+
+// alarmRootBody names an alarm's root (#3100): the alarm on the upstream whose
+// outage explains it.
+type alarmRootBody struct {
+	ID          string     `json:"id" doc:"The root alarm's id"`
+	Component   string     `json:"component" doc:"The root alarm's component, by name"`
+	ComponentID string     `json:"component_id" doc:"That component's uuid"`
+	Message     string     `json:"message" doc:"The root alarm's message"`
+	RaisedAt    *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start"`
+	ClearedAt   *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open"`
 }
 
 func toAlarmBody(a *storage.Alarm) alarmBody {
@@ -94,7 +108,51 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		Systems:              a.Systems,
 		SystemIDs:            a.SystemIDs,
 		LocationID:           a.LocationID,
+		Consequential:        a.Consequential(),
+		RootAlarm:            rootBodyOf(a),
 	}
+}
+
+func rootBodyOf(a *storage.Alarm) *alarmRootBody {
+	if a.RootAlarmID == "" || a.RootComponentID == "" {
+		return nil
+	}
+	return &alarmRootBody{ID: a.RootAlarmID, Component: a.RootComponentName, ComponentID: a.RootComponentID,
+		Message: a.RootMessage, RaisedAt: a.RootRaisedAt, ClearedAt: a.RootClearedAt}
+}
+
+// scrubRoots drops each alarm's root unless the caller may open the root's
+// component (#3100, the rule of #3040): a reader learns that an alarm is a
+// consequence, never which component outside their read caused it.
+func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
+	refs := make([]relatedRef, 0, len(bodies))
+	for i := range bodies {
+		if r := bodies[i].RootAlarm; r != nil {
+			refs = append(refs, relatedRef{"component", &r.ComponentID})
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	rel, err := a.relatedReadsFor(ctx, gw, refs)
+	if err != nil {
+		return err
+	}
+	for i := range bodies {
+		if r := bodies[i].RootAlarm; r != nil && !rel.admits("component", &r.ComponentID) {
+			bodies[i].RootAlarm = nil
+		}
+	}
+	return nil
+}
+
+// alarmOut is one alarm's response body, its root scrubbed (scrubRoots).
+func (a *authenticator) alarmOut(ctx context.Context, gw storage.Gateway, al *storage.Alarm) (*alarmOutput, error) {
+	b := []alarmBody{toAlarmBody(al)}
+	if err := a.scrubRoots(ctx, gw, b); err != nil {
+		return nil, err
+	}
+	return &alarmOutput{Body: b[0]}, nil
 }
 
 type snoozeAlarmInput struct {
@@ -284,6 +342,9 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			}
 			out.Body.Alarms = append(out.Body.Alarms, b)
 		}
+		if err := a.scrubRoots(ctx, gw, out.Body.Alarms); err != nil {
+			return nil, err
+		}
 		return out, nil
 	})
 
@@ -315,6 +376,9 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		out.Body.Alarms = make([]alarmBody, 0, len(alarms))
 		for i := range alarms {
 			out.Body.Alarms = append(out.Body.Alarms, toAlarmBody(&alarms[i]))
+		}
+		if err := a.scrubRoots(ctx, gw, out.Body.Alarms); err != nil {
+			return nil, err
 		}
 		return out, nil
 	})
@@ -355,6 +419,9 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		for i := range alarms {
 			out.Body.Alarms = append(out.Body.Alarms, toAlarmBody(&alarms[i]))
 		}
+		if err := a.scrubRoots(ctx, gw, out.Body.Alarms); err != nil {
+			return nil, err
+		}
 		return out, nil
 	})
 
@@ -378,7 +445,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapAlarmErr(err)
 		}
-		return &alarmOutput{Body: toAlarmBody(alarm)}, nil
+		return a.alarmOut(ctx, gw, alarm)
 	})
 
 	huma.Register(api, a.gated(removes(removalSoft, huma.Operation{
@@ -426,7 +493,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapAlarmErr(err)
 		}
-		return &alarmOutput{Body: toAlarmBody(alarm)}, nil
+		return a.alarmOut(ctx, gw, alarm)
 	})
 
 	// Snooze (#1318, ADR-1318) is acknowledgement's shape exactly: its own
@@ -454,7 +521,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapAlarmErr(err)
 		}
-		return &alarmOutput{Body: toAlarmBody(alarm)}, nil
+		return a.alarmOut(ctx, gw, alarm)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -474,7 +541,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapAlarmErr(err)
 		}
-		return &alarmOutput{Body: toAlarmBody(alarm)}, nil
+		return a.alarmOut(ctx, gw, alarm)
 	})
 }
 

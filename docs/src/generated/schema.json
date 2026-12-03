@@ -4597,6 +4597,19 @@
       "type": "text",
       "nullable": false,
       "default": "''::text"
+     },
+     {
+      "name": "root_alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     }
+    ],
+    "checks": [
+     {
+      "name": "alarm_root_self_check",
+      "expr": "CHECK ((root_alarm_id IS DISTINCT FROM id))"
      }
     ],
     "uniques": [

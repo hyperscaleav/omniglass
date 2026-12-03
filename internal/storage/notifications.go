@@ -293,6 +293,14 @@ func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, ala
 		if err != nil {
 			return err
 		}
+		// A consequence of an upstream's outage (#3100, ADR-2895) is
+		// suppressed the same way, naming its root: its raise, and the
+		// clear of a raise that was never announced.
+		if reason == "" {
+			if reason, err = consequenceSuppression(ctx, tx, alarmID, transition); err != nil {
+				return err
+			}
+		}
 		for i := range fires {
 			if reason != "" && fires[i].status == NotificationQueued {
 				fires[i].status, fires[i].reason = NotificationSuppressed, reason
@@ -597,6 +605,17 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	suppressed, err := alarmSnooze(ctx, tx, ns.AlarmID, false)
 	if err != nil {
 		return true, err
+	}
+	// A raise queued before its upstream's outage committed (two raises
+	// racing, #3100) is judged again here, the alarm marked, and the row
+	// suppressed naming the root rather than sent.
+	if suppressed == "" && ns.Transition == TransitionRaised {
+		if _, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID); err != nil {
+			return true, err
+		}
+		if suppressed, err = consequenceSuppression(ctx, tx, ns.AlarmID, ns.Transition); err != nil {
+			return true, err
+		}
 	}
 	if suppressed != "" {
 		if _, err := tx.Exec(ctx, `update notification set status = 'suppressed', last_error = $2, updated_at = now() where id = $1`,
