@@ -366,7 +366,8 @@
       "table": "poll_read",
       "shape": "human identifier, not a name",
       "reason": "when a task last completed a read (#3091), keyed by the task's id, a content hash as task's is; nothing addresses it by name",
-      "labelled": true
+      "labelled": false,
+      "no_label": "no operator surface of its own: a value read serves its time as observed_at, and nothing renders a poll_read row for a label to appear on"
     },
     {
       "table": "product",
