@@ -586,6 +586,10 @@ the seed included. Past it the lab removes everything it started and names what 
 site whose simulator never connected, and each site's components not up yet, by name and loopback
 address.
 
+A component its simulator reports impaired (an unplugged camera left from an earlier run) is not waited on:
+the progress line counts it apart ("104 of 106 simulated components up, 2 down by an injected fault"),
+and a component down for any other reason still holds the bring-up.
+
 `make scale-lab` (with `SYSTEMS=300` and `SCENARIO=corporate` by default) runs the check the scale
 lab is proven by: it brings a size up through `bin/omniglass lab run`, asserts one outpost container per
 site and every component at its own loopback address, prints the containers' memory and CPU, and
