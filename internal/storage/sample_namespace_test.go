@@ -248,6 +248,18 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 	if n := pending(); n != 0 {
 		t.Errorf("og/calc-in marked %d calc rules pending; the rule reads the operator's calc-in", n)
 	}
+	// A stale ingest catalog (ADR-1279) may still believe og/calc-in is the
+	// row the bare name reaches, from before the operator's calc-in existed,
+	// and flag it so (#1457). The landing transaction holds the flag to the
+	// catalog as it reads it, so the sample is judged by no rule all the same.
+	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "stale-flag", Writer: storage.PushWriter(),
+		Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "codec-1", Namespace: "og", BareInEffect: true, Key: "calc-in", Value: 1, Source: "push"}},
+	}); err != nil {
+		t.Fatalf("land stale-flag: %v", err)
+	}
+	if n := pending(); n != 0 {
+		t.Errorf("og/calc-in flagged BareInEffect by a stale catalog marked %d calc rules pending, want 0", n)
+	}
 	land("bare", "")
 	if n := pending(); n != 1 {
 		t.Errorf("a bare calc-in marked %d calc rules pending, want 1", n)

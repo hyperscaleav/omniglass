@@ -242,6 +242,9 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		if err := fanGroups(ctx, bt, groups); err != nil {
 			return err
 		}
+		if err := confirmBareInEffect(ctx, bt, groups); err != nil {
+			return err
+		}
 		if err := primeKeyWriters(ctx, bt, groups); err != nil {
 			return err
 		}
@@ -644,6 +647,64 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 	}
 	for _, k := range propertySeriesLockKeys(props, propArcs) {
 		tx.series[k] = true
+	}
+	return nil
+}
+
+// confirmBareInEffect holds each qualified sample's BareInEffect flag to the
+// catalog as this transaction reads it (#1457): the flag comes from the ingest
+// catalog the consumer keeps between batches (ADR-1279), which may predate the
+// operator's row that now shadows the named one, so a sample of og/K flagged
+// as the row K reaches is judged by K's rules only while it still is. A flag
+// the catalog no longer bears out is cleared; one never set is never set
+// here, so a stale catalog can only make a sample judged by fewer rules.
+func confirmBareInEffect(ctx context.Context, q querier, groups []landGroup) error {
+	type ref struct{ table, namespace string }
+	keys := map[ref][]string{}
+	for _, g := range groups {
+		for _, m := range g.Metrics {
+			if m.Namespace != "" && m.BareInEffect {
+				r := ref{"metric_type", m.Namespace}
+				keys[r] = append(keys[r], m.Key)
+			}
+		}
+		for _, p := range g.Properties {
+			if p.Namespace != "" && p.BareInEffect {
+				r := ref{"property_type", p.Namespace}
+				keys[r] = append(keys[r], p.Key)
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	reached := map[string]bool{}
+	for r, names := range keys {
+		rows, err := q.Query(ctx, `select e.name from `+r.table+`_in_effect() e where e.namespace = $1 and e.name = any($2)`, r.namespace, names)
+		if err != nil {
+			return fmt.Errorf("storage: land batch: confirm the rows %s/%v reach: %w", r.namespace, names, err)
+		}
+		held, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("storage: land batch: confirm the rows %s/%v reach: %w", r.namespace, names, err)
+		}
+		for _, name := range held {
+			reached[r.table+"\x00"+r.namespace+"\x00"+name] = true
+		}
+	}
+	for gi := range groups {
+		for i := range groups[gi].Metrics {
+			m := &groups[gi].Metrics[i]
+			if m.Namespace != "" && m.BareInEffect && !reached["metric_type\x00"+m.Namespace+"\x00"+m.Key] {
+				m.BareInEffect = false
+			}
+		}
+		for i := range groups[gi].Properties {
+			p := &groups[gi].Properties[i]
+			if p.Namespace != "" && p.BareInEffect && !reached["property_type\x00"+p.Namespace+"\x00"+p.Key] {
+				p.BareInEffect = false
+			}
+		}
 	}
 	return nil
 }

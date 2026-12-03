@@ -49,10 +49,10 @@ refs: [318, 1431, 1432, 1433, 1434, 1307, 144, 1447]
     target, a rule's key and events, a product's contract) resolve inside `og`, and a shipped driver
     validates against `og`.
   - **The wire's namespace** (#1433): a telemetry sample and a push item carry `namespace`, read
-    in that namespace only when set. A sample onto the row its bare name already reaches is written
-    bare; one onto any other row lands there, held to that row's writer class, and is judged by no
-    event rule, marks no calc rule and settles no command, since each reads a key by its bare name.
-    A driver emit naming its namespace is #1456.
+    in that namespace only when set. A sample onto the row its bare name already reaches is judged
+    as a bare one (written in its namespace since #1457, below); one onto any other row lands there,
+    held to that row's writer class, and is judged by no event rule, marks no calc rule and settles no
+    command, since each reads a key by its bare name. A driver emit naming its namespace is #1456.
   - **Rulings (#318, 2026-10-29):** a role refuses ambiguity rather than shadow (a name both `local`
     and `og` hold reaches neither, so its holders lose the role, never gain the wrong one; operators
     have no role-create path yet, and exact role references come with one), and severity levels are
@@ -92,7 +92,9 @@ refs: [318, 1431, 1432, 1433, 1434, 1307, 144, 1447]
   - **A qualified sample is written in its namespace exactly** (#1457): the consumer always names the
     namespace and flags `BareInEffect` where that row is also the bare name's, which the rule marks,
     the evaluator and command settlement read; a row deleted after the kept catalog was read refuses
-    the sample rather than the search path landing it elsewhere.
+    the sample rather than the search path landing it elsewhere. The landing transaction holds the
+    flag to the catalog as it reads it, so a kept catalog that predates the operator's shadowing row
+    can never have a sample of the shipped row judged by the rules that now read the operator's.
   - **A grant names its role exactly** (#1434): a grant naming a bare role both `local` and `og`
     hold is a 409 naming both rows and their uuids, on a user and a group alike, closing part one's
     422 divergence; the exact reference is the role's uuid. The escalation guard measures the row a
