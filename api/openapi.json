@@ -7165,7 +7165,7 @@
             "type": "string"
           },
           "firing": {
-            "description": "How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{name}/state lists them)",
+            "description": "How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{namespace}/{name}/state lists them)",
             "format": "int64",
             "type": "integer"
           },
@@ -7197,7 +7197,7 @@
             "type": "boolean"
           },
           "open_alarms": {
-            "description": "How many alarms the rule raised are still open right now (its live state; GET /event-rules/{name}/state lists them)",
+            "description": "How many alarms the rule raised are still open right now (its live state; GET /event-rules/{namespace}/{name}/state lists them)",
             "format": "int64",
             "type": "integer"
           },

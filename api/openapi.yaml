@@ -5381,7 +5381,7 @@ components:
           description: How long the fire criteria must hold, a Go duration (0s fires at once)
           type: string
         firing:
-          description: How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{name}/state lists them)
+          description: How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{namespace}/{name}/state lists them)
           format: int64
           type: integer
         id:
@@ -5405,7 +5405,7 @@ components:
           description: Shipped with the platform and read-only
           type: boolean
         open_alarms:
-          description: How many alarms the rule raised are still open right now (its live state; GET /event-rules/{name}/state lists them)
+          description: How many alarms the rule raised are still open right now (its live state; GET /event-rules/{namespace}/{name}/state lists them)
           format: int64
           type: integer
         pending_streaks:

@@ -259,6 +259,13 @@ func catalogAddress(cmd *cobra.Command, collection, arg string) (string, string,
 		return "local", key, nil
 	case res.Status == http.StatusNotFound:
 		return "builtin", key, nil
+	case res.Status == http.StatusUnauthorized || res.Status == http.StatusForbidden:
+		// The caller may not read the catalog, so the search path cannot be
+		// walked; guessing builtin could bind the shipped row a local row of the
+		// name shadows. Ask for the address instead (the write itself needs no
+		// read, so a qualified name goes through).
+		return "", "", fmt.Errorf("resolve %s %q: you may not read %s to follow the search path (the server answered %d); name it local/%s or builtin/%s",
+			collection, arg, collection, res.Status, arg, arg)
 	case res.Status != http.StatusMethodNotAllowed:
 		return "", "", fmt.Errorf("resolve %s %q: the server answered %d", collection, arg, res.Status)
 	}
@@ -267,6 +274,10 @@ func catalogAddress(cmd *cobra.Command, collection, arg string) (string, string,
 	res, err = client.Do(cmd.Context(), http.MethodGet, "/api/v1/"+collection, nil)
 	if err != nil {
 		return "", "", err
+	}
+	if res.Status == http.StatusUnauthorized || res.Status == http.StatusForbidden {
+		return "", "", fmt.Errorf("resolve %s %q: you may not read %s to follow the search path (the server answered %d); name it local/%s or builtin/%s",
+			collection, arg, collection, res.Status, arg, arg)
 	}
 	if !res.OK() {
 		return "", "", fmt.Errorf("resolve %s %q: the server answered %d", collection, arg, res.Status)

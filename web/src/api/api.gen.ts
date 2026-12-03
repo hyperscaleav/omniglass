@@ -4453,7 +4453,7 @@ export type EventRuleBody = {
   fire_event_type: string;
   /** How long the fire criteria must hold, a Go duration (0s fires at once) */
   fire_sustain: string;
-  /** How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{name}/state lists them) */
+  /** How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{namespace}/{name}/state lists them) */
   firing: number;
   /** The rule's uuid, the stable form of name */
   id: string;
@@ -4467,7 +4467,7 @@ export type EventRuleBody = {
   namespace: string;
   /** Shipped with the platform and read-only */
   official: boolean;
-  /** How many alarms the rule raised are still open right now (its live state; GET /event-rules/{name}/state lists them) */
+  /** How many alarms the rule raised are still open right now (its live state; GET /event-rules/{namespace}/{name}/state lists them) */
   open_alarms: number;
   /** How many of the rule's streaks are waiting out a sustain right now */
   pending_streaks: number;

@@ -191,7 +191,9 @@ A catalog row's positional is one argument naming its namespace and key, `builti
 ([the API's catalog address](/architecture/api/#a-catalog-key-is-a-namespace-and-a-key)). A bare name
 follows the search path: the CLI looks the name up in `local` first, then `builtin`, and calls the route for
 the row it found. Name the namespace whenever the platform's row matters, since your `local` row of
-the same name wins the bare lookup:
+the same name wins the bare lookup. The lookup is a read, so a caller who may not read that catalog
+(a grant that can bind a metric to a product but not read metric types) gets an error naming both
+addresses and nothing is sent; the qualified form needs only the write's own permission:
 
 ```sh
 omniglass metric-type get builtin/icmp-rtt-avg
