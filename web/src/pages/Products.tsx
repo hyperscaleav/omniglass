@@ -8,7 +8,7 @@ import IdentityFields from "../components/IdentityFields";
 import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
 import KVStacked from "../components/KVStacked";
-import { createIdentity, entityLabel } from "../lib/entities";
+import { createIdentity, entityLabel, type Labelled } from "../lib/entities";
 import { bindSelectValue } from "../lib/selectvalue";
 import { useFormActions } from "../lib/formactions";
 import { lifecycleRows } from "../lib/lifecycle";
@@ -359,8 +359,8 @@ function VendorSelect(p: { value: string; onChange: (v: string) => void }): JSX.
 
 // optionText is a picker option's words: its label, and its address where
 // another row of the catalog shares its name, so og/x and local/x read apart.
-function optionText(row: { label?: string; name: string; namespace: string }, rows: { name: string }[]): string {
-  const text = row.label || row.name;
+function optionText(row: Labelled & { namespace: string }, rows: { name: string }[]): string {
+  const text = entityLabel(row);
   return rows.filter((r) => r.name === row.name).length > 1 ? `${text} (${row.namespace}/${row.name})` : text;
 }
 
