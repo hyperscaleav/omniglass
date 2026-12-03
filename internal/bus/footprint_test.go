@@ -75,8 +75,9 @@ const (
 	// read, calc probe and series lock once in the batch's transaction, stamps
 	// the endpoints seen inside it rather than in a second commit, and reads
 	// the catalogs' fingerprint once every few seconds rather than per batch
-	// (13).
-	wantStatementsPerBatch = 13
+	// (13). #3091 stamps every property series a tick delivers observed, in
+	// one upsert in the same transaction (14).
+	wantStatementsPerBatch = 14
 	// wantMetricRowsPerPage is how many of the window's metric rows fill one
 	// 8 KiB heap page (about 60 bytes a row). Exact on every full page. Density
 	// rather than a page count, so a fleet that grows by a few endpoints moves
