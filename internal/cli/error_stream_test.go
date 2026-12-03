@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -132,5 +133,20 @@ func TestTheErrorSummaryCutLeavesOnlyTheBodyOnAnAmbiguousName(t *testing.T) {
 	}
 	if rest := strings.TrimSpace(kept[dec.InputOffset():]); rest != "" {
 		t.Errorf("text left after the body for jq to choke on: %q", rest)
+	}
+}
+
+// The test above writes the "error:" line itself, because Execute prints it and
+// then exits. This pins the other half of the contract the demo tapes' `sed
+// '/^error:/,$d'` relies on (#3026): that Execute's summary line begins with
+// the literal `error:` on both of its exit paths, so the cut cannot drift from
+// the binary unseen.
+func TestExecutePrintsTheErrorSummaryWithTheErrorPrefix(t *testing.T) {
+	src, err := os.ReadFile("root.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(src), `fmt.Fprintln(os.Stderr, "error:", err)`); n != 2 {
+		t.Errorf("Execute prints its summary with the error: prefix %d times, want 2 (the .env load and the command); the tapes' sed cut depends on it", n)
 	}
 }
