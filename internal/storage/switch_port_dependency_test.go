@@ -407,3 +407,37 @@ func TestAProposalIsVisibleAndDecidableOnlyWithinScope(t *testing.T) {
 		t.Fatalf("a refused decision changed the proposals: %s", got)
 	}
 }
+
+// A switch whose tables no longer name anyone keeps no open proposal: with
+// nothing left to keep, the withdraw still runs (an empty finding is not a
+// NULL list), and an edge declared by hand as proposed withdraws its proposal.
+func TestAnOpenProposalIsWithdrawnWhenNothingIsLeftToPropose(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	r.neighbors(t, map[string]string{"1": "bar-r"})
+	r.discover(t)
+	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1" {
+		t.Fatalf("open = %s", got)
+	}
+	r.neighbors(t, map[string]string{})
+	if n := r.discover(t); n.Withdrawn != 1 {
+		t.Fatalf("an emptied table = %+v, want the bar's proposal withdrawn", n)
+	}
+	if got := r.proposals(t, storage.ProposalOpen, all); len(got) != 0 {
+		t.Fatalf("after the table emptied, open = %s", proposed(got))
+	}
+
+	r.neighbors(t, map[string]string{"1": "bar-r"})
+	r.discover(t)
+	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "bar-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge1"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.discover(t); n.Withdrawn != 1 {
+		t.Fatalf("the edge declared by hand = %+v, want its proposal withdrawn", n)
+	}
+	if got := r.proposals(t, storage.ProposalOpen, all); len(got) != 0 {
+		t.Fatalf("after declaring it by hand, open = %s", proposed(got))
+	}
+}

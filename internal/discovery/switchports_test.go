@@ -188,3 +188,16 @@ func TestRowIndexes(t *testing.T) {
 		t.Error("fdb octet 300: want no address")
 	}
 }
+
+// An LLDP neighbor that names no known component (a factory system name, a
+// chassis ID an agent rendered as raw octets) does not silence the
+// forwarding table on its port: the address still names the component.
+func TestAnUnknownLLDPNeighborLeavesTheForwardingTableItsSay(t *testing.T) {
+	tables, known := rack()
+	tables.Neighbors = []LLDPRow{{Row: "0.4.1", SystemName: "AXIS-ACCC8E000003"}}
+	tables.Forwarding = []FDBRow{{Row: "1.2.0.0.0.0.3", Port: "4"}}
+	got := MatchSwitchPorts(tables, known)
+	if len(got) != 1 || got[0].Component != "tp" || got[0].Port != "ge4" {
+		t.Fatalf("an unknown neighbor on ge4 with the panel's MAC learned there: want tp on ge4, got %+v", got)
+	}
+}

@@ -205,11 +205,28 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     </Show>
   );
 
+  // A named port the switch reports no link on: not yet read, or not one of
+  // its ports (a typo), so a down port there would explain nothing.
+  const PortUnknown = (p: { d: Dependency; upstream: string }) => (
+    <Show when={!!p.d.port && p.d.port_state === "unknown"}>
+      <Tooltip
+        as="span"
+        tabIndex={0}
+        data-testid="dep-port-unknown"
+        class="badge badge-ghost badge-sm whitespace-nowrap text-muted"
+        content={`${p.upstream} reports no link for a port named ${p.d.port}: it has not read its port table yet, or names its ports otherwise. Check the spelling against the port names its port table reads, or a port going down here will explain nothing.`}
+      >
+        {p.d.port}: no link reported
+      </Tooltip>
+    </Show>
+  );
+
   const UpstreamRow = (p: { d: Dependency }) => (
     <li data-testid={`dep-up-${edgeKey(p.d)}`} class="flex items-center gap-2 px-3 py-1.5">
       <A href={`/components/${p.d.upstream_id}`} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.d.upstream_id, p.d.upstream)}</A>
       <KindBadge kind={p.d.kind} outlet={p.d.outlet} port={p.d.port} />
       <PortDown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
+      <PortUnknown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
       <Show when={holds().has(p.d.upstream_id)}>
         <Tooltip as="span" tabIndex={0} data-testid="dep-holding" class="badge badge-error badge-sm badge-outline" content="This upstream's gate is closed on this component's endpoints, so they are held until it opens.">holding this</Tooltip>
       </Show>

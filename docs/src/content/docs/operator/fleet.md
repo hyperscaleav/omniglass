@@ -603,7 +603,8 @@ dependency edge is one of three kinds: **power** (fed from an outlet of the upst
 through the upstream, a gateway or a switch). **Upstream** lists what this component depends on,
 each linked, with its kind (and the outlet, on a power edge, or the port, on a path edge to a switch), its health, **port ge2 down** when
 the switch reports that port down (no link and no PoE through it, which explains this component being
-dark), and **holding this** when
+dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
+a port it has: check the spelling), and **holding this** when
 that upstream's gate is closed on this component's endpoints right now, so they are held until it
 opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each, with every kind it
 depends by: when this one goes down it holds them, so "the switch is down, which holds these six

@@ -313,7 +313,9 @@ func (p *PG) DismissDependencyProposal(ctx context.Context, actorID, id string, 
 // of the source on the upstream it did not find is withdrawn (deleted: an
 // open proposal is the source's state, never an operator's).
 func reconcileProposals(ctx context.Context, tx pgx.Tx, source, upstreamID string, found []ProposedEdge, now time.Time) (opened, withdrawn int, err error) {
-	var kept []string
+	// Never nil: pgx sends a nil slice as NULL, and "not (id = any(NULL))"
+	// is NULL, which would withdraw nothing when nothing is found.
+	kept := []string{}
 	for _, e := range found {
 		var declared bool
 		if err := tx.QueryRow(ctx, `select exists(select 1 from component_dependency

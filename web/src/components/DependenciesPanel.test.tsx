@@ -279,10 +279,18 @@ describe("DependenciesPanel", () => {
     expect(row.getByTestId("dep-port-down").textContent).toContain("port ge3 down");
   });
 
-  it("marks no port down while the switch reports it up or nothing", () => {
-    const up = { ...edge("bar-a", "switch-1", "path"), port: "ge3", port_state: "unknown" } as Dependency;
+  it("marks no port down while the switch reports it up", () => {
+    const up = { ...edge("bar-a", "switch-1", "path"), port: "ge3", port_state: "up" } as Dependency;
     const q = mount({ deps: { ...trio, upstreams: [up] } });
     expect(q.queryByTestId("dep-port-down")).toBeNull();
+    expect(q.queryByTestId("dep-port-unknown")).toBeNull();
+  });
+
+  it("says so when the switch reports no link on the named port, so a mistyped port is visible", () => {
+    const up = { ...edge("bar-a", "switch-1", "path"), port: "Ge3", port_state: "unknown" } as Dependency;
+    const q = mount({ deps: { ...trio, upstreams: [up] } });
+    expect(q.queryByTestId("dep-port-down")).toBeNull();
+    expect(q.getByTestId("dep-port-unknown").textContent).toContain("Ge3: no link reported");
   });
 
   it("offers an optional port on a path edge and sends it", async () => {

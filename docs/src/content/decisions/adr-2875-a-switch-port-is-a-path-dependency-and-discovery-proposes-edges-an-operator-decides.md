@@ -17,7 +17,9 @@ refs: [2875, 1648, 2877, 2895, 2861]
      both is the cleaner model, and a later breaking change could fold them).
   2. **A down port explains; it does not hold.** The dependency list reads each named port's
      `link-state` on its upstream (`port_state`: up, down, unknown), and the console marks a down
-     port on the dependent's upstream row and the switch's downstream row. A PoE cut is read
+     port on the dependent's upstream row and the switch's downstream row, and a named port the
+     switch reports no link on (*no link reported*), so a mistyped port is visible rather than
+     silently explaining nothing. A PoE cut is read
      through the link it takes down (the powered device goes dark); a port that keeps its link
      with its PoE cut is not told apart in this cut. The hold a path edge carries still follows the
      upstream's own gate (ADR-1652): a port-level hold is #2895's correlation to decide.
@@ -39,12 +41,18 @@ refs: [2875, 1648, 2877, 2895, 2861]
      `hostname` (or its first label) and reported `mac-address`. LLDP is the neighbor's own word
      and names the port where the two tables disagree, the forwarding entry kept as evidence with
      its own port. A learned address proposes only on a port carrying one known component and
-     whose LLDP neighbor, if any, is that component (an uplink carries everything beyond it). A
+     whose LLDP neighbor, if it names a known component, is that component (an uplink carries everything beyond it). A
      component on two ports, a neighbor naming two components and a name or MAC two components
      share propose nothing. The server runs the pass once a minute, serialized across replicas by
      an advisory lock. The lldpRemLocalPortNum and the forwarding port are read as ifIndex
      (*current-best*: true of the simulated switch and of many real ones; a switch whose bridge
-     port numbers differ needs dot1dBasePortIfIndex, a later read).
+     port or LLDP port numbers differ needs dot1dBasePortIfIndex and lldpLocPortTable, a later
+     read, and until then its proposals name the bare number, which reads no link and says so).
+     A chassis ID is matched as text (*current-best*): the simulated switch serves the MAC as
+     text, where a real one sends six raw octets under subtype 4, which the transport does not
+     yet render as a MAC, so on real gear the chassis ID evidence does not match. A neighbor
+     that names no known component leaves the forwarding table its say on that port, so a
+     device advertising a factory system name is still proposed by its learned address.
   5. **Scope.** A proposal is listed only when the caller reads both its ends (`component:read`),
      and an accept or a dismiss costs `component:update` on the dependent; an end outside read is
      the non-disclosing 404.

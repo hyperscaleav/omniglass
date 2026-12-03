@@ -367,7 +367,7 @@ this switch, at this port" with the entries that say so as its evidence.
 The two tables prove different things. An LLDP row is the neighbor itself, one hop away. A learned
 address only says frames from it arrive on that port, which on an uplink is true of everything
 beyond it, so an address proposes only on a port where one known component is learned and whose LLDP
-neighbor, if it has one, is that component. Where LLDP and the forwarding table disagree, LLDP names
+neighbor, if it names a known component, is that component. Where LLDP and the forwarding table disagree, LLDP names
 the port and the other entry stays in the evidence with its own port, for the operator to see. A
 component found on two ports, or a neighbor that names two components, is not proposed.
 

@@ -23,7 +23,7 @@ import (
 // itself, one hop away. A learned address only says frames from it arrive on
 // the port, which on an uplink is true of everything beyond it, so an address
 // proposes only on a port where no more than one known component is learned
-// and whose LLDP neighbor, if it has one, is that component. Where the two
+// and whose LLDP neighbor, if it names a known component, is that component. Where the two
 // disagree, LLDP names the port and the forwarding entry stays in the
 // evidence with its own port.
 
@@ -41,8 +41,10 @@ type SwitchTables struct {
 	// Switch is the switch's component id: it never depends on itself.
 	Switch string
 	// Ports are the switch's ports, each named as its port table names it
-	// (ifName) with its index (ifIndex), the number LLDP and the forwarding
-	// table name a port by.
+	// (ifName) with its index (ifIndex). LLDP's local port and the forwarding
+	// table's port are read as that ifIndex, true of the Gantry line and many
+	// switches (ADR-2875 point 4); a number no port carries names the port by
+	// itself.
 	Ports      []Port
 	Neighbors  []LLDPRow
 	Forwarding []FDBRow
@@ -123,7 +125,6 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 
 	// LLDP: the neighbor names itself. A row naming two components (its name
 	// one's, its chassis another's) is ambiguous and proposes neither.
-	occupied := map[string]bool{}            // a port with any LLDP neighbor
 	neighbor := map[string]map[string]bool{} // the known components a port's neighbors are
 	for _, r := range t.Neighbors {
 		local, ok := LLDPLocalPort(r.Row)
@@ -131,7 +132,6 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 			continue
 		}
 		port := name(local)
-		occupied[port] = true
 		var ev []Evidence
 		ids := map[string]bool{}
 		if mac := NormalizeMAC(r.ChassisID); mac != "" {
@@ -161,8 +161,10 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 	}
 
 	// The forwarding table: a learned address. A port carrying more than one
-	// known component is an uplink, and one whose LLDP neighbor is anyone
-	// else carries the address from beyond that neighbor.
+	// known component is an uplink, and one whose LLDP neighbor is another
+	// known component carries the address from beyond that neighbor. A
+	// neighbor that names no known component (a factory system name, a
+	// chassis ID rendered as raw octets) leaves the address its say.
 	type learned struct{ id, mac, row, port string }
 	var hits []learned
 	perPort := map[string]map[string]bool{}
@@ -183,7 +185,7 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 		perPort[port][id] = true
 	}
 	for _, h := range hits {
-		if len(perPort[h.port]) > 1 || (occupied[h.port] && !neighbor[h.port][h.id]) {
+		if len(perPort[h.port]) > 1 || (len(neighbor[h.port]) > 0 && !neighbor[h.port][h.id]) {
 			continue
 		}
 		f := get(h.id)
