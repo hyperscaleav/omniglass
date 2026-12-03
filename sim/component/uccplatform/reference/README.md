@@ -50,7 +50,7 @@ translations, each applied verbatim:
 | keys naming the vendor's display (`..._zoom_rooms...`) | the same with `room` |
 | issue `Zoom room is offline` | `Room is offline` |
 | device type `Zoom Rooms Computer` (enum, not in an example) | `Room Computer` |
-| event `zoomroom.alert` | `room.alert` |
+| event `zoomroom.alert` | `room.issue` (an alert is an alarm in our vocabulary; this is the platform raising or clearing an issue) |
 | example vendor, model, OS and peripheral names of real companies | fictional or generic ones |
 
 The reference itself misspells the dashboard's calendar field `calender_name`; the simulator
@@ -65,7 +65,7 @@ answers it as spelled, since a client of the real API reads that key.
 | `GET /metrics/zoomrooms/{id}` | `GET /api/metrics/rooms/{id}` | nothing yet (one request per room) |
 | `GET /rooms/{roomId}/devices` | `GET /api/rooms/{id}/devices` | nothing yet (one request per room) |
 | `GET /devices` | `GET /api/devices` (token-paged) | `ucc-rooms` poll `devices` |
-| `zoomroom.alert` | posted as `room.alert` | `ucc-webhook` listener `room-alert` |
+| `zoomroom.alert` | posted as `room.issue` | `ucc-webhook` listener `room-issue`, event type `room-issue` |
 | `GET /rooms/{roomId}`, `device_profiles/devices`, the monthly issue reports | not simulated | |
 | the participant lists | not simulated, deferred (below) | |
 
@@ -103,7 +103,7 @@ Where the reference is silent, and what the simulator does there:
   The simulated `room.meeting.*` and `room.participant.*` posts keep naming their `room_id`, which
   is how the fan-out routes them; reshaping them is an open decision (see the build log for #2865).
 - **Device status changes post nothing.** The reference has no device-status event; a
-  disconnected controller or scheduling display is a room alert. The simulated
+  disconnected controller or scheduling display is a room issue post. The simulated
   `device.status.changed` post stays a route-driven extension.
 
 ## Recorded and deferred

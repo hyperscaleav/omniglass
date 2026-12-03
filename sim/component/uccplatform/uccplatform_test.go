@@ -437,10 +437,10 @@ func TestARoomsManagedComponentsAreItsComputerAndPanels(t *testing.T) {
 	}
 }
 
-// Once subscribed, the calendar tick posts a room alert in the reference's shape
+// Once subscribed, the calendar tick posts a room issue post in the reference's shape
 // for each issue that appears and clears it in the words that clear it (#2865); a
 // room it learns, or an issue it held before it was subscribed, is learned quietly.
-func TestTheCalendarTickPostsARoomAlertForEachIssue(t *testing.T) {
+func TestTheCalendarTickPostsEachIssueAsItAppearsAndClears(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	f.RoomsRead = healthWorld(map[string]bool{}, "dev-cam")
 	runCalendar(f)
@@ -473,7 +473,7 @@ func TestTheCalendarTickPostsARoomAlertForEachIssue(t *testing.T) {
 	var got []alert
 	for _, p := range f.Posts {
 		var a alert
-		if err := json.Unmarshal(p.Body, &a); err != nil || p.Headers["X-UCC-Event"] != "room.alert" || a.Event != "room.alert" {
+		if err := json.Unmarshal(p.Body, &a); err != nil || p.Headers["X-UCC-Event"] != "room.issue" || a.Event != "room.issue" {
 			t.Fatalf("post %s %v: %v", p.Body, p.Headers, err)
 		}
 		got = append(got, a)

@@ -1409,7 +1409,8 @@
           "writes": [
             "status.rooms",
             "status.sim.announce",
-            "status.sim.told"
+            "status.sim.told",
+            "status.sim.issues"
           ]
         },
         {

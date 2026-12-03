@@ -33,8 +33,15 @@ var managed = map[string]struct {
 	"scheduling-panel": {2, "Scheduling Display"},
 }
 
+// Manages reports whether the platform lists a component of this kind as a managed
+// device, as the lab's installer binds it.
+func Manages(kind string) bool {
+	_, ok := managed[kind]
+	return ok
+}
+
 // issueKind is an issue the platform reports of a room, in the reference's words,
-// with the words that clear it, its alert type and the alert's component number.
+// with the words that clear it, its issue type and the issue post's component number.
 type issueKind struct {
 	issue, cleared       string
 	alertType, component int

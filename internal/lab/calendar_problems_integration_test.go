@@ -148,14 +148,17 @@ func TestIntegrationScriptedProblemsBreakAndRepairRealDevices(t *testing.T) {
 			return "", err
 		}
 		var doc struct {
-			Devices []struct{ ID, Status string } `json:"devices"`
+			Managed []struct {
+				ID     string `json:"device_id"`
+				Status int    `json:"device_status"`
+			} `json:"devices"`
 		}
 		if err := json.Unmarshal([]byte(body), &doc); err != nil {
 			return "", fmt.Errorf("answered %q: %w", body, err)
 		}
-		for _, d := range doc.Devices {
+		for _, d := range doc.Managed {
 			if d.ID == codecID {
-				return d.Status, nil
+				return map[int]string{1: "online", 0: "offline"}[d.Status], nil
 			}
 		}
 		return "", fmt.Errorf("the platform lists no device %s", codecID)

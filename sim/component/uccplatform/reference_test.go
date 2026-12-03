@@ -81,12 +81,12 @@ func TestThePlatformAnswersTheReferenceShapes(t *testing.T) {
 	}
 	var alert []byte
 	for _, p := range f.Posts {
-		if p.Headers["X-UCC-Event"] == eventAlert {
+		if p.Headers["X-UCC-Event"] == eventIssue {
 			alert = p.Body
 		}
 	}
 	if alert == nil {
-		t.Fatal("the platform posted no room alert to hold to the reference")
+		t.Fatal("the platform posted no room issue post to hold to the reference")
 	}
 	one := map[string]string{"id": "sys-a"}
 	cases := []struct {

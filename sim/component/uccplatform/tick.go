@@ -149,19 +149,19 @@ func calendarTick() spec.Tick {
 			if out.kind != "" {
 				post(d, "room.meeting."+out.kind, fmt.Sprintf(`{"event":"room.meeting.%s","room_id":"%s","meeting":"%s","ts":%d}`, out.kind, out.room, out.meeting, c.Now.Unix()))
 			}
-			issues := alertIssues(d, rooms, subscribed, c.Now)
+			issues := announceIssues(d, rooms, subscribed, c.Now)
 			return []surface.Change{{Path: pathRooms, Value: rooms}, {Path: pathAnnounce, Value: out.value()}, {Path: pathTold, Value: newTold}, {Path: pathIssues, Value: issues}}
 		},
 	}
 }
 
-// alertIssues compares each room's issues with the ones the platform last told of
-// and, once subscribed, posts a room alert for each (#2865): triggered for an issue
+// announceIssues compares each room's issues with the ones the platform last told of
+// and, once subscribed, posts a room issue post for each (#2865): triggered for an issue
 // that appeared, cleared, in the words that clear it, for one that went. A room it
 // has not told of before is learned quietly, as a meeting already running is, so a
 // lab does not announce every issue it starts with. It returns what it now holds
 // told, every room's issues by id.
-func alertIssues(d spec.Component, rooms map[string]any, subscribed bool, now time.Time) map[string]any {
+func announceIssues(d spec.Component, rooms map[string]any, subscribed bool, now time.Time) map[string]any {
 	told, _ := d.Read(pathIssues).(map[string]any)
 	out := map[string]any{}
 	for _, r := range roomsFrom(d, rooms) {
@@ -182,12 +182,12 @@ func alertIssues(d spec.Component, rooms map[string]any, subscribed bool, now ti
 		for _, s := range r.issues {
 			has[s] = true
 			if k, ok := issueKinds[s]; ok && !had[s] {
-				post(d, eventAlert, alertBody(r, k, alertTriggered, now))
+				post(d, eventIssue, issueBody(r, k, issueTriggered, now))
 			}
 		}
 		for _, v := range was {
 			if k, ok := issueKinds[fmt.Sprint(v)]; ok && !has[k.issue] {
-				post(d, eventAlert, alertBody(r, k, alertCleared, now))
+				post(d, eventIssue, issueBody(r, k, issueCleared, now))
 			}
 		}
 	}

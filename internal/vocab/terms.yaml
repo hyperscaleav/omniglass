@@ -140,6 +140,10 @@ terms:
     schema: VendorBody
     permission: vendor
     nav: /vendors
+  - word: UCC platform
+    plural: UCC platforms
+    definition: A unified-communications cloud service (a meeting platform) that registers rooms and the components in them and reports, over one account, each room's status, health and issues and each managed component's state.
+    audience: admin
   - word: driver
     plural: drivers
     definition: The declared recipe that collects from a product, what to fetch, how to read it and what it can set.

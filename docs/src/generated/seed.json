@@ -514,6 +514,72 @@
    "description": "Whether the cloud platform that manages a device hears from it (online) or has lost it (offline), as the platform lists it."
   },
   {
+   "name": "room-status",
+   "data_type": "string",
+   "label": "Room Status",
+   "description": "The status a UCC platform lists a room in (available, in a meeting, offline, or still being set up)."
+  },
+  {
+   "name": "platform-health",
+   "data_type": "string",
+   "label": "Platform Health",
+   "description": "The health a UCC platform rates a room (healthy, warning or critical as the simulated one says); kept as the platform words it."
+  },
+  {
+   "name": "platform-issue",
+   "data_type": "string",
+   "label": "Platform Issue",
+   "description": "The first issue a UCC platform lists for a room, in its words (a controller or a peripheral disconnected, the room offline); empty when it lists none."
+  },
+  {
+   "name": "camera-name",
+   "data_type": "string",
+   "label": "Camera Name",
+   "description": "The camera a room has selected, by the name its UCC platform gives it."
+  },
+  {
+   "name": "microphone-name",
+   "data_type": "string",
+   "label": "Microphone Name",
+   "description": "The microphone a room has selected, by the name its UCC platform gives it."
+  },
+  {
+   "name": "speaker-name",
+   "data_type": "string",
+   "label": "Speaker Name",
+   "description": "The speaker a room has selected, by the name its UCC platform gives it."
+  },
+  {
+   "name": "camera-connection",
+   "data_type": "string",
+   "label": "Camera Connection",
+   "description": "Whether a room's selected camera is connected, as its UCC platform reports it."
+  },
+  {
+   "name": "microphone-connection",
+   "data_type": "string",
+   "label": "Microphone Connection",
+   "description": "Whether a room's selected microphone is connected, as its UCC platform reports it."
+  },
+  {
+   "name": "speaker-connection",
+   "data_type": "string",
+   "label": "Speaker Connection",
+   "description": "Whether a room's selected speaker is connected, as its UCC platform reports it."
+  },
+  {
+   "name": "meeting-topic",
+   "data_type": "string",
+   "label": "Meeting Topic",
+   "description": "The topic of the meeting a room holds now, as its UCC platform reports it; empty when it holds none."
+  },
+  {
+   "name": "meeting-host",
+   "data_type": "string",
+   "label": "Meeting Host",
+   "description": "Who hosts the meeting a room holds now, as its UCC platform reports it; empty when it holds none."
+  },
+  {
    "name": "program-state",
    "data_type": "string",
    "label": "Program State",
@@ -578,6 +644,12 @@
    "data_type": "string",
    "label": "Model number",
    "description": "The manufacturer model number."
+  },
+  {
+   "name": "manufacturer",
+   "data_type": "string",
+   "label": "Manufacturer",
+   "description": "The company that makes the device, as the device or the platform that manages it names it."
   },
   {
    "name": "hardware-revision",
@@ -1624,6 +1696,11 @@
    "name": "participant-left",
    "label": "Participant Left",
    "description": "Someone left a conferencing endpoint's call in progress: participant-joined's opposite. Its payload names the call and the count left."
+  },
+  {
+   "name": "room-issue",
+   "label": "Room Issue",
+   "description": "A UCC platform raised or cleared an issue post on a room (a controller, a scheduling display or a selected peripheral disconnected, the room offline). Its message is the platform's issue; its payload says whether the issue post was triggered or cleared and which part of the room it concerns."
   },
   {
    "name": "input-changed",
@@ -4144,7 +4221,7 @@
    "label": "UCC Webhooks",
    "version": "1.0.0",
    "transport": "webhook",
-   "listeners": 8
+   "listeners": 9
   },
   {
    "id": "scheduling-service-api",
@@ -4158,7 +4235,7 @@
    "label": "UCC Rooms and Devices",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 2
+   "polls": 3
   }
  ],
  "products": [

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -25,13 +27,46 @@ func shippedSpec(t *testing.T, id string) *driver.Spec {
 
 // bake carries a function whole with each emit's lane, as attach does.
 func bake(fn string, records string, id *driver.IdentitySpec, emits []driver.Emit) *driver.BakedFunction {
-	lanes := map[string]string{"call-state": driver.LaneProperty, "participant-count": driver.LaneMetric, "call-started": driver.LaneEvent, "call-ended": driver.LaneEvent,
-		"platform-state": driver.LaneProperty, "firmware-version": driver.LaneProperty}
+	lanes := map[string]string{"participant-count": driver.LaneMetric, "call-started": driver.LaneEvent, "call-ended": driver.LaneEvent, "room-issue": driver.LaneEvent}
 	b := &driver.BakedFunction{Driver: "test", Function: fn, Records: records, Identity: id}
 	for _, e := range emits {
-		b.Emits = append(b.Emits, driver.BakedEmit{Name: e.Name, Lane: lanes[e.Name], Extract: e.Extract, Transform: e.Transform, Message: e.Message, Attributes: e.Attributes})
+		name, instance, _ := driver.SplitEmitName(e.Name)
+		lane := lanes[name]
+		if lane == "" {
+			lane = driver.LaneProperty
+		}
+		b.Emits = append(b.Emits, driver.BakedEmit{Name: name, Instance: instance, Lane: lane, Extract: e.Extract, Transform: e.Transform, Message: e.Message, Attributes: e.Attributes})
 	}
 	return b
+}
+
+// pollNamed is a shipped driver's poll by name.
+func pollNamed(t *testing.T, id, name string) driver.Poll {
+	t.Helper()
+	for _, p := range shippedSpec(t, id).Polls {
+		if p.Name == name {
+			return p
+		}
+	}
+	t.Fatalf("%s has no poll %s", id, name)
+	return driver.Poll{}
+}
+
+// platformGet is what the simulated UCC platform answers at path.
+func platformGet(t *testing.T, path string) []byte {
+	t.Helper()
+	e := shipped.Engine(t)
+	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("X-UCC-Token", "ucc-lab-token")
+	e.Components()[0].ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body)
+	}
+	return rec.Body.Bytes()
 }
 
 // TestTheShippedUCCDriversReadThePlatform pins the shipped drivers to what
@@ -65,6 +100,9 @@ func TestTheShippedUCCDriversReadThePlatform(t *testing.T) {
 			if s.Name == "call-state" && s.Text != "active" && s.Text != "idle" {
 				t.Errorf("%s: call-state %q is outside the catalog's enum", what, s.Text)
 			}
+			if s.Name == "room-status" && s.Text != "available" && s.Text != "in-meeting" && s.Text != "offline" {
+				t.Errorf("%s: room-status %q is outside the catalog's enum", what, s.Text)
+			}
 		}
 		if len(rooms) != 5 || !rooms["zr-huddle-north"] || !rooms["zr-boardroom-b"] {
 			t.Errorf("%s read rooms %v, want the platform's five", what, rooms)
@@ -93,7 +131,7 @@ func TestTheShippedUCCDriversReadThePlatform(t *testing.T) {
 	}{Event: "rooms.state"}
 	for _, r := range rooms.Rooms {
 		// The batched report speaks in the call vocabulary, not the list's.
-		report.Rooms = append(report.Rooms, rec2{r.ID, map[string]string{"in-meeting": "in-call"}[r.Status] + map[string]string{"available": "idle", "offline": "idle"}[r.Status]})
+		report.Rooms = append(report.Rooms, rec2{r.ID, map[string]string{"InMeeting": "in-call", "Available": "idle", "Offline": "idle"}[r.Status]})
 	}
 	post, _ := json.Marshal(report)
 	for _, l := range shippedSpec(t, "ucc-webhook").Listeners {
@@ -150,47 +188,129 @@ func TestTheShippedRoomListDeclaresTokenPaging(t *testing.T) {
 	}
 }
 
-// TestTheShippedDriverReadsThePlatformsDevices pins ucc-rooms's second poll to
-// what the platform answers at /api/devices (#2790): one identified record per
-// device, each by the platform's device id, a platform status the catalog
-// admits and the firmware the device reports; and its paging rule names the
-// platform's own cursor.
+// TestTheShippedDriverReadsThePlatformsDevices pins ucc-rooms's devices poll to
+// what the platform answers at /api/devices (#2790, #2865): one identified record
+// per managed device, by the platform's device id, its status number read as a
+// platform state the catalog admits, its model, manufacturer and app version; and
+// its paging rule names the platform's own cursor.
 func TestTheShippedDriverReadsThePlatformsDevices(t *testing.T) {
 	sp := shippedSpec(t, "ucc-rooms")
-	if len(sp.Polls) != 2 || sp.Polls[1].Name != "devices" {
-		t.Fatalf("ucc-rooms polls = %d, want its rooms and its devices", len(sp.Polls))
+	if len(sp.Polls) != 3 || sp.Polls[0].Name != "rooms" || sp.Polls[1].Name != "dashboard" || sp.Polls[2].Name != "devices" {
+		t.Fatalf("ucc-rooms polls = %d, want its rooms, its dashboard and its devices", len(sp.Polls))
 	}
-	poll := sp.Polls[1]
+	poll := pollNamed(t, "ucc-rooms", "devices")
 	if pg := poll.Request.Paginate; pg == nil || pg.Style != driver.PageCursor || pg.CursorFrom != "next_page_token" || pg.CursorParam != "next_page_token" || pg.SizeParam != "page_size" {
 		t.Fatalf("the devices poll paginate = %+v", pg)
 	}
-	e := shipped.Engine(t)
-	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/devices", nil)
-	req.Header.Set("X-UCC-Token", "ucc-lab-token")
-	e.Components()[0].ServeHTTP(rec, req)
 	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
-	got, faults := fn.Interpret(driver.HTTPPayload(rec.Body.Bytes(), &poll.Request), time.Now())
+	got, faults := fn.Interpret(driver.HTTPPayload(platformGet(t, "/api/devices"), &poll.Request), time.Now())
 	if len(faults) > 0 {
 		t.Fatalf("the devices poll faulted: %v", faults)
 	}
-	state := map[string]string{}
-	firmware := map[string]string{}
+	read := map[string]map[string]string{}
 	for _, s := range got {
 		if s.Identity == nil || s.Identity.Key != "ucc-device-id" {
 			t.Fatalf("a sample with no ucc-device-id identity: %+v", s)
 		}
-		switch s.Name {
-		case "platform-state":
-			state[s.Identity.Value] = s.Text
-		case "firmware-version":
-			firmware[s.Identity.Value] = s.Text
+		if read[s.Name] == nil {
+			read[s.Name] = map[string]string{}
+		}
+		read[s.Name][s.Identity.Value] = s.Text
+	}
+	if st := read["platform-state"]; len(st) != 2 || st["zd-spare-bar"] != "online" || st["zd-annex-codec"] != "offline" {
+		t.Errorf("platform-state = %v, want the platform's two held devices", st)
+	}
+	for _, name := range []string{"model-number", "manufacturer", "software-version"} {
+		if len(read[name]) != 2 {
+			t.Errorf("%s read %v, want a value for each device", name, read[name])
 		}
 	}
-	if len(state) != 2 || state["zd-spare-bar"] != "online" || state["zd-annex-codec"] != "offline" || firmware["zd-spare-bar"] == "" {
-		t.Errorf("the devices poll read state %v and firmware %v, want the platform's two held devices", state, firmware)
+	if read["software-version"]["zd-spare-bar"] != "2.6.1" {
+		t.Errorf("software-version = %v, want the app version the platform lists", read["software-version"])
 	}
+}
+
+// TestTheShippedDriverReadsThePlatformsDashboard pins ucc-rooms's dashboard poll
+// (#2865): every room carries a health, its first issue, each selected
+// peripheral's name and whether it is connected, and the meeting it
+// holds, each fanned out by its room id.
+func TestTheShippedDriverReadsThePlatformsDashboard(t *testing.T) {
+	poll := pollNamed(t, "ucc-rooms", "dashboard")
+	if pg := poll.Request.Paginate; pg == nil || pg.CursorFrom != "next_page_token" || poll.Records != "rooms" {
+		t.Fatalf("the dashboard poll = %+v", poll)
+	}
+	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
+	got, faults := fn.Interpret(driver.HTTPPayload(platformGet(t, "/api/metrics/rooms?page_size=300"), &poll.Request), time.Now())
+	if len(faults) > 0 {
+		t.Fatalf("the dashboard poll faulted: %v", faults)
+	}
+	byRoom := map[string]map[string]string{}
+	for _, s := range got {
+		if s.Identity == nil || s.Identity.Key != "ucc-room-id" {
+			t.Fatalf("a sample with no ucc-room-id identity: %+v", s)
+		}
+		key := s.Name
+		if s.Instance != "" {
+			key += "[" + s.Instance + "]"
+		}
+		if byRoom[s.Identity.Value] == nil {
+			byRoom[s.Identity.Value] = map[string]string{}
+		}
+		byRoom[s.Identity.Value][key] = s.Text
+	}
+	if len(byRoom) != 5 {
+		t.Fatalf("the dashboard read rooms %v, want the platform's five", byRoom)
+	}
+	for room, v := range byRoom {
+		for _, key := range []string{"platform-health", "platform-issue", "camera-name", "microphone-name", "speaker-name",
+			"camera-connection", "microphone-connection", "speaker-connection", "meeting-topic", "meeting-host"} {
+			if _, ok := v[key]; !ok {
+				t.Errorf("%s carries no %s: %v", room, key, v)
+			}
+		}
+		for _, p := range []string{"camera", "microphone", "speaker"} {
+			if st := v[p+"-connection"]; st != "connected" {
+				t.Errorf("%s reads its %s %q with nothing unplugged", room, p, st)
+			}
+		}
+	}
+	if b := byRoom["zr-boardroom-b"]; b["camera-name"] != "Spare video bar" || b["platform-health"] != "healthy" {
+		t.Errorf("zr-boardroom-b reads %v, want its bar's camera and healthy", b)
+	}
+}
+
+// TestTheShippedWebhookReadsARoomIssue pins ucc-webhook's room-issue listener to
+// the reference's alert shape (#2865), read from the reference fixture itself: the
+// room by payload.object.id, the issue as the message, its kind and component as
+// words.
+func TestTheShippedWebhookReadsARoomIssue(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "sim", "component", "uccplatform", "reference", "webhook-room-alert.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	obj := doc["payload"].(map[string]any)["object"].(map[string]any)
+	obj["id"], obj["issue"], obj["alert_kind"], obj["component"] = "hq-r1", "Room Controller disconnected", 1, 2
+	post, _ := json.Marshal(doc)
+	for _, l := range shippedSpec(t, "ucc-webhook").Listeners {
+		if l.Name != "room-issue" {
+			continue
+		}
+		got, faults := bake(l.Name, l.Records, l.Identity, l.Emits).Interpret(driver.HTTPPayload(post, nil), time.Now())
+		if len(faults) > 0 || len(got) != 1 {
+			t.Fatalf("room-issue read %+v, faults %v", got, faults)
+		}
+		e := got[0]
+		var attrs map[string]any
+		_ = json.Unmarshal(e.Attributes, &attrs)
+		if e.Identity == nil || e.Identity.Value != "hq-r1" || e.Name != "room-issue" || e.Text != "Room Controller disconnected" ||
+			attrs["kind"] != "triggered" || attrs["component"] != "controller" {
+			t.Errorf("room-issue = %+v, attributes %v", e, attrs)
+		}
+		return
+	}
+	t.Fatal("ucc-webhook has no room-issue listener")
 }

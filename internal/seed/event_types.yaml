@@ -50,6 +50,13 @@ event_types:
     description: >-
       Someone left a conferencing endpoint's call in progress: participant-joined's
       opposite. Its payload names the call and the count left.
+  - name: room-issue
+    label: Room Issue
+    description: >-
+      A UCC platform raised or cleared an issue post on a room (a controller, a scheduling
+      display or a selected peripheral disconnected, the room offline). Its message is
+      the platform's issue; its payload says whether the issue post was triggered or
+      cleared and which part of the room it concerns.
   - name: input-changed
     label: Input Changed
     description: >-

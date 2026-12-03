@@ -10,7 +10,7 @@
 // It answers the shapes a real cloud UCC platform's reference documents (#2865,
 // reference/README.md), under our own names: a room list, the dashboard's rooms
 // with their health and issues, a room's own managed components and details, the
-// management list, and a room alert for each issue, beside its own room
+// management list, and a room issue post as each issue appears and clears, beside its own room
 // webhooks.
 //
 //	GET /api/rooms               each room's id, name, location and status

@@ -48,7 +48,7 @@ func TestACloudServiceReadsTheCalendarFromItsFirstRequest(t *testing.T) {
 			}
 			for _, r := range doc.Rooms {
 				if r.ID == "sys-101" {
-					return r.Status == "in-meeting"
+					return r.Status == "InMeeting"
 				}
 			}
 			return false

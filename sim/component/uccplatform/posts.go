@@ -23,30 +23,30 @@ const (
 	eventLeft      = "room.participant.left"
 	eventComponent = "device.status.changed"
 	eventReport    = "rooms.state"
-	eventAlert     = "room.alert"
+	eventIssue     = "room.issue"
 )
 
-// An alert's kind, as the reference numbers it: triggered when a problem appears,
+// An issue post's kind, as the reference numbers it: triggered when a problem appears,
 // cleared when it is resolved.
 const (
-	alertTriggered = 1
-	alertCleared   = 2
+	issueTriggered = 1
+	issueCleared   = 2
 )
 
 // account is the id the platform gives the account every alert names.
 const account = "ucc-lab-account"
 
-// alertBody is a room alert in the reference's shape (#2865): the event, its time
+// issueBody is a room issue post in the reference's shape (#2865): the event, its time
 // in milliseconds, and the room, the issue (or the words that clear it), its type,
 // the component it concerns and whether it was triggered or cleared.
-func alertBody(r room, k issueKind, kind int, now time.Time) string {
+func issueBody(r room, k issueKind, kind int, now time.Time) string {
 	issue := k.issue
-	if kind == alertCleared {
+	if kind == issueCleared {
 		issue = k.cleared
 	}
 	ms := now.UnixMilli()
 	b, _ := json.Marshal(map[string]any{
-		"event": eventAlert, "event_ts": ms,
+		"event": eventIssue, "event_ts": ms,
 		"payload": map[string]any{"account_id": account, "object": map[string]any{
 			"id": r.id, "room_name": r.name, "calendar_name": r.name, "email": r.id + "@rooms.example", "issue": issue,
 			"alert_type": k.alertType, "component": k.component, "alert_time": ms, "alert_kind": kind,

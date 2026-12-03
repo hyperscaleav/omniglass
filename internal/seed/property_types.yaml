@@ -294,6 +294,58 @@ property_types:
     validation: { enum: [online, offline] }
     label: Platform State
     description: Whether the cloud platform that manages a device hears from it (online) or has lost it (offline), as the platform lists it.
+  # What a UCC platform reports of a room and its peripherals (#2865): the room's
+  # status on the platform, the health the platform rates it, the first issue it
+  # lists, its selected camera, microphone and speaker by name and whether each
+  # is connected, and the meeting the room holds.
+  - name: room-status
+    data_type: string
+    validation: { enum: [available, in-meeting, offline, under-construction] }
+    label: Room Status
+    description: The status a UCC platform lists a room in (available, in a meeting, offline, or still being set up).
+  - name: platform-health
+    data_type: string
+    label: Platform Health
+    description: The health a UCC platform rates a room (healthy, warning or critical as the simulated one says); kept as the platform words it.
+  - name: platform-issue
+    data_type: string
+    label: Platform Issue
+    description: The first issue a UCC platform lists for a room, in its words (a controller or a peripheral disconnected, the room offline); empty when it lists none.
+  - name: camera-name
+    data_type: string
+    label: Camera Name
+    description: The camera a room has selected, by the name its UCC platform gives it.
+  - name: microphone-name
+    data_type: string
+    label: Microphone Name
+    description: The microphone a room has selected, by the name its UCC platform gives it.
+  - name: speaker-name
+    data_type: string
+    label: Speaker Name
+    description: The speaker a room has selected, by the name its UCC platform gives it.
+  - name: camera-connection
+    data_type: string
+    validation: { enum: [connected, disconnected] }
+    label: Camera Connection
+    description: Whether a room's selected camera is connected, as its UCC platform reports it.
+  - name: microphone-connection
+    data_type: string
+    validation: { enum: [connected, disconnected] }
+    label: Microphone Connection
+    description: Whether a room's selected microphone is connected, as its UCC platform reports it.
+  - name: speaker-connection
+    data_type: string
+    validation: { enum: [connected, disconnected] }
+    label: Speaker Connection
+    description: Whether a room's selected speaker is connected, as its UCC platform reports it.
+  - name: meeting-topic
+    data_type: string
+    label: Meeting Topic
+    description: The topic of the meeting a room holds now, as its UCC platform reports it; empty when it holds none.
+  - name: meeting-host
+    data_type: string
+    label: Meeting Host
+    description: Who hosts the meeting a room holds now, as its UCC platform reports it; empty when it holds none.
   - name: program-state
     data_type: string
     validation: { enum: [running, stopped] }
@@ -348,6 +400,10 @@ property_types:
     data_type: string
     label: Model number
     description: The manufacturer model number.
+  - name: manufacturer
+    data_type: string
+    label: Manufacturer
+    description: The company that makes the device, as the device or the platform that manages it names it.
   # More of the identity a device reports of itself (#2754), beside the
   # serial, model and firmware above: slow-changing, read on a driver's identity poll and
   # shown under the component's "What it is".

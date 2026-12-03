@@ -769,6 +769,7 @@
       "product": "ucc-platform",
       "polls": [
         "30s",
+        "30s",
         "30s"
       ],
       "measured": false,

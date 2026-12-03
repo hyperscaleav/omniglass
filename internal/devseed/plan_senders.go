@@ -236,7 +236,9 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 		for _, key := range keys {
 			if componentKeys[key] {
 				for i, row := range rows.Components {
-					if row.Platform == "" || !covers[row.System] {
+					// A camera or a microphone is the room's peripheral,
+					// not a device the platform lists (#2865).
+					if !scenario.PlatformManages(row.Platform) || !covers[row.System] {
 						continue
 					}
 					if _, err := gw.PutIdentityBinding(ctx, actorID, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), storage.IdentityBindingOwner{Kind: "component", Name: compIDs[i]}, sc); err != nil {

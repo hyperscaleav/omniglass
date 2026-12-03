@@ -24,7 +24,7 @@ import (
 // while the latest complete read saw it, and the identified fan-out of the
 // same list (#1386) is unchanged beside it (TestOnePollFansEveryPageOut).
 
-// tableRoomsFunction is the shipped ucc-rooms poll read as a table: its
+// tableRoomsFunction is the shipped ucc-rooms dashboard poll read as a table: its
 // records and paging, no identity, each room named by its id.
 func tableRoomsFunction(t *testing.T) (*driver.BakedFunction, *driver.SessionSpec) {
 	t.Helper()
@@ -32,14 +32,14 @@ func tableRoomsFunction(t *testing.T) (*driver.BakedFunction, *driver.SessionSpe
 	if err != nil {
 		t.Fatal(err)
 	}
-	poll := sp.Polls[0]
+	poll := sp.Polls[1]
 	req := poll.Request
 	pg := *req.Paginate
 	pg.Size = 2
 	req.Paginate = &pg
 	fn := &driver.BakedFunction{Driver: "ucc-table", Function: "rooms", Request: &req, Records: poll.Records,
 		Instance: &driver.Extract{JSONPath: "id"},
-		Emits:    []driver.BakedEmit{{Name: "participant-count", Lane: driver.LaneMetric, Extract: driver.Extract{JSONPath: "meeting.participants"}}}}
+		Emits:    []driver.BakedEmit{{Name: "participant-count", Lane: driver.LaneMetric, Extract: driver.Extract{JSONPath: "live_meeting.participants"}}}}
 	return fn, sp.Session
 }
 
@@ -72,9 +72,9 @@ func TestATableReadLandsOneInstancePerRowThroughTheConsumer(t *testing.T) {
 	// The conduit's endpoint runs a driver reading the room list as a
 	// table, and t-rooms is that poll's task.
 	spec, _ := json.Marshal(map[string]any{"version": 1, "transport": "http",
-		"polls": []any{map[string]any{"name": "rooms", "schedule": map[string]string{"every": "30s"}, "request": map[string]string{"path": "/api/rooms"},
+		"polls": []any{map[string]any{"name": "rooms", "schedule": map[string]string{"every": "30s"}, "request": map[string]string{"path": "/api/metrics/rooms"},
 			"records": "rooms", "instance": map[string]string{"jsonpath": "id"},
-			"emits": []any{map[string]any{"name": "participant-count", "extract": map[string]string{"jsonpath": "meeting.participants"}}}}}})
+			"emits": []any{map[string]any{"name": "participant-count", "extract": map[string]string{"jsonpath": "live_meeting.participants"}}}}}})
 	drv, err := f.gw.CreateDriver(f.ctx, "", storage.Driver{Name: "ucc-table", Label: "UCC table", Version: "1.0.0", Spec: spec})
 	if err != nil {
 		t.Fatalf("a driver reading the room list as a table: %v", err)

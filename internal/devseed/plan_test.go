@@ -18,6 +18,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
+	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
 // SeedPlan lands everything the plan planned: the systems in their rooms, the
@@ -485,7 +486,7 @@ func TestSeedPlanGrantsEachPlannedPusherItsSystems(t *testing.T) {
 // component at the headquarters holding one webhook endpoint (server hosted,
 // so on no outpost), signing with a secret minted for this seed, and bound as
 // an installer binds it: every system of every site by its name on
-// ucc-room-id, and every component a meeting platform lists by the world's
+// ucc-room-id, and every component the UCC platform manages by the world's
 // device id on ucc-device-id, so its posts and its lists land on the system or
 // component each id names.
 func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) {
@@ -570,9 +571,16 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed := worlds[scenario.SiteOutpost(p.Sites[0].Name)].Listed(p.Sites[0].Name + "-meeting-1")
+	// A camera or a microphone is a room's peripheral on the platform, not a
+	// device it lists, so none is bound (#2865).
+	var listed []world.Listing
+	for _, l := range worlds[scenario.SiteOutpost(p.Sites[0].Name)].Listed(p.Sites[0].Name + "-meeting-1") {
+		if scenario.PlatformManages(l.Type) {
+			listed = append(listed, l)
+		}
+	}
 	if len(listed) == 0 || len(devices) != len(listed) {
-		t.Fatalf("the platform binds %d devices, its world lists %d", len(devices), len(listed))
+		t.Fatalf("the platform binds %d devices, its world lists %d it manages", len(devices), len(listed))
 	}
 	for _, l := range listed {
 		if devices[l.ID] != l.Name {
