@@ -205,3 +205,12 @@ func TestSeededSourcesReadAsTheScene(t *testing.T) {
 		}
 	}
 }
+
+// A seeded sample of a probe-class key (icmp-rtt-avg) reads as seeded too: the
+// probe branch would otherwise name the seeding tool as the endpoint probed.
+func TestSeededProbeKeyReadsAsTheScene(t *testing.T) {
+	o := lookup(t).Observed("icmp-rtt-avg", "devseed-breadth", "https", writerclass.OutpostProbe)
+	if o.Kind != valueorigin.KindSeeded || strings.Contains(o.Label(), "devseed") {
+		t.Fatalf("seeded probe key: %+v %q", o, o.Label())
+	}
+}

@@ -167,6 +167,9 @@ func (e Endpoint) emitting(key string) (polls, listeners []string) {
 // sample's instance (a probe key's is the endpoint probed), and class the key's
 // writer class.
 func (l Lookup) Observed(key, source, instance string, class writerclass.Class) Origin {
+	if slices.Contains(seedSources, source) {
+		return Origin{Kind: KindSeeded}
+	}
 	switch class {
 	case writerclass.OutpostProbe:
 		ep := source
@@ -179,9 +182,6 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 	}
 	if source == "" {
 		return Origin{Kind: KindPushed}
-	}
-	if slices.Contains(seedSources, source) {
-		return Origin{Kind: KindSeeded}
 	}
 	if name, epName, ok := strings.Cut(source, "/"); ok {
 		c, found := l.Conduits[name]
