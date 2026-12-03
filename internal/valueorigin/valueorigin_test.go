@@ -1,0 +1,150 @@
+package valueorigin_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/valueorigin"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
+)
+
+func spec(t *testing.T, raw string) *driver.Spec {
+	t.Helper()
+	s, err := driver.Parse([]byte(raw))
+	if err != nil {
+		t.Fatalf("parse spec: %v", err)
+	}
+	return s
+}
+
+const uccRooms = `{"version":1,"transport":"https","polls":[
+ {"name":"rooms","schedule":{"every":"30s"},"request":{"path":"/api/rooms"},"emits":[{"name":"call-state","extract":{"jsonpath":"status"}},{"name":"participant-count","extract":{"jsonpath":"n"}}]},
+ {"name":"devices","schedule":{"every":"30s"},"request":{"path":"/api/devices"},"emits":[{"name":"firmware","extract":{"jsonpath":"fw"}}]}]}`
+
+const uccHook = `{"version":1,"transport":"webhook","listeners":[
+ {"name":"meeting-started","match":{"header":{"name":"X","equals":"a"}},"emits":[{"name":"call-state","extract":{"jsonpath":"e"}}]},
+ {"name":"meeting-ended","match":{"header":{"name":"X","equals":"b"}},"emits":[{"name":"call-state","extract":{"jsonpath":"e"}}]}]}`
+
+func lookup(t *testing.T) valueorigin.Lookup {
+	return valueorigin.Lookup{
+		Endpoints: map[string]valueorigin.Endpoint{
+			"https":   {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRooms)},
+			"webhook": {Name: "webhook", Transport: "webhook", Driver: "ucc-webhook", Spec: spec(t, uccHook)},
+			"snmp":    {Name: "snmp", Transport: "snmp"},
+		},
+		Conduits: map[string]valueorigin.Conduit{
+			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Endpoints: map[string]valueorigin.Endpoint{
+				"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRooms)},
+			}},
+		},
+	}
+}
+
+func TestPolledNamesDriverPollAndEndpoint(t *testing.T) {
+	o := lookup(t).Observed("participant-count", "https", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindPolled || o.Driver != "ucc-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "https" || o.Conduit != "" {
+		t.Fatalf("polled own value: %+v", o)
+	}
+	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll over https."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+	if got, want := o.Label(), "ucc-rooms, poll rooms"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+}
+
+func TestFannedNamesTheConduit(t *testing.T) {
+	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindPolled || o.Conduit != "Meeting Platform" || o.ConduitID != "c-1" || o.Driver != "ucc-rooms" || o.Polls[0] != "rooms" || o.Endpoint != "https" {
+		t.Fatalf("fanned value: %+v", o)
+	}
+	if got, want := o.Label(), "ucc-rooms, poll rooms, via Meeting Platform"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if s := o.Summary(); !strings.Contains(s, "via Meeting Platform") || !strings.Contains(s, "rooms poll") {
+		t.Errorf("summary = %q", s)
+	}
+}
+
+func TestEveryFunctionThatEmitsTheKeyIsNamed(t *testing.T) {
+	o := lookup(t).Observed("call-state", "webhook", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindListened || len(o.Listeners) != 2 {
+		t.Fatalf("listened: %+v", o)
+	}
+	if got, want := o.Summary(), "Heard by ucc-webhook's meeting-started and meeting-ended listeners over webhook."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+}
+
+func TestEndpointWithNoEmittingFunctionIsCollected(t *testing.T) {
+	o := lookup(t).Observed("uptime", "snmp", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindCollected || o.Endpoint != "snmp" {
+		t.Fatalf("collected: %+v", o)
+	}
+}
+
+func TestUnknownSourceIsAPush(t *testing.T) {
+	o := lookup(t).Observed("call-state", "webex-cloud", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindPushed || o.Sender != "webex-cloud" {
+		t.Fatalf("pushed: %+v", o)
+	}
+	if got, want := o.Summary(), "Pushed to the API by webex-cloud."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+	if got := lookup(t).Observed("call-state", "", "", writerclass.Collected).Summary(); got != "Pushed to the API." {
+		t.Errorf("no sender: %q", got)
+	}
+}
+
+func TestProbeAndPlatformKeys(t *testing.T) {
+	o := lookup(t).Observed("icmp-reachable", "", "https", writerclass.OutpostProbe)
+	if o.Kind != valueorigin.KindProbed || o.Endpoint != "https" {
+		t.Fatalf("probed: %+v", o)
+	}
+	if p := lookup(t).Observed("health", "", "", writerclass.Platform); p.Kind != valueorigin.KindPlatform {
+		t.Fatalf("platform: %+v", p)
+	}
+}
+
+func TestDeclaredDefaultCalculatedDerived(t *testing.T) {
+	if got := valueorigin.Declared().Summary(); got != "Declared by an operator, not observed." {
+		t.Errorf("declared: %q", got)
+	}
+	if valueorigin.Declared().Label() != "declared" {
+		t.Error("declared label")
+	}
+	if o := valueorigin.Default(); o.Kind != valueorigin.KindDefault || o.Label() != "contract default" {
+		t.Errorf("default: %+v", o)
+	}
+	c := valueorigin.Calculated("room-occupancy", "r-1")
+	if c.Kind != valueorigin.KindCalc || c.Label() != "calc rule room-occupancy" || c.Summary() != "Calculated by calc rule room-occupancy." {
+		t.Errorf("calc: %+v %q %q", c, c.Label(), c.Summary())
+	}
+	d := valueorigin.DerivedByRule("reachability-lost", "e-1")
+	if d.Kind != valueorigin.KindDerived || d.Summary() != "Derived by event rule reachability-lost." {
+		t.Errorf("derived: %+v", d)
+	}
+}
+
+func TestRestrictKeepsOnlyTheConduitName(t *testing.T) {
+	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected).Restrict()
+	if !o.Restricted || o.Driver != "" || o.Endpoint != "" || len(o.Polls) != 0 || o.Conduit != "Meeting Platform" || o.ConduitID != "" {
+		t.Fatalf("restricted: %+v", o)
+	}
+	if got, want := o.Label(), "via Meeting Platform"; got != want {
+		t.Errorf("label = %q", got)
+	}
+	if s := o.Summary(); strings.Contains(s, "ucc-rooms") || !strings.Contains(s, "Meeting Platform") {
+		t.Errorf("summary leaks or omits: %q", s)
+	}
+}
+
+func TestStaticInstanceEmitMatchesItsKey(t *testing.T) {
+	e := valueorigin.Endpoint{Name: "snmp", Transport: "snmp", Driver: "fans",
+		Spec: spec(t, `{"version":1,"transport":"snmp","polls":[{"name":"fans","schedule":{"every":"30s"},"request":{"get":["1.2"]},"emits":[{"name":"fan-speed[intake]","extract":{"oid":"1.2"}}]}]}`)}
+	l := valueorigin.Lookup{Endpoints: map[string]valueorigin.Endpoint{"snmp": e}}
+	if o := l.Observed("fan-speed", "snmp", "", writerclass.Collected); o.Kind != valueorigin.KindPolled || o.Polls[0] != "fans" {
+		t.Fatalf("static instance: %+v", o)
+	}
+}
