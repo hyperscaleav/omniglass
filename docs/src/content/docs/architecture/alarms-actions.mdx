@@ -775,7 +775,8 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   consequence reads **Outage · impacted by switch-1**
   ([health carries its cause](/architecture/health/#health-carries-its-cause)).
 
-A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands
+A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands, the
+`port-link-down` alarm of the switch port its device is plugged into included
 ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),
 so it never roots one: correlation is for the outages nobody planned.
 

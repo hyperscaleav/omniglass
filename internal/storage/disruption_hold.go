@@ -46,16 +46,71 @@ func plannedDisruption(published string) (int64, bool) {
 }
 
 // heldByPlannedDisruption reports whether a fire of r on the component's
-// instance is held back at now: r reads endpoint-reachable, the endpoint the
-// instance names publishes a gate holding a planned disruption
-// (plannedDisruption), and now is inside that command's hold, its last
+// instance is held back at now: r reads endpoint-reachable and the endpoint
+// the instance names publishes a gate holding a planned disruption
+// (plannedDisruption), or r reads a switch port's link and every dependent
+// on the port is so held (portHeld), and now is inside that command's hold, its last
 // delivery plus its type's hold_seconds by the server's clock. It reads; it
 // takes no lock.
 func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, componentID, instance string, now time.Time) (bool, error) {
-	if r.SampleKey != probekeys.EndpointReachable || instance == "" {
+	if instance == "" {
 		return false, nil
 	}
-	gates, err := latestRejections(ctx, q, []endpointRef{{componentID, instance}})
+	switch r.SampleKey {
+	case probekeys.EndpointReachable:
+		return endpointHeld(ctx, q, r, endpointRef{componentID, instance}, now)
+	case PortLinkKey:
+		return portHeld(ctx, q, r, componentID, instance, now)
+	}
+	return false, nil
+}
+
+// portHeld reports whether a fire on a switch's port is held back (#2895): a
+// planned disruption that darkens a device darkens the port it is plugged
+// into, so the port is held while every dependent declared on it has an
+// endpoint inside a planned disruption's hold. A port with no dependent, or
+// one whose dependent is down unplanned, is not held.
+func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string, now time.Time) (bool, error) {
+	rows, err := q.Query(ctx, `select e.component::text, e.name from endpoint e
+		join component_dependency d on d.component_id = e.component
+		where d.upstream_id = $1::uuid and d.kind = 'path' and d.port = $2
+		order by e.component, e.name`, switchID, port)
+	if err != nil {
+		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
+	}
+	refs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (endpointRef, error) {
+		var e endpointRef
+		return e, row.Scan(&e.componentID, &e.instance)
+	})
+	if err != nil {
+		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
+	}
+	held := map[string]bool{}
+	for _, e := range refs {
+		if held[e.componentID] {
+			continue
+		}
+		h, err := endpointHeld(ctx, q, r, e, now)
+		if err != nil {
+			return false, err
+		}
+		held[e.componentID] = h
+	}
+	if len(held) == 0 {
+		return false, nil
+	}
+	for _, h := range held {
+		if !h {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// endpointHeld reports whether the endpoint publishes a gate holding a planned
+// disruption whose hold is still running at now.
+func endpointHeld(ctx context.Context, q querier, r EventRule, e endpointRef, now time.Time) (bool, error) {
+	gates, err := latestRejections(ctx, q, []endpointRef{e})
 	if err != nil {
 		return false, err
 	}

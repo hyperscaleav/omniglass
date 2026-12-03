@@ -228,3 +228,46 @@ func TestAPlannedRebootHoldsOnlyTheEndpointsItsGateHolds(t *testing.T) {
 		t.Fatal("the endpoint whose gate holds no disruption, down past its sustain: want the reachability alarm")
 	}
 }
+
+// A planned reboot darkens the switch port its device is plugged into, and
+// the shipped port rule's fire on that port is held as the device's own
+// reachability is (#2895, seen live on the corporate lab): a port whose every
+// dependent is inside a planned disruption's hold raises no Port link down.
+// Past the hold, the port still dark alarms.
+func TestAPlannedRebootHoldsThePortAlarmOfTheSwitchItIsPluggedInto(t *testing.T) {
+	t.Parallel()
+	r := newDisruptionRig(t)
+	all := scope.Set{All: true}
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "sw-9"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-9", storage.ComponentDependencySpec{Upstream: "sw-9", Kind: "path", Port: "ge3"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	var sw string
+	if err := r.conn.QueryRow(r.ctx, `select id::text from component where name = 'sw-9'`).Scan(&sw); err != nil {
+		t.Fatal(err)
+	}
+	r.observe(t, r.tcp, "endpoint-rejection", r.disrupted())
+	if err := insertProperties(r.ctx, r.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: sw,
+		Key: storage.PortLinkKey, Instance: "ge3", Value: "down", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	portAlarmed := func() bool {
+		t.Helper()
+		var n int
+		if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm a join event_rule er on er.id = a.raised_by_rule_id
+			where a.component_id = $1::uuid and er.name = $2`, sw, storage.PortLinkRule).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n > 0
+	}
+	r.sweep(t, time.Minute)
+	if portAlarmed() {
+		t.Fatal("the port of a device inside its reboot's hold alarmed")
+	}
+	r.sweep(t, time.Until(r.delivered.Add(301*time.Second)))
+	if !portAlarmed() {
+		t.Fatal("past the reboot's backstop with the port still dark: want the port alarm")
+	}
+}
