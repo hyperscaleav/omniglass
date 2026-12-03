@@ -951,8 +951,8 @@ func TestUnassignSlotStillRefusesWhenBothDuplicatesOccupyTheSameSlot(t *testing.
 	if !errors.As(err, &ambig) {
 		t.Fatalf("unassign with both duplicates occupying the slot = %v, want *ErrAmbiguousName", err)
 	}
-	if len(ambig.Candidates) != 0 {
-		t.Fatalf("unassign ambiguous-within-occupancy candidates = %v, want none (an occupancy-scoped resolve still redacts)", ambig.Candidates)
+	if len(ambig.Candidates) != 2 || len(ambig.Addresses) != 2 {
+		t.Fatalf("unassign ambiguous-within-occupancy = %+v, want both candidates by address: each is a row the caller may read (#697, #3040)", ambig)
 	}
 }
 
@@ -1085,7 +1085,7 @@ func TestAPlacementBindNamesTheCandidatesItMatched(t *testing.T) {
 	}
 }
 
-// TestAPlacementBindStillFoldsAPathMiss guards withoutCandidates' OTHER job,
+// TestAPlacementBindStillFoldsAPathMiss guards the fold (foldPathNotFound),
 // which #697 splits away from the redaction rather than deleting: a dotted
 // placement reference that fails to resolve structurally must leave the gateway
 // as the bare sentinel, or mapRefErr's blanket *ErrPathNotFound case turns a

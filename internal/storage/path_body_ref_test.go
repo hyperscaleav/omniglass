@@ -17,7 +17,7 @@ import (
 // below drives both forms of the same missing reference through the same
 // storage call and asserts they fold to the identical errors.Is target,
 // which is what proves ErrPathNotFound's new Unwrap (carrying cfg.notFound)
-// and withoutCandidates' new fold (replacing the concrete *ErrPathNotFound
+// and the bind's fold (now foldPathNotFound) (replacing the concrete *ErrPathNotFound
 // before it can reach mapRefErr) actually closed the gap end to end, not
 // just at the sentinel-construction site.
 
@@ -74,7 +74,7 @@ func TestUpdateComponentDottedMissingParentMatchesBareNameForm(t *testing.T) {
 
 // TestCreateComponentDottedMissingLocationMatchesBareNameForm covers the
 // OTHER pattern: an existence-only cross-tier bind that routes through
-// withoutCandidates rather than an explicit errors.Is check. Uses a real
+// foldPathNotFound rather than an explicit errors.Is check. Uses a real
 // parent segment ("boi") so the dotted ref is a genuine structural miss
 // (a child that does not exist), not just a kind mismatch, matching the
 // review's own POST /components{"location":"boi.nope"} scenario exactly.
@@ -105,7 +105,7 @@ func TestCreateComponentDottedMissingLocationMatchesBareNameForm(t *testing.T) {
 }
 
 // TestCreateComponentDottedMissingSystemMatchesBareNameForm is the system
-// bind's twin of the location case above, same withoutCandidates pattern.
+// bind's twin of the location case above, same foldPathNotFound pattern.
 func TestCreateComponentDottedMissingSystemMatchesBareNameForm(t *testing.T) {
 	t.Parallel()
 	gw, _ := newDuplicateNameFixture(t)
@@ -206,7 +206,7 @@ func TestCreateOutpostDottedMissingLocationMatchesBareNameForm(t *testing.T) {
 }
 
 // TestCreateVariableDottedMissingOwnerMatchesBareNameForm covers
-// resolveVariableOwner's withoutCandidates-routed pattern, cited in the
+// resolveVariableOwner's fold-routed pattern, cited in the
 // review as its own reachable shape (variables.go:381).
 func TestCreateVariableDottedMissingOwnerMatchesBareNameForm(t *testing.T) {
 	t.Parallel()

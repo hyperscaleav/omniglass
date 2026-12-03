@@ -161,6 +161,24 @@ func TestARefusalAnswersARowOutsideReadAsItAnswersNoRow(t *testing.T) {
 		t.Errorf("effective tags against a readable system = %s, want its band's cc-seen", body)
 	}
 
+	// Two readable members sharing a name: the removal is refused as ambiguous
+	// and names both by address, as the bind beside it does (#697), since
+	// ambiguity is judged among rows the caller may read.
+	for _, rack := range []string{"rack-a", "rack-b"} {
+		c.do(owner, http.MethodPost, "/components", map[string]any{"name": rack, "product": "generic-device"}, http.StatusCreated)
+		var twin struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(c.do(owner, http.MethodPost, "/components", map[string]any{"name": "twin", "product": "generic-device", "parent": rack}, http.StatusCreated), &twin); err != nil {
+			t.Fatal(err)
+		}
+		c.do(owner, http.MethodPut, "/systems/room-av/members/"+twin.ID, nil, http.StatusNoContent)
+	}
+	if status, body := c.send(owner, http.MethodDelete, "/systems/room-av/members/twin", nil); status != http.StatusConflict ||
+		!strings.Contains(string(body), "rack-a") || !strings.Contains(string(body), "rack-b") {
+		t.Errorf("removing an ambiguous member = %d %s, want a 409 naming both candidates by address", status, body)
+	}
+
 	// Nothing a refusal answered moved anything: the slot still holds all
 	// three, in order.
 	var slots struct {

@@ -579,8 +579,8 @@ func (p *PG) resolveMembershipEndsForRemoval(ctx context.Context, q txQuerier, s
 //     component:read admits (#3032), so it is a row the caller was never shown.
 //
 // Ambiguity is judged among the readable related rows only (two same-named
-// members, both readable); the candidates stay redacted (withoutCandidates), as
-// they always were on these routes.
+// members, both readable), so the refusal names each candidate by its dotted
+// address, as a bind's does (#697): every one is a row the caller may read.
 func resolveRelatedComponent(ctx context.Context, q querier, ref string, componentRead, componentAction scope.Set, notRelated error, related func(id string) (bool, error)) (*Component, error) {
 	if err := checkScopeWiring(componentRead, "component"); err != nil {
 		return nil, err
@@ -616,7 +616,7 @@ func resolveRelatedComponent(ctx context.Context, q querier, ref string, compone
 	case errors.Is(err, ErrComponentNotFound) && len(seen) > 0:
 		return nil, notRelated
 	case err != nil:
-		return nil, withoutCandidates(err)
+		return nil, withAddresses(ctx, q, componentTable, err)
 	}
 	if err := requireComponentAction(ctx, q, c.ID, componentAction); err != nil {
 		return nil, err

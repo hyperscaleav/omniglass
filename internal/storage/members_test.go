@@ -349,8 +349,9 @@ func TestMembershipCascadesFromBothEnds(t *testing.T) {
 // The component end makes the same split on its own tier (#510): a bind
 // resolves the component in its component:read set and requires its
 // component:update set, and a write naming a component already bound here (an
-// unbind, a re-default) requires the update set alone, because the system's own
-// member list already names it.
+// unbind, a re-default) resolves it among the members its component:read admits
+// and then requires the update set, so a member outside read answers as a
+// missing name does (#3040).
 func TestMembershipIsScoped(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

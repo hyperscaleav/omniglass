@@ -16,7 +16,7 @@ refs: [3040, 510, 1964, 3032]
      reference narrows to the components inside `component:read` before the relation or ambiguity
      is judged. A member or occupant outside it is `component not found`, the 404 a name matching
      nothing gets; a readable one that is not related here keeps its own 404; a readable one outside
-     `component:update` keeps the 403 naming that scope. This reverses ADR-0510's "a 403 either
+     `component:update` keeps the 403 naming that scope. Two readable members sharing a name are refused as ambiguous with both candidates named by address, as a bind names them ([#697](https://github.com/hyperscaleav/omniglass/issues/697)). This reverses ADR-0510's "a 403 either
      way" for a related component, whose premise (the system's member list names it) #3032 removed.
   2. **A swap reaches only positions the caller can see.** `:swapPositions` refuses a position held
      by an occupant outside `component:read` with the empty position's 404, since the slot's read

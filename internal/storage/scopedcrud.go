@@ -521,18 +521,30 @@ func resolveRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref,
 		return nil, cfg.forbidden
 	}
 	got, err := resolveMatches(cfg, ref, inScope)
-	var ambig *ErrAmbiguousName
-	if errors.As(err, &ambig) && len(ambig.Candidates) > 0 {
-		addrs, aerr := addressesOf(ctx, q, cfg.table, ambig.Candidates)
-		if aerr != nil {
-			return nil, aerr
-		}
-		ambig.Addresses = make([]string, len(ambig.Candidates))
-		for i, id := range ambig.Candidates {
-			ambig.Addresses[i] = addrs[id]
-		}
+	if err != nil {
+		return nil, withAddresses(ctx, q, cfg.table, err)
 	}
-	return got, err
+	return got, nil
+}
+
+// withAddresses fills an *ErrAmbiguousName's Addresses, index for index with
+// its Candidates, so the refusal names each candidate in a spelling that
+// resolves. Only for candidates judged inside the caller's read scope: every
+// one is then a row the caller may read (#697). Any other error passes through.
+func withAddresses(ctx context.Context, q querier, tbl scopeTable, err error) error {
+	var ambig *ErrAmbiguousName
+	if !errors.As(err, &ambig) || len(ambig.Candidates) == 0 {
+		return err
+	}
+	addrs, aerr := addressesOf(ctx, q, tbl, ambig.Candidates)
+	if aerr != nil {
+		return aerr
+	}
+	ambig.Addresses = make([]string, len(ambig.Candidates))
+	for i, id := range ambig.Candidates {
+		ambig.Addresses[i] = addrs[id]
+	}
+	return err
 }
 
 // scopedByName resolves an entity by REFERENCE, which is either its uuid or
@@ -597,36 +609,17 @@ func scopedByNameInScope[T any](ctx context.Context, q querier, cfg scopedConfig
 // matches it and the caller's existing switch decides the status, same as it
 // already does for the bare-name and uuid forms of the same reference.
 //
-// It is its own function because #697 separated the two jobs withoutCandidates
-// used to do together: a bind that resolves in the caller's own read scope
-// keeps this one and drops the redaction.
+// It is its own function because #697 separated the two jobs the retired
+// withoutCandidates did together (this fold, and redacting an ambiguity's
+// candidates): a bind that resolves in the caller's own read scope keeps the
+// fold and names its candidates. #3040 retired the redaction with its last
+// caller, the removal routes, once they too resolved within read.
 func foldPathNotFound(err error) error {
 	var notFound *ErrPathNotFound
 	if errors.As(err, &notFound) {
 		return notFound.Unwrap()
 	}
 	return err
-}
-
-// withoutCandidates redacts an *ErrAmbiguousName's Candidates, and folds an
-// *ErrPathNotFound the same way foldPathNotFound does. Its one caller is the
-// member- or occupant-scoped resolve a removal makes (resolveRelatedComponent,
-// for RemoveMember, SetPrimaryMember and UnassignSlot), which kept the
-// redaction it carried while it resolved with no caller scope; since #3040 its
-// candidates are rows inside the caller's component:read, so the redaction is
-// only the wire those routes always had, not a guard.
-//
-// A new bind that resolves within the caller's own read scope on the referenced
-// tier must not route through here (#697): every
-// candidate it found is already a row that caller proved it may read, and an
-// ambiguity that names nothing tells an operator their input is ambiguous while
-// handing them nothing to disambiguate with. See resolvePlacementRef.
-func withoutCandidates(err error) error {
-	var ambig *ErrAmbiguousName
-	if errors.As(err, &ambig) {
-		return &ErrAmbiguousName{Kind: ambig.Kind, Ref: ambig.Ref}
-	}
-	return foldPathNotFound(err)
 }
 
 // resolveScopedRef resolves a create- or action-time placement or owner
