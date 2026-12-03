@@ -46,22 +46,30 @@ function ruleLine(o: ValueOriginData): JSX.Element {
 
 const markClass = "inline-flex flex-none cursor-help items-center align-middle text-faint transition-colors hover:text-base-content/70 focus:outline-none focus-visible:text-primary focus-visible:ring-1 focus-visible:ring-primary/60";
 
-export default function ValueOrigin(props: { origin?: ValueOriginData | null; class?: string; quiet?: boolean }): JSX.Element {
+export default function ValueOrigin(props: { origin?: ValueOriginData | null; class?: string; quiet?: boolean; noRule?: boolean }): JSX.Element {
   return (
     <Show when={props.origin}>
       {(o) => (
         <Show
           when={!props.quiet}
           fallback={
-            <Tooltip
-              data-testid="value-origin"
-              data-origin-kind={o().kind}
-              aria-label={o().summary}
-              class={`${markClass} ${props.class ?? ""}`}
-              content={o().summary}
-            >
-              <Info size={12} />
-            </Tooltip>
+            <>
+              {/* A rule's output keeps its link even when quiet: the rule is a
+                  place to go, not provenance noise. noRule is for a caller that
+                  already shows the rule's link beside the value. */}
+              <Show when={!props.noRule && (o().kind === "calculated" || o().kind === "derived") && o().rule}>
+                <span class="text-[11px] text-faint">{ruleLine(o())}</span>{" "}
+              </Show>
+              <Tooltip
+                data-testid="value-origin"
+                data-origin-kind={o().kind}
+                aria-label={o().summary}
+                class={`${markClass} ${props.class ?? ""}`}
+                content={o().summary}
+              >
+                <Info size={12} />
+              </Tooltip>
+            </>
           }
         >
         <Tooltip

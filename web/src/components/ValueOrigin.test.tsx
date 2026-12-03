@@ -68,6 +68,20 @@ describe("ValueOrigin", () => {
 });
 
 describe("ValueOrigin quiet", () => {
+  it("keeps a calculated value's rule link beside the quiet mark, so the rule stays one click away", () => {
+    const calc: ValueOriginBody = {
+      kind: "calculated",
+      label: "by calc rule room-occupancy",
+      summary: "Calculated by calc rule room-occupancy.",
+      rule: "room-occupancy",
+      rule_id: "11111111-1111-1111-1111-111111111111",
+    };
+    inRouter(() => <ValueOrigin quiet origin={calc} />);
+    const link = screen.getByRole("link", { name: "room-occupancy" });
+    expect(link.getAttribute("href")).toContain("11111111-1111-1111-1111-111111111111");
+    expect(screen.getByTestId("value-origin").getAttribute("aria-label")).toBe(calc.summary);
+  });
+
   it("draws no origin text: a small source mark whose accessible name is the whole sentence", () => {
     inRouter(() => <ValueOrigin quiet origin={fanned} />);
     const el = screen.getByTestId("value-origin");
