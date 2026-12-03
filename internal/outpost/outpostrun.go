@@ -322,7 +322,7 @@ func runNowTask(ctx context.Context, out *telemetrySpool, outpost string, runner
 		}
 	}
 	if landed := landableRun(sched, task.ID, dps); len(landed) > 0 {
-		if err := publishBatch(out, outpost, task.ID, landed); err != nil {
+		if err := publishRun(out, task.ID, landed, faults); err != nil {
 			return collection.RunReply{Error: "the outpost could not publish the run's samples: " + err.Error()}
 		}
 	}

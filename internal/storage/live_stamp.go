@@ -27,6 +27,9 @@ type liveStamp struct {
 	// (deleted while its batch was in flight) is skipped rather than failing
 	// the insert's foreign key. Empty when the caller already holds the owner.
 	owner string
+	// keyType is the key column's SQL type; empty is uuid. poll_read keys on
+	// a task's id, which is text (#3091).
+	keyType string
 }
 
 // stamp records, by the server's clock, that each id was seen: one statement.
@@ -46,20 +49,24 @@ func (s liveStamp) stamp(ctx context.Context, q txQuerier, ids []string, every t
 	table := pgx.Identifier{s.table}.Sanitize()
 	key := pgx.Identifier{s.key}.Sanitize()
 	at := pgx.Identifier{s.at}.Sanitize()
+	keyType := "uuid"
+	if s.keyType != "" {
+		keyType = s.keyType
+	}
 	guard := ""
 	if s.owner != "" {
 		guard = fmt.Sprintf("\n\t\t  and exists (select 1 from %s o where o.id = u.id)", pgx.Identifier{s.owner}.Sanitize())
 	}
 	sql := fmt.Sprintf(`with due as (
-			select %[2]s from %[1]s where %[2]s = any($1::uuid[]) and %[3]s <= now() - $2::interval
+			select %[2]s from %[1]s where %[2]s = any($1::%[5]s[]) and %[3]s <= now() - $2::interval
 			order by %[2]s for update skip locked
 		), stamped as (
 			update %[1]s l set %[3]s = now() from due where l.%[2]s = due.%[2]s
 		)
 		insert into %[1]s (%[2]s, %[3]s)
-		select u.id, now() from unnest($1::uuid[]) as u(id)
+		select u.id, now() from unnest($1::%[5]s[]) as u(id)
 		where not exists (select 1 from %[1]s l where l.%[2]s = u.id)%[4]s
-		on conflict (%[2]s) do nothing`, table, key, at, guard)
+		on conflict (%[2]s) do nothing`, table, key, at, guard, keyType)
 	_, err := q.Exec(ctx, sql, sorted, every)
 	return err
 }

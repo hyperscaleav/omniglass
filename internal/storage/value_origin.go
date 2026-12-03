@@ -216,6 +216,7 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 	if err != nil {
 		return err
 	}
+	var timed []string // the components whose polls time an observed value
 	for i := range es {
 		e := &es[i]
 		class := keyClassOf(e.PropertyTypeName)
@@ -227,6 +228,11 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 				r.Observers[j].ValueOrigin = lk.Observed(e.PropertyTypeName, r.Observers[j].Source, r.Observers[j].Instance, class)
 			}
 		}
+		if r := e.Reconciliation; r != nil && r.Is != nil {
+			if c := readComponent(r.IsOrigin, ownerKind, arc); c != "" {
+				timed = append(timed, c)
+			}
+		}
 		switch {
 		case e.IsSet:
 			e.ValueOrigin = valueorigin.Declared()
@@ -234,6 +240,28 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 			e.ValueOrigin = valueorigin.Calculated(e.SourceRule, e.SourceRuleID)
 		case len(e.DefaultValue) > 0 && string(e.DefaultValue) != "null":
 			e.ValueOrigin = valueorigin.Default()
+		}
+	}
+	return p.fillPropertyObserved(ctx, ownerKind, arc, es, timed)
+}
+
+// fillPropertyObserved stamps each property whose observed value a poll or a
+// probe read with when that poll last completed a read (#3091): the property
+// is stored only on a change, so its sample's time is when it last changed,
+// and this is when it was last seen. One read, and none when no observed
+// value is a poll's or a probe's.
+func (p *PG) fillPropertyObserved(ctx context.Context, ownerKind, arc string, es []EffectiveProperty, components []string) error {
+	if len(components) == 0 {
+		return nil
+	}
+	rs, err := loadPollReads(ctx, p.pool, components)
+	if err != nil {
+		return err
+	}
+	reads := readsOf(rs)
+	for i := range es {
+		if r := es[i].Reconciliation; r != nil && r.Is != nil {
+			es[i].ObservedAt = reads.observedAt(r.IsOrigin, readComponent(r.IsOrigin, ownerKind, arc))
 		}
 	}
 	return nil

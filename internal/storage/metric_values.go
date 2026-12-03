@@ -68,6 +68,10 @@ type EffectiveMetric struct {
 	// their reduction, and the list is what each one saw, so a surface can
 	// show its own endpoint's reading when it is not the newest.
 	Observers []ObserverSample
+	// ObservedAt is when the shown sample was taken (#3091): a metric keeps
+	// every reading, so its newest stored sample's time is when it was last
+	// observed. Nil when nothing is sampled, a contract default standing in.
+	ObservedAt *time.Time
 }
 
 // ObserverSample is one live observer's latest reading of one instance of a
@@ -178,7 +182,7 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		)
 		if err := rows.Scan(&e.MetricTypeName, &e.MetricTypeID, &label, &e.DataType, &unit, &e.Required,
 			&def, &sample, &val, &e.IsSampled, &e.FromContract, &e.SourceRule, &e.SourceRuleID,
-			&e.Instance, &e.InstanceCount, &e.MissingCount, &instances, &e.Source, &observers); err != nil {
+			&e.Instance, &e.InstanceCount, &e.MissingCount, &instances, &e.Source, &observers, &e.ObservedAt); err != nil {
 			return nil, fmt.Errorf("storage: scan effective metric: %w", err)
 		}
 		if instances != nil {
@@ -278,12 +282,12 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			from classified c cross join inst where c.is_live group by c.metric_type_id
 		),
 		sampled as (
-			select sp.metric_type_id, n.value, n.source_rule, n.source_rule_id, n.instance, n.observer,
+			select sp.metric_type_id, n.value, n.ts, n.source_rule, n.source_rule_id, n.instance, n.observer,
 			       sp.instance_count, sp.missing_count, sp.instances, ob.observers
 			from spread sp
 			left join observers ob on ob.metric_type_id = sp.metric_type_id
 			left join (select distinct on (l.metric_type_id)
-			       l.metric_type_id, l.value, l.source_rule, l.source_rule_id, l.instance, l.observer
+			       l.metric_type_id, l.value, l.ts, l.source_rule, l.source_rule_id, l.instance, l.observer
 			from live l
 			order by l.metric_type_id, l.ts desc, l.id desc) n on n.metric_type_id = sp.metric_type_id
 		)`, metricNewestSQL("s.id", lane), liveInstanceSQL("l.instance", "l.source", "l.source_conduit_id", kindParam, "inst.arc", transportsParam, "(select mt.name from metric_type mt where mt.id = l.metric_type_id)", nativeParam), kindParam)
@@ -301,7 +305,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 		       (s.value is not null) as is_sampled,
 		       false as from_contract,
 		       coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers, s.ts
 		from sampled s
 		join metric_type mt on mt.id = s.metric_type_id
 		order by 1`,
@@ -320,7 +324,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 		       (s.value is not null) as is_sampled,
 		       true as from_contract,
 		       coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers, s.ts
 		from inst
 		join %[3]s c on c.%[4]s = inst.classifier
 		join metric_type mt on mt.id = c.metric_type_id
@@ -331,7 +335,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 		select mt.name, mt.id, mt.label, mt.data_type, mt.unit, false,
 		       null::jsonb,
 		       s.value, s.value, (s.value is not null), false, coalesce(s.source_rule, ''), coalesce(s.source_rule_id, ''),
-		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers
+		       coalesce(s.instance, ''), coalesce(s.instance_count, 0), coalesce(s.missing_count, 0), s.instances, coalesce(s.observer, ''), s.observers, s.ts
 		from inst
 		cross join sampled s
 		join metric_type mt on mt.id = s.metric_type_id

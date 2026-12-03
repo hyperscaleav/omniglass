@@ -1226,6 +1226,23 @@
      }
     ]
    },
+   "poll_read": {
+    "columns": [
+     {
+      "name": "task_id",
+      "type": "text",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "task.id"
+     },
+     {
+      "name": "read_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "sim_impairment": {
     "columns": [
      {

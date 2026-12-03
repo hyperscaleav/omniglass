@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -38,6 +39,7 @@ type effectivePropertyBody struct {
 	SourceRuleID     string              `json:"source_rule_id,omitempty" required:"false" doc:"That calc rule's uuid, the stable form of source_rule"`
 	ValueOrigin      *valueOriginBody    `json:"value_origin,omitempty" required:"false" doc:"Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here"`
 	Reconciliation   *reconciliationBody `json:"reconciliation,omitempty" required:"false" doc:"Where the property stands: what was declared (want), what a command told the owner (told) and what is observed (is), with drift computed on read. Absent on a property only a calc rule writes, since a calculated value is not what anyone asked for"`
+	ObservedAt       *time.Time          `json:"observed_at,omitempty" required:"false" doc:"When the observed value (reconciliation.is) was last observed: the last complete read of the poll that emits it, or of its endpoint's reachability probe for a probe's value. A property is stored only when it changes, so this advances on every complete read while the value stands still, and a poll that faults or reads only part of what it reads leaves it where it was. Absent when nothing observes the property, when its observer is a listener or a push, for a value a calc rule writes (no evaluation time is stored), and until the emitting poll completes a read"`
 }
 
 // reconciliationBody is a property row's want/told/is pivot (#1297): the read
@@ -75,6 +77,7 @@ func toEffectivePropertyBody(e *storage.EffectiveProperty) effectivePropertyBody
 		SourceRule:       e.SourceRule,
 		SourceRuleID:     e.SourceRuleID,
 		ValueOrigin:      toValueOriginBody(e.ValueOrigin),
+		ObservedAt:       e.ObservedAt,
 	}
 }
 

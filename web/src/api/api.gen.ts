@@ -1981,6 +1981,8 @@ export type EffectiveMetricBody = {
   metric_type_name: string;
   /** How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample */
   missing_count: number;
+  /** When the shown value was last observed: the time of the shown sample, since a metric stores every reading. Absent when nothing is sampled, so a contract default standing in carries none */
+  observed_at?: string;
   /**
      * Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer
      * @nullable
@@ -2045,6 +2047,8 @@ export type EffectivePropertyBody = {
   is_set: boolean;
   /** The property's human label; omitted when unset */
   label?: string;
+  /** When the observed value (reconciliation.is) was last observed: the last complete read of the poll that emits it, or of its endpoint's reachability probe for a probe's value. A property is stored only when it changes, so this advances on every complete read while the value stands still, and a poll that faults or reads only part of what it reads leaves it where it was. Absent when nothing observes the property, when its observer is a listener or a push, for a value a calc rule writes (no evaluation time is stored), and until the emitting poll completes a read */
+  observed_at?: string;
   /** The catalog property's uuid, the stable form of property_type_name */
   property_type_id: string;
   /** The catalog property name */
@@ -7975,6 +7979,8 @@ export const ReachEndpointBodyPending = {
 } as const;
 
 export type ReachReadingBody = {
+  /** When the reading was last observed: the endpoint's reachability probe's last complete run, which advances while the reading stands still (ts is when it last changed). Absent until the probe completes a run */
+  observed_at?: string;
   /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason */
   reason?: string;
   /** When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
@@ -8006,6 +8012,8 @@ export type ReachLayerBody = {
   detail?: string;
   /** The probe layer word (ping, port, or request: a udp endpoint's request or an snmp endpoint's get answered) */
   layer: string;
+  /** When the signal was last observed: the endpoint's reachability probe's last complete run, which advances while the signal stands still (ts is when it last changed). Absent until the probe completes a run */
+  observed_at?: string;
   /** When the signal last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
   ts: string;
   /** The latest signal value in the property's own words: up or down for ping, open or closed for port, up or down for request */

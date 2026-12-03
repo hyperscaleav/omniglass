@@ -297,6 +297,9 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		if err := recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
 			return err
 		}
+		if err := stampPollReads(ctx, bt, b.completeReads(res.Refused)); err != nil {
+			return err
+		}
 		if err := stampEndpointsSeen(ctx, bt, b.seenEndpoints(res.Refused)); err != nil {
 			return err
 		}
@@ -332,6 +335,45 @@ func (b IngestBatch) seenEndpoints(refused []GroupRefusal) []string {
 		}
 	}
 	return out
+}
+
+// completeReads is the tasks whose run the batch carries whole (#3091): each
+// group the outpost marked a complete read, once, but a refused group's. A
+// run that faulted, a session's or listener's samples, and the push lane's
+// rows name none.
+func (b IngestBatch) completeReads(refused []GroupRefusal) []string {
+	skip := make(map[int]bool, len(refused))
+	for _, r := range refused {
+		skip[r.Index] = true
+	}
+	var out []string
+	seen := map[string]bool{}
+	for i, g := range b.Groups {
+		if skip[i] || !g.ReadComplete || g.TaskID == "" || seen[g.TaskID] {
+			continue
+		}
+		seen[g.TaskID] = true
+		out = append(out, g.TaskID)
+	}
+	return out
+}
+
+// pollRead is each task's coalesced last complete read (#3091), what a
+// property its poll emits reads as when it was last observed. A task can be
+// retired (its driver re-derived) while a batch it delivered is in flight, so
+// first sight checks the task row still exists.
+var pollRead = liveStamp{table: "poll_read", key: "task_id", at: "read_at", owner: "task", keyType: "text"}
+
+// stampPollReads stamps each task's last complete read in the batch's
+// transaction, beside the endpoint stamp and taken the same way (liveStamp):
+// a row stamped within liveStampEvery is left alone and one another batch is
+// stamping is skipped, so a poll run costs at most one row write and the
+// batch one statement, never a write per value.
+func stampPollReads(ctx context.Context, tx pgx.Tx, tasks []string) error {
+	if err := pollRead.stamp(ctx, tx, tasks, liveStampEvery); err != nil {
+		return fmt.Errorf("storage: land batch: stamp poll reads: %w", err)
+	}
+	return nil
 }
 
 // tableRead is one group's account of the table its task reads: a

@@ -72,7 +72,8 @@ type reachReadingBody struct {
 	Value string    `json:"value" doc:"The latest stored reachability value (up/down)"`
 	TS    time.Time `json:"ts" doc:"When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"`
 	// Reason is set on the responsive reading of a udp or snmp endpoint.
-	Reason string `json:"reason,omitempty" doc:"Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason"`
+	Reason     string     `json:"reason,omitempty" doc:"Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason"`
+	ObservedAt *time.Time `json:"observed_at,omitempty" required:"false" doc:"When the reading was last observed: the endpoint's reachability probe's last complete run, which advances while the reading stands still (ts is when it last changed). Absent until the probe completes a run"`
 }
 
 type reachLayerBody struct {
@@ -81,6 +82,8 @@ type reachLayerBody struct {
 	Value  string    `json:"value" doc:"The latest signal value in the property's own words: up or down for ping, open or closed for port, up or down for request"`
 	Detail string    `json:"detail,omitempty" doc:"A human timing detail (rtt / connect time), when present"`
 	TS     time.Time `json:"ts" doc:"When the signal last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"`
+	// ObservedAt is the probe's last complete run (#3091).
+	ObservedAt *time.Time `json:"observed_at,omitempty" required:"false" doc:"When the signal was last observed: the endpoint's reachability probe's last complete run, which advances while the signal stands still (ts is when it last changed). Absent until the probe completes a run"`
 }
 
 type reachHistoryBody struct {
@@ -179,11 +182,16 @@ func registerReachabilityRoutes(api huma.API, a *authenticator, gw storage.Gatew
 			}
 			return nil, huma.Error500InternalServerError("read reachability")
 		}
+		reads, err := gw.PollReads(ctx, comp.ID)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read reachability")
+		}
+		probed := probeReads(reads)
 		out := &reachabilityOutput{}
 		out.Body.Component = comp.Name
 		out.Body.Endpoints = make([]reachEndpointBody, 0, len(ifaces))
 		for i := range ifaces {
-			row, err := composeEndpoint(ctx, gw, comp.ID, ifaces[i], reachHistoryWindow)
+			row, err := composeEndpoint(ctx, gw, comp.ID, ifaces[i], reachHistoryWindow, probed[ifaces[i].Name])
 			if err != nil {
 				// mapRefErr first: comp.ID is always a uuid (GetComponent
 				// above already resolved it), so LatestProperty/
@@ -244,10 +252,25 @@ func nameUpstreams(ctx context.Context, gw storage.Gateway, read scope.Set, rows
 	return nil
 }
 
+// probeReads is each endpoint's reachability probe's last complete run, by
+// endpoint name: the read with no poll name, since the probe is no driver
+// function (#3091).
+func probeReads(reads []storage.PollRead) map[string]*time.Time {
+	out := map[string]*time.Time{}
+	for _, r := range reads {
+		if r.Poll == "" {
+			at := r.ReadAt
+			out[r.Endpoint] = &at
+		}
+	}
+	return out
+}
+
 // composeEndpoint assembles one endpoint's reachability row from the property and
 // metric sinks. All reads are keyed by the verified component name and the
-// endpoint name (the sample instance).
-func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it storage.ComponentEndpoint, window time.Duration) (reachEndpointBody, error) {
+// endpoint name (the sample instance). probed is the endpoint's probe's last
+// complete run, nil before one, which times each probe reading.
+func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it storage.ComponentEndpoint, window time.Duration, probed *time.Time) (reachEndpointBody, error) {
 	row := reachEndpointBody{
 		ID:        it.ID,
 		Endpoint:  it.Name,
@@ -276,7 +299,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		return row, err
 	}
 	if verdict != nil {
-		row.Reachability = &reachReadingBody{Value: verdict.Value, TS: verdict.TS}
+		row.Reachability = &reachReadingBody{Value: verdict.Value, TS: verdict.TS, ObservedAt: probed}
 	}
 	row.Pending = pendingReason(row.Outpost, row.Reachability)
 	responsive, err := gw.LatestProperty(ctx, comp, responsiveKey, it.Name)
@@ -284,7 +307,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		return row, err
 	}
 	if responsive != nil {
-		row.Responsive = &reachReadingBody{Value: responsive.Value, TS: responsive.TS}
+		row.Responsive = &reachReadingBody{Value: responsive.Value, TS: responsive.TS, ObservedAt: probed}
 		if datagramTransport(it.Transport) {
 			why, err := gw.LatestProperty(ctx, comp, responsiveReasonKey, it.Name)
 			if err != nil {
@@ -359,7 +382,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		if signal == nil {
 			continue
 		}
-		lb := reachLayerBody{Layer: l.Layer, Check: l.SignalKey, Value: signal.Value, TS: signal.TS}
+		lb := reachLayerBody{Layer: l.Layer, Check: l.SignalKey, Value: signal.Value, TS: signal.TS, ObservedAt: probed}
 		timing, err := gw.LatestMetricInstance(ctx, comp, l.TimingKey, it.Name)
 		if err != nil {
 			return row, err
@@ -420,7 +443,7 @@ var requestTimingKey = map[string]string{"udp": udpResponseKey, "snmp": snmpResp
 // lands no time, so the last one belongs to an earlier answer and is not
 // served as this probe's.
 func composeRequestLayer(ctx context.Context, gw storage.Gateway, comp, instance string, responsive *reachReadingBody, timingKey string) (reachLayerBody, error) {
-	lb := reachLayerBody{Layer: "request", Check: responsiveKey, TS: responsive.TS}
+	lb := reachLayerBody{Layer: "request", Check: responsiveKey, TS: responsive.TS, ObservedAt: responsive.ObservedAt}
 	lb.Value = collection.PingDown
 	if responsive.Value != collection.VerdictUp {
 		return lb, nil

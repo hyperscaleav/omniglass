@@ -498,6 +498,10 @@ collection: {
     name: text {constraint: primary_key}
     platform_component_id: uuid {constraint: foreign_key}
   }
+  poll_read: {
+    shape: sql_table
+    task_id: text {constraint: primary_key}
+  }
   sim_impairment: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
@@ -672,6 +676,7 @@ collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id
 collection.outpost_log.outpost_id -> collection.outpost.user_id
 collection.platform_server.platform_component_id -> fleet.component.id
+collection.poll_read.task_id -> collection.task.id
 collection.sim_impairment.component_id -> fleet.component.id
 collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name

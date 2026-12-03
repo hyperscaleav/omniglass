@@ -498,6 +498,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	views := make([]*ogv1.TelemetryBatch, 0, len(ev.GetGroups()))
 	var tasks []string
 	var tables []*storage.TableReadWrite // parallel to views
+	var complete []bool                  // parallel to views: each a whole run (#3091)
 	for _, g := range ev.GetGroups() {
 		v := groupView(ev, g)
 		table := tableReadOf(g, outpost)
@@ -507,6 +508,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		views = append(views, v)
 		tasks = append(tasks, g.GetTaskId())
 		tables = append(tables, table)
+		complete = append(complete, g.GetReadComplete())
 	}
 	var owners map[string]storage.TaskOwner
 	if len(tasks) > 0 {
@@ -523,6 +525,8 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		owner storage.TaskOwner
 		bind  ingestBinding
 		table *storage.TableReadWrite
+		// complete is the group's mark of a whole run (#3091).
+		complete bool
 	}
 	resolved := make([]resolvedGroup, 0, len(views))
 	wants := map[string][]storage.IdentityKey{}
@@ -542,7 +546,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 			sampled = append(sampled, v)
 			identityWants(wants, v, bind.Conduit)
 		}
-		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i]})
+		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i], complete: complete[i]})
 	}
 	var reg collection.Catalog
 	var identities map[string]*storage.IdentityResolution
@@ -559,7 +563,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	for _, r := range resolved {
 		v := r.view
 		group := storage.IngestGroup{TaskID: v.GetTaskId(), Writer: r.bind.Writer, LogLines: taskLogWrites(v, r.owner),
-			SeenEndpoint: r.owner.EndpointID, TableRead: r.table}
+			SeenEndpoint: r.owner.EndpointID, TableRead: r.table, ReadComplete: r.complete}
 		if sampleCount(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events
