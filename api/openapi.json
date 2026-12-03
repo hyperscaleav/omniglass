@@ -5985,6 +5985,7 @@
       },
       "DependencyProposalBody": {
         "additionalProperties": false,
+        "description": "A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.",
         "properties": {
           "$schema": {
             "description": "A URL to the JSON Schema for this object.",

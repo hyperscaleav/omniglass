@@ -98,6 +98,13 @@
   ],
   "walkthroughs": [
     {
+      "id": "accept-a-switch-port-dependency",
+      "title": "Accept a switch port dependency",
+      "description": "Read what the switch's LLDP and forwarding tables say is plugged into each port, accept the camera on its port, and see the dependency recorded.",
+      "lab": [],
+      "setup": []
+    },
+    {
       "id": "add-a-component",
       "title": "Add a component",
       "description": "Add a display to a system from the Simulation page, with a simulated device as its address, pick its credential, test it, and land on its collected values.",
