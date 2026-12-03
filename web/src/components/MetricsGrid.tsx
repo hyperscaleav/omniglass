@@ -99,7 +99,7 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
                         <span class="text-xs text-faint">{m().unit}</span>
                       </Show>
                       <span class="ml-auto flex items-baseline gap-1.5">
-                        <ValueOrigin origin={m().value_origin} class="max-w-[14rem]" />
+                        <ValueOrigin quiet origin={m().value_origin} />
                         <Show when={!m().is_sampled && !m().value_origin}>
                           <span class="text-[10px] text-faint">contract default</span>
                         </Show>

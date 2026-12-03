@@ -280,9 +280,20 @@ describe("PropertiesPanel origins (#2864)", () => {
   it("says on each property row whether its value is declared or the contract default", () => {
     const { container } = mount();
     const declared = within(rowOf(container, "display.resolution")).getByTestId("value-origin");
-    expect(declared.textContent).toBe("declared");
+    // Quiet: no origin text on the row; the sentence is the mark's name and tooltip.
+    expect(declared.textContent).toBe("");
+    expect(rowOf(container, "display.resolution").textContent).not.toContain("declared");
     expect(declared.getAttribute("aria-label")).toBe("Declared by an operator, not observed.");
-    expect(within(rowOf(container, "display.diagonal_in")).getByTestId("value-origin").textContent).toBe("contract default");
+    const def = within(rowOf(container, "display.diagonal_in")).getByTestId("value-origin");
+    expect(def.textContent).toBe("");
+    expect(def.getAttribute("aria-label")).toBe("The contract default: nothing has reported this value yet.");
+  });
+
+  it("shows no origin under a blank value", () => {
+    const blank = { property_type_name: "display.serial", property_type_id: "display.serial-id", label: "Serial", data_type: "string", required: false, is_set: false, from_contract: true,
+      value_origin: { kind: "collected", label: "panel-ip", summary: "Collected by panel-ip.", endpoint: "panel-ip" } };
+    const { container } = mount([blank as EffectiveProperty]);
+    expect(within(rowOf(container, "display.serial")).queryByTestId("value-origin")).toBeNull();
   });
 
   it("states the origin as a line in the property's detail blade", () => {

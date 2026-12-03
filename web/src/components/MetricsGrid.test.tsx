@@ -186,9 +186,14 @@ describe("MetricsGrid origins (#2864)", () => {
     mount("components", "cam-1", () => ({ kind: "preset", preset: "6h" }));
     await waitFor(() => expect(screen.getAllByTestId("timeseries-chart")).toHaveLength(2));
     const cpu = within(screen.getByTestId("metric-card-cpu-load")).getByTestId("value-origin");
-    expect(cpu.textContent).toBe("snmp-generic, poll scalars");
+    // Quiet: the card draws no origin text (a long one would truncate the title);
+    // the mark's name is the sentence, and the title shows whole.
+    expect(cpu.textContent).toBe("");
+    expect(screen.getByTestId("metric-card-cpu-load").textContent).not.toContain("snmp-generic");
     expect(cpu.getAttribute("aria-label")).toBe("Read by snmp-generic's scalars poll over snmp.");
-    expect(within(screen.getByTestId("metric-card-fan-speed")).getByTestId("value-origin").textContent).toBe("contract default");
+    const def = within(screen.getByTestId("metric-card-fan-speed")).getByTestId("value-origin");
+    expect(def.textContent).toBe("");
+    expect(def.getAttribute("aria-label")).toBe("The contract default: nothing has reported this value yet.");
     // A metric with no origin on the wire draws none.
     expect(within(screen.getByTestId("metric-card-rtt")).queryByTestId("value-origin")).toBeNull();
   });

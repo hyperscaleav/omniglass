@@ -95,7 +95,7 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
         {/* Where it came from (#2864): the driver and listener or poll that
             caught it, and the conduit when fanned. A rule's event is named by
             its RuleLink above, so the mark would say it twice. */}
-        <Show when={!p.o.rule}><ValueOrigin origin={p.o.valueOrigin} class="max-w-[16rem] shrink-0" /></Show>
+        <Show when={!p.o.rule}><ValueOrigin quiet origin={p.o.valueOrigin} /></Show>
         <Show when={p.o.alarm}>{(a) => timelines.button(a().id, p.o.message)}</Show>
       </div>
       <Show when={open()}>

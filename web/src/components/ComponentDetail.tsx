@@ -568,7 +568,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                     which rests the dot on the baseline (#1379). */}
                                 <Tooltip as="span" tabIndex={0} class="h-1.5 w-1.5 flex-none -translate-y-px self-center rounded-full bg-success" content="live series" />
                               </Show>
-                              <ValueOrigin origin={row().origin} />
+                              <ValueOrigin quiet origin={row().origin} />
                               <AlarmOnThis reads={key} componentId={component()?.id ?? id()} label={row().label} />
                             </dd>
                             {/* Several endpoints collect it (#1020): the row
@@ -610,7 +610,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                             <Show when={row().unit}>{" "}<span class="text-faint">{row().unit}</span></Show>
                                           </Tooltip>
                                           <span class="text-[11px] text-faint">{ageWords(it.ts, pageNow())}</span>
-                                          <ValueOrigin origin={it.origin} />
+                                          <ValueOrigin quiet origin={it.origin} />
                                         </li>
                                       )}
                                     </For>

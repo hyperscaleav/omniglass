@@ -67,6 +67,35 @@ describe("ValueOrigin", () => {
   });
 });
 
+describe("ValueOrigin quiet", () => {
+  it("draws no origin text: a small source mark whose accessible name is the whole sentence", () => {
+    inRouter(() => <ValueOrigin quiet origin={fanned} />);
+    const el = screen.getByTestId("value-origin");
+    expect(el.textContent).toBe("");
+    expect(el.getAttribute("aria-label")).toBe(fanned.summary);
+    expect(el.getAttribute("data-origin-kind")).toBe("polled");
+    expect(el.tagName).toBe("BUTTON");
+  });
+
+  it("reveals the sentence on keyboard focus, portaled outside a clipping ancestor", async () => {
+    const { container } = inRouter(() => (
+      <div data-testid="clip" style={{ overflow: "hidden" }}>
+        <ValueOrigin quiet origin={fanned} />
+      </div>
+    ));
+    expect(screen.queryByText(fanned.summary)).toBeNull();
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    screen.getByTestId("value-origin").focus();
+    const tip = await screen.findByText(fanned.summary);
+    expect((container.querySelector('[data-testid="clip"]') as HTMLElement).contains(tip)).toBe(false);
+  });
+
+  it("renders nothing for a value with no origin", () => {
+    const { container } = inRouter(() => <ValueOrigin quiet origin={undefined} />);
+    expect(container.querySelector('[data-testid="value-origin"]')).toBeNull();
+  });
+});
+
 describe("ValueOriginLine", () => {
   it("is the detail panel's line: the full sentence under an Origin label", () => {
     inRouter(() => <ValueOriginLine origin={fanned} />);

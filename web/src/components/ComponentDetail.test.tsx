@@ -643,11 +643,14 @@ describe("Vitals origins (#2864)", () => {
     mountPage(`/web/components/${CID}`, qc);
     const rtt = await screen.findByTestId("vital-icmp-rtt-avg");
     const o = within(rtt).getByTestId("value-origin");
-    expect(o.textContent).toBe("ping-driver, poll rtt");
+    // Quiet by default: the mark carries the sentence as its name and draws no text.
+    expect(o.textContent).toBe("");
+    expect(rtt.textContent).not.toContain("ping-driver");
     expect(o.getAttribute("aria-label")).toBe("Read by ping-driver's rtt poll over http.");
-    expect(within(screen.getByTestId("vital-uptime")).getByRole("link", { name: "up" })).toBeTruthy();
+    expect(within(screen.getByTestId("vital-uptime")).getByTestId("value-origin").getAttribute("aria-label")).toBe("Calculated by calc rule up.");
     fireEvent.click(within(screen.getByTestId("vital-spread-icmp-rtt-avg")).getAllByRole("button")[0]);
     const spread = screen.getByTestId("vital-instances-icmp-rtt-avg");
-    expect(within(spread).getAllByTestId("value-origin").map((e) => e.textContent)).toEqual(["http", "snmp"]);
+    expect(within(spread).getAllByTestId("value-origin").map((e) => e.getAttribute("aria-label"))).toEqual(["Collected by http.", "Collected by snmp."]);
+    expect(spread.textContent).not.toContain("Collected by");
   });
 });

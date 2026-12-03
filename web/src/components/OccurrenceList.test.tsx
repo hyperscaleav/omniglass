@@ -358,7 +358,8 @@ describe("OccurrenceList origins (#2864)", () => {
     const { getAllByTestId } = mountEvents();
     const row = getAllByTestId("occurrence-row")[0];
     const o = within(row).getByTestId("value-origin");
-    expect(o.textContent).toBe("cisco-xapi, listener call-events");
+    expect(o.textContent).toBe("");
+    expect(row.textContent).not.toContain("cisco-xapi");
     expect(o.getAttribute("aria-label")).toBe("Heard by cisco-xapi's call-events listener over xapi.");
     fireEvent.click(within(row).getByRole("button", { name: /call-started/ }));
     expect(within(row).getByTestId("value-origin-line").textContent).toContain("Heard by cisco-xapi's call-events listener over xapi.");

@@ -3,6 +3,7 @@ import { A } from "@solidjs/router";
 import type { ValueOriginBody } from "../api/api.gen";
 import { calcRuleHref } from "../lib/calc_rules";
 import { ruleHref } from "./RuleLink";
+import { Info } from "./icons";
 import Tooltip from "./ui/Tooltip";
 
 // ValueOrigin (#2864): the one mark that says where a value the console shows
@@ -13,6 +14,13 @@ import Tooltip from "./ui/Tooltip";
 // shown in the house Tooltip on hover or focus. A calc rule's or event rule's
 // output links its rule by id (so a rename leaves the link working); a conduit
 // the caller cannot read is named and nothing more.
+//
+// Quiet by default on the surfaces that carry a value among others (a vital, a
+// metric card, a property row, an event row): `quiet` draws a small source mark
+// instead of the line, so a row stays as scannable as it was and a card's title
+// never gives width to origin text. The mark is a button, so it is a tab stop;
+// the sentence is its accessible name and its tooltip. The instance table's
+// "Read by" column, the reconciliation and the detail lines state it in full.
 //
 // The sentence is also the trigger's accessible name, not only the hover: a
 // tooltip has no keyboard or touch equivalent for a reader who cannot hover,
@@ -36,10 +44,26 @@ function ruleLine(o: ValueOriginData): JSX.Element {
   );
 }
 
-export default function ValueOrigin(props: { origin?: ValueOriginData | null; class?: string }): JSX.Element {
+const markClass = "inline-flex flex-none cursor-help items-center align-middle text-faint transition-colors hover:text-base-content/70 focus:outline-none focus-visible:text-primary focus-visible:ring-1 focus-visible:ring-primary/60";
+
+export default function ValueOrigin(props: { origin?: ValueOriginData | null; class?: string; quiet?: boolean }): JSX.Element {
   return (
     <Show when={props.origin}>
       {(o) => (
+        <Show
+          when={!props.quiet}
+          fallback={
+            <Tooltip
+              data-testid="value-origin"
+              data-origin-kind={o().kind}
+              aria-label={o().summary}
+              class={`${markClass} ${props.class ?? ""}`}
+              content={o().summary}
+            >
+              <Info size={12} />
+            </Tooltip>
+          }
+        >
         <Tooltip
           as="span"
           tabIndex={0}
@@ -53,6 +77,7 @@ export default function ValueOrigin(props: { origin?: ValueOriginData | null; cl
             {ruleLine(o())}
           </Show>
         </Tooltip>
+        </Show>
       )}
     </Show>
   );
