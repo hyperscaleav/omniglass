@@ -1,4 +1,5 @@
 import { For, Show, createMemo, type JSX } from "solid-js";
+import { A } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -38,7 +39,7 @@ import Tooltip from "./ui/Tooltip";
 // (asked: "reboot, outlet 1", by the row noun of the table it names); any other
 // as "to" the value it intends (#2915). The catalog and the component's tables
 // are the console's cached reads, so a list of items shares them.
-export default function CommandItem(props: { c: Command; now: number; open: boolean; onToggle: () => void; id?: string }): JSX.Element {
+export default function CommandItem(props: { c: Command; now: number; open: boolean; onToggle: () => void; id?: string; href?: string }): JSX.Element {
   const types = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
   const type = createMemo(() => (types.data ?? []).find((t) => t.name === props.c.command_type));
   const owner = () => props.c.component_id;
@@ -60,7 +61,7 @@ export default function CommandItem(props: { c: Command; now: number; open: bool
     <li id={props.id} data-testid={`command-${props.c.id}`} class="flex flex-col gap-1.5 px-2 py-1">
       <Line c={props.c} asked={asked()} wait={wait()} now={props.now} open={props.open} controls={detailId()} onToggle={props.onToggle} />
       <Show when={props.open}>
-        <Detail c={props.c} asked={asked()} id={detailId()} />
+        <Detail c={props.c} asked={asked()} id={detailId()} href={props.href} />
       </Show>
     </li>
   );
@@ -121,7 +122,7 @@ function Group(props: { label: string; children: JSX.Element }): JSX.Element {
 
 // Detail is a command's whole arc, opened in place under its line: the issue's
 // time, then each later transition as an offset from it, then the three groups.
-function Detail(props: { c: Command; asked: string; id: string }): JSX.Element {
+function Detail(props: { c: Command; asked: string; id: string; href?: string }): JSX.Element {
   const steps = () => commandSteps(props.c);
   const observed = () => observedText(props.c);
   const settle = () => settleRows(props.c);
@@ -163,6 +164,9 @@ function Detail(props: { c: Command; asked: string; id: string }): JSX.Element {
             <KVStacked label="Sets" value={props.c.target} mono />
           </Show>
           <KVStacked label="Issued by" value={props.c.issuer || "a purged user"} />
+          <Show when={props.href}>
+            {(href) => <A href={href()} class="link link-primary text-[12px]" aria-label="Link to this command">Link to this command</A>}
+          </Show>
         </Group>
         <Group label="How it settled">
           <Show when={props.c.reason}>
