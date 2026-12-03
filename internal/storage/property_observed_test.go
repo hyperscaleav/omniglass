@@ -157,60 +157,70 @@ func TestPropertyObservedMigrationRoundTrips(t *testing.T) {
 
 // TestAnObservedStampIsRewrittenInPlace (#3091): a stamp is rewritten on
 // every delivery, so its update must stay heap-only (HOT), touching no index:
-// observed_at is in none, and the table's fillfactor leaves its pages room.
-// The transaction's own counters say how each update landed. A batch that
-// rewrites every stamp on a freshly filled page moves the rows its free
-// space cannot hold once (measured: 28 of 50 at fillfactor 70); from then on
-// the page holds a row and its next version, and every rewrite is in place.
+// observed_at is in none, and the table's fillfactor leaves each page room for
+// a row's next version. The test fills several pages, then rewrites stamps on
+// the first, whose inserts stopped at the fillfactor: every rewrite must land
+// on that page. Only the fillfactor's slack is used, never space a prune would
+// free, since a prune waits on the oldest transaction anywhere on the server
+// and a parallel test's can hold it back (an earlier steady-state version of
+// this test failed that way under load). At a fillfactor of 100 the first page
+// is full and none of these rewrites is heap-only.
 func TestAnObservedStampIsRewrittenInPlace(t *testing.T) {
 	t.Parallel()
 	f := newGroupFixture(t)
 	ctx := context.Background()
 	t0 := time.Now().UTC().Add(-time.Hour)
-	stamp := func(at time.Time) (updated, hot int64) {
+	const rows, rewrites = 200, 10
+	tx, err := f.conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for i := range rows {
+		if err := storage.ExportStampObserved(ctx, tx, f.disp1, "power-state", fmt.Sprintf("p%03d", i), "poll", t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var pages int
+	var first []string
+	if err := f.conn.QueryRow(ctx, `select count(distinct (ctid::text::point)[0]),
+		(array_agg(instance order by instance) filter (where (ctid::text::point)[0] = 0))[1:$1]
+		from property_observed where component_id = $2::uuid`, rewrites, f.disp1).Scan(&pages, &first); err != nil {
+		t.Fatal(err)
+	}
+	if pages < 2 || len(first) != rewrites {
+		t.Fatalf("the stamps filled %d pages with %d rows read off the first, want at least 2 and %d", pages, len(first), rewrites)
+	}
+	tx, err = f.conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// The counters hold what this backend has not flushed yet, so the
+	// rewrite reads them before and after its own updates.
+	counts := func() (u, h int64) {
 		t.Helper()
-		tx, err := f.conn.Begin(ctx)
-		if err != nil {
+		if err := tx.QueryRow(ctx, `select pg_stat_get_xact_tuples_updated('property_observed'::regclass),
+			pg_stat_get_xact_tuples_hot_updated('property_observed'::regclass)`).Scan(&u, &h); err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = tx.Rollback(ctx) }()
-		// The counters hold what this backend has not flushed yet, so a
-		// round reads them before and after its own updates.
-		counts := func() (u, h int64) {
-			t.Helper()
-			if err := tx.QueryRow(ctx, `select pg_stat_get_xact_tuples_updated('property_observed'::regclass),
-				pg_stat_get_xact_tuples_hot_updated('property_observed'::regclass)`).Scan(&u, &h); err != nil {
-				t.Fatal(err)
-			}
-			return u, h
-		}
-		u0, h0 := counts()
-		for i := range 50 {
-			if err := storage.ExportStampObserved(ctx, tx, f.disp1, "power-state", fmt.Sprintf("p%d", i), "poll", at); err != nil {
-				t.Fatal(err)
-			}
-		}
-		u1, h1 := counts()
-		updated, hot = u1-u0, h1-h0
-		if err := tx.Commit(ctx); err != nil {
+		return u, h
+	}
+	u0, h0 := counts()
+	for _, instance := range first {
+		if err := storage.ExportStampObserved(ctx, tx, f.disp1, "power-state", instance, "poll", t0.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		return updated, hot
 	}
-	if updated, _ := stamp(t0); updated != 0 {
-		t.Fatalf("the first stamps updated %d rows, want inserts alone", updated)
-	}
-	if updated, hot := stamp(t0.Add(time.Minute)); updated != 50 {
-		t.Fatalf("the settling round: %d updates (%d heap-only), want 50", updated, hot)
-	}
-	for round := 2; round <= 5; round++ {
-		updated, hot := stamp(t0.Add(time.Duration(round) * time.Minute))
-		if updated != 50 || hot != updated {
-			t.Errorf("round %d: %d updates, %d of them heap-only; want all 50 in place", round, updated, hot)
-		}
+	u1, h1 := counts()
+	if updated, hot := u1-u0, h1-h0; updated != rewrites || hot != updated {
+		t.Errorf("rewriting %d stamps on the first page: %d updates, %d of them heap-only; want all %d in place", rewrites, updated, hot, rewrites)
 	}
 	var opts []string
-	if err := f.conn.QueryRow(ctx, `select reloptions from pg_class where oid = 'property_observed'::regclass`).Scan(&opts); err != nil {
+	if err := tx.QueryRow(ctx, `select reloptions from pg_class where oid = 'property_observed'::regclass`).Scan(&opts); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(opts, "fillfactor=70") {
