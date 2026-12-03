@@ -436,8 +436,10 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	}
 	// Both images, and the dedup key: an alarm's audit rows outlive it (#1339).
 	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared}
+	// A hand clear keeps its own meaning; the image names the root it was
+	// a consequence of (#3101).
 	if root != "" {
-		image["root_alarm_id"], image["Message"] = root, ConsequenceCleared
+		image["root_alarm_id"] = root
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return err
@@ -986,8 +988,10 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	}
 	// A consequence that clears names its root (#3101): with the root still
 	// open, or cleared before it and not yet promoted, it closes with it.
+	// A hand clear keeps its own meaning; the image names the root it was
+	// a consequence of (#3101).
 	if root != "" {
-		image["root_alarm_id"], image["Message"] = root, ConsequenceCleared
+		image["root_alarm_id"] = root
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return "", err

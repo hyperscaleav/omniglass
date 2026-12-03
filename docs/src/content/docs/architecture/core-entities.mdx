@@ -360,7 +360,7 @@ component whose upstream is in outage, along any edge and transitively, is a con
 outage ([ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
 A `signal` edge exists for that alone: the role words the explanation, and every role behaves the same.
 
-<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", role: 'What flows from the upstream (media, audio or control); signal edges only, required there' }} />
+<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", signal: 'What flows from the upstream, the edge\'s role (media, audio or control); signal edges only, required there' }} />
 
 ### Proposed dependencies: discovery proposes, an operator decides
 

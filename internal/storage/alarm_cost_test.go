@@ -179,7 +179,11 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 	// 29 in #674, plus #618's savepointed read of the action rules, plus the
 	// platform flag read first (#1987): a fleet transition skips the shipped
 	// platform rule on it, rather than reading the facts its when is judged on.
+	// A raise pays three more for dependency correlation (#3100): its upstream
+	// edges, whether it can explain others, and the open alarms downstream
+	// it may explain. A clear pays none.
 	const ceiling = 33
+	const correlation = 3
 
 	quiet, qc := alarmProbe(t, 1, 1)
 	lonelyRaise, lonelyClear, lonelyOpen := measureRaiseClear(t, quiet, qc, 0)
@@ -195,9 +199,9 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 		t.Errorf("the recompute cost %d/%d statements (raise/clear) over %d open alarms and %d/%d over %d: the alarm write path does per-alarm work",
 			lonelyRaise, lonelyClear, lonelyOpen, loudRaise, loudClear, loudOpen)
 	}
-	if loudRaise > ceiling || loudClear > ceiling {
-		t.Errorf("the recompute cost %d/%d statements (raise/clear) at this fleet's smallest shape, want at most %d each",
-			loudRaise, loudClear, ceiling)
+	if loudRaise > ceiling+correlation || loudClear > ceiling {
+		t.Errorf("the recompute cost %d/%d statements (raise/clear) at this fleet's smallest shape, want at most %d/%d",
+			loudRaise, loudClear, ceiling+correlation, ceiling)
 	}
 }
 
@@ -229,11 +233,12 @@ func TestAlarmRecomputeCostGrowsWithTheOwnersItTouches(t *testing.T) {
 			raise, clear, _ := measureRaiseClear(t, gw, counter, 0)
 			// The constant carries #1987's platform flag, read once per
 			// transition so a fleet component skips the shipped rule's facts.
+			// A raise also pays dependency correlation's three (#3100).
 			want := 16 + 5*tc.staffs + 4*(tc.rooms+2)
-			if raise != want || clear != want {
-				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d each (16 + 5*slots + 4*locations, #674, #618's savepointed action rule read and #1987's platform flag).\n"+
+			if raise != want+3 || clear != want {
+				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear (16 + 5*slots + 4*locations, #674, #618's savepointed action rule read and #1987's platform flag, and 3 for #3100's correlation on a raise).\n"+
 					"If this failed because the write path was REDUCED, that is a fix and this pin should move with it, stating the new equation. If a term grew, the write path got worse in a dimension nothing else measures.",
-					raise, clear, tc.staffs, tc.rooms+2, want)
+					raise, clear, tc.staffs, tc.rooms+2, want+3, want)
 			}
 		})
 	}

@@ -7,7 +7,7 @@
 -- explains the dependent's alarms. Its role (media, audio or control) words
 -- the explanation and is required on this kind, refused on every other.
 ALTER TABLE public.component_dependency
-    ADD COLUMN IF NOT EXISTS role text;
+    ADD COLUMN IF NOT EXISTS signal text;
 
 ALTER TABLE public.component_dependency DROP CONSTRAINT IF EXISTS component_dependency_kind_check;
 ALTER TABLE public.component_dependency ADD CONSTRAINT component_dependency_kind_check
@@ -15,18 +15,18 @@ ALTER TABLE public.component_dependency ADD CONSTRAINT component_dependency_kind
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'component_dependency_role_check') THEN
-        ALTER TABLE public.component_dependency ADD CONSTRAINT component_dependency_role_check CHECK (
-            (kind = 'signal'::text) = (role IS NOT NULL)
-            AND (role IS NULL OR role = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])));
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'component_dependency_signal_check') THEN
+        ALTER TABLE public.component_dependency ADD CONSTRAINT component_dependency_signal_check CHECK (
+            (kind = 'signal'::text) = (signal IS NOT NULL)
+            AND (signal IS NULL OR signal = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])));
     END IF;
 END $$;
 
 -- migrate:down
 
-ALTER TABLE public.component_dependency DROP CONSTRAINT IF EXISTS component_dependency_role_check;
+ALTER TABLE public.component_dependency DROP CONSTRAINT IF EXISTS component_dependency_signal_check;
 DELETE FROM public.component_dependency WHERE kind = 'signal';
 ALTER TABLE public.component_dependency DROP CONSTRAINT IF EXISTS component_dependency_kind_check;
 ALTER TABLE public.component_dependency ADD CONSTRAINT component_dependency_kind_check
     CHECK (kind = ANY (ARRAY['power'::text, 'host'::text, 'path'::text]));
-ALTER TABLE public.component_dependency DROP COLUMN IF EXISTS role;
+ALTER TABLE public.component_dependency DROP COLUMN IF EXISTS signal;

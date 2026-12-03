@@ -150,7 +150,7 @@ func (d *ComponentDependency) audit() componentDependencyAudit {
 	return componentDependencyAudit{Component: d.ComponentName, Upstream: d.UpstreamName, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port, Role: d.Role}
 }
 
-const dependencyCols = `d.id, d.component_id, dc.name, d.upstream_id, uc.name, d.kind, coalesce(d.outlet, ''), coalesce(d.port, ''), coalesce(d.role, ''), d.created_at`
+const dependencyCols = `d.id, d.component_id, dc.name, d.upstream_id, uc.name, d.kind, coalesce(d.outlet, ''), coalesce(d.port, ''), coalesce(d.signal, ''), d.created_at`
 
 const dependencyFrom = ` from component_dependency d
 	join component dc on dc.id = d.component_id
@@ -245,7 +245,7 @@ func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID strin
 		return nil, ErrDependencyCycle
 	}
 	var id string
-	err := tx.QueryRow(ctx, `insert into component_dependency (component_id, upstream_id, kind, outlet, port, role)
+	err := tx.QueryRow(ctx, `insert into component_dependency (component_id, upstream_id, kind, outlet, port, signal)
 		values ($1, $2, $3, nullif($4, ''), nullif($5, ''), nullif($6, '')) returning id`, depID, upID, spec.Kind, spec.Outlet, spec.Port, spec.Role).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError

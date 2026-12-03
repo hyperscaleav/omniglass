@@ -24,8 +24,8 @@ import (
 // alarm the new outage itself now explains, which flattens the chain.
 //
 // A consequential alarm stays its own row. What it changes is who is told:
-// its notifications are written suppressed naming the root (ADR-1318's
-// primitive, notificationsSuppressedBy), and the console groups it under the
+// its notifications are written suppressed with a neutral reason (ADR-1318's
+// primitive, consequenceSuppression), and the console groups it under the
 // root.
 
 // correlationEdgesSQL reads every edge reachable upward from component $1,
@@ -216,13 +216,15 @@ const ConsequenceSuppressed = "a consequence of an upstream outage: its root ala
 // consequenceSuppression is the reason a transition of alarmID is written
 // suppressed because the alarm is a consequence (#3100), "" when it is not:
 // the alarm names a root, and the transition is its raise, or a clear of a
-// raise that was never announced (none sent or attempted; a raise still
-// queued is not yet, and the delivery tick judges the clear again). An alarm
+// raise that was never announced (every raise row suppressed, or none
+// written). A raise still queued counts as announced, so its clear is
+// queued too, and the delivery tick, which takes the older raise first,
+// judges the clear again once the raise has settled. An alarm
 // whose raise did reach people always has its clear told.
 func consequenceSuppression(ctx context.Context, q querier, alarmID, transition string) (string, error) {
 	var announced bool
 	err := q.QueryRow(ctx, `select exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised'
-			and (n.status = 'sent' or (n.status <> 'suppressed' and n.attempts > 0)))
+			and n.status <> 'suppressed')
 		from alarm a where a.id = $1::uuid and a.root_alarm_id is not null and a.promoted_at is null`, alarmID).Scan(&announced)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -244,11 +246,22 @@ func consequenceSuppression(ctx context.Context, q querier, alarmID, transition 
 // reason is: the timeline is read under the alarm's own scope, and the root
 // is named through the alarm read, within the reader's.
 const (
-	ConsequenceCleared  = "cleared as a consequence of an upstream outage, which it closes with"
+	ConsequenceCleared  = "cleared while a consequence of an upstream outage"
 	ConsequencePromoted = "its root cleared and it is still failing: now a root of its own, told as raised"
 )
 
 const consequenceRootSQL = `case when promoted_at is null then coalesce(root_alarm_id::text, '') else '' end`
+
+// dueConsequenceSQL selects the open consequences due for promotion at $1:
+// root cleared, the raising rule's fire sustain run since, no clear pending
+// on its series. promoteDue lists them; promoteOne rechecks one.
+var dueConsequenceSQL = `select a.id::text from alarm a
+		join alarm r on r.id = a.root_alarm_id and r.cleared_at is not null
+		left join event_rule er on er.id = a.raised_by_rule_id
+		where a.cleared_at is null and a.promoted_at is null
+		  and r.cleared_at + coalesce(er.fire_sustain, interval '0') <= $1
+		  and not exists (select 1 from event_rule_state s where s.rule_id = a.raised_by_rule_id
+			and s.component_id = a.component_id and s.instance = ` + ruleKeyInstanceSQL("a.dedup_key") + ` and s.pending = 'clear')`
 
 // promoteDue promotes, as of now, every open consequence whose root has
 // cleared and which is still failing once its raising rule's fire sustain
@@ -257,15 +270,7 @@ const consequenceRootSQL = `case when promoted_at is null then coalesce(root_ala
 // no rule judges again, is due at the root's clear. Each is promoted in its
 // own transaction (promoteOne). The sweep calls it.
 func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
-	rows, err := p.pool.Query(ctx, `
-		select a.id::text from alarm a
-		join alarm r on r.id = a.root_alarm_id and r.cleared_at is not null
-		left join event_rule er on er.id = a.raised_by_rule_id
-		where a.cleared_at is null and a.promoted_at is null
-		  and r.cleared_at + coalesce(er.fire_sustain, interval '0') <= $1
-		  and not exists (select 1 from event_rule_state s where s.rule_id = a.raised_by_rule_id
-			and s.component_id = a.component_id and s.instance = `+ruleKeyInstanceSQL("a.dedup_key")+` and s.pending = 'clear')
-		order by a.id`, now)
+	rows, err := p.pool.Query(ctx, dueConsequenceSQL+` order by a.id`, now)
 	if err != nil {
 		return fmt.Errorf("storage: due promotions: %w", err)
 	}
@@ -303,10 +308,16 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 			return err
 		}
 	}
+	// The row lock in its own statement, then the recheck in the next, so
+	// the recheck reads past whatever the lock waited on (a READ COMMITTED
+	// statement keeps the snapshot it began with): a clear or another
+	// replica's promotion committed meanwhile is seen. The recheck repeats
+	// promoteDue's whole test, sustain and no clear pending included.
+	if _, err := tx.Exec(ctx, `select 1 from alarm where id = $1::uuid for no key update`, alarmID); err != nil {
+		return fmt.Errorf("storage: lock alarm %s: %w", alarmID, err)
+	}
 	var due bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from alarm a join alarm r on r.id = a.root_alarm_id
-		where a.id = $1::uuid and a.cleared_at is null and a.promoted_at is null and r.cleared_at is not null)
-		from (select 1 from alarm where id = $1::uuid for update) l`, alarmID).Scan(&due); err != nil {
+	if err := tx.QueryRow(ctx, `select exists (`+dueConsequenceSQL+` and a.id = $2::uuid)`, now, alarmID).Scan(&due); err != nil {
 		return fmt.Errorf("storage: recheck alarm %s: %w", alarmID, err)
 	}
 	if !due {
@@ -323,7 +334,10 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		return tx.Commit(ctx)
 	}
 	var promoted time.Time
-	if err := tx.QueryRow(ctx, `update alarm set promoted_at = now(), updated_at = now() where id = $1::uuid returning promoted_at`, alarmID).Scan(&promoted); err != nil {
+	if err := tx.QueryRow(ctx, `update alarm set promoted_at = now(), updated_at = now()
+		where id = $1::uuid and cleared_at is null and promoted_at is null returning promoted_at`, alarmID).Scan(&promoted); errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
 		return fmt.Errorf("storage: promote alarm %s: %w", alarmID, err)
 	}
 	if err := writeAuditRes(ctx, tx, "", "promote", "alarm", alarmID, map[string]any{"promoted_at": nil, "root_alarm_id": root},

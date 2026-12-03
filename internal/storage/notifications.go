@@ -305,8 +305,9 @@ func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, ala
 			return err
 		}
 		// A consequence of an upstream's outage (#3100, ADR-2895) is
-		// suppressed the same way, naming its root: its raise, and the
-		// clear of a raise that was never announced.
+		// suppressed the same way, with a neutral reason (the root is named
+		// at read time, within the reader's scope): its raise, and the clear
+		// of a raise that was never announced.
 		if reason == "" {
 			if reason, err = consequenceSuppression(ctx, tx, alarmID, transition); err != nil {
 				return err
@@ -619,7 +620,7 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	}
 	// A raise queued before its upstream's outage committed (two raises
 	// racing, #3100) is judged again here, the alarm marked, and the row
-	// suppressed naming the root rather than sent.
+	// suppressed as a consequence rather than sent.
 	if suppressed == "" {
 		if ns.Transition == TransitionRaised {
 			if _, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID); err != nil {

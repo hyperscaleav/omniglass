@@ -168,3 +168,37 @@ func TestAHandRaisedConsequenceIsPromotedWhenItsRootClears(t *testing.T) {
 		t.Errorf("decoder alarm after its root cleared = %+v, want promoted", a)
 	}
 }
+
+// A promotion that waits on a clear holding the alarm's row reads the clear
+// once it commits: it promotes nothing and tells nothing, so nobody is paged
+// raised for an alarm already closed (#3101).
+func TestAPromotionWaitingOnAClearPromotesNothing(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	hand := r.raise(t, "decoder-1", "high", "no-signal")
+	if err := r.gw.ClearAlarm(r.ctx, "", "switch-1", r.root.ID); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := r.conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(r.ctx, `update alarm set cleared_at = now() where id = $1`, hand.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- r.gw.SweepEventRules(r.ctx, time.Now()) }()
+	time.Sleep(500 * time.Millisecond)
+	if err := tx.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if a := r.alarm(t, "decoder-1", hand.ID); a.PromotedAt != nil {
+		t.Errorf("a cleared consequence was promoted: %+v", a)
+	}
+	if n := r.live(t, hand.ID, "raised"); n != 0 {
+		t.Errorf("a cleared consequence was told raised %d times", n)
+	}
+}
