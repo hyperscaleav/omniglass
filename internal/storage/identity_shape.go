@@ -223,6 +223,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"sim_impairment":            {Shape: ShapeIDOnly},
 	"event_rule_state":          {Shape: ShapeIDOnly, Reason: "a rule's pending streak, keyed by rule, component and instance; nothing addresses it by name"},
 	"event_rule_live":           {Shape: ShapeIDOnly, Reason: "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name"},
+	"health_recompute_due":      {Shape: ShapeIDOnly, Reason: "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named"},
 	"event_rule_firing":         {Shape: ShapeIDOnly, Reason: "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name"},
 	"calc_pending":              {Shape: ShapeIDOnly, Reason: "a calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name"},
 	"calc_rule_state":           {Shape: ShapeIDOnly, Reason: "a calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name"},

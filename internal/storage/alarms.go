@@ -376,17 +376,16 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 	if err != nil {
 		return nil, err
 	}
-	owners := []ownerRef{{ID: component.ID, Name: component.Name}}
 	if explains {
-		adopted, err := adoptDependentsTx(ctx, tx, component.ID, port)
-		if err != nil {
+		// The components whose alarms it rooted are marked, not recomputed
+		// here: their health locks would be waited on while their alarm
+		// rows are held (#3102). The sweep recomputes them.
+		if err := adoptDependentsTx(ctx, tx, component.ID, port); err != nil {
 			return nil, err
 		}
-		owners = append(owners, adopted...)
 	}
-	// One chain over the raised component and every component whose alarm
-	// the raise rooted, so their causes move with it, in the lock order.
-	if err := p.recomputeChain(ctx, tx, owners, nil, nil); err != nil {
+	// The component is in hand: its chain without a second lookup.
+	if err := p.recomputeChain(ctx, tx, []ownerRef{{ID: component.ID, Name: component.Name}}, nil, nil); err != nil {
 		return nil, err
 	}
 	// The raise's notifications, in its transaction (#618): a hand raise

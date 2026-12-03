@@ -5871,6 +5871,21 @@
      }
     ]
    },
+   "health_recompute_due": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
    "log_line": {
     "columns": [
      {
@@ -6922,9 +6937,7 @@
      {
       "name": "root_alarm_id",
       "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "alarm.id"
+      "nullable": true
      }
     ],
     "checks": [

@@ -51,12 +51,18 @@ func fold(n int, impacted int, roots []Cause) Cause {
 }
 
 // ComponentCause is a component's cause from its active alarms: the alarms
-// whose level moves health pull it down. Pure.
+// whose level makes its health what it is pull it down (a degraded alarm
+// beside an outage does not decide an outage's cause). Pure.
 func ComponentCause(alarms []CauseAlarm) Cause {
+	effects := make([]string, len(alarms))
+	for i, a := range alarms {
+		effects[i] = a.Effect
+	}
+	verdict := ComponentValue(effects)
 	n, impacted := 0, 0
 	var roots []Cause
 	for _, a := range alarms {
-		if EffectValue(a.Effect) == Healthy {
+		if verdict == Healthy || EffectValue(a.Effect) != verdict {
 			continue
 		}
 		n++
@@ -69,9 +75,9 @@ func ComponentCause(alarms []CauseAlarm) Cause {
 }
 
 // slotPullers reads one slot's part in its system's cause: whether it pulls
-// the system down at all, and if so whether only by impacted components.
-func slotPullers(r Slot) (pulls, impacted bool, roots []Cause) {
-	if r.Contributes() == Healthy {
+// the system to verdict, and if so whether only by impacted components.
+func slotPullers(r Slot, verdict Value) (pulls, impacted bool, roots []Cause) {
+	if verdict == Healthy || r.Contributes() != verdict {
 		return false, false, nil
 	}
 	if r.Down() == 0 || !r.Impaired() {
@@ -94,9 +100,11 @@ func slotPullers(r Slot) (pulls, impacted bool, roots []Cause) {
 
 // SystemCause is a system's cause over the slots that count (the
 // unconditional ones and each choice's active alternate, as SystemValueWith
-// folds them): impacted when every slot pulling it down is short only of
-// impacted components. Pure.
+// folds them): impacted when every slot pulling it to its health is short
+// only of impacted components. A slot contributing less (an incomplete one
+// beside an outage) decides nothing. Pure.
 func SystemCause(unconditional []Slot, choices []Choice) Cause {
+	verdict := SystemValueWith(unconditional, choices)
 	slots := append([]Slot(nil), unconditional...)
 	for _, ch := range choices {
 		if alt, ok := ch.Active(); ok {
@@ -106,7 +114,7 @@ func SystemCause(unconditional []Slot, choices []Choice) Cause {
 	n, impacted := 0, 0
 	var roots []Cause
 	for _, r := range slots {
-		pulls, imp, rs := slotPullers(r)
+		pulls, imp, rs := slotPullers(r, verdict)
 		if !pulls {
 			continue
 		}
@@ -126,12 +134,17 @@ type Valued struct {
 }
 
 // RollUpCause is a location's cause over its children: impacted when every
-// child pulling it down (any not healthy) is. Pure.
+// child at the location's health is. Pure.
 func RollUpCause(children []Valued) Cause {
+	values := make([]Value, len(children))
+	for i, c := range children {
+		values[i] = c.Value
+	}
+	verdict := RollUp(values)
 	n, impacted := 0, 0
 	var roots []Cause
 	for _, c := range children {
-		if c.Value == Healthy {
+		if verdict == Healthy || c.Value != verdict {
 			continue
 		}
 		n++

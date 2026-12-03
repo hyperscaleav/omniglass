@@ -138,10 +138,9 @@ func correlateAlarmTx(ctx context.Context, tx pgx.Tx, alarmID, componentID strin
 // on: adoption runs inside an ingest that may hold health locks, and waiting
 // would invert ClearAlarm's row-then-health order. A skipped alarm keeps its
 // root, or none, until it is judged again (the delivery tick judges its
-// queued raise; ADR-2895 point 3). It returns the components whose alarms it
-// rooted, whose health cause moved with them (#3102): the raise recomputes
-// them in its one ordered chain.
-func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string) ([]ownerRef, error) {
+// queued raise; ADR-2895 point 3). The components whose alarms it rooted
+// are marked for the sweep's health recompute (markHealthDue, #3102).
+func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string) error {
 	rows, err := tx.Query(ctx, `
 		with recursive down(id, depth) as (
 			select $1::uuid, 0
@@ -157,7 +156,7 @@ func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string)
 		order by near.depth, a.id
 		for no key update of a skip locked`, componentID, port)
 	if err != nil {
-		return nil, fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
+		return fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
 	}
 	type open struct{ id, component, root string }
 	alarms, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (open, error) {
@@ -165,16 +164,15 @@ func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string)
 		return o, r.Scan(&o.id, &o.component, &o.root)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
+		return fmt.Errorf("storage: dependents' alarms of %s: %w", componentID, err)
 	}
 	roots := map[string]string{}
 	moved := map[string]bool{}
-	var out []ownerRef
 	for _, a := range alarms {
 		root, seen := roots[a.component]
 		if !seen {
 			if root, err = rootOf(ctx, tx, a.component); err != nil {
-				return nil, err
+				return err
 			}
 			roots[a.component] = root
 		}
@@ -183,14 +181,11 @@ func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string)
 		}
 		if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now()
 			where id = $1::uuid and cleared_at is null`, a.id, root); err != nil {
-			return nil, fmt.Errorf("storage: root alarm %s: %w", a.id, err)
+			return fmt.Errorf("storage: root alarm %s: %w", a.id, err)
 		}
-		if !moved[a.component] {
-			moved[a.component] = true
-			out = append(out, ownerRef{ID: a.component})
-		}
+		moved[a.component] = true
 	}
-	return out, nil
+	return markHealthDue(ctx, tx, moved)
 }
 
 // explainsOthers reports whether an alarm can explain alarms downstream of
@@ -360,6 +355,64 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 	}
 	if err := p.queueNotificationsTx(ctx, tx, compID, alarmID, TransitionRaised); err != nil {
 		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// markHealthDue marks components whose cause moved under a write that must
+// not wait on their health locks (#3102): plain inserts, which wait on no
+// one. recomputeHealthDue, on the sweep, recomputes them.
+func markHealthDue(ctx context.Context, q txQuerier, ids map[string]bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	list := make([]string, 0, len(ids))
+	for id := range ids {
+		list = append(list, id)
+	}
+	if _, err := q.Exec(ctx, `insert into health_recompute_due (component_id) select unnest($1::uuid[])`, list); err != nil {
+		return fmt.Errorf("storage: mark health due: %w", err)
+	}
+	return nil
+}
+
+// recomputeHealthDue recomputes, each in its own transaction, the health of
+// every marked component, clearing its marks there: a mark written after
+// the read waits for the next sweep. A component gone since is dropped.
+func (p *PG) recomputeHealthDue(ctx context.Context) error {
+	rows, err := p.pool.Query(ctx, `select distinct component_id::text from health_recompute_due`)
+	if err != nil {
+		return fmt.Errorf("storage: read health due: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: read health due: %w", err)
+	}
+	for _, id := range ids {
+		if err := p.recomputeOneDue(ctx, id); err != nil {
+			slog.Warn("a component's health could not be recomputed; its mark stays for the next sweep", "facility", "health", "component", id, "error", err.Error())
+		}
+	}
+	return nil
+}
+
+func (p *PG) recomputeOneDue(ctx context.Context, id string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin health due: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `delete from health_recompute_due where component_id = $1::uuid`, id); err != nil {
+		return fmt.Errorf("storage: clear health due %s: %w", id, err)
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from component where id = $1::uuid)`, id).Scan(&exists); err != nil {
+		return fmt.Errorf("storage: health due %s: %w", id, err)
+	}
+	if exists {
+		if err := p.RecomputeHealth(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }

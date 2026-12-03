@@ -194,6 +194,12 @@
       "no_label": "its name is already the label, so a second string would be a second label rather than the identifier a label sits beside (#613 out of scope, D1 deferred to #755)"
     },
     {
+      "table": "health_recompute_due",
+      "shape": "id only",
+      "reason": "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named",
+      "labelled": false
+    },
+    {
       "table": "identity_binding",
       "shape": "id only",
       "reason": "a conduit's identity tied to its owner, addressed by its conduit, match key and value; nothing names it",

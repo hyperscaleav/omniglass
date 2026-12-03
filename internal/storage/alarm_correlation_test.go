@@ -326,3 +326,49 @@ func TestAnOutagesAdoptionSkipsAnAlarmRowItCannotLock(t *testing.T) {
 		t.Errorf("the held alarm was rooted through its lock: %+v", a.RootAlarmID)
 	}
 }
+
+// The delivery tick rooting a queued raise moves the component's cause: it is
+// marked, and the sweep records the edge (#3102).
+func TestADeliveryThatRootsARaiseRecordsTheComponentImpacted(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	child := f.raise(t, "display-1", "high", "unreachable")
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	// The race of two raises committing together, made by hand: the switch's
+	// alarm opens without adopting the display's.
+	var root string
+	if err := conn.QueryRow(f.ctx, `insert into alarm (component_id, severity, message, dedup_key)
+		select id, 'high', 'switch down', 'down' from component where name = 'switch-1' returning id::text`).Scan(&root); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		took, err := f.gw.DeliverNext(f.ctx, func(context.Context, storage.NotificationSend) storage.SendResult {
+			return storage.SendResult{OK: true, Status: 200}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !took {
+			break
+		}
+	}
+	if a := f.alarm(t, "display-1", child.ID); a.RootAlarmID != root {
+		t.Fatalf("the delivery left the display's alarm = root %q, want %s", a.RootAlarmID, root)
+	}
+	if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var cause, rootRec string
+	if err := conn.QueryRow(f.ctx, `select coalesce(p.cause, ''), coalesce(p.root_alarm_id::text, '') from property p
+		join property_type pt on pt.id = p.property_type_id join component c on c.id = p.component_id
+		where c.name = 'display-1' and pt.name = 'health' order by p.id desc limit 1`).Scan(&cause, &rootRec); err != nil {
+		t.Fatal(err)
+	}
+	if cause != "impacted" || rootRec != root {
+		t.Errorf("display-1's recorded health = %q root %q, want impacted by %s", cause, rootRec, root)
+	}
+}

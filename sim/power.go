@@ -254,7 +254,7 @@ func (d *Component) Outlets() []spec.Outlet {
 func (d *Component) BootDelay() time.Duration { return d.bootDelay }
 
 // SetBootDelay overrides the product's boot delay on this one component: a
-// lab or a test modelling a slower device than its product (a 40 s codec
+// lab or a test modelling a slower component than its product (a 40 s codec
 // behind a sensor's face, #2927). It is read each time the component's
 // darkness is judged, so set it before power is cut.
 func (d *Component) SetBootDelay(delay time.Duration) { d.bootDelay = delay }

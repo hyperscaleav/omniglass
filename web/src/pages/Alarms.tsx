@@ -127,7 +127,7 @@ export default function Alarms() {
                 data-testid="alarm-consequences"
                 aria-expanded={opened().has(a.id)}
                 class="badge badge-soft badge-error badge-xs cursor-pointer whitespace-nowrap"
-                content="Alarms this alarm's outage explains, on components that depend on this one. Their notifications are held back while it is open; this alarm pages for them."
+                content="Alarms this alarm's outage explains, on components that depend on this one, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."
                 onClick={(e: MouseEvent) => { e.stopPropagation(); toggle(a.id); }}
               >
                 {opened().has(a.id) ? "hide" : "+"} {kids().get(a.id)} {kids().get(a.id) === 1 ? "consequence" : "consequences"}

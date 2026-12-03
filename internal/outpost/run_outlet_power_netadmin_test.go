@@ -90,6 +90,9 @@ func TestNetlinkARebootOfAnOutletDarkensWhatItFeedsUntilItBootsAndSettles(t *tes
 // until its own up reading ends it. The downs are real and land; only the
 // alarm waits. Run through make test-netadmin.
 func TestNetlinkARebootOfAnOutletRaisesNoReachabilityAlarmWhileItsFedDeviceBoots(t *testing.T) {
+	// Serial: it owns the namespace's one firewall table and root qdisc
+	// (noReachabilityAlarmThroughAReboot), which a parallel impairing test
+	// would overwrite.
 	noReachabilityAlarmThroughAReboot(t, "edge-fed-alarm", 0, 13*time.Second)
 }
 
@@ -100,6 +103,9 @@ func TestNetlinkARebootOfAnOutletRaisesNoReachabilityAlarmWhileItsFedDeviceBoots
 // reachability alarm is raised on it: the hold lasts until its own first up
 // reading, however long the boot. Run through make test-netadmin.
 func TestNetlinkAFortySecondBootRaisesNoReachabilityAlarm(t *testing.T) {
+	// Serial: it owns the namespace's one firewall table and root qdisc
+	// (noReachabilityAlarmThroughAReboot), which a parallel impairing test
+	// would overwrite.
 	noReachabilityAlarmThroughAReboot(t, "edge-fed-slow", 40*time.Second, 43*time.Second)
 }
 

@@ -1048,8 +1048,12 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 		}
 	}
 	// The order of resolution (#3101): consequences whose root cleared and
-	// which are still failing past their sustain become roots.
-	return p.promoteDue(ctx, now)
+	// which are still failing past their sustain become roots. Then the
+	// health of components a correlation marked (#3102).
+	if err := p.promoteDue(ctx, now); err != nil {
+		return err
+	}
+	return p.recomputeHealthDue(ctx)
 }
 
 // dueStreak is a streak the sweep found held past its sustain.

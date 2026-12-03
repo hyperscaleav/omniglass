@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -108,12 +109,53 @@ func TestAnOutageRecordsItsDependentsImpactedTheMomentItOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The raise marks bar-1 rather than wait on its health locks while it
+	// holds its alarm row; the sweep records the edge.
+	if err := f.gw.SweepEventRules(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	sys, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	last := sys.Transitions[len(sys.Transitions)-1]
 	if last.Cause != "impacted" || last.RootAlarmID != root.ID {
-		t.Errorf("hq-huddle's last recorded edge = %+v, want impacted by the switch from its raise", last)
+		t.Errorf("hq-huddle's last recorded edge = %+v, want impacted by the switch from the sweep after its raise", last)
+	}
+}
+
+// An outage raise that roots a dependent's open alarm never waits on that
+// dependent's health lock while it holds the alarm's row (#3102): an ingest
+// holding the dependent's health lock and waiting on the row would deadlock
+// with it. The raise completes while the lock is held elsewhere.
+func TestAnOutagesRaiseDoesNotWaitOnADependentsHealthLock(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sw-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "bar unreachable", DedupKey: "unreachable"}); err != nil {
+		t.Fatal(err)
+	}
+	var barID string
+	if err := f.conn.QueryRow(ctx, `select id::text from component where name = 'bar-1'`).Scan(&barID); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "health/component/"+barID); err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := f.gw.RaiseAlarm(wait, "", "sw-1", storage.AlarmSpec{Severity: "high", Message: "switch down", DedupKey: "down"}); err != nil {
+		t.Fatalf("the switch's raise waited on bar-1's health lock: %v", err)
 	}
 }

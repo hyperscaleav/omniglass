@@ -56,15 +56,19 @@ refs: [2895, 3099, 3100, 3101, 3102, 2607, 1648, 1652, 2875, 1318, 2927]
      outage upstream re-roots it instead. `root_alarm_id` stays on a promoted alarm as history; it
      explains others as a root. No time window beyond the rule's own sustain.
   7. **Health is severity plus a structured cause** (#3102, architect, 2026-12-03). Each recorded
-     health transition gains `cause` (`own` | `impacted`) and `root_alarm_id` (a real reference to
-     the root alarm, its component read through it), nullable columns on the health samples and NULL
-     on a healthy row. `impacted` only when every alarm pulling the owner down is a consequence: a
-     component's alarms whose level moves health, a system's slots pulling it down (short only of
-     impacted components; a never-installed slot is `own`), a location's children not healthy.
+     health transition gains `cause` (`own` | `impacted`) and `root_alarm_id` (the root alarm's id, its
+     component read through it, with no foreign key on that hot table, as `source_rule_id` has
+     none), nullable columns on the health samples and NULL on a healthy row. `impacted` only when
+     everything holding the owner at its health is a consequence: a component's alarms at the level
+     of its health, a system's slots contributing its health (short only of impacted components), a
+     location's children at its health. Something lesser beside it (a degraded own alarm, an
+     incomplete slot under an outage) decides nothing.
      Mixed records `own` with the earliest root it also sits under. The worst-wins order is
-     unchanged, and a change of cause or root at one value is a transition. The raise that roots a
-     dependent's open alarm recomputes that dependent in its one ordered chain, so the edge lands at
-     the root's raise. A text-only reason was rejected.
+     unchanged, and a change of cause or root at one value is a transition. A write that roots a dependent's
+     open alarm (an outage's raise adopting it, the delivery tick rooting a queued raise) marks the
+     dependent in `health_recompute_due` and the rule sweep recomputes it in a transaction of its
+     own: waiting on its health locks while holding its alarm row would deadlock with an ingest
+     holding them and clearing that row. The recorded edge lags the root's raise by a sweep. A text-only reason was rejected.
   8. **What #2607 reads, with no second record.** Experienced availability is the share of a window
      an owner's series reads `healthy`; attributable availability, `healthy` or `impacted`; minutes
      lost by root, the non-healthy stretches grouped by `root_alarm_id`, so one switch's outage is

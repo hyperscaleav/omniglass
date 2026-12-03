@@ -330,6 +330,15 @@ describe("sinceOf", () => {
   it("is null when nothing was ever recorded", () => {
     expect(sinceOf({ ...health, transitions: [] } as never, Date.now())).toBeNull();
   });
+
+  it("counts from the start of the current health, past a change of cause within it (#3102)", () => {
+    const h = { ...health, transitions: [
+      { ts: "2026-08-15T13:00:00Z", health: "healthy" },
+      { ts: "2026-08-15T14:02:00Z", health: "outage", cause: "own" },
+      { ts: "2026-08-15T14:20:00Z", health: "outage", cause: "impacted" },
+    ] } as never;
+    expect(sinceOf(h, Date.parse("2026-08-15T17:00:00Z"))!.ts).toBe("2026-08-15T14:02:00Z");
+  });
 });
 
 // The components-first body (#790): a system shows the things in it, one card

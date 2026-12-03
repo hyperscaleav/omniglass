@@ -623,8 +623,16 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	// suppressed as a consequence rather than sent.
 	if suppressed == "" {
 		if ns.Transition == TransitionRaised {
-			if _, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID); err != nil {
+			root, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID)
+			if err != nil {
 				return true, err
+			}
+			// Its cause moved: marked for the sweep's recompute, not
+			// recomputed under the notification's row lock (#3102).
+			if root != "" {
+				if err := markHealthDue(ctx, tx, map[string]bool{componentID: true}); err != nil {
+					return true, err
+				}
 			}
 		}
 		// A clear is judged again too: its raise, queued ahead of it when

@@ -39,7 +39,7 @@ func rebootAFedOutlet(t *testing.T, outpostName string, sink sim.NetSink, dark f
 }
 
 // rebootAFedOutletBooting is rebootAFedOutlet with the sensor's boot delay
-// overridden (boot > 0): a slower device than its product (#2927's 40 s codec).
+// overridden (boot > 0): a slower component than its product (#2927's 40 s codec).
 func rebootAFedOutletBooting(t *testing.T, outpostName string, sink sim.NetSink, dark func(s *httpStack, sensor string) bool, boot time.Duration, before ...func(s *httpStack)) fedReboot {
 	t.Helper()
 	var pduProfile, sensorProfile string

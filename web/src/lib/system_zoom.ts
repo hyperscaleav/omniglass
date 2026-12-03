@@ -294,11 +294,15 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
 // The header's since-when (#785): the last recorded edge and its age. Null
 // when nothing was ever recorded, and the header then says nothing rather
 // than inventing a duration.
+// A change of cause at one health is an edge too (#3102): the since-when is
+// the first edge of the current run of the same health, not the last edge.
 export function sinceOf(health: FleetHealth, now: number): { ts: string; ms: number } | null {
   const t = health.transitions ?? [];
   if (t.length === 0) return null;
-  const last = t[t.length - 1];
-  return { ts: last.ts, ms: now - Date.parse(last.ts) };
+  let i = t.length - 1;
+  while (i > 0 && t[i - 1].health === t[i].health) i--;
+  const start = t[i];
+  return { ts: start.ts, ms: now - Date.parse(start.ts) };
 }
 
 // The components-first body (#790): the operator's question is "what is in

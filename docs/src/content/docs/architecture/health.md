@@ -161,16 +161,18 @@ night and was opened on Monday reads as breaking on Monday.
 
 Health is severity plus a structured **cause** (#3102,
 [ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
-Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when every alarm pulling the owner
-down is a [consequence of an upstream outage](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
-`own` otherwise, and the earliest root alarm it sits under (a real reference, its component read through
-it), set on an impacted row and on a mixed one. A healthy row carries neither. The worst-wins order is
+Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when everything holding the owner at
+its health is a [consequence of an upstream outage](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
+`own` otherwise, and the earliest root alarm it sits under (its id, the component read through it), set on an impacted row and on a mixed one. A healthy row carries neither. The worst-wins order is
 unchanged: a cause never moves a value, so an outage is an outage whoever caused it.
 
-- **A component** is impacted when every active alarm whose level moves health is a consequence.
-- **A system** is impacted when every slot pulling it down is short only of components that are
-  impacted; a slot never installed, or short of a component down for its own reason, makes it `own`.
-- **A location** is impacted when every child pulling it down is.
+- **A component** is impacted when every active alarm at the level of its health is a consequence.
+- **A system** is impacted when every slot contributing its health is short only of components that
+  are impacted; a slot short of a component down for its own reason makes it `own`. A lesser slot
+  (one never installed, under an outage) decides nothing.
+- **A location** is impacted when every child at its health is.
+- **A dependent rooted after its own alarm opened** (an outage adopting it, the delivery tick
+  catching a race) is marked and recomputed by the rule sweep, so its edge lands a sweep later.
 - **A change of cause is a transition.** The row is written when the value, the cause or the root
   changes, so the series says when an outage stopped being the switch's and became the room's own.
 

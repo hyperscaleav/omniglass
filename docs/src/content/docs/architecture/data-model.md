@@ -373,6 +373,9 @@ telemetry: {
     shape: sql_table
     id: uuid {constraint: primary_key}
   }
+  health_recompute_due: {
+    shape: sql_table
+  }
   log_line: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -454,7 +457,6 @@ telemetry: {
     location_id: uuid {constraint: foreign_key}
     outpost_id: uuid {constraint: foreign_key}
     property_type_id: uuid {constraint: foreign_key}
-    root_alarm_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
   property_type: {
@@ -841,7 +843,6 @@ telemetry.property.event_id -> telemetry.event.id
 telemetry.property.location_id -> fleet.location.id
 telemetry.property.outpost_id -> collection.outpost.user_id
 telemetry.property.property_type_id -> telemetry.property_type.id
-telemetry.property.root_alarm_id -> telemetry.alarm.id
 telemetry.property.system_id -> fleet.system.id
 ```
 
