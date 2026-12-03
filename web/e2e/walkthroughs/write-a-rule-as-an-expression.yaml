@@ -28,7 +28,9 @@ steps:
   - wait: { selector: '[data-testid="expression-diagnostic"]', timeout: 10000 }
     caption: Unfinished, so the field underlines the fault and points at it by line and column.
   - type: { target: { role: textbox, name: Fires when, exact: true }, text: ' "aux"' }
-    caption: Finish it. It compiles and yields true or false, as a rule's criteria must; beneath are the names it may use and the functions it may call.
+    caption: Finish it. Beneath are the names it may use and the functions it may call.
+  - wait: { selector: '[data-testid="expression-ok"]', timeout: 10000 }
+    caption: It compiles and yields true or false, as a rule's criteria must.
   - click: { role: button, name: Preview, exact: true }
     caption: Preview runs the draft against the last day of samples, writing nothing.
   - wait: { selector: '[data-testid="preview-result"]', timeout: 15000 }
