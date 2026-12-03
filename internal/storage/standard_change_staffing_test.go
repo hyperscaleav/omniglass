@@ -49,7 +49,7 @@ func (f *healthFixture) moveStandard(t *testing.T, ctx context.Context, system, 
 
 func (f *healthFixture) effectiveSlot(t *testing.T, ctx context.Context, system, slot string) storage.EffectiveSlot {
 	t.Helper()
-	slots, err := f.gw.EffectiveSlots(ctx, system, f.all)
+	slots, err := f.gw.EffectiveSlots(ctx, system, f.all, all)
 	if err != nil {
 		t.Fatalf("effective slots %s: %v", system, err)
 	}

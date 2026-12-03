@@ -71,7 +71,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 		t.Fatalf("declare ad-hoc slot: %v", err)
 	}
 
-	slots, err := gw.EffectiveSlots(ctx, "hq-huddle", all)
+	slots, err := gw.EffectiveSlots(ctx, "hq-huddle", all, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", all, all, all, all); err != nil {
 		t.Fatalf("assign a satisfying component: %v", err)
 	}
-	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all)
+	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all, all)
 	for _, r := range slots {
 		if r.Name == "table-mic" {
 			if r.Assigned() != 1 || r.Understaffed() != 1 {
@@ -109,7 +109,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", all, all, all, all); err != nil {
 		t.Fatalf("re-assign: %v", err)
 	}
-	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all)
+	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all, all)
 	for _, r := range slots {
 		if r.Name == "table-mic" && r.Assigned() != 1 {
 			t.Fatalf("re-assign duplicated: %d assigned", r.Assigned())
@@ -138,7 +138,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-2", all, all, all, all); err != nil {
 		t.Fatalf("assign a second satisfying component: %v", err)
 	}
-	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all)
+	slots, _ = gw.EffectiveSlots(ctx, "hq-huddle", all, all)
 	for _, r := range slots {
 		if r.Name == "table-mic" && (r.Assigned() != 2 || r.Understaffed() != 0) {
 			t.Fatalf("after staffing to quorum: %+v, want 2 assigned and fully staffed", r)
@@ -191,7 +191,7 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "one-off"}, all, all, all); err != nil {
 		t.Fatalf("create one-off: %v", err)
 	}
-	if got, _ := gw.EffectiveSlots(ctx, "one-off", all); len(got) != 0 {
+	if got, _ := gw.EffectiveSlots(ctx, "one-off", all, all); len(got) != 0 {
 		t.Fatalf("one-off system slots = %+v, want none (it conforms to no standard)", got)
 	}
 }

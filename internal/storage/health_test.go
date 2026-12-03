@@ -1083,7 +1083,7 @@ func TestShortAndUnderstaffedDivergeOnCriticalAlarm(t *testing.T) {
 			t.Fatalf("raise alarm: %v", err)
 		}
 
-		slots, err := f.gw.EffectiveSlots(ctx, "hq-huddle", f.all)
+		slots, err := f.gw.EffectiveSlots(ctx, "hq-huddle", f.all, all)
 		if err != nil {
 			t.Fatalf("effective slots: %v", err)
 		}
@@ -1114,7 +1114,7 @@ func TestShortAndUnderstaffedDivergeOnCriticalAlarm(t *testing.T) {
 			t.Fatalf("raise alarm: %v", err)
 		}
 
-		slots, err := f.gw.EffectiveSlots(ctx, "hq-huddle", f.all)
+		slots, err := f.gw.EffectiveSlots(ctx, "hq-huddle", f.all, all)
 		if err != nil {
 			t.Fatalf("effective slots: %v", err)
 		}

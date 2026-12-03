@@ -389,7 +389,7 @@ func TestOwnerScopedReadsResolveAmbiguousNameWithinScope(t *testing.T) {
 	if _, err := gw.SystemHealth(ctx, "shared", storage.HealthRange{}, readZoneA, readZoneA); err != nil {
 		t.Errorf("SystemHealth(shared) scoped to zone-a = %v, want ok", err)
 	}
-	if _, err := gw.EffectiveSlots(ctx, "shared", readZoneA); err != nil {
+	if _, err := gw.EffectiveSlots(ctx, "shared", readZoneA, all); err != nil {
 		t.Errorf("EffectiveSlots(shared) scoped to zone-a = %v, want ok", err)
 	}
 	if _, err := gw.SetProperty(ctx, "", "system", "shared", "note", "", []byte(`"hi"`), readZoneA, readZoneA); err != nil {
@@ -788,7 +788,7 @@ func TestAssignSlotComponentAmbiguityNeverLeaksCandidates(t *testing.T) {
 	if err := gw.AddMember(ctx, "", sys.Name, "dup-seat", sysScope, sysScope, compScope, compScope); err != nil {
 		t.Fatalf("add member by a name unique inside the component scope = %v, want ok", err)
 	}
-	members, err := gw.ListMembers(ctx, sys.Name, sysScope)
+	members, err := gw.ListMembers(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("list members: %v", err)
 	}
@@ -856,7 +856,7 @@ func TestUnassignSlotResolvesFleetWideDuplicateWithinOccupancy(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", sys.Name, "seat", nested.ID, sysScope, sysScope, all, all); err != nil {
 		t.Fatalf("assign nested dup-seat: %v", err)
 	}
-	slots, err := gw.EffectiveSlots(ctx, sys.Name, sysScope)
+	slots, err := gw.EffectiveSlots(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("effective slots: %v", err)
 	}
@@ -870,7 +870,7 @@ func TestUnassignSlotResolvesFleetWideDuplicateWithinOccupancy(t *testing.T) {
 	if err := gw.UnassignSlot(ctx, "", sys.Name, "seat", "dup-seat", sysScope, sysScope, all, all); err != nil {
 		t.Fatalf("unassign fleet-wide-ambiguous but uniquely-occupying component = %v, want ok", err)
 	}
-	slots, err = gw.EffectiveSlots(ctx, sys.Name, sysScope)
+	slots, err = gw.EffectiveSlots(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("effective slots after unassign: %v", err)
 	}
@@ -988,7 +988,7 @@ func TestRemoveMemberResolvesFleetWideDuplicateWithinMembership(t *testing.T) {
 	if err := gw.AddMember(ctx, "", sys.Name, nested.ID, sysScope, sysScope, all, all); err != nil {
 		t.Fatalf("add nested dup-member: %v", err)
 	}
-	members, err := gw.ListMembers(ctx, sys.Name, sysScope)
+	members, err := gw.ListMembers(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("list members: %v", err)
 	}
@@ -1002,7 +1002,7 @@ func TestRemoveMemberResolvesFleetWideDuplicateWithinMembership(t *testing.T) {
 	if err := gw.RemoveMember(ctx, "", sys.Name, "dup-member", sysScope, sysScope, all, all); err != nil {
 		t.Fatalf("remove fleet-wide-ambiguous but uniquely-member component = %v, want ok", err)
 	}
-	members, err = gw.ListMembers(ctx, sys.Name, sysScope)
+	members, err = gw.ListMembers(ctx, sys.Name, sysScope, all)
 	if err != nil {
 		t.Fatalf("list members after remove: %v", err)
 	}

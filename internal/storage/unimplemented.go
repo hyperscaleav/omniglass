@@ -980,13 +980,13 @@ func (UnimplementedGateway) DeleteLocationTypeProperty(context.Context, string, 
 	return nil
 }
 
-func (UnimplementedGateway) EffectiveSlots(context.Context, string, scope.Set) ([]EffectiveSlot, error) {
+func (UnimplementedGateway) EffectiveSlots(context.Context, string, scope.Set, scope.Set) ([]EffectiveSlot, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListMembers(context.Context, string, scope.Set) ([]Member, error) {
+func (UnimplementedGateway) ListMembers(context.Context, string, scope.Set, scope.Set) ([]Member, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ComponentMemberships(context.Context, string, scope.Set) ([]Member, error) {
+func (UnimplementedGateway) ComponentMemberships(context.Context, string, scope.Set, scope.Set) ([]Member, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) AddMember(context.Context, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {

@@ -1074,8 +1074,10 @@ type Gateway interface {
 	// shared device belongs to every system it serves, which a single pointer on
 	// the component cannot express. Staffing a slot creates the membership, so the
 	// two can never disagree.
-	ListMembers(ctx context.Context, systemName string, read scope.Set) ([]Member, error)
-	ComponentMemberships(ctx context.Context, componentName string, read scope.Set) ([]Member, error)
+	// Each read names only the far end the caller may read on its own tier
+	// (#3032): compRead is the component:read set, sysRead the system:read set.
+	ListMembers(ctx context.Context, systemName string, read, compRead scope.Set) ([]Member, error)
+	ComponentMemberships(ctx context.Context, componentName string, read, sysRead scope.Set) ([]Member, error)
 	// The three writes take the read/action pair, not one write set (#736): the
 	// system is resolved in the read scope and then required in the action scope,
 	// so a system the caller can see but not write is refused as forbidden rather
@@ -1111,7 +1113,8 @@ type Gateway interface {
 	// The slot tier: a system's slots resolve from its standard (inherited) and its
 	// own ad-hoc declarations; assignment refuses a component whose product's
 	// component_type is not one the slot's typed-slot guard accepts (#626).
-	EffectiveSlots(ctx context.Context, systemName string, read scope.Set) ([]EffectiveSlot, error)
+	// compRead, the component:read set, decides which occupants a slot names (#3032).
+	EffectiveSlots(ctx context.Context, systemName string, read, compRead scope.Set) ([]EffectiveSlot, error)
 	// Staffing takes the read/action pair for the same reason membership does
 	// (#736), and the component end the same way membership does (#510).
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error

@@ -282,6 +282,13 @@ grant shape admitted the location
 A `self` location grant reads the location and no system placed in it, so its location health lists
 no system, while the health itself is still the location's own, over every system beneath it.
 
+The same holds for a read that lists a relation's other end on another tier. A system's slots, its
+members and its health name only the components the caller's own `component:read` admits, and a
+component's memberships name only the systems its `system:read` admits; each is filtered in the query,
+so a row outside that scope is never fetched (#3021, #3032). The counts beside the names stay the
+relation's own, over every row: a slot's `assigned` and `understaffed`, and a membership's
+`system_count`, read the same for everyone who may read the parent.
+
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
 tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component and
 system tiers), or fleet-wide, which only an `all` grant confers. `TestEveryGatedResourceRegistersItsScope`

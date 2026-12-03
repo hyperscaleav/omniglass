@@ -2967,7 +2967,7 @@
             "description": "Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."
           },
           "system": {
-            "description": "Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for all of them.",
+            "description": "Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read.",
             "type": "string"
           },
           "system_count": {
@@ -6282,12 +6282,12 @@
             "type": "string"
           },
           "assigned": {
-            "description": "How many components fill the slot",
+            "description": "How many components fill the slot, including any the caller may not read",
             "format": "int64",
             "type": "integer"
           },
           "assigned_to": {
-            "description": "The component names filling this slot in this system",
+            "description": "The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one",
             "items": {
               "type": "string"
             },
@@ -18739,7 +18739,7 @@
             "type": "string"
           },
           "system_count": {
-            "description": "How many systems this component belongs to in total; more than one means it is shared",
+            "description": "How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared",
             "format": "int64",
             "type": "integer"
           },
@@ -27064,7 +27064,7 @@
     },
     "/components/{name}/memberships": {
       "get": {
-        "description": "The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+        "description": "The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Lists only the systems the caller's system:read admits; each membership's system_count still counts every system. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
         "operationId": "list-component-memberships",
         "parameters": [
           {
@@ -36324,7 +36324,7 @@
     },
     "/systems/{name}/members": {
       "get": {
-        "description": "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "list-system-members",
         "parameters": [
           {
@@ -36901,7 +36901,7 @@
     },
     "/systems/{name}/slots": {
       "get": {
-        "description": "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "list-system-slots",
         "parameters": [
           {

@@ -945,7 +945,7 @@ export type ComponentBody = {
   product_id?: string;
   /** Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy. */
   renders?: RenderBody;
-  /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for all of them. */
+  /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. */
   system?: string;
   /** How many systems this component belongs to; more than one means it is shared. */
   system_count: number;
@@ -3803,10 +3803,10 @@ export type EffectiveSlotBody = {
   accepted_types: string[] | null;
   /** The choice/alternate this slot joins, addressed as "choice-name/alternate-name" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write */
   alternate?: string;
-  /** How many components fill the slot */
+  /** How many components fill the slot, including any the caller may not read */
   assigned: number;
   /**
-     * The component names filling this slot in this system
+     * The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one
      * @nullable
      */
   assigned_to: string[] | null;
@@ -5110,7 +5110,7 @@ export type SystemMemberBody = {
   primary: boolean;
   /** Name of the system, or a dotted address (e.g. boi.17c.$sys.av) */
   system: string;
-  /** How many systems this component belongs to in total; more than one means it is shared */
+  /** How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared */
   system_count: number;
   /** The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name */
   system_id: string;
@@ -15246,7 +15246,7 @@ export const getListComponentMembershipsUrl = (name: string,) => {
 }
 
 /**
- * The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Lists only the systems the caller's system:read admits; each membership's system_count still counts every system. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List the systems a component is in
  */
 export const listComponentMemberships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentMembershipsResponse> => {
@@ -24417,7 +24417,7 @@ export const getListSystemMembersUrl = (name: string,) => {
 }
 
 /**
- * The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the room without filling a declared slot). Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List the components in a system
  */
 export const listSystemMembers = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemMembersResponse> => {
@@ -24890,7 +24890,7 @@ export const getListSystemSlotsUrl = (name: string,) => {
 }
 
 /**
- * Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's effective slots
  */
 export const listSystemSlots = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemSlotsResponse> => {

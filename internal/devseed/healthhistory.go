@@ -106,7 +106,7 @@ func SeedHealthHistory(ctx context.Context, gw storage.Gateway, h *scenario.Heal
 		if _, ok := systems[name]; !ok {
 			continue // HealthHistoryRows names it
 		}
-		ms, err := gw.ListMembers(ctx, name, all)
+		ms, err := gw.ListMembers(ctx, name, all, all)
 		if err != nil {
 			return fmt.Errorf("health history: members of %s: %w", name, err)
 		}
