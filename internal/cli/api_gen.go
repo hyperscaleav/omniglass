@@ -2506,10 +2506,12 @@ func generatedCommands() []*cobra.Command {
 					var qKey string
 					var qSource string
 					var qQ string
+					var qSince string
+					var qUntil string
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List a component's recent events",
-						Long:    "Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Returns the component's recent log occurrences (the log-kind sink), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component event list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -2524,6 +2526,12 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("q") {
 								q.Set("q", fmt.Sprintf("%v", qQ))
 							}
+							if cmd.Flags().Changed("since") {
+								q.Set("since", fmt.Sprintf("%v", qSince))
+							}
+							if cmd.Flags().Changed("until") {
+								q.Set("until", fmt.Sprintf("%v", qUntil))
+							}
 							if enc := q.Encode(); enc != "" {
 								path += "?" + enc
 							}
@@ -2533,6 +2541,8 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&qKey, "key", "", "Only occurrences of this event type, by name")
 					cmd.Flags().StringVar(&qSource, "source", "", "Only occurrences from this transport")
 					cmd.Flags().StringVar(&qQ, "q", "", "Only occurrences whose message contains this text, case-insensitively")
+					cmd.Flags().StringVar(&qSince, "since", "", "Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent")
+					cmd.Flags().StringVar(&qUntil, "until", "", "Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
 					return cmd
 				}()
 				return cmd
@@ -2869,10 +2879,12 @@ func generatedCommands() []*cobra.Command {
 					var qSeverity string
 					var qSource string
 					var qQ string
+					var qSince string
+					var qUntil string
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List a component's recent log lines",
-						Long:    "Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component log list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -2887,6 +2899,12 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("q") {
 								q.Set("q", fmt.Sprintf("%v", qQ))
 							}
+							if cmd.Flags().Changed("since") {
+								q.Set("since", fmt.Sprintf("%v", qSince))
+							}
+							if cmd.Flags().Changed("until") {
+								q.Set("until", fmt.Sprintf("%v", qUntil))
+							}
 							if enc := q.Encode(); enc != "" {
 								path += "?" + enc
 							}
@@ -2896,6 +2914,8 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&qSeverity, "severity", "", "Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out")
 					cmd.Flags().StringVar(&qSource, "source", "", "Only lines that arrived on this channel")
 					cmd.Flags().StringVar(&qQ, "q", "", "Only lines whose message contains this text, case-insensitively")
+					cmd.Flags().StringVar(&qSince, "since", "", "Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent")
+					cmd.Flags().StringVar(&qUntil, "until", "", "Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
 					return cmd
 				}()
 				return cmd
@@ -6607,7 +6627,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List an outpost's recent self-logs",
-						Long:    "Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, bounded to the last 24 hours. Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.",
+						Long:    "Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400). Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.",
 						Example: "  omniglass outpost log list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8670,10 +8690,12 @@ func generatedCommands() []*cobra.Command {
 					var qKey string
 					var qSource string
 					var qQ string
+					var qSince string
+					var qUntil string
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List a system's recent events, members included",
-						Long:    "Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system event list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8688,6 +8710,12 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("q") {
 								q.Set("q", fmt.Sprintf("%v", qQ))
 							}
+							if cmd.Flags().Changed("since") {
+								q.Set("since", fmt.Sprintf("%v", qSince))
+							}
+							if cmd.Flags().Changed("until") {
+								q.Set("until", fmt.Sprintf("%v", qUntil))
+							}
 							if enc := q.Encode(); enc != "" {
 								path += "?" + enc
 							}
@@ -8697,6 +8725,8 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&qKey, "key", "", "Only occurrences of this event type, by name")
 					cmd.Flags().StringVar(&qSource, "source", "", "Only occurrences from this transport")
 					cmd.Flags().StringVar(&qQ, "q", "", "Only occurrences whose message contains this text, case-insensitively")
+					cmd.Flags().StringVar(&qSince, "since", "", "Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent")
+					cmd.Flags().StringVar(&qUntil, "until", "", "Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
 					return cmd
 				}()
 				return cmd
@@ -8833,10 +8863,12 @@ func generatedCommands() []*cobra.Command {
 					var qSeverity string
 					var qSource string
 					var qQ string
+					var qSince string
+					var qUntil string
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List a system's members' recent log lines",
-						Long:    "Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system log list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8851,6 +8883,12 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("q") {
 								q.Set("q", fmt.Sprintf("%v", qQ))
 							}
+							if cmd.Flags().Changed("since") {
+								q.Set("since", fmt.Sprintf("%v", qSince))
+							}
+							if cmd.Flags().Changed("until") {
+								q.Set("until", fmt.Sprintf("%v", qUntil))
+							}
 							if enc := q.Encode(); enc != "" {
 								path += "?" + enc
 							}
@@ -8860,6 +8898,8 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&qSeverity, "severity", "", "Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out")
 					cmd.Flags().StringVar(&qSource, "source", "", "Only lines that arrived on this channel")
 					cmd.Flags().StringVar(&qQ, "q", "", "Only lines whose message contains this text, case-insensitively")
+					cmd.Flags().StringVar(&qSince, "since", "", "Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent")
+					cmd.Flags().StringVar(&qUntil, "until", "", "Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
 					return cmd
 				}()
 				return cmd
