@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -36,7 +38,9 @@ func (a *authenticator) relatedReadsFor(ctx context.Context, gw storage.Gateway,
 	for tier, ids := range byTier {
 		in, err := gw.InScopeIDs(ctx, tier, ids, a.scopeFor(ctx, tier, "read"))
 		if err != nil {
-			return nil, err
+			// The uniform 500 of a storage fault, mapped once here for every
+			// path that shares this check, so no gateway text reaches the caller.
+			return nil, huma.Error500InternalServerError("read related rows")
 		}
 		out[tier] = in
 	}
