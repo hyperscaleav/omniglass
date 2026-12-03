@@ -56,12 +56,14 @@ func parseEndpointSpec(raw []byte) *driver.Spec {
 }
 
 // originLookup loads what an owner's values can name: its own endpoints
-// (a component's) and the conduits among sources, with theirs. The owner
-// is a resolved, scope-checked arc, so its endpoints are readable with it;
+// (a component's) and the conduits among sources, with theirs. A metrics,
+// properties or instances owner is a resolved, scope-checked arc; a system's
+// events list also loads its members', whose driver and function names then
+// ride beside the source and message the route already shows (system:read);
 // a conduit is named whatever its scope, and the API withholds its detail
 // from a caller who cannot read it (valueorigin.Origin.Restrict).
 func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string, sources []string) (valueorigin.Lookup, error) {
-	lk := valueorigin.Lookup{Endpoints: map[string]valueorigin.Endpoint{}, Conduits: map[string]valueorigin.Conduit{}}
+	lk := valueorigin.Lookup{Endpoints: map[string]valueorigin.Endpoint{}, Conduits: map[string]valueorigin.Conduit{}, Transports: transportNames()}
 	if ownerKind == "component" {
 		rows, err := q.Query(ctx, `select e.name, e.transport, coalesce(d.name, ''), d.spec
 			from endpoint e left join driver d on d.id = e.driver_id where e.component = $1::uuid`, arc)

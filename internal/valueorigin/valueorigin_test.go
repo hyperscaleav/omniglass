@@ -169,3 +169,19 @@ func TestLabelCountsFunctionsPastTwo(t *testing.T) {
 		t.Errorf("label = %q, want %q", got, want)
 	}
 }
+
+// A source that names a transport is an endpoint's name even once the endpoint
+// is gone (an event outlives it), so it is never read as a push sender.
+func TestGoneEndpointIsNotAPush(t *testing.T) {
+	l := lookup(t)
+	l.Transports = []string{"https", "snmp"}
+	o := l.Observed("call-started", "snmp-gone", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindPushed {
+		t.Fatalf("a sender's own name stays a push: %+v", o)
+	}
+	l.Endpoints = nil
+	o = l.Observed("call-started", "https", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindCollected || o.Endpoint != "https" || o.Sender != "" {
+		t.Fatalf("a gone endpoint's source: %+v", o)
+	}
+}

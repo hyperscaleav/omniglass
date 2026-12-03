@@ -59,7 +59,7 @@ func (a *authenticator) redactOrigins(ctx context.Context, gw storage.Gateway, o
 		}
 	}
 	for _, o := range origins {
-		if o.Conduit != "" && !visible[o.ConduitID] {
+		if o.ConduitID != "" && !visible[o.ConduitID] {
 			*o = o.Restrict()
 		}
 		o.ConduitID = ""

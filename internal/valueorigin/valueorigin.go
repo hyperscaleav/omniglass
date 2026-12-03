@@ -15,6 +15,7 @@
 package valueorigin
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -114,6 +115,10 @@ type Conduit struct {
 type Lookup struct {
 	Endpoints map[string]Endpoint
 	Conduits  map[string]Conduit
+	// Transports are the names an endpoint can take (an endpoint is named by
+	// its transport): a source naming one is an endpoint's, even one since
+	// deleted, and never a push sender's own name.
+	Transports []string
 }
 
 // emitting returns the polls and listeners of the endpoint's driver that emit key.
@@ -174,6 +179,9 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 	}
 	if ep, ok := l.Endpoints[source]; ok {
 		return endpointOrigin(ep, key)
+	}
+	if slices.Contains(l.Transports, source) {
+		return Origin{Kind: KindCollected, Endpoint: source}
 	}
 	return Origin{Kind: KindPushed, Sender: source}
 }

@@ -16,3 +16,8 @@ A sample stamps its observer (ADR-2877), not the function that produced it, so t
 is the driver's function that emits the key; a driver with several for one key has each named. A
 table's row names the exact poll that read its table. Stamping the function on the sample is the
 exact form and is left for when the ambiguity bites. #1396's owner-side conduit list is its own page-level half.
+
+Known limits, left for a follow-up: a fanned sample names its conduit by the name it renders, so two
+conduits that share a name at different places resolve to the one this owner is bound to (a binding
+since removed can show the other's driver and poll); carrying `source_conduit_id` through the reads
+makes it exact. A system's events list loads each member's endpoints once per member.
