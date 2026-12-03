@@ -15,6 +15,7 @@
 package valueorigin
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -233,6 +234,18 @@ func plural(ns []string, word string) string {
 	return word
 }
 
+// maxNamed is how many functions the compact label names before it counts them:
+// a key several listeners emit (a call state) would otherwise fill the line, and
+// the sentence beside it names every one.
+const maxNamed = 2
+
+func functionsLabel(ns []string, word string) string {
+	if len(ns) > maxNamed {
+		return strconv.Itoa(len(ns)) + " " + word + "s"
+	}
+	return plural(ns, word) + " " + strings.Join(ns, ", ")
+}
+
 // Label is the compact line a value carries: "ucc-rooms, poll rooms, via
 // Meeting Platform".
 func (o Origin) Label() string {
@@ -267,10 +280,10 @@ func (o Origin) Label() string {
 		parts = append(parts, o.Driver)
 	}
 	if len(o.Polls) > 0 {
-		parts = append(parts, plural(o.Polls, "poll")+" "+strings.Join(o.Polls, ", "))
+		parts = append(parts, functionsLabel(o.Polls, "poll"))
 	}
 	if len(o.Listeners) > 0 {
-		parts = append(parts, plural(o.Listeners, "listener")+" "+strings.Join(o.Listeners, ", "))
+		parts = append(parts, functionsLabel(o.Listeners, "listener"))
 	}
 	if len(parts) == 0 && o.Endpoint != "" {
 		parts = append(parts, o.Endpoint)

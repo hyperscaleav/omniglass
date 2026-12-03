@@ -1,0 +1,18 @@
+---
+title: "Every value in the console says which driver, poll and conduit it came from (#2864)"
+date: 2026-12-03
+refs: [2864, 1396, 1282, 2877]
+---
+
+A property row, a vital, a metric card, an instance table row and an event row now carry a
+`value_origin` block from the API and one `ValueOrigin` mark in the console: a compact line over the house
+Tooltip, with the one-sentence "what collection did" as its text and its accessible name. The server
+works it out in `internal/valueorigin` from the sample's source and the driver catalog: a declared
+value says declared, a calc rule's output names its rule, a polled value names the driver and the
+poll that emits the key and the endpoint that read it, and a value a conduit fanned out names the
+conduit it came through. A conduit the caller cannot read is named and nothing more.
+
+A sample stamps its observer (ADR-2877), not the function that produced it, so the poll or listener
+is the driver's function that emits the key; a driver with several for one key has each named. A
+table's row names the exact poll that read its table. Stamping the function on the sample is the
+exact form and is left for when the ambiguity bites. #1396's owner-side conduit list is its own page-level half.

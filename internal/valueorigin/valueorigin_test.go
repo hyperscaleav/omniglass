@@ -148,3 +148,18 @@ func TestStaticInstanceEmitMatchesItsKey(t *testing.T) {
 		t.Fatalf("static instance: %+v", o)
 	}
 }
+
+func TestLabelCountsFunctionsPastTwo(t *testing.T) {
+	o := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "ucc-webhook", Endpoint: "webhook", Conduit: "Meeting Platform",
+		Listeners: []string{"a", "b", "c", "d", "e"}}
+	if got, want := o.Label(), "ucc-webhook, 5 listeners, via Meeting Platform"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if s := o.Summary(); !strings.Contains(s, "a, b, c, d and e listeners") {
+		t.Errorf("the sentence keeps every name: %q", s)
+	}
+	two := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "d", Endpoint: "w", Listeners: []string{"a", "b"}}
+	if got, want := two.Label(), "d, listeners a, b"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+}
