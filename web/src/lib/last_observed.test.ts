@@ -39,6 +39,12 @@ describe("lastObserved", () => {
     expect(lastObserved({ kind: "property", property: p })).toEqual({ exact: false });
   });
 
+  it("reads observed_at where the read carries it (#3091): a system's values have no instances to guess from", () => {
+    expect(lastObserved({ kind: "metric", metric: metric({ instances: [], observed_at: "2026-12-03T10:09:00Z" }) })).toEqual({ at: "2026-12-03T10:09:00Z", exact: true });
+    const p = { property_type_name: "firmware", value: "1.2", observed_at: "2026-12-03T10:08:00Z" } as EffectiveProperty;
+    expect(lastObserved({ kind: "property", property: p })).toEqual({ at: "2026-12-03T10:08:00Z", exact: true });
+  });
+
   it("reads a table row's last complete read as exact", () => {
     expect(lastObserved({ kind: "instance", lane: "property", cell: cell({ last_observed_at: "2026-12-03T10:06:00Z" }) })).toEqual({ at: "2026-12-03T10:06:00Z", exact: true });
   });

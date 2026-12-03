@@ -210,7 +210,7 @@ Click the Duration header to sort the long ones to the top. The state is in the 
 the same drawer, with the alarm's timeline and **Lasted**; a cleared alarm has nothing left to acknowledge,
 but a snooze still applies.
 
-A component's own **Recently cleared** list and a system's Activity say the same, "lasted 12m", in the same
+A component's own **Recently cleared** list and a system's Timeline say the same, "lasted 12m", in the same
 words. It is one formatter everywhere, the coarsest two units (45s, 12m, 3h 12m, 2d 2h).
 
 Over the API it is `GET /alarms?state=cleared` (`omniglass alarm list --state cleared`), with the state parameter one of

@@ -36,13 +36,16 @@ export function lastObserved(src: ObservedSource): Observation {
       // instance it shows (a metric is kept on every sample).
       const m = src.metric;
       if (!m.is_sampled) return { exact: false };
+      // The read says it itself (#3091); the guesses below serve a read that does not.
+      if (m.observed_at) return { at: m.observed_at, exact: true };
       const shown = (m.instances ?? []).find((i) => i.instance === m.instance)?.ts;
       const at = shown ?? newest((m.instances ?? []).map((i) => i.ts)) ?? src.seriesNewest;
       return at ? { at, exact: true } : { exact: false };
     }
     case "property":
-      // The properties read carries no time at all until #3091.
-      return { exact: false };
+      // The read's own time (#3091), absent for a default, a calc rule's
+      // value, or a value nothing observes: those have no observation.
+      return src.property.observed_at ? { at: src.property.observed_at, exact: true } : { exact: false };
     case "instance": {
       const c = src.cell;
       if (c.last_observed_at) return { at: c.last_observed_at, exact: true };

@@ -329,7 +329,7 @@
     {
       "id": "read-a-rooms-history-over-an-hour",
       "title": "Read a room's history over the last hour",
-      "description": "Open the headquarters Huddle 1 room's Activity on its 30-day window, pick the last hour on the tab rail, and read the history redrawn over that hour while Uptime keeps its 30 days.",
+      "description": "Open the headquarters Huddle 1 room's Timeline on its 24-hour window, pick the last hour on the tab rail, and read the lanes redrawn over that hour.",
       "lab": [],
       "setup": []
     },

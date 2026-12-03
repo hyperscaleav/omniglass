@@ -10,10 +10,7 @@ import { seedSystemHealth } from "../lib/health.testkit";
 import { systemSlotsKey } from "../lib/system_slots";
 import { SYSTEMS_KEY } from "../lib/systems";
 import { systemMetricsKey } from "../lib/system_metrics";
-import { systemAlarmsKey } from "../lib/alarms";
 import { systemMembersKey } from "../lib/members";
-import { systemEventsKey, systemLogsKey } from "../lib/system_activity";
-import { metricBucketsKey } from "../lib/series";
 import { STANDARDS_KEY } from "../lib/standards";
 import { SYSTEM_TYPES_KEY } from "../lib/system_types";
 import { LOCATIONS_KEY } from "../lib/locations";
@@ -25,7 +22,6 @@ import { COMPONENTS_KEY } from "../lib/components";
 import { PRODUCTS_KEY } from "../lib/products";
 import { COMPONENT_TYPES_KEY } from "../lib/component_types";
 import { uuidFor } from "../lib/testids";
-import { toLocalInput } from "../components/TimeRangePicker";
 import { seedSeverityLevels } from "../lib/testseverity";
 import type { EffectiveSlot } from "../lib/system_zoom";
 import { answerConfirms } from "../lib/confirm.testkit";
@@ -349,14 +345,12 @@ describe("the system zoom", () => {
     expect(within(amber).getByText("Average").classList.contains("badge-average")).toBe(true);
   });
 
-  // The history strip is Activity's (#872): Overview's header already says
-  // since when, and saying it twice was the audit's finding.
-  it("draws the health history on Activity, not on Overview", () => {
+  // The header says since when (#872); Overview's strip is the 30-day record
+  // behind Uptime, and the Timeline's Health lane is the range's (#3097).
+  it("draws the 30-day record on Overview and none of the retired Activity's history", () => {
     mount();
+    expect(screen.getByTestId("health-history-30d")).toBeTruthy();
     expect(screen.queryByTestId("health-history-full")).toBeNull();
-    cleanup();
-    mount(`/web/systems/${uuidFor("szp-sys")}?tab=activity`);
-    expect(screen.getByTestId("health-history-full")).toBeTruthy();
   });
 
   it("a legacy ?zoom=1 deep link still lands on the workspace: old links never break", () => {
@@ -417,16 +411,22 @@ describe("the components-first body (#790)", () => {
 });
 
 describe("the metrics are said once (#872)", () => {
-  // The KPI tiles retired into Data: two renderings of the same values was
-  // the audit's finding. Data stacks every declared metric with its latest.
-  it("draws no tile row; the metrics grid carries each metric's latest value", async () => {
+  // The KPI tiles retired into Data (#872) and Data into Telemetry (#3097):
+  // two renderings of the same values was the audit's finding. Telemetry lists
+  // every value once; Overview draws none.
+  it("draws no tile row and no chart on Overview; Telemetry carries each metric's latest value once", async () => {
     mount(undefined, health, [
       { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", value: 23.5, is_sampled: true, from_contract: true, required: false },
     ]);
     expect(screen.queryByTestId("kpi-tiles")).toBeNull();
-    const data = await screen.findByTestId("metrics-grid");
-    expect(within(data).getByText("Room Temperature")).toBeTruthy();
-    expect(within(data).getByText("23.5")).toBeTruthy();
+    expect(screen.queryByTestId("metrics-grid")).toBeNull();
+    expect(screen.queryByText("23.5")).toBeNull();
+    cleanup();
+    mount(`/web/systems/${uuidFor("szp-sys")}?tab=telemetry`, health, [
+      { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", value: 23.5, is_sampled: true, from_contract: true, required: false },
+    ]);
+    const row = await screen.findByTestId("key-row-room-temperature");
+    expect(within(row).getByText("23.5")).toBeTruthy();
     expect(screen.getAllByText("23.5").length).toBe(1);
   });
 });
@@ -445,7 +445,7 @@ describe("the map tab (#791)", () => {
     mount(undefined, health, [], MAPPED);
     expect(screen.getByTestId("system-map")).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Map" })).toBeNull();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Activity", "Timeline", "Configure"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Configure"]);
     cleanup();
     mount();
     expect(screen.getByTestId("tab-rail")).toBeTruthy();
@@ -582,12 +582,16 @@ describe("the name-shaped address (#759's rule)", () => {
   });
 });
 
-describe("the history tab (#792)", () => {
-  // The tab reads a thirty-day window back from the wall clock, and the alarms
-  // below are dated. Left on the real clock these tests pass for a month and
-  // then fail for ever (the cleared alarm ages out of the window), so the clock
-  // is pinned to the day the fixture describes. Only Date is faked: the
-  // testing library's own waits still run on real timers.
+// Uptime is Overview's since #3097 retired the Activity tab: the availability
+// KPI over a fixed 30 days (#795, #2607) with the strip of recorded edges
+// behind it. The stretch list, raise markers and "Other alarms" went with
+// Activity; the Timeline's Health and Alarms lanes draw that record over the
+// page's range (#2425).
+describe("Overview's Uptime (#795, #3097)", () => {
+  // The KPI reads a thirty-day window back from the wall clock, and the
+  // transitions below are dated: the clock is pinned to the day the fixture
+  // describes. Only Date is faked: the testing library's own waits still run
+  // on real timers.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-08-20T16:00:00Z"));
@@ -596,23 +600,14 @@ describe("the history tab (#792)", () => {
     vi.useRealTimers();
   });
 
-  function seedAlarms(qc: QueryClient) {
-    qc.setQueryData([...systemAlarmsKey(uuidFor("szp-sys"))], [
-      { id: "hal-1", component: "mic-1", component_id: uuidFor("szp-c-mic"), severity: "high", message: "No route to host", raised_at: "2026-08-15T14:20:00Z", active: true, acknowledged: false },
-      { id: "hal-0", component: "videobar-1", component_id: uuidFor("szp-c-bar"), severity: "warning", message: "Fan speed high", raised_at: "2026-08-09T09:12:00Z", cleared_at: "2026-08-09T09:53:00Z", active: false, acknowledged: true },
-    ]);
-  }
-
-  // #795 refinement: the tab reads like a status page: uptime up top, the
-  // timeline, then each unhealthy stretch as an entry whose reasoning
-  // expands. The old flat what-went-wrong assertions live on inside the
-  // entry form below.
-  it("leads with the window's uptime beside the timeline", () => {
-    mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`);
-    const tab = screen.getByTestId("history-tab");
-    const uptime = within(tab).getByTestId("uptime-kpi");
+  it("leads with the 30-day uptime beside the strip of recorded edges, on Overview", () => {
+    mount();
+    const uptime = screen.getByTestId("uptime-kpi");
     expect(uptime.textContent).toMatch(/\d+(\.\d)?%/);
-    expect(within(tab).getByTestId("health-history-full")).toBeTruthy();
+    expect(screen.getByTestId("health-history-30d")).toBeTruthy();
+    // The Activity tab's stretch list and markers are gone with it.
+    expect(screen.queryByTestId("stretch-list")).toBeNull();
+    expect(screen.queryByTestId("history-tab")).toBeNull();
   });
 
   // A good uptime wears the muted healthy green (#1067), a figure that should
@@ -620,11 +615,11 @@ describe("the history tab (#792)", () => {
   it("tones a full uptime in the healthy green and a poor one in the trouble hue", () => {
     const figure = () => within(screen.getByTestId("uptime-kpi")).getByText("%").parentElement!;
     const steady = { ...health, health: "healthy", transitions: [{ ts: "2026-01-01T00:00:00Z", health: "healthy" }] } as unknown as FleetHealth;
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`, steady);
+    const r = mount(undefined, steady);
     expect(figure().textContent).toBe("100%");
     expect(figure().className).toContain("text-healthy");
     r.unmount();
-    mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`);
+    mount();
     expect(figure().className).toContain("text-error");
     expect(figure().className).not.toContain("text-healthy");
   });
@@ -637,36 +632,26 @@ describe("the history tab (#792)", () => {
     const card = () => screen.getByTestId("uptime-kpi");
 
     it("reads 100% over a window it names, not of the last 30 days", () => {
-      mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`, young({ transitions: [{ ts: "2026-08-20T15:56:00Z", health: "healthy" }] }));
+      mount(undefined, young({ transitions: [{ ts: "2026-08-20T15:56:00Z", health: "healthy" }] }));
       expect(card().textContent).toContain("100%");
       expect(card().textContent).toMatch(/since Aug 20/);
       expect(card().textContent).not.toContain("of the last 30 days");
     });
 
     it("a first-recorded owner with no edge in the range still reads 100%", () => {
-      mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`, young({}));
+      mount(undefined, young({}));
       expect(card().textContent).toContain("100%");
     });
 
     it("no health recorded says so and shows no percentage", () => {
-      mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`, young({ first_recorded_at: undefined, health: undefined }));
+      mount(undefined, young({ first_recorded_at: undefined, health: undefined }));
       expect(card().textContent).toContain("no health recorded yet");
       expect(card().textContent).not.toContain("%");
     });
 
-    it("lists no zero-length stretch", () => {
-      mount(
-        `/web/systems/${uuidFor("szp-sys")}?tab=history`,
-        young({ health: "degraded", transitions: [{ ts: "2026-08-20T15:56:00.000Z", health: "incomplete" }, { ts: "2026-08-20T15:56:00.300Z", health: "degraded" }] }),
-      );
-      const items = within(screen.getByTestId("stretch-list")).getAllByTestId(/^stretch-/);
-      expect(items.length).toBe(1);
-      expect(items[0].textContent).not.toMatch(/Commissioning/);
-    });
-
     it("labels the strip's ends and each segment says verdict, from, to and duration", () => {
-      mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`, young({ health: "degraded", transitions: [{ ts: "2026-08-20T15:56:00Z", health: "healthy" }, { ts: "2026-08-20T15:58:00Z", health: "degraded" }] }));
-      const strip = screen.getByTestId("health-history-full");
+      mount(undefined, young({ health: "degraded", transitions: [{ ts: "2026-08-20T15:56:00Z", health: "healthy" }, { ts: "2026-08-20T15:58:00Z", health: "degraded" }] }));
+      const strip = screen.getByTestId("health-history-30d");
       expect(within(strip).getByTestId("strip-start").textContent).toMatch(/Aug 20/);
       expect(within(strip).getByTestId("strip-end").textContent).toBe("now");
       const seg = strip.querySelectorAll("[data-segment]");
@@ -675,256 +660,34 @@ describe("the history tab (#792)", () => {
     });
   });
 
-  it("renders the ongoing unhealthy stretch as the first entry, expandable to the alarms that explain it", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`);
-    seedAlarms(r.qc);
-    const list = screen.getByTestId("stretch-list");
-    const first = within(list).getAllByTestId(/^stretch-/)[0];
-    expect(within(first).getByText(/ongoing/)).toBeTruthy();
-    fireEvent.click(within(first).getByRole("button", { name: /expand/ }));
-    expect(await within(first).findByText("No route to host")).toBeTruthy();
-    expect(within(first).getAllByText(/degraded/).length).toBeGreaterThan(0);
-  });
-
-  // The history reads a coarse clock so a second's tick does not redraw it
+  // The Uptime reads a coarse clock so a second's tick does not redraw it
   // (#940), but a coarse "now" must never fall behind the report's own last
-  // edge: a stretch that opened seconds ago (in the current minute, or
-  // after the clock last ticked) would have a negative length and vanish.
-  it("keeps a stretch that opened seconds ago on the list", () => {
+  // edge: a stretch that opened seconds ago would have a negative length.
+  it("draws a stretch that opened seconds ago, ongoing, on the strip", () => {
     vi.setSystemTime(new Date("2026-08-20T16:00:40Z"));
     const fresh = { ...health, transitions: [{ ts: "2026-08-01T09:00:00Z", health: "healthy" }, { ts: "2026-08-20T16:00:30Z", health: "degraded" }] } as unknown as FleetHealth;
-    mount(`/web/systems/${uuidFor("szp-sys")}?tab=history`, fresh);
-    const list = screen.getByTestId("stretch-list");
-    expect(within(list).getAllByTestId(/^stretch-/)[0].textContent).toMatch(/ongoing/);
-  });
-
-  it("an alarm outside every stretch still shows, under other alarms", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history&range=30d`);
-    seedAlarms(r.qc);
-    const tab = screen.getByTestId("history-tab");
-    expect(await within(tab).findByText("Fan speed high")).toBeTruthy();
-  });
-
-  // #2426: a cleared alarm says how long it was raised, the same words the
-  // alarms page and a component's panel use.
-  it("says how long a cleared alarm outside every stretch was raised", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history&range=30d`);
-    seedAlarms(r.qc);
-    const tab = screen.getByTestId("history-tab");
-    const row = (await within(tab).findByText("Fan speed high")).closest("li")!;
-    expect(row.textContent).toContain("lasted 41m");
-  });
-
-  it("Activity is always on the rail, with the timeline and raise markers", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history&range=30d`);
-    seedAlarms(r.qc);
-    expect(screen.getByRole("tab", { name: "Activity" })).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: "History" })).toBeNull();
-    expect(screen.getByTestId("health-history-full")).toBeTruthy();
-    await screen.findByText("Fan speed high");
-  });
-
-  it("marks each raise on the strip's axis", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=history&range=30d`);
-    seedAlarms(r.qc);
-    await waitFor(() => expect(screen.getAllByTestId(/^alarm-marker-/)).toHaveLength(2));
-    expect(screen.getByTestId("alarm-marker-hal-1").classList.contains("border-b-error")).toBe(true);
-    expect(screen.getByTestId("alarm-marker-hal-0").classList.contains("border-b-warning")).toBe(true);
+    mount(undefined, fresh);
+    const segs = [...screen.getByTestId("health-history-30d").querySelectorAll("[data-segment]")].map((el) => el.getAttribute("data-segment")!.split(":")[0]);
+    expect(segs).toEqual(["healthy", "degraded"]);
   });
 });
 
-describe("the Activity tab's order (#826)", () => {
-  it("reads like a status page: uptime and health history first, then the events, then the logs", async () => {
-    mount(`/web/systems/${uuidFor("szp-sys")}?tab=activity`);
-    const history = await screen.findByTestId("history-tab");
-    const events = await screen.findByTestId("events-tab");
-    const logs = await screen.findByTestId("logs-tab");
-    // compareDocumentPosition: FOLLOWING (4) means the argument comes after.
-    expect(history.compareDocumentPosition(events) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(events.compareDocumentPosition(logs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-});
-
-describe("the events and logs tabs (#793)", () => {
-  it("the events tab lists the room's story newest first, each row labeled by its owner", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=events`);
-    r.qc.setQueryData([...systemEventsKey(uuidFor("szp-sys"))], [
-      { ts: "2026-08-18T15:53:00Z", key: "call-started", event_type_id: "et-1", origin: "caught", message: "call started", provenance: "observed", owner_kind: "component", owner: "videobar-1" },
-      { ts: "2026-08-18T15:50:00Z", key: "occupancy-changed", event_type_id: "et-2", origin: "derived", message: "0 to 6", provenance: "derived", owner_kind: "system", owner: "boardroom" },
-    ]);
-    const tab = screen.getByTestId("events-tab");
-    expect(await within(tab).findByText("call started")).toBeTruthy();
-    expect(within(tab).getByText("videobar-1")).toBeTruthy();
-    expect(within(tab).getByText("occupancy-changed")).toBeTruthy();
-    expect(within(tab).getByText("boardroom")).toBeTruthy();
+// The page's range (#2304) reads through views for an absolute range, which
+// needs view:read; the grid that held these checks retired with Overview's
+// charts (#3097), and the picker on the rail still owns them.
+describe("the range picker on the system page (#2304)", () => {
+  it("a custom range link opened without view:read reads the default and says so", async () => {
+    const to = Date.now() - 3600_000;
+    mount(`/web/systems/${uuidFor("szp-sys")}?from=${new Date(to - 7200_000).toISOString()}&to=${new Date(to).toISOString()}`, health, [], [], { ...me, permissions: ["system:read"] });
+    expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
+    expect(screen.getByTestId("range-denied").textContent).toMatch(/view:read/);
   });
 
-  it("an event a rule derived names the rule, linking to it, and opens the alarm it carries on its component", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=events`);
-    r.qc.setQueryData([...systemEventsKey(uuidFor("szp-sys"))], [
-      { ts: "2026-08-18T15:53:00Z", key: "rule-fired", event_type_id: "et-3", origin: "derived", message: "Reachability lost", provenance: "observed",
-        owner_kind: "component", owner: "videobar-1", owner_id: uuidFor("szp-c-bar"), derived_by_rule: "reachability-lost", derived_by_rule_id: uuidFor("szp-rule"), alarm_id: uuidFor("szp-alarm") },
-    ]);
-    const tab = screen.getByTestId("events-tab");
-    const link = (await within(tab).findByText("reachability-lost")).closest("a")!;
-    // By the rule's uuid, which a rename since the event (#977) has not moved.
-    expect(link.getAttribute("href")).toBe(`/web/event-rules?open=${uuidFor("szp-rule")}`);
-    expect(within(tab).getByRole("button", { name: /^Timeline of / })).toBeTruthy();
-  });
-
-  it("the logs tab renders the members' lines with severity colouring the row, and an empty room says so", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=logs`);
-    r.qc.setQueryData([...systemLogsKey(uuidFor("szp-sys"))], { sources: ["syslog"], logs: [
-      { ts: "2026-08-18T16:45:02Z", severity: "error", message: "connect timeout", component: "videobar-1" },
-      { ts: "2026-08-18T16:42:11Z", severity: "info", message: "qrc poll ok", component: "dsp" },
-    ] });
-    const tab = screen.getByTestId("logs-tab");
-    expect(await within(tab).findByText(/connect timeout/)).toBeTruthy();
-    expect(within(tab).getByText(/qrc poll ok/)).toBeTruthy();
-    cleanup();
-    const r2 = mount(`/web/systems/${uuidFor("szp-sys")}?tab=logs`);
-    r2.qc.setQueryData([...systemLogsKey(uuidFor("szp-sys"))], { sources: [], logs: [] });
-    expect(await screen.findByText(/No log lines in the last 24 hours/)).toBeTruthy();
-  });
-});
-
-describe("the metrics grid on the system page (#794, #2424)", () => {
-  const METRICS = [
-    { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", value: 23.5, is_sampled: true, from_contract: true, required: false },
-    { metric_type_name: "occupancy-count", label: "Occupancy Count", data_type: "int", value: 0, is_sampled: false, from_contract: true, required: false },
-  ];
-  const seedSeries = (qc: QueryClient) => {
-    qc.setQueryData([...metricBucketsKey("systems", uuidFor("szp-sys"), "room-temperature", 24, 300)], {
-      coveredFrom: null,
-      buckets: [
-        { ts: "2026-08-20T10:00:00Z", count: 3, min: 22.1, max: 23.4, avg: 22.9, last: 23.0 },
-        { ts: "2026-08-20T14:00:00Z", count: 2, min: 23.2, max: 23.8, avg: 23.5, last: 23.5 },
-      ],
-    });
-    qc.setQueryData([...metricBucketsKey("systems", uuidFor("szp-sys"), "occupancy-count", 24, 300)], { coveredFrom: null, buckets: [] });
-  };
-
-  it("charts every declared metric as a card over the page range: label, the latest value, a default marked (#2424)", async () => {
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=data`, health, METRICS);
-    seedSeries(r.qc);
-    const grid = await screen.findByTestId("metrics-grid");
-    const temp = within(grid).getByTestId("metric-card-room-temperature");
-    expect(within(temp).getByText("Room Temperature")).toBeTruthy();
-    expect(within(temp).getByTestId("metric-current").textContent).toBe("23.5");
-    const occ = within(grid).getByTestId("metric-card-occupancy-count");
-    expect(within(occ).getByText(/contract default/)).toBeTruthy();
-  });
-
-  // The page's one range (#2304): the picker on the tab rail writes the
-  // address, and every metric's read follows it.
-  describe("the time range", () => {
-    const stubReads = () => {
-      const reads: { method: string; url: string; body?: unknown }[] = [];
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: RequestInfo | URL) => {
-          const req = input instanceof Request ? input : new Request(String(input));
-          const body = req.method === "POST" ? await req.clone().json() : undefined;
-          reads.push({ method: req.method, url: req.url, body });
-          const out = req.method === "POST" ? { results: [{ metric: [], cursor: "b.1", covered_from: "", entities: [], from: "", to: "" }], cursor: "b.1" } : { buckets: [] };
-          return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
-        }),
-      );
-      return reads;
-    };
-    afterEach(() => vi.unstubAllGlobals());
-
-    it("reads every metric over the picked preset, and the address carries it", async () => {
-      const reads = stubReads();
-      const r = mount(`/web/systems/${uuidFor("szp-sys")}`, health, METRICS);
-      seedSeries(r.qc);
-      expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
-      fireEvent.click(screen.getByTestId("time-range-trigger"));
-      fireEvent.click(await screen.findByTestId("time-range-preset-7d"));
-      await waitFor(() => expect(window.location.search).toContain("range=7d"));
-      for (const metric of ["room-temperature", "occupancy-count"]) {
-        await waitFor(() =>
-          expect(reads.some((x) => x.url.includes(`/metrics/${metric}/samples`) && x.url.includes("hours=168") && x.url.includes("resolution=3600"))).toBe(true),
-        );
-      }
-      expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 7 days");
-      expect(screen.getByTestId("metrics-grid").textContent).toContain("Last 7 days");
-    });
-
-    it("a deep link's range is the one read, with no click", async () => {
-      const reads = stubReads();
-      mount(`/web/systems/${uuidFor("szp-sys")}?range=1h`, health, METRICS);
-      await waitFor(() =>
-        expect(reads.some((x) => x.url.includes("/metrics/room-temperature/samples") && x.url.includes("hours=1&") && x.url.includes("resolution=60"))).toBe(true),
-      );
-    });
-
-    it("reads a custom absolute range through the views binding, from and to as given", async () => {
-      const reads = stubReads();
-      // A recent range, inside the raw samples: read at its own fine step.
-      const minute = 60_000;
-      const to = Math.floor(Date.now() / minute) * minute - 3600_000;
-      const from = to - 2 * 3600_000;
-      const r = mount(`/web/systems/${uuidFor("szp-sys")}`, health, METRICS);
-      seedSeries(r.qc);
-      fireEvent.click(screen.getByTestId("time-range-trigger"));
-      fireEvent.input(await screen.findByLabelText("From"), { target: { value: toLocalInput(from) } });
-      fireEvent.input(screen.getByLabelText("To"), { target: { value: toLocalInput(to) } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-      await waitFor(() => expect(window.location.search).toContain(`from=${encodeURIComponent(new Date(from).toISOString())}`));
-      for (const metric of ["room-temperature", "occupancy-count"]) {
-        await waitFor(() => {
-          const run = reads.find((x) => x.url.endsWith("/views:run") && (x.body as { bindings: { keys: string[] }[] }).bindings[0].keys[0] === metric);
-          expect(run?.body).toEqual({
-            bindings: [{ primitive: "metric", kind: "system", refs: [uuidFor("szp-sys")], keys: [metric], from: new Date(from).toISOString(), to: new Date(to).toISOString(), step_seconds: 60 }],
-          });
-        });
-      }
-    });
-
-    it("reads an old custom range in whole hours, which the hourly trends can answer", async () => {
-      const reads = stubReads();
-      const from = Date.now() - 30 * 86400_000;
-      const to = from + 86400_000;
-      mount(`/web/systems/${uuidFor("szp-sys")}?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`, health, METRICS);
-      await waitFor(() => {
-        const run = reads.find((x) => x.url.endsWith("/views:run"));
-        expect((run?.body as { bindings: { step_seconds: number }[] }).bindings[0].step_seconds).toBe(3600);
-      });
-    });
-
-    // A shared link's custom range reads through the views read: a caller
-    // without view:read reads the default instead, and is told why.
-    it("a custom range link opened without view:read reads the default and says so", async () => {
-      const reads = stubReads();
-      const to = Date.now() - 3600_000;
-      mount(`/web/systems/${uuidFor("szp-sys")}?from=${new Date(to - 7200_000).toISOString()}&to=${new Date(to).toISOString()}`, health, METRICS, [], { ...me, permissions: ["system:read"] });
-      await waitFor(() =>
-        expect(reads.some((x) => x.url.includes("/metrics/room-temperature/samples") && x.url.includes("hours=24&") && x.url.includes("resolution=300"))).toBe(true),
-      );
-      expect(reads.some((x) => x.url.endsWith("/views:run"))).toBe(false);
-      expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
-      expect(screen.getByTestId("range-denied").textContent).toMatch(/view:read/);
-    });
-
-    it("offers no custom range to a caller who may not read views", async () => {
-      mount(`/web/systems/${uuidFor("szp-sys")}`, health, METRICS, [], { ...me, permissions: ["system:read"] });
-      fireEvent.click(screen.getByTestId("time-range-trigger"));
-      await screen.findByTestId("time-range-panel");
-      expect(screen.queryByLabelText("From")).toBeNull();
-    });
-
-    // Activity follows the range too (#2741), opening on the same 24 hours as every tab (#2750).
-    it("carries the range control on Activity, showing the window it reads", () => {
-      mount(`/web/systems/${uuidFor("szp-sys")}?tab=activity`, health, METRICS);
-      expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
-    });
-  });
-
-  it("draws no metrics grid with nothing declared, and no Data tab ever", () => {
-    mount(`/web/systems/${uuidFor("szp-sys")}?tab=data`, health, []);
-    expect(screen.queryByRole("tab", { name: "Data" })).toBeNull();
-    expect(screen.queryByTestId("metrics-grid")).toBeNull();
+  it("offers no custom range to a caller who may not read views", async () => {
+    mount(undefined, health, [], [], { ...me, permissions: ["system:read"] });
+    fireEvent.click(screen.getByTestId("time-range-trigger"));
+    await screen.findByTestId("time-range-panel");
+    expect(screen.queryByLabelText("From")).toBeNull();
   });
 });
 
@@ -1334,7 +1097,7 @@ describe("the system view refreshes (#940)", () => {
   // Activity explains its health history with the members' alarms. Read per
   // member, a refetch is one request per member; read per system it is one
   // request however big the room, so its size is fixed.
-  it("refetches Activity on a notice with a fixed number of requests, however many members the system has", async () => {
+  it("refetches the page on a notice with a fixed number of requests, however many members the system has", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const big = {
       ...view,
@@ -1357,7 +1120,7 @@ describe("the system view refreshes (#940)", () => {
       if (url.endsWith("/logs")) return json({ lines: [] });
       return json({});
     });
-    const r = mount(`/web/systems/${uuidFor("szp-sys")}?tab=activity`, calm, [], [], me, memberRowsOf(big, uuidFor("szp-sys")));
+    const r = mount(`/web/systems/${uuidFor("szp-sys")}`, calm, [], [], me, memberRowsOf(big, uuidFor("szp-sys")));
     r.qc.setQueryData([...FLEET_VIEW_KEY], big);
     // The mount's own first reads, and the stream's opening refresh, are not
     // the notice's.
@@ -1369,13 +1132,13 @@ describe("the system view refreshes (#940)", () => {
     changed();
     await vi.advanceTimersByTimeAsync(300);
 
-    // No member is read on its own; the members' alarms are one read.
+    // No member is read on its own, and Overview reads no alarm history: the
+    // Why strip is the current report's.
     expect(gets.filter((g) => g.startsWith("/api/v1/components/"))).toEqual([]);
-    expect(gets.filter((g) => g.endsWith("/alarms"))).toEqual([`/api/v1/systems/${uuidFor("szp-sys")}/alarms`]);
-    // The whole refetch: health (the current report, and the same report over
-    // Activity's range, #2741), slots, members, alarms. The events and logs
-    // lists, and the metrics grid, follow in a later slice (#2731).
-    expect([...gets].sort()).toEqual(["/alarms", "/health", "/health", "/members", "/slots"].map((p) => `/api/v1/systems/${uuidFor("szp-sys")}${p}`).sort());
+    // The whole refetch: health (the current report, which Uptime and the
+    // header both read), slots and members. The Timeline's and Telemetry's
+    // reads belong to the tabs that are open.
+    expect([...gets].sort()).toEqual(["/health", "/members", "/slots"].map((p) => `/api/v1/systems/${uuidFor("szp-sys")}${p}`).sort());
   });
 
   it("holds what still polls while the tab is hidden", async () => {
@@ -1458,7 +1221,7 @@ describe("the lab's system page load", () => {
           </Router>
         </QueryClientProvider>
       ));
-      await waitFor(() => expect(reads.has("/systems/{system}/metrics/{metric}/samples?hours=24&resolution=300")).toBe(true));
+      await waitFor(() => expect(reads.has("/systems/{system}/slots")).toBe(true));
       await new Promise((r) => setTimeout(r, 200));
       expect([...reads].sort()).toEqual([...SYSTEM_PAGE_READS].sort());
     } finally {
