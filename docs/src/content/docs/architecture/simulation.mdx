@@ -69,7 +69,11 @@ A package is its model table, its `Spec`, and what answers on each surface, and 
   get at it. A table is an `snmp.Table` in `Surface.Subtrees` (#2853): each column at each row the state
   holds when a request arrives, so a row the state gains or loses is served or gone on the next walk. The
   PDU's outlets are one, and so are the Gantry PoE switch's ports, whose 8-, 24- and 48-port models differ
-  by their row's port count alone (#2892). A line protocol is `sim/surface/nvp` or a `surface.Commander`,
+  by their row's port count alone (#2892). The switch also serves its LLDP neighbor table and its
+  forwarding table, built from the room's peers its ports are wired to, so the lab's discovery proposes
+  each peer on its port (#2875); a port's link follows its peer, the engine pinning it down while the peer
+  is dark (unplugged, or unpowered by its outlet), as a switch loses the link when the device at the end of
+  its cable dies. A line protocol is `sim/surface/nvp` or a `surface.Commander`,
   listed on the face that serves it.
 - **A web page** is `html/template` over a typed view struct, both embedded in the package. The markup
   names no state path; the script is a static asset spliced in as written, because the template engine would

@@ -14,7 +14,14 @@ import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import {
   DEPENDENCY_KINDS,
+  acceptProposal,
   addDependency,
+  disagreeing,
+  dismissProposal,
+  evidenceWords,
+  listProposals,
+  portDown,
+  proposalsKey,
   dependenciesKey,
   dependencyChoices,
   distantHolders,
@@ -28,6 +35,7 @@ import {
   type Dependency,
   type Dependent,
   type DependencyKind,
+  type Proposal,
 } from "../lib/dependencies";
 import Tooltip from "./ui/Tooltip";
 
@@ -44,7 +52,17 @@ import Tooltip from "./ui/Tooltip";
 // sees both lists read-only. The server stays the authority: a cycle, a
 // self-reference, a repeated edge or a missing outlet is refused and its
 // reason shows in place, beside the form that asked.
-export default function DependenciesPanel(props: { component: string; canUpdate: boolean }): JSX.Element {
+//
+// A path edge may name the upstream's port (#2875): a component plugged into
+// a network switch, the port the switch's port table names. A port the switch
+// reports down is marked on the row, which is what explains the component
+// being dark. Below the lists, PROPOSED are the edges discovery found evidence
+// for (the switch's LLDP neighbor and forwarding tables), each with the table
+// entries behind it, for an operator to accept (the edge is recorded) or
+// dismiss (it is not proposed again). A decision is a fact about the
+// dependent, so it needs update on it (canDecide; the server is the authority
+// on each one).
+export default function DependenciesPanel(props: { component: string; canUpdate: boolean; canDecide?: boolean }): JSX.Element {
   const qc = useQueryClient();
   const depsQ = useQuery(() => ({
     queryKey: dependenciesKey(props.component),
@@ -56,6 +74,13 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   // The same read the page's collection section polls: an endpoint's gate
   // names the upstream that holds it.
   const reach = useQuery(() => ({ queryKey: REACHABILITY_KEY(props.component), queryFn: () => getReachability(props.component) }));
+  const proposalsQ = useQuery(() => ({
+    queryKey: proposalsKey(props.component),
+    queryFn: () => listProposals(props.component),
+    refetchInterval: LEAF_POLL_MS,
+  }));
+  const proposals = createMemo(() => proposalsQ.data ?? []);
+  const canDecide = () => props.canDecide ?? props.canUpdate;
 
   const upstreams = createMemo(() => depsQ.data?.upstreams ?? []);
   const dependents = createMemo(() => depsQ.data?.dependents ?? []);
@@ -75,6 +100,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const [picked, setPicked] = createSignal("");
   const [kind, setKind] = createSignal<DependencyKind>("power");
   const [outlet, setOutlet] = createSignal("");
+  const [port, setPort] = createSignal("");
   const [refusal, setRefusal] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const formId = createUniqueId();
@@ -88,6 +114,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     setQuery("");
     setPicked("");
     setOutlet("");
+    setPort("");
     setRefusal(null);
   };
 
@@ -96,11 +123,12 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     setBusy(true);
     setRefusal(null);
     try {
-      await addDependency(props.component, picked(), kind(), outlet().trim());
+      await addDependency(props.component, picked(), kind(), outlet().trim(), port().trim());
       setAdding(false);
       setPicked("");
       setQuery("");
       setOutlet("");
+      setPort("");
       await refresh();
     } catch (e) {
       setRefusal(refusalWords(e));
@@ -130,20 +158,75 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     }
   }
 
-  const failure = () => depsQ.error;
-  const shown = () => !!failure() || props.canUpdate || upstreams().length + dependents().length + hidden() > 0;
+  // The proposal a decision is in flight for, and a refusal keyed by the
+  // proposal it answers, shown beside that proposal's buttons.
+  const [deciding, setDeciding] = createSignal<string | null>(null);
+  const [decisionRefusal, setDecisionRefusal] = createSignal<{ id: string; words: string } | null>(null);
 
-  const KindBadge = (p: { kind: DependencyKind; outlet?: string }) => (
+  async function decide(p: Proposal, accept: boolean) {
+    setDeciding(p.id);
+    setDecisionRefusal(null);
+    try {
+      if (accept) await acceptProposal(p.id);
+      else await dismissProposal(p.id);
+      await Promise.all([qc.invalidateQueries({ queryKey: proposalsKey(props.component) }), refresh()]);
+    } catch (e) {
+      setDecisionRefusal({ id: p.id, words: refusalWords(e) });
+      if ((e as { status?: number } | null)?.status === 404 || (e as { status?: number } | null)?.status === 409) {
+        void qc.invalidateQueries({ queryKey: proposalsKey(props.component) });
+      }
+    } finally {
+      setDeciding(null);
+    }
+  }
+
+  const failure = () => depsQ.error;
+  const shown = () => !!failure() || props.canUpdate || upstreams().length + dependents().length + hidden() + proposals().length > 0;
+
+  const KindBadge = (p: { kind: DependencyKind; outlet?: string; port?: string }) => (
     <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm font-data" content={DEPENDENCY_KINDS.find((k) => k.kind === p.kind)?.hint}>
       {kindLabel(p.kind)}
       <Show when={p.outlet}> · outlet {p.outlet}</Show>
+      <Show when={p.port}> · port {p.port}</Show>
     </Tooltip>
+  );
+
+  const PortDown = (p: { d: Dependency; upstream: string }) => (
+    <Show when={portDown(p.d)}>
+      <Tooltip
+        as="span"
+        tabIndex={0}
+        data-testid="dep-port-down"
+        class="badge badge-error badge-sm badge-outline whitespace-nowrap"
+        content={`${p.upstream} reports port ${p.d.port} down: no link, and no PoE through it. Whatever is plugged into it is dark until the port comes back.`}
+      >
+        port {p.d.port} down
+      </Tooltip>
+    </Show>
+  );
+
+  // A named port the switch reports no link on: not yet read, or not one of
+  // its ports (a typo), so a down port there would explain nothing.
+  const PortUnknown = (p: { d: Dependency; upstream: string }) => (
+    <Show when={!!p.d.port && p.d.port_state === "unknown"}>
+      <Tooltip
+        as="span"
+        tabIndex={0}
+        data-testid="dep-port-unknown"
+        class="badge badge-ghost badge-sm whitespace-nowrap text-muted"
+        content={`${p.upstream} reports no link for a port named ${p.d.port}: it has not read its port table yet, or names its ports otherwise. Check the spelling against the port names its port table reads, or a port going down here will explain nothing.`}
+      >
+        {p.d.port}: no link reported
+      </Tooltip>
+    </Show>
   );
 
   const UpstreamRow = (p: { d: Dependency }) => (
     <li data-testid={`dep-up-${edgeKey(p.d)}`} class="flex items-center gap-2 px-3 py-1.5">
       <A href={`/components/${p.d.upstream_id}`} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.d.upstream_id, p.d.upstream)}</A>
-      <KindBadge kind={p.d.kind} outlet={p.d.outlet} />
+      <KindBadge kind={p.d.kind} outlet={p.d.outlet} port={p.d.port} />
+      <PortDown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
+      <PortUnknown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
       <Show when={holds().has(p.d.upstream_id)}>
         <Tooltip as="span" tabIndex={0} data-testid="dep-holding" class="badge badge-error badge-sm badge-outline" content="This upstream's gate is closed on this component's endpoints, so they are held until it opens.">holding this</Tooltip>
       </Show>
@@ -157,7 +240,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const DownstreamRow = (p: { dep: Dependent }) => (
     <li data-testid={`dep-down-${p.dep.id}`} class="flex items-center gap-2 px-3 py-1.5">
       <A href={`/components/${p.dep.id}`} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.dep.id, p.dep.name)}</A>
-      <For each={p.dep.edges}>{(e) => <KindBadge kind={e.kind} outlet={e.outlet} />}</For>
+      <For each={p.dep.edges}>{(e) => <><KindBadge kind={e.kind} outlet={e.outlet} port={e.port} /><PortDown d={e} upstream="This component" /><PortUnknown d={e} upstream="This component" /></>}</For>
       <HealthBadge health={healthOf(p.dep.id)} size="sm" />
     </li>
   );
@@ -222,6 +305,15 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                   onInput={(e) => setOutlet(e.currentTarget.value)}
                 />
               </Show>
+              <Show when={kind() === "path"}>
+                <input
+                  class="input input-bordered input-sm w-28 font-data"
+                  placeholder="Port (optional)"
+                  aria-label="Port"
+                  value={port()}
+                  onInput={(e) => setPort(e.currentTarget.value)}
+                />
+              </Show>
               <Button size="sm" intent="action" icon={Check} label="Add dependency" loading={busy()} disabled={!canAdd()} onClick={() => void add()}>Add</Button>
               <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setAdding(false)} />
             </div>
@@ -258,6 +350,62 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
             </Show>
           </div>
         </div>
+        </Show>
+
+        <Show when={proposals().length > 0}>
+          <div class="mt-4 flex flex-col gap-1.5">
+            <Eyebrow
+              label="Proposed"
+              hint="Edges discovery found evidence for and nobody has decided yet: a component plugged into a network switch's port, read from the switch's LLDP neighbor table (the neighbor's own name and MAC address) and its forwarding table (the MAC addresses it learned on each port). Nothing is recorded until an operator accepts one; a dismissed one is not proposed again."
+              right={<span class="text-xs tabular-nums text-muted">{proposals().length} to review</span>}
+            />
+            <ul data-testid="dep-proposals" class="divide-y divide-base-300 rounded-field border border-dashed border-base-300">
+              <For each={proposals()}>
+                {(p) => {
+                  const who = () => labelOf(p.component_id, p.component);
+                  const on = () => labelOf(p.upstream_id, p.upstream);
+                  const where = () => `${who()} on ${on()}${p.port ? ` port ${p.port}` : p.outlet ? ` outlet ${p.outlet}` : ""}`;
+                  return (
+                    <li data-testid={`dep-proposal-${p.id}`} class="flex flex-col gap-1 px-3 py-2">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="min-w-0 flex-1 truncate">
+                          <A href={`/components/${p.component_id}`} class="hover:underline">{who()}</A>
+                          <span class="text-muted"> depends on </span>
+                          <A href={`/components/${p.upstream_id}`} class="hover:underline">{on()}</A>
+                        </span>
+                        <KindBadge kind={p.kind} outlet={p.outlet} port={p.port} />
+                        <Show when={canDecide()}>
+                          <Button size="xs" intent="action" icon={Check} label={`Accept ${where()}`} loading={deciding() === p.id} disabled={!!deciding()} onClick={() => void decide(p, true)}>Accept</Button>
+                          <Button size="xs" icon={X} label={`Dismiss ${where()}`} disabled={!!deciding()} onClick={() => void decide(p, false)}>Dismiss</Button>
+                        </Show>
+                      </div>
+                      <ul class="flex flex-col gap-0.5 pl-1 text-xs text-base-content/70">
+                        <For each={p.evidence ?? []}>
+                          {(e) => {
+                            const w = evidenceWords(e);
+                            return (
+                              <li class="flex items-baseline gap-1.5">
+                                <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs font-data" content={`${e.table} row ${e.row}, ${e.field}`}>{w.source}</Tooltip>
+                                <span>{w.words}</span>
+                              </li>
+                            );
+                          }}
+                        </For>
+                      </ul>
+                      <Show when={disagreeing(p).length > 0}>
+                        <p data-testid="dep-proposal-disagrees" class="text-xs text-warning">
+                          The tables disagree: an entry puts it on {disagreeing(p).map((e) => e.port).join(", ")}. LLDP, the neighbor's own word, names port {p.port}.
+                        </p>
+                      </Show>
+                      <Show when={decisionRefusal()?.id === p.id}>
+                        <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-1.5 text-xs text-error">{decisionRefusal()!.words}</div>
+                      </Show>
+                    </li>
+                  );
+                }}
+              </For>
+            </ul>
+          </div>
         </Show>
       <ConfirmDialog
         open={!!removing()}

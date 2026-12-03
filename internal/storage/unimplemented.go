@@ -1013,6 +1013,18 @@ func (UnimplementedGateway) CreateComponentDependency(context.Context, string, s
 func (UnimplementedGateway) ListComponentDependencies(context.Context, string, scope.Set) (*ComponentDependencyList, error) {
 	return &ComponentDependencyList{}, nil
 }
+func (UnimplementedGateway) ListDependencyProposals(context.Context, DependencyProposalFilter, scope.Set) ([]DependencyProposal, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) AcceptDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, *ComponentDependency, error) {
+	return &DependencyProposal{}, &ComponentDependency{}, nil
+}
+func (UnimplementedGateway) DismissDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, error) {
+	return &DependencyProposal{}, nil
+}
+func (UnimplementedGateway) DiscoverSwitchPorts(context.Context, time.Time) (DependencyDiscovery, error) {
+	return DependencyDiscovery{}, nil
+}
 func (UnimplementedGateway) DeleteComponentDependency(context.Context, string, string, string, string, scope.Set, scope.Set) error {
 	return nil
 }

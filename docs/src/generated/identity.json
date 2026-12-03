@@ -129,6 +129,12 @@
       "labelled": false
     },
     {
+      "table": "dependency_proposal",
+      "shape": "id only",
+      "reason": "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named",
+      "labelled": false
+    },
+    {
       "table": "driver",
       "shape": "key-bearing",
       "labelled": true

@@ -76,6 +76,7 @@ type Server struct {
 	stopSweep         chan struct{}      // ends the settlement sweep
 	stopReconcile     context.CancelFunc // ends the rule reconcile loop
 	stopInstanceEnd   context.CancelFunc // ends the table row expiry sweep (#2887)
+	stopDiscovery     context.CancelFunc // ends the switch port discovery pass (#2875)
 	stopCalc          context.CancelFunc // ends the calc tick
 	stopNudge         context.CancelFunc // ends the worklist nudge forwarder (#1945)
 	stopPrune         context.CancelFunc // ends the receipt retention pass
@@ -252,6 +253,7 @@ func (s *Server) subscribe() error {
 	s.startCommandHealth()
 	s.startRuleReconcile()
 	s.startInstanceEnd()
+	s.startDiscovery()
 	s.startCalcTick()
 	if err := s.startWorklistNudge(); err != nil {
 		return err
@@ -335,6 +337,9 @@ func (s *Server) Shutdown() {
 	}
 	if s.stopInstanceEnd != nil {
 		s.stopInstanceEnd()
+	}
+	if s.stopDiscovery != nil {
+		s.stopDiscovery()
 	}
 	if s.stopCalc != nil {
 		s.stopCalc()
@@ -729,6 +734,44 @@ func (s *Server) startInstanceEnd() {
 			} else if n.Expired+n.TableGone+n.Released > 0 {
 				slog.Info("table rows ended", "facility", "collection", "expired", n.Expired, "table_gone", n.TableGone,
 					"rules_released", n.Released)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}
+
+// The switch port discovery pass (#2875, ADR-2875): how often the server
+// reconciles every switch's LLDP neighbor and forwarding tables into its
+// dependency proposals, and the deadline on one pass. The tables are read
+// every few minutes, so a proposal a minute behind its read costs nothing.
+const (
+	discoveryEvery   = time.Minute
+	discoveryTimeout = 50 * time.Second
+)
+
+// startDiscovery runs the switch port discovery pass on a goroutine of its
+// own: once at start and every discoveryEvery after. A failed pass is logged
+// and the next retries it. The pass writes proposals only, never an edge.
+func (s *Server) startDiscovery() {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.stopDiscovery = cancel
+	s.sweepDone.Add(1)
+	go func() {
+		defer s.sweepDone.Done()
+		t := time.NewTicker(discoveryEvery)
+		defer t.Stop()
+		for {
+			pass, done := context.WithTimeout(ctx, discoveryTimeout)
+			n, err := s.store.DiscoverSwitchPorts(pass, time.Now())
+			done()
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("switch port discovery failed", "facility", "collection", "error", err.Error())
+			} else if n.Opened+n.Withdrawn > 0 {
+				slog.Info("switch port proposals", "facility", "collection", "switches", n.Switches, "opened", n.Opened, "withdrawn", n.Withdrawn)
 			}
 			select {
 			case <-ctx.Done():

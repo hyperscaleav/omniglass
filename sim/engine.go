@@ -70,6 +70,9 @@ func NewEngineOver(cat *spec.Catalog) *Engine {
 	// What an outlet feeds is dark while it is off (#2915), wanted afresh on
 	// every settle from the outlets as they read then.
 	e.arb.DeriveWants(PowerSource, e.powerWants)
+	// A switch port's link follows its peer (#2875), derived after every
+	// source that darkens a peer.
+	e.arb.DeriveWants(LinkSource, e.linkWants)
 	return e
 }
 

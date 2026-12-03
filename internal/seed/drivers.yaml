@@ -384,9 +384,19 @@ drivers:
       # error, received and sent), joined by the port's ifIndex, and each row
       # is one instance named by its ifName (never ifDescr, which vendors
       # repeat, nor ifAlias, which is operator text). A model's port count is
-      # the rows it serves, so one driver reads every model. The switch also
-      # serves its LLDP neighbor table and its forwarding table, which no poll
-      # reads (#2875 does).
+      # the rows it serves, so one driver reads every model. Each port's
+      # ifIndex is read beside its name (port-index), the number the switch's
+      # other tables name a port by.
+      #
+      # What is plugged into each port (#2875) is two more tables: LLDP-MIB's
+      # lldpRemTable, each port's neighbor in its own words (its chassis id,
+      # its port and its system name), indexed by time mark, local port and
+      # neighbor; and Q-BRIDGE-MIB's dot1qTpFdbTable, each MAC address the
+      # switch learned and the port it learned it on, indexed by the
+      # filtering database and the address's octets. Neither has a name
+      # column, so each row is named by its index, which is what the server's
+      # discovery reads the local port and the address out of to propose
+      # which component depends on which port.
       transport: snmp
       inputs:
         - { name: host, kind: string, required: true }
@@ -427,6 +437,7 @@ drivers:
                 - "1.3.6.1.2.1.31.1.1.1.15"
                 - "1.3.6.1.4.1.55570.2.1.1"
                 - "1.3.6.1.4.1.55570.2.1.2"
+                - "1.3.6.1.2.1.2.2.1.1"
           instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }
           # One row is one port (#2889).
           row: port
@@ -435,6 +446,31 @@ drivers:
             - { name: link-speed, extract: { oid: "1.3.6.1.2.1.31.1.1.1.15" } }
             - { name: port-poe-power, extract: { oid: "1.3.6.1.4.1.55570.2.1.1" }, transform: { scale: 0.001 } }
             - { name: port-error-count, extract: { oid: "1.3.6.1.4.1.55570.2.1.2" } }
+            - { name: port-index, extract: { oid: "1.3.6.1.2.1.2.2.1.1" } }
+        - name: neighbors
+          schedule: { every: 5m }
+          request:
+            walk:
+              columns:
+                - "1.0.8802.1.1.2.1.4.1.1.5"
+                - "1.0.8802.1.1.2.1.4.1.1.7"
+                - "1.0.8802.1.1.2.1.4.1.1.9"
+          # One row is one LLDP neighbor, named by its index (0.3.1: the
+          # neighbor on local port 3).
+          row: neighbor
+          emits:
+            - { name: lldp-neighbor-chassis-id, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.5" } }
+            - { name: lldp-neighbor-port-id, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.7" } }
+            - { name: lldp-neighbor-name, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.9" } }
+        - name: forwarding
+          schedule: { every: 5m }
+          request:
+            walk: { columns: ["1.3.6.1.2.1.17.7.1.2.2.1.2"] }
+          # One row is one learned address, named by its index (the
+          # filtering database, then the address's six octets).
+          row: address
+          emits:
+            - { name: fdb-port, extract: { oid: "1.3.6.1.2.1.17.7.1.2.2.1.2" } }
   - id: ferrite-pdu-api
     label: Ferrite PDU API
     version: "1.0.0"

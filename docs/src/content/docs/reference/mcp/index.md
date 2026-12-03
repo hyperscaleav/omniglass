@@ -27,7 +27,7 @@ stored credential to a destination, the most sensitive class, whatever else it d
 `tools/list`, each tool's `_meta` carries `omniglass/agent_policy`, its class and the policy the install resolves
 for it: the strictest of the class, the caller's roles and an override on the tool itself.
 
-104 tools.
+107 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -74,6 +74,9 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
 | [`batch-create-components`](#batch-create-components) | Create many components in one write | `component:create` | adds |
 | [`create-component-from-template`](#create-component-from-template) | Start a component from a template | `component:create` | adds |
+| [`list-dependency-proposals`](#list-dependency-proposals) | List the dependency edges discovery proposes | `component:read` | read-only, idempotent |
+| [`accept-dependency-proposal`](#accept-dependency-proposal) | Accept a proposed dependency, making it the declared edge | `component:update` | adds |
+| [`dismiss-dependency-proposal`](#dismiss-dependency-proposal) | Dismiss a proposed dependency | `component:update` | adds |
 | [`list-drivers`](#list-drivers) | List drivers | `driver:read` | read-only, idempotent |
 | [`create-driver`](#create-driver) | Create a driver | `driver:create` | adds |
 | [`get-driver`](#get-driver) | Get a driver | `driver:read` | read-only, idempotent |
@@ -512,7 +515,7 @@ Records a command invocation, writes a caused event, and (for a settleable comma
 
 List what a component depends on and what depends on it
 
-This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/dependencies`
 - Gate: `component:read`
@@ -527,7 +530,7 @@ This component's dependency edges both ways: its upstreams (what it depends on) 
 
 Record that a component depends on another
 
-Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
+Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
 
 - Route: `POST /api/v1/components/{name}/dependencies`
 - Gate: `component:update`
@@ -539,6 +542,7 @@ Records that this component depends on the upstream: power (fed from the named o
 | `kind` | string | yes | How it depends: power, host or path |
 | `name` | string | yes | Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `outlet` | string | no | The upstream's outlet that feeds this component: required on a power edge, refused on any other |
+| `port` | string | no | The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component |
 | `upstream` | string | yes | Name or uuid of the component this one depends on, or a dotted address |
 
 ## `delete-component-dependency`
@@ -861,6 +865,52 @@ Creates one component from a component template at a location: its product and t
 | `name` | string | no | The component's name; minted as an unnamed create mints it when empty |
 | `outpost` | string | no | The outpost the endpoint is placed on; needed when inputs carry an address |
 | `template` | string | yes | The component template, by name |
+
+## `list-dependency-proposals`
+
+List the dependency edges discovery proposes
+
+The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.
+
+- Route: `GET /api/v1/dependency-proposals`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `component` | string | no | Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address |
+| `state` | string | no | Only proposals in this state; absent, every state (open first) |
+
+## `accept-dependency-proposal`
+
+Accept a proposed dependency, making it the declared edge
+
+Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+
+- Route: `POST /api/v1/dependency-proposals/{id}:accept`
+- Gate: `component:update`
+- Assume: adds
+- Agent class: write
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The proposal's uuid |
+
+## `dismiss-dependency-proposal`
+
+Dismiss a proposed dependency
+
+Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+
+- Route: `POST /api/v1/dependency-proposals/{id}:dismiss`
+- Gate: `component:update`
+- Assume: adds
+- Agent class: write
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The proposal's uuid |
 
 ## `list-drivers`
 
