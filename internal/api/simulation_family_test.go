@@ -23,7 +23,7 @@ func TestSimulationRoutesDescribeAFamily(t *testing.T) {
 			t.Fatalf("%s: no definition", product)
 		}
 		gs := simSurface(g, 10000)
-		if len(gs) != 3 || len(gs[0].Routes) != 2 || len(gs[1].Commands) != 1 {
+		if len(gs) != 3 || len(gs[0].Routes) != 3 || len(gs[1].Commands) != 1 {
 			t.Fatalf("%s: surface = %+v, want the http routes and the telnet command listed", product, gs)
 		}
 		if gs[0].Routes[0].Summary == "" {

@@ -33,8 +33,8 @@ var managed = map[string]struct {
 	"scheduling-panel": {2, "Scheduling Display"},
 }
 
-// Manages reports whether the platform lists a component of this kind as a managed
-// device, as the lab's installer binds it.
+// Manages reports whether the platform manages a component of this kind, listing it
+// and having the lab's installer bind it.
 func Manages(kind string) bool {
 	_, ok := managed[kind]
 	return ok
