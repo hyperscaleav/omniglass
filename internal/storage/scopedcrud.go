@@ -576,10 +576,9 @@ func resolveRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref,
 // its name, with NO scope check: callers that need one layer it on
 // afterward (a create's placement resolve, for example, checks the resolved
 // row against a create/action scope of its own right after), or have no
-// caller scope that could ever apply (a cross-tier existence-only bind, or
-// the three *NameTaken advisories, which are intentionally blind to the
-// caller's own grant by design). A thin wrapper over resolveRef with an All
-// set: every row is a candidate, matching scopedByName's original contract
+// caller scope that could ever apply (a cross-tier existence-only bind, say;
+// not the *NameTaken advisories, whose reference resolves within the caller's
+// read scope, #3008). A thin wrapper over resolveRef with an All set: every row is a candidate, matching scopedByName's original contract
 // exactly (see resolveRef's doc for why this is a degenerate case, not a
 // separate implementation to keep in sync).
 //
@@ -648,13 +647,10 @@ func foldPathNotFound(err error) error {
 
 // withoutCandidates redacts an *ErrAmbiguousName's Candidates, and folds an
 // *ErrPathNotFound the same way foldPathNotFound does, for a resolution path
-// that has no caller scope to filter by AT ALL: the three *NameTaken
-// advisories, which intentionally resolve scope-blind so availability matches
-// the placement bucket asked about rather than the caller's own grant (the ADR
-// the checkName routes document); the member- or occupant-scoped resolve a
-// removal makes (RemoveMember, SetPrimaryMember, UnassignSlot), whose
-// candidates the system's own read already names, redacted as defense in
-// depth; and ResolveTags' forSystem, a tier mismatch with no scope of the
+// that has no caller scope to filter by AT ALL: the member- or
+// occupant-scoped resolve a removal makes (RemoveMember, SetPrimaryMember,
+// UnassignSlot), whose candidates the system's own read already names,
+// redacted as defense in depth; and ResolveTags' forSystem, a tier mismatch with no scope of the
 // referenced tier in hand. The reference is still refused as ambiguous; the
 // response just never names uuids the caller might have no scope to read, since
 // nothing on those paths can tell which ones it may.

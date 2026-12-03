@@ -218,7 +218,8 @@ the Consequences' instance read and console instance table (#2889).
       `instance == "N" && (...)`, a short form lowered first and one that does not lower left for
       the judge to hold; its open alarms close with point 2's reason, its firings and streaks go.
       Each old type is then deleted where nothing references it, else kept; a calc rule reading one
-      keeps it but is not carried over, its input having no instance to hold. **Amended (the
+      keeps it but is not carried over, its input having no instance to hold (superseded by the #2905
+      amendment at the end of this point, which carries calc rules over too). **Amended (the
       architect's rulings of 2026-11-29 under #2891, as built):** a command type says where its
       intended value comes from: `value_param`, the param that carries it, or `intended_value`, one
       value every issue opens (a fixed command), exclusive, each needing a target and held to the
@@ -254,7 +255,16 @@ the Consequences' instance read and console instance table (#2889).
       refused poll waits for its gate. The watches of a pull are read in one statement.
       The reads land through the normal batch as complete reads, so confirmation and the through
       check are unchanged and the shipped 30 s walk sees the 5 s reboot's off. The outpost learns
-      nothing of settlement, so a watch reads to its end.
+      nothing of settlement, so a watch reads to its end. **Amended (#2905, as built):** a calc
+      rule's input may name an `instance`, and then reads that one instance of its key on an owner
+      (its newest observed or calculated value, stale after an hour like any other; a windowed
+      input, its samples there; on a system, each member's value there). An empty instance is not
+      the plain value alone but every instance, as an input always read, so no stored rule changes
+      what it computes; a key is read once per instance per rule. A one-time migration
+      (`20261202200100`) then rewrites every calc input on a shipped `outlet-N-state` to
+      `outlet-state` at `N`, alias and position kept, bumps each rule's version, audits it as the
+      platform, rebuilds its state and marks, and deletes each old type nothing else names, so a
+      calc rule is carried as an event rule was and no longer keeps an old type alive.
   11. **Identity and instance on one records poll** (current-best). A records poll with an `identity`
       fans out as ADR-1282 has it; one with an `instance` and no identity is a table on its own
       component. A poll carrying both is refused in this epic.

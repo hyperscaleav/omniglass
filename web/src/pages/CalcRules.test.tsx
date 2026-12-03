@@ -77,12 +77,12 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function mount(me: Me = admin, rules: CalcRule[] = [mean, busy]) {
+function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: PropertyRow[] = properties) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...CALC_RULES_KEY], rules);
   qc.setQueryData([...calcStateKey("room-mean", 12)], state);
   qc.setQueryData([...calcStateKey("busy", 12)], { owners: [], total: 0, pending_depth: 0 });
-  qc.setQueryData([...PROPERTIES_KEY], properties);
+  qc.setQueryData([...PROPERTIES_KEY], props);
   qc.setQueryData([...METRICS_KEY], metrics);
   qc.setQueryData([...COMPONENT_TYPES_KEY], []);
   qc.setQueryData([...COMPONENTS_KEY], []);
@@ -348,6 +348,34 @@ describe("Calc rules page", () => {
     fireEvent.click(screen.getByText("Room mean"));
     const b = await blade();
     expect(within(b).getByTestId("calc-binding").textContent).toContain("Writes avg-temp on each system. No other rule or collector may write it.");
+  });
+
+  // An input held to an instance (#2905) reads as key[instance] on the
+  // blade and in its own field on the form, and an edit that changes
+  // something else leaves the inputs, instances and all, as they were.
+  it("shows and keeps an input's instance", async () => {
+    const outlet = uuidFor("pt-outlet-state");
+    const pair: CalcRule = {
+      ...busy, id: uuidFor("calc-pair"), name: "pair", label: "Pair", enabled: true, calc_error: undefined,
+      inputs: [{ alias: "video", key: "outlet-state", key_id: outlet, lane: "property", instance: "1" }, { alias: "amp", key: "outlet-state", key_id: outlet, lane: "property", instance: "3" }],
+      reduce: { expr: `video[0] + "/" + amp[0]` }, output_key: "pair-state",
+    };
+    const props: PropertyRow[] = [...properties, { name: "outlet-state", data_type: "string", label: "Outlet State", official: true },
+      { name: "pair-state", data_type: "string", label: "Pair", official: false }];
+    const reqs = routes();
+    mount(admin, [mean, pair], props);
+    fireEvent.click(screen.getByText("Pair"));
+    const b = await blade();
+    expect(b.textContent).toContain("[3]");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const instance = await waitFor(() => screen.getByLabelText("Input 2 instance") as HTMLInputElement);
+    expect(instance.value).toBe("3");
+    fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Video and amp" } });
+    const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(submit);
+    await waitFor(() => expect(reqs.some((r) => r.method === "PATCH")).toBe(true));
+    expect(reqs.find((r) => r.method === "PATCH")!.body).toEqual({ label: "Video and amp" });
   });
 
   it("edits a rule, renaming it with its own method after the patch", async () => {

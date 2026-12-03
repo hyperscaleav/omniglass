@@ -72,10 +72,10 @@ func TestCollectionReferencesSurviveARename(t *testing.T) {
 
 	// The renames an operator can actually perform. An outpost's name is immutable (it
 	// is the enrollment identity), so the outpost arc is exercised below instead.
-	if _, err := gw.RenameComponent(ctx, "", "old-codec", "new-codec", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", "old-codec", "new-codec", all, all, false); err != nil {
 		t.Fatalf("rename component: %v", err)
 	}
-	if _, err := gw.RenameLocation(ctx, "", "old-room", "new-room", all, all); err != nil {
+	if _, err := gw.RenameLocation(ctx, "", "old-room", "new-room", all, all, false); err != nil {
 		t.Fatalf("rename location: %v", err)
 	}
 

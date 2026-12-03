@@ -32,7 +32,7 @@ func TestLocationPenIsOperatorOwnedAndFrozenByRename(t *testing.T) {
 	if l.NameGenerated {
 		t.Error("a created location reports NameGenerated = true, want false: nothing generates a location name yet")
 	}
-	renamed, err := gw.RenameLocation(ctx, "", l.ID, "pen-campus-west", all, all)
+	renamed, err := gw.RenameLocation(ctx, "", l.ID, "pen-campus-west", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -326,7 +326,7 @@ func TestResetLocationNameMintsOnceTheTypeCarriesARule(t *testing.T) {
 	}
 	// A rename takes the pen back AND the number with it, then a second reset
 	// re-mints: the same round trip the component and system tiers assert.
-	renamed, err := gw.RenameLocation(ctx, "", deck.ID, "ground", all, all)
+	renamed, err := gw.RenameLocation(ctx, "", deck.ID, "ground", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -421,7 +421,7 @@ func TestLocationUpdateWithoutAClassificationChangeKeepsTheName(t *testing.T) {
 	}
 	// Free ordinal 1, so a spurious re-mint has somewhere lower to move to and
 	// the defect is observable rather than merely possible.
-	if _, err := gw.RenameLocation(ctx, "", first.ID, "ground", all, all); err != nil {
+	if _, err := gw.RenameLocation(ctx, "", first.ID, "ground", all, all, false); err != nil {
 		t.Fatalf("rename the first deck: %v", err)
 	}
 
@@ -810,14 +810,14 @@ func TestStoredLocationOrdinalsRecomputeToThemselves(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the to-be-frozen wing: %v", err)
 	}
-	if _, err := pg.RenameLocation(ctx, "", frozen.ID, "east-wing", all, all); err != nil {
+	if _, err := pg.RenameLocation(ctx, "", frozen.ID, "east-wing", all, all, false); err != nil {
 		t.Fatalf("freeze the wing: %v", err)
 	}
 	reset, err := pg.CreateLocation(ctx, "", storage.LocationSpec{LocationType: "wing", ParentName: &a.Name}, all, all)
 	if err != nil {
 		t.Fatalf("create the to-be-reset wing: %v", err)
 	}
-	if _, err := pg.RenameLocation(ctx, "", reset.ID, "west-wing", all, all); err != nil {
+	if _, err := pg.RenameLocation(ctx, "", reset.ID, "west-wing", all, all, false); err != nil {
 		t.Fatalf("rename the wing: %v", err)
 	}
 	if _, err := pg.ResetLocationName(ctx, "", reset.ID, all, all); err != nil {

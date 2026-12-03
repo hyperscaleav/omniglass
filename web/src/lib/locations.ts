@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { nameCheckOf, type NameCheck } from "./namecheck";
 
 // The locations data layer: thin typed wrappers over the generated client, so
 // pages stay declarative and the calls are unit-testable against a mocked
@@ -99,16 +100,14 @@ export async function moveLocation(name: string, parent: string): Promise<Locati
   return data as Location;
 }
 
-export type NameCheck = { valid: boolean; available: boolean; reason?: string };
+export type { NameCheck } from "./namecheck";
 
-// checkLocationName checks availability against a placement bucket (#627:
-// name uniqueness is scoped to placement, not the whole fleet): under the
-// given parent, or among roots when parent is omitted. A rename check
-// passes the location's OWN current parent, since a rename does not move it.
-export async function checkLocationName(name: string, parent?: string): Promise<NameCheck> {
-  const { data, error } = await api.POST("/locations:checkName", { body: { name, parent } });
-  if (error) throw error;
-  return data as NameCheck;
+// checkLocationRename checks a typed name the way the rename would take it:
+// the rename itself with validate_only, which writes nothing (#3008,
+// namecheck.ts).
+export async function checkLocationRename(name: string, to: string): Promise<NameCheck> {
+  const { error } = await api.POST("/locations/{name}:rename", { params: { path: { name } }, body: { name: to, validate_only: true } });
+  return nameCheckOf(error, to);
 }
 
 export async function deleteLocation(name: string): Promise<void> {

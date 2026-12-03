@@ -26,8 +26,8 @@ import (
 // an unresolved #1133 reference that more than one visible row answers to, so the
 // answer to a repeated name does not depend on the collection. A name that
 // matches nothing stays a 404. Its candidates are
-// empty for a path that resolved with no caller scope to filter by at all (the
-// three *NameTaken advisories, storage.withoutCandidates): the reference is still
+// empty for a path that resolved with no caller scope to filter by at all (a
+// member-scoped removal, storage.withoutCandidates): the reference is still
 // refused, the message just names no uuid, since nothing on that path could tell
 // which ones the caller may read. A path that resolved WITHIN the caller's own
 // read scope lists them (#697), each as its dotted address with the uuid beside

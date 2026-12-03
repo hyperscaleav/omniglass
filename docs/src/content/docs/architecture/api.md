@@ -58,6 +58,10 @@ Paths are derivable, not special-cased
   someone stored outside Omniglass, and `:move` changes what scope a row falls under, so each is an act
   a grant can withhold on its own
   ([ADR-0088](/architecture/decisions/#adr-0088-a-placement-change-is-an-authorization-act-so-a-move-is-its-own-verb)).
+  A component's, system's, location's or user group's `:rename` takes `validate_only`, as the batch
+  creates do: it runs every check the rename runs and writes nothing, so a form checks a typed name in
+  the rename's own permission and scopes. The collection's `:checkName` serves a create form only
+  ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
 - **`/auth/me` is the self-service family**: it resolves its target from the session, never a path
   id, so it needs no permission beyond being signed in. Its admin counterparts on `/users/{id}` do.
 

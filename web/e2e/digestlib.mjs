@@ -14,7 +14,8 @@
 //   { kind: 'console', text }                           a console.error line
 //   { kind: 'pageerror', text }                         an uncaught page error
 //   { kind: 'response', method, url, status, ms }       an API response and its time
-//   { kind: 'vitals', lcp, cls }                        the surface's web vitals
+//   { kind: 'vitals', lcp, cls, step? }                 the surface's web vitals; cls is the load shift of
+//                                                       one page load (loadShift), step the walkthrough step that loaded it
 //   { kind: 'axe', id, impact, help, nodes }            one accessibility rule violated
 //   { kind: 'walkthrough', ok, step, reason, still }    a replayed walkthrough's outcome, and the
 //                                                       frame it failed on (beside digest.json)
@@ -45,6 +46,24 @@ const MAX_SLOWEST = 8;
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * The layout shift a page load caused, which is what the cls budget bounds
+ * (#1973): the shifts from navigation up to the first input the replay made on
+ * that document. A shift after it is a change the user caused (live data the
+ * action brought in landing under an open drawer), not the page jumping while
+ * it loads, and a shift the browser itself marks as following input never
+ * counts. The probe reads one document per call (a goto step starts the next
+ * one), so the score resets at each load.
+ * @param {{ t: number, v: number, r?: boolean }[]} entries layout-shift entries: start time (ms), value, whether it followed recent input
+ * @param {number | null} inputAt performance.now() of the first input on the document, null if none
+ * @returns {number}
+ */
+export function loadShift(entries, inputAt) {
+  let sum = 0;
+  for (const e of entries) if (!e.r && (inputAt === null || e.t < inputAt)) sum += e.v;
+  return sum;
+}
 
 /**
  * Matchers for the API's own path templates (api/openapi.json, generated from
@@ -178,7 +197,7 @@ export function reduce(events, overrides = {}, templates = []) {
       }
       case 'vitals':
         if (typeof e.lcp === 'number' && e.lcp > b.lcpMs) add('slow-paint', e.surface, 'medium', e.surface, `largest contentful paint ${Math.round(e.lcp)}ms, budget ${b.lcpMs}ms`);
-        if (typeof e.cls === 'number' && e.cls > b.cls) add('layout-shift', e.surface, 'low', e.surface, `cumulative layout shift ${e.cls.toFixed(3)}, budget ${b.cls}`);
+        if (typeof e.cls === 'number' && e.cls > b.cls) add('layout-shift', e.surface, 'low', e.surface, `layout shift ${e.cls.toFixed(3)} while loading${typeof e.step === 'number' ? ` (step ${e.step})` : ''}, budget ${b.cls}`);
         break;
       case 'axe': {
         const sev = e.impact === 'critical' || e.impact === 'serious' ? 'medium' : 'low';

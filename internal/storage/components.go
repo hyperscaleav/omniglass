@@ -338,26 +338,35 @@ func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, ac
 // it a room-level component (component_location_name_key), and neither is the
 // unplaced/root bucket (component_orphan_name_key). Gated at the API by
 // component:update.
-func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string) (bool, error) {
+//
+// The AVAILABILITY is bucket-wide: a sibling the caller cannot read still
+// takes the name, because the unique constraint it predicts is. The REFERENCE
+// that selects the bucket is not (#3008): the parent resolves within read (the
+// caller's component:read) and the location within locationRead, through
+// resolvePlacementRef, so a reference the caller cannot read answers the
+// not-found a reference to nothing answers, and the advisory is not a probe
+// of which names exist outside the caller's read (ADR-1343, ADR-1964). An
+// ambiguity is judged within that read scope, so its candidates are rows the
+// caller may already read and are named.
+//
+// The advisory serves a CREATE form. A rename form asks :rename with
+// validate_only instead, which resolves the row being renamed in the rename's
+// own scopes and never names its placement at all (ADR-3008).
+func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error) {
 	var exists bool
 	switch {
 	case parentRef != nil && *parentRef != "":
-		parent, err := scopedByName(ctx, p.pool, componentConfig, *parentRef)
+		parent, err := resolvePlacementRef(ctx, p.pool, componentConfig, *parentRef, read)
 		if err != nil {
-			// withoutCandidates: this advisory has no caller scope to filter
-			// an ambiguous parentRef by (it is intentionally scope-blind, so
-			// availability matches the placement bucket asked about rather
-			// than the caller's own grant), so an ambiguity refusal here
-			// must never name a row the caller might not be able to read.
-			return false, withoutCandidates(err)
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from component where parent_id = $1 and name = $2)`, parent.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: component name taken: %w", err)
 		}
 	case locationRef != nil && *locationRef != "":
-		loc, err := scopedByName(ctx, p.pool, locationConfig, *locationRef)
+		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
 		if err != nil {
-			return false, withoutCandidates(err) // see the parentRef case above
+			return false, err
 		}
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from component where parent_id is null and location_id = $1 and name = $2)`, loc.ID, name).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: component name taken: %w", err)
@@ -1077,7 +1086,7 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 // This is what makes #654's guarantee structural rather than defensive: the
 // bare render cannot restamp "rack-3" as "dsp3" because after this write there
 // is no ordinal to stamp, so nothing downstream has to recognise the case.
-func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Component, error) {
+func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename component: %w", err)
@@ -1114,6 +1123,12 @@ func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string,
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "component", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	// validateOnly is the dry run (:rename validate_only): every check above,
+	// the unique index included, has run against the real rows, and the
+	// deferred rollback writes nothing, audit row and outpost notice included.
+	if validateOnly {
+		return after, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename component: %w", err)

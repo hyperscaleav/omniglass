@@ -114,7 +114,8 @@ type updateGroupInput struct {
 type renameGroupInput struct {
 	Group string `path:"group" doc:"The group, by name or uuid" example:"night-shift"`
 	Body  struct {
-		Name string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new unique group name (lowercase letters, digits, hyphens)"`
+		Name         string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new unique group name (lowercase letters, digits, hyphens)"`
+		ValidateOnly bool   `json:"validate_only,omitempty" doc:"Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves."`
 	}
 }
 type addMemberInput struct {
@@ -225,9 +226,9 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPost,
 		Path:        "/user-groups/{group}:rename",
 		Summary:     "Rename a user group",
-		Description: "Moves the group's name. A separate act from an update, and a separately grantable one, because it breaks the references stored outside this system; inside it nothing breaks, since membership and grants both key on the group's uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by user_group:rename (all-scope).",
+		Description: "Moves the group's name. A separate act from an update, and a separately grantable one, because it breaks the references stored outside this system; inside it nothing breaks, since membership and grants both key on the group's uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by user_group:rename (all-scope). With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.",
 	}, "user_group", "rename"), func(ctx context.Context, in *renameGroupInput) (*groupOutput, error) {
-		g, err := gw.RenameGroup(ctx, actorID(ctx), in.Group, in.Body.Name, a.scopeFor(ctx, "user_group", "rename"))
+		g, err := gw.RenameGroup(ctx, actorID(ctx), in.Group, in.Body.Name, a.scopeFor(ctx, "user_group", "rename"), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, mapUserErr(err)
 		}

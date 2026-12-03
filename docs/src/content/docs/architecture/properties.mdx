@@ -126,7 +126,8 @@ column, named by a declared name column of the same row (`ifName` on IF-MIB), el
 default (100,000 at most); one past its cap lands the rows read before it and faults naming the cap. The shipped PoE switch driver reads its ports this way, named by ifName, each port's link, speed,
 PoE draw and errors one instance at `ge1` and on (#2892). The shipped PDU driver reads its outlets this way, each outlet `outlet-state` at its outlet number
 (its OID index), which replaced the four per-outlet types `outlet-1-state` .. `outlet-4-state`: a
-one-time migration carried their history onto those instances and rewrote the rules naming them
+one-time migration carried their history onto those instances and rewrote the event rules naming them,
+and a second one the calc rules reading them, each input held to its outlet's instance (#2905)
 ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)
 point 10, #2891).
 **A table instance is live, missing, or ended:**

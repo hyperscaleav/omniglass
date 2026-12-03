@@ -115,7 +115,7 @@ func TestServerComponentIsReserved(t *testing.T) {
 	t.Parallel()
 	gw, ctx := platformGateway(t)
 	c := serverComponent(t, ctx, gw, "reserved-server")
-	if _, err := gw.RenameComponent(ctx, "", c.Name, "taken-over", all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
+	if _, err := gw.RenameComponent(ctx, "", c.Name, "taken-over", all, all, false); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("rename = %v, want ErrPlatformComponentReserved", err)
 	}
 	if err := gw.DeleteComponent(ctx, "", c.Name, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {

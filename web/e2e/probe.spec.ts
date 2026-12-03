@@ -3,6 +3,7 @@ import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROUTE_MANIFEST } from "../src/lib/routemanifest";
 import { locate, parseWalkthrough, runSetup } from "./walkthroughlib.mjs";
+import { loadShift } from "./digestlib.mjs";
 import { settle as quiet, trackRequests } from "./settle.mjs";
 
 // The probe (#965): drive every console route and replay every walkthrough at
@@ -36,14 +37,17 @@ const SCRIPTS = process.env.OG_PROBE_WALKTHROUGHS === "0" ? [] : readdirSync(WAL
 const SETTLE_MS = 300;
 
 // Web vitals, observed from the first paint: the largest contentful paint and
-// the cumulative layout shift, read back when the surface is done.
+// every layout-shift entry, read back when a page load is done. The shift is
+// scored from load only (digestlib.mjs loadShift, #1973): entries are kept
+// with their times and the first input on the document is marked, so a change
+// the replay's own action caused is not read as the page jumping while loading.
 const VITALS = `(() => {
-  const v = { lcp: 0, cls: 0 };
+  const v = { lcp: 0, entries: [], inputAt: null };
   window.__ogVitals = v;
   try {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) v.lcp = Math.max(v.lcp, e.startTime); })
       .observe({ type: 'largest-contentful-paint', buffered: true });
-    new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) v.cls += e.value; })
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) v.entries.push({ t: e.startTime, v: e.value, r: e.hadRecentInput }); })
       .observe({ type: 'layout-shift', buffered: true });
   } catch {}
 })();`;
@@ -77,13 +81,27 @@ function watch(page: Page, surface: string, miss = false) {
 }
 
 // The surface's vitals and its accessibility violations, once it settled.
-async function settle(page: Page, surface: string) {
+type Vitals = { lcp: number; entries: { t: number; v: number; r?: boolean }[]; inputAt: number | null };
+
+// The vitals of the document the page is on now, emitted as one event: the
+// load shift of one page load, labelled with the step that loaded it.
+async function emitVitals(page: Page, surface: string, step?: number) {
+  const vitals = await page.evaluate(() => {
+    const v = (window as unknown as { __ogVitals?: Vitals }).__ogVitals;
+    return v ? { lcp: v.lcp, entries: v.entries, inputAt: v.inputAt } : null;
+  }).catch(() => null);
+  if (vitals) emit({ kind: "vitals", surface, ...(step === undefined ? {} : { step }), lcp: Math.round(vitals.lcp), cls: Number(loadShift(vitals.entries, vitals.inputAt).toFixed(4)) });
+}
+
+// Mark the first input on this document, before the action that makes it.
+const markInput = (page: Page) => page.evaluate(() => { const v = (window as unknown as { __ogVitals?: Vitals }).__ogVitals; if (v && v.inputAt === null) v.inputAt = performance.now(); }).catch(() => {});
+
+async function settle(page: Page, surface: string, step?: number) {
   // Not networkidle: a page bound to live data holds its views stream open.
   await quiet(page, { timeout: STEP_TIMEOUT }).catch(() =>
     emit({ kind: "console", surface, text: `never settled: the network was still busy after ${STEP_TIMEOUT / 1000}s` }),
   );
-  const vitals = await page.evaluate(() => (window as unknown as { __ogVitals?: { lcp: number; cls: number } }).__ogVitals ?? null).catch(() => null);
-  if (vitals) emit({ kind: "vitals", surface, lcp: Math.round(vitals.lcp), cls: Number(vitals.cls.toFixed(4)) });
+  await emitVitals(page, surface, step);
   try {
     await page.addScriptTag({ path: AXE });
     const violations = await page.evaluate(async () => {
@@ -173,8 +191,25 @@ test.describe("probe", () => {
           failed = { step: 0, reason: `not ready: ${(e as Error).message.split("\n")[0]}`, still: "" };
         }
       }
+      // The page the walkthrough is on has its load scored when the next load
+      // replaces it (a goto step) or the walkthrough ends; the step is the one
+      // that loaded it (0 for the ready page).
+      let loadedBy = 0;
+      // A load is over when the page settles, not a beat after it started: the
+      // first input on a document waits for quiet, so a slow read growing the
+      // page is still the load's shift (the budget keeps detecting a real jump).
+      let loadSettled = false;
       for (const step of failed ? [] : w.steps) {
         try {
+          if (step.kind === "goto") {
+            await emitVitals(page, surface, loadedBy);
+            loadedBy = step.n;
+            loadSettled = false;
+          } else if (step.kind !== "wait") {
+            if (!loadSettled) await quiet(page, { timeout: STEP_TIMEOUT }).catch(() => {});
+            loadSettled = true;
+            await markInput(page);
+          }
           await replay(page, step);
           if (step.kind !== "wait") await page.waitForTimeout(SETTLE_MS);
           // A replay keeps a still per step, so a passing script still shows
@@ -191,7 +226,7 @@ test.describe("probe", () => {
           break;
         }
       }
-      if (!failed) await settle(page, surface);
+      if (!failed) await settle(page, surface, loadedBy);
       emit({ kind: "walkthrough", surface, ok: !failed, ...(failed ?? {}) });
       await page.close();
       await own?.close();

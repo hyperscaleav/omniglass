@@ -39,7 +39,8 @@ A calc rule is a catalog row (#995,
 - **`inputs`**: one to sixteen `{alias, key}` pairs (#1018), one `calc_rule_input` row each. The key is
   a registered property or metric, written by name or uuid and **held by its id**, so renaming the key
   changes nothing and a key a rule reads cannot be deleted. The alias is the name the expression binds
-  it by. A component rule's input may carry a `window_seconds` ([below](#windowed-inputs)).
+  it by. A component rule's input may carry a `window_seconds` ([below](#windowed-inputs)), and any
+  input an `instance` ([below](#an-input-at-one-instance)).
 - **`reduce`**: an expression over the aliases, `{expr}`.
 - **`output_key`**: a registered property or metric, held by its id on its lane, so a key a rule writes
   cannot be deleted either.
@@ -58,8 +59,9 @@ The reduce compiles at the **calc site** of the [expression engine](/architectur
 bindings, list functions and budget are in the generated sites table there.
 
 - **Each input binds by its alias as the list of its current values**, typed by its key. On a component
-  the list holds one value per instance of the key; on a system, every slot-bound member's values in
-  member order ([system rules](#system-rules)). A windowed input binds its samples instead.
+  the list holds one value per instance of the key, or the one instance an input holds; on a system,
+  every slot-bound member's values in member order ([system rules](#system-rules)). A windowed input
+  binds its samples instead.
 - **List functions fold a list into one value**: `max`, `min`, `avg`, `sum`, `majority` (the most common
   text or bool, a tie to the value that sorts first), `any` and `all` (over bools, or with a predicate),
   `len` and `count` (a predicate's matches). A list of records with a `value` field folds by that field,
@@ -140,6 +142,29 @@ A rule runs where samples are written, on a durable pending set and a server tic
   rule's state names the key, the value and the reason. The metric lane needs no check.
 - **Never itself.** A write knows the rule that produced it and never marks that rule, which stops a
   rule feeding itself at run time; longer loops are refused at authoring.
+
+### An input at one instance
+
+An input with an `instance` reads **one value of its key** on an owner (#2905,
+[ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)):
+outlet 3 of a PDU's `outlet-state` is instance `3`, so `{alias: amp, key: outlet-state, instance: "3"}`
+binds `amp` as the list of that outlet's one current value, never another outlet's.
+
+- **What it reads.** That instance's newest observed or calculated value, left out as stale after an
+  hour as any instance is; a windowed input, that instance's samples in its window; on a system, each
+  member's value at that instance (and `value.<alias>` on a member's record is it).
+- **Empty is every instance.** An input with no instance reads every instance, as inputs always have, so
+  no stored rule changed what it computes when the field arrived.
+- **Once per instance.** A rule reads a key once at each instance: `video` at `outlet-state[1]` and `amp`
+  at `outlet-state[3]` are two inputs of one rule, the same instance twice is refused as a key read
+  twice. A missing or skipped input is named with its instance, `outlet-state[3]`.
+- **Marking stays by key.** A sample of the key at any instance marks the rule on its owner; a
+  computation that finds its own instance unchanged writes nothing new.
+
+The per-outlet types the PDU once shipped, `outlet-1-state` .. `outlet-4-state`, became `outlet-state`
+instances under #2891; a one-time migration (`20261202200100`) moved every calc input on one to
+`outlet-state` at its outlet, version bumped and audited, so those rules compute what they did and the old
+types are gone.
 
 ### Windowed inputs
 
@@ -231,6 +256,7 @@ pins a rule version is a later additive widening.
     alias: 'The name the reduce binds this input by',
     lane: 'Which catalog the key is in; the matching type id column holds it by id',
     window_seconds: 'NULL reads current values; 1 to 3600 reads the key over that window',
+    instance: 'The one instance of the key the input reads; empty reads every instance',
   }}
 />
 

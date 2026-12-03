@@ -1153,7 +1153,18 @@ func splitHealthSlots(rs []resolvedSlot) (unconditional []health.Slot, choices [
 // (each with Active false, HealthSlot), so the verdict can be healthy while
 // the list beside it shows impaired rows, and Active is what tells the two
 // apart rather than that being a disagreement.
+//
+// read admits the system; compRead decides which components the report may
+// name. Every component name, id and alarm it carries, in the members and in
+// each slot's assigned_to, down and alarms, is one compRead admits (#458,
+// #3021). The verdict, the reason and each slot's counts are the system's own,
+// over every assignee whether the caller may read it or not, so they are the
+// same for everyone who may read the system: the rule a location's report
+// follows for the systems beneath it (#2487).
 func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRange, read, compRead scope.Set) (*HealthReport, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	// Resolved once, here, rather than through ownerInScope (which does the
 	// same lookup but discards the id): every read below, including
 	// healthTransitions, binds sys.ID, never re-derived from systemName once
@@ -1194,8 +1205,15 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 			activeAlt[cid] = active.Name
 		}
 	}
+	// The slots name only the assignees compRead admits (#3021), as the
+	// members do (#458): one statement over every assignee, never a check per
+	// name. The counts and the verdict above stay over every assignee.
+	readable, err := readableAssignees(ctx, p.pool, slots, compRead)
+	if err != nil {
+		return nil, err
+	}
 	for i := range slots {
-		row, err := p.explainSlot(ctx, p.pool, slots[i], activeAlt)
+		row, err := p.explainSlot(ctx, p.pool, slots[i], activeAlt, readable)
 		if err != nil {
 			return nil, err
 		}
@@ -1411,6 +1429,16 @@ func (p *PG) ComponentHealthReport(ctx context.Context, componentName string, rn
 	return rep, nil
 }
 
+// readableAssignees is the set of component ids, among every slot's assignees,
+// that read admits, in one statement (inScopeIDs).
+func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, read scope.Set) (map[string]bool, error) {
+	var ids []string
+	for _, r := range slots {
+		ids = append(ids, r.AssignedIDs...)
+	}
+	return inScopeIDs(ctx, q, componentTable, ids, read)
+}
+
 // explainSlot turns a resolved slot into the report row, adding the causing chain
 // when the slot is impaired: which assigned components are not occupying their
 // slot (down), and which active alarms took them down. A satisfied slot needs
@@ -1420,7 +1448,13 @@ func (p *PG) ComponentHealthReport(ctx context.Context, componentName string, rn
 // can never disagree with what actually decided the verdict. Keyed by id, not
 // name: two distinct choices (a system's own and its standard's) can share a
 // name, and a name-keyed lookup would answer for the wrong one.
-func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activeAlt map[string]string) (HealthSlot, error) {
+//
+// readable is the assignee ids the caller may read: AssignedTo, Down and Alarms
+// name only those, and an unreadable assignee's alarms are never read (#3021).
+// Satisfying, Short, Spare and Impaired count every assignee, so the row agrees
+// with the verdict whoever reads it: a reader told of fewer names than the
+// counts imply learns that an assignee is outside its scope, never which.
+func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activeAlt map[string]string, readable map[string]bool) (HealthSlot, error) {
 	slot := health.Slot{Name: r.Name, Quorum: r.Quorum, Impact: r.Impact, Assigned: r.Assigned}
 	var choiceName, altName string
 	active := true // unconditional: always counts
@@ -1444,15 +1478,17 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 		Alternate:  altName,
 		Active:     active,
 	}
-	for _, c := range r.Assigned {
-		row.AssignedTo = append(row.AssignedTo, c.Name)
+	for i, c := range r.Assigned {
+		if readable[r.AssignedIDs[i]] {
+			row.AssignedTo = append(row.AssignedTo, c.Name)
+		}
 	}
 	if !row.Impaired {
 		return row, nil
 	}
 
 	for i, c := range r.Assigned {
-		if c.Occupies() {
+		if c.Occupies() || !readable[r.AssignedIDs[i]] {
 			continue
 		}
 		row.Down = append(row.Down, c.Name)

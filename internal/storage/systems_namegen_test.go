@@ -214,7 +214,7 @@ func TestSystemRenameFreezesAndResetReturnsThePen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	renamed, err := gw.RenameSystem(ctx, "", s.ID, "exec-suite", all, all)
+	renamed, err := gw.RenameSystem(ctx, "", s.ID, "exec-suite", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestSystemMoveWithoutABucketChangeKeepsTheName(t *testing.T) {
 		t.Fatalf("the second create = %q, want board-meeting-2", second.Name)
 	}
 	// Frees "board-meeting" in this bucket.
-	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-room", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-room", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -353,7 +353,7 @@ func TestSystemMoveWithoutABucketChangeKeepsTheName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the child's sibling: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", child.ID, "the-annex", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", child.ID, "the-annex", all, all, false); err != nil {
 		t.Fatalf("rename the child: %v", err)
 	}
 	relocated, err := gw.MoveSystem(ctx, "", sibling.ID, storage.SystemMove{LocationName: &room}, all, all, all)
@@ -438,7 +438,7 @@ func TestSystemUpdateWithoutAClassificationChangeKeepsTheName(t *testing.T) {
 		t.Fatalf("the second create = %q, want board-meeting-2", second.Name)
 	}
 	// Frees "board-meeting" in this bucket.
-	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-room", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-room", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -514,7 +514,7 @@ func TestSystemReclassifyWithinOneStemKeepsTheName(t *testing.T) {
 		t.Fatalf("precondition names = %q, %q, want twinroom, twinroom-2 (both types inherit one stem)", first.Name, second.Name)
 	}
 	// Frees the bare name in this bucket.
-	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-twin", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", first.ID, "main-twin", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -571,7 +571,7 @@ func TestSystemWithNoTypeCannotGenerate(t *testing.T) {
 
 	// The way out is to claim the name first: after a :rename the pen is the
 	// operator's, so the same unclassify goes through untouched.
-	renamed, err := gw.RenameSystem(ctx, "", s.ID, "the-boardroom", all, all)
+	renamed, err := gw.RenameSystem(ctx, "", s.ID, "the-boardroom", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -679,14 +679,14 @@ func TestStoredSystemOrdinalsRecomputeToThemselves(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the to-be-frozen row: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", frozen.ID, "frozen-room", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", frozen.ID, "frozen-room", all, all, false); err != nil {
 		t.Fatalf("rename and leave frozen: %v", err)
 	}
 	reset, err := gw.CreateSystem(ctx, "", storage.SystemSpec{SystemTypeID: strp("class"), LocationName: strp("invariant-room-b")}, all, all, all)
 	if err != nil {
 		t.Fatalf("create the to-be-reset row: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", reset.ID, "operator-room", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", reset.ID, "operator-room", all, all, false); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	if _, err := gw.ResetSystemName(ctx, "", reset.ID, all, all); err != nil {

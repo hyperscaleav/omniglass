@@ -230,7 +230,8 @@ type moveLocationInput struct {
 type renameLocationInput struct {
 	Name string `path:"name" doc:"The location's current name, a dotted address, or its uuid"`
 	Body struct {
-		Name string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new name, unique within its placement (lowercase letters, digits, hyphens)"`
+		Name         string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The new name, unique within its placement (lowercase letters, digits, hyphens)"`
+		ValidateOnly bool   `json:"validate_only,omitempty" doc:"Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves."`
 	}
 }
 
@@ -469,10 +470,10 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/locations/{name}:rename",
 		Summary:     "Rename a location",
-		Description: "Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split.",
+		Description: "Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.",
 	}, "location", "rename"), func(ctx context.Context, in *renameLocationInput) (*locationOutput, error) {
 		l, err := gw.RenameLocation(ctx, actorID(ctx), in.Name, in.Body.Name,
-			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "rename"))
+			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "rename"), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
@@ -499,7 +500,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/locations:checkName",
 		Summary:     "Check a location name",
-		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update.",
+		Description: "Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's location:read scope, so a parent outside read answers exactly what a parent that does not exist answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.",
 	}, "location", "update"), func(ctx context.Context, in *checkNameInput) (*checkNameOutput, error) {
 		out := &checkNameOutput{}
 		if err := storage.ValidateName("location", in.Body.Name); err != nil {
@@ -514,7 +515,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return out, nil
 		}
 		out.Body.Valid = true
-		taken, err := gw.LocationNameTaken(ctx, in.Body.Name, in.Body.Parent)
+		taken, err := gw.LocationNameTaken(ctx, in.Body.Name, in.Body.Parent, a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}

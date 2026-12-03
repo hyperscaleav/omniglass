@@ -169,7 +169,7 @@ func TestUserGroupAnswersToItsName(t *testing.T) {
 	if upd, err := gw.UpdateGroup(ctx, "", "night-shift", storage.GroupPatch{Label: &label}, all); err != nil || upd.ID != g.ID {
 		t.Fatalf("update by name = %+v (err %v)", upd, err)
 	}
-	if ren, err := gw.RenameGroup(ctx, "", "night-shift", "late-shift", all); err != nil || ren.ID != g.ID {
+	if ren, err := gw.RenameGroup(ctx, "", "night-shift", "late-shift", all, false); err != nil || ren.ID != g.ID {
 		t.Fatalf("rename by name = %+v (err %v)", ren, err)
 	}
 
