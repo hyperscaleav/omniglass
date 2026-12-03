@@ -343,17 +343,20 @@ func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, ac
 // takes the name, because the unique constraint it predicts is. The REFERENCE
 // that selects the bucket is not (#3008): the parent resolves within read (the
 // caller's component:read) and the location within locationRead, through
-// resolveBucketRef, so a reference the caller cannot read, and that places no
-// component the caller can read, answers the not-found a reference to nothing
-// answers, and the advisory is not a probe
+// resolvePlacementRef, so a reference the caller cannot read answers the
+// not-found a reference to nothing answers, and the advisory is not a probe
 // of which names exist outside the caller's read (ADR-1343, ADR-1964). An
 // ambiguity is judged within that read scope, so its candidates are rows the
 // caller may already read and are named.
+//
+// The advisory serves a CREATE form. A rename form asks :rename with
+// validate_only instead, which resolves the row being renamed in the rename's
+// own scopes and never names its placement at all (ADR-3008).
 func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error) {
 	var exists bool
 	switch {
 	case parentRef != nil && *parentRef != "":
-		parent, err := resolveBucketRef(ctx, p.pool, componentConfig, *parentRef, read, componentTable, "parent_id", read)
+		parent, err := resolvePlacementRef(ctx, p.pool, componentConfig, *parentRef, read)
 		if err != nil {
 			return false, err
 		}
@@ -361,7 +364,7 @@ func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, loc
 			return false, fmt.Errorf("storage: component name taken: %w", err)
 		}
 	case locationRef != nil && *locationRef != "":
-		loc, err := resolveBucketRef(ctx, p.pool, locationConfig, *locationRef, locationRead, componentTable, "location_id", read)
+		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
 		if err != nil {
 			return false, err
 		}
@@ -1083,7 +1086,7 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 // This is what makes #654's guarantee structural rather than defensive: the
 // bare render cannot restamp "rack-3" as "dsp3" because after this write there
 // is no ordinal to stamp, so nothing downstream has to recognise the case.
-func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Component, error) {
+func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename component: %w", err)
@@ -1120,6 +1123,12 @@ func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string,
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "component", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	// validateOnly is the dry run (:rename validate_only): every check above,
+	// the unique index included, has run against the real rows, and the
+	// deferred rollback writes nothing, audit row and outpost notice included.
+	if validateOnly {
+		return after, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename component: %w", err)

@@ -785,62 +785,6 @@ func resolvePlacementRef[T any](ctx context.Context, q querier, cfg scopedConfig
 	return v, nil
 }
 
-// resolveBucketRef resolves the reference a :checkName advisory names to pick
-// its placement bucket (#3008): within read, exactly as resolvePlacementRef
-// does, or, when read cannot see it, because the caller can read a row placed
-// by it. That second arm is the console's rename Check, which sends the row's
-// own stored parent or location: a grant on that row alone (a system grant reads
-// no location, a component grant on a child reads none of its ancestors) cannot
-// read the reference, but reading the row already told the caller where it sits,
-// so admitting it discloses nothing. placed is the tier whose rows are placed by
-// the reference (the tier itself for a parent, a component or a system for a
-// location), col the column that places them (parent_id or location_id), and
-// placedRead the caller's read scope on that tier.
-//
-// Every refusal is the in-read refusal, unchanged: a reference no readable row
-// is placed by answers the not-found a reference to nothing answers, byte for
-// byte, and a fleet-wide ambiguity the read scope cannot see is that same
-// not-found rather than a candidate list.
-func resolveBucketRef[T any](ctx context.Context, q querier, cfg scopedConfig[T], ref string, read scope.Set, placed scopeTable, col string, placedRead scope.Set) (*T, error) {
-	v, err := resolvePlacementRef(ctx, q, cfg, ref, read)
-	if err == nil || !errors.Is(err, cfg.notFound) {
-		return v, err
-	}
-	row, ferr := scopedByName(ctx, q, cfg, ref)
-	if ferr != nil {
-		return nil, err
-	}
-	ok, qerr := readableRowPlacedBy(ctx, q, placed, col, cfg.idOf(row), placedRead)
-	if qerr != nil {
-		return nil, qerr
-	}
-	if !ok {
-		return nil, err
-	}
-	return row, nil
-}
-
-// readableRowPlacedBy reports whether read admits a row of tbl whose col
-// (parent_id or location_id, a constant of the caller's, never a request
-// value) is id: the list query's own scope filter (scopedListSQL), asked for
-// one matching row.
-func readableRowPlacedBy(ctx context.Context, q querier, tbl scopeTable, col, id string, read scope.Set) (bool, error) {
-	if col != "parent_id" && col != "location_id" {
-		return false, fmt.Errorf("storage: readable row placed by: unknown column %q", col)
-	}
-	args, ok := scopedListArgs(tbl, read)
-	if !ok {
-		return false, nil
-	}
-	args = append(args, id)
-	var exists bool
-	err := q.QueryRow(ctx, `select exists(select 1 from (`+scopedListSQL(tbl, "id, "+col, read)+`) r where r.`+col+` = $`+fmt.Sprint(len(args))+`::uuid)`, args...).Scan(&exists)
-	if err != nil {
-		return false, fmt.Errorf("storage: readable row placed by: %w", err)
-	}
-	return exists, nil
-}
-
 // resolvePlacementWriteRef is resolvePlacementRef for a cross-tier reference the
 // caller WRITES THROUGH rather than only reads: a component's system, whose bind
 // inserts a membership row. It resolves in the read scope and then requires the

@@ -404,8 +404,10 @@ named, the 403 says what is wrong and what to do next rather than a bare `forbid
 
 The `:checkName` advisories beside the creates hold the same line on the reference that picks their
 bucket: the parent, and a component's or system's location, resolve within the caller's read scope on
-that tier, or as the stored placement of a row the caller can read (the edit form's rename check sends
-its own row's), so any other reference answers exactly what one that does not exist answers. The
+that tier, so one the caller cannot read answers exactly what one that does not exist answers. They
+serve a create form only. A rename form checks its name with the rename itself and `validate_only`,
+which resolves the row being renamed in the rename's own scopes and writes nothing, so a grant on that
+row alone gets an answer even where it cannot read the row's placement. The
 availability behind it stays bucket-wide, a sibling the caller cannot read still taking the name,
 because the unique constraint it predicts does
 ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).

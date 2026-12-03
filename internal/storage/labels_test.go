@@ -96,7 +96,7 @@ func TestSettingALabelTakesThePenAndClearingItGivesItBack(t *testing.T) {
 
 	// A rename would re-render a platform-owned label. It must leave this one
 	// alone, because the operator holds the pen.
-	renamed, err := gw.RenameComponent(ctx, "", typed.ID, "big-screen", all, all)
+	renamed, err := gw.RenameComponent(ctx, "", typed.ID, "big-screen", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestARuleRenderingNothingLeavesTheLabelUnsetRatherThanBlank(t *testing.T) {
 	if _, err := gw.UpdateComponentType(ctx, "", "display", storage.ComponentTypePatch{LabelRule: strptr("{{.NoSuchFact}}")}); err != nil {
 		t.Fatalf("back to the empty-producing rule: %v", err)
 	}
-	emptied, err := gw.RenameComponent(ctx, "", c.ID, "hand-picked", all, all)
+	emptied, err := gw.RenameComponent(ctx, "", c.ID, "hand-picked", all, all, false)
 	if err != nil {
 		t.Fatalf("rename to re-render: %v", err)
 	}
@@ -554,7 +554,7 @@ func TestALabelFollowsEveryActThatChangesItsInputs(t *testing.T) {
 	}
 
 	// rename: takes the name's pen and nulls the ordinal, so both halves move
-	renamed, err := gw.RenameComponent(ctx, "", c.ID, "front-panel", all, all)
+	renamed, err := gw.RenameComponent(ctx, "", c.ID, "front-panel", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -979,7 +979,7 @@ func TestASystemsLabelFollowsItsRenameAndItsReclassify(t *testing.T) {
 	if sys.Label != "Board Meeting/sys-a" {
 		t.Fatalf("on create = %q, want %q", sys.Label, "Board Meeting/sys-a")
 	}
-	renamed, err := gw.RenameSystem(ctx, "", sys.ID, "sys-b", all, all)
+	renamed, err := gw.RenameSystem(ctx, "", sys.ID, "sys-b", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -1009,7 +1009,7 @@ func TestALocationsLabelFollowsItsRenameAndItsReclassify(t *testing.T) {
 	if loc.Label != "Room/room-a" {
 		t.Fatalf("on create = %q, want %q", loc.Label, "Room/room-a")
 	}
-	renamed, err := gw.RenameLocation(ctx, "", loc.ID, "room-b", all, all)
+	renamed, err := gw.RenameLocation(ctx, "", loc.ID, "room-b", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -1080,7 +1080,7 @@ func TestEveryStoredLabelEqualsWhatItsRuleProduces(t *testing.T) {
 	}
 	// Put every write path through its paces on real rows, so the invariant is
 	// checked against a fleet that has been edited rather than only created.
-	if _, err := gw.RenameComponent(ctx, "", built[0], "kept-by-hand", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", built[0], "kept-by-hand", all, all, false); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	if _, err := gw.MoveComponent(ctx, "", built[1], storage.ComponentMove{LocationName: &roomB}, all, all, all); err != nil {
@@ -1095,7 +1095,7 @@ func TestEveryStoredLabelEqualsWhatItsRuleProduces(t *testing.T) {
 	// Renamed and then reset, so the reset genuinely moves the name and the
 	// ordinal back: a reset onto a row that would re-mint what it already holds
 	// changes nothing, and would leave this act unchecked.
-	if _, err := gw.RenameComponent(ctx, "", built[6], "hand-mic", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", built[6], "hand-mic", all, all, false); err != nil {
 		t.Fatalf("rename before reset: %v", err)
 	}
 	if _, err := gw.ResetComponentName(ctx, "", built[6], all, all); err != nil {
@@ -1183,7 +1183,7 @@ func TestEveryStoredSystemAndLocationLabelEqualsWhatItsRuleProduces(t *testing.T
 		}
 		systems = append(systems, s.ID)
 	}
-	if _, err := gw.RenameSystem(ctx, "", systems[0], "sys-a-renamed", all, all); err != nil {
+	if _, err := gw.RenameSystem(ctx, "", systems[0], "sys-a-renamed", all, all, false); err != nil {
 		t.Fatalf("rename system: %v", err)
 	}
 	if _, err := gw.UpdateSystem(ctx, "", systems[1], storage.SystemPatch{SystemTypeID: strptr("huddle")}, all, all); err != nil {
@@ -1193,7 +1193,7 @@ func TestEveryStoredSystemAndLocationLabelEqualsWhatItsRuleProduces(t *testing.T
 		t.Fatalf("move system: %v", err)
 	}
 
-	if _, err := gw.RenameLocation(ctx, "", roomA, "room-a-renamed", all, all); err != nil {
+	if _, err := gw.RenameLocation(ctx, "", roomA, "room-a-renamed", all, all, false); err != nil {
 		t.Fatalf("rename location: %v", err)
 	}
 	// A third room, reclassified, so a location's UPDATE stamp is covered by the

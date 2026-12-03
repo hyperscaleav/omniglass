@@ -218,7 +218,7 @@ func (p *PG) UpdateGroup(ctx context.Context, actorID, groupRef string, patch Gr
 // references an operator stored outside this system. Nothing inside breaks, since
 // membership and grants both key on the group's uuid, which is also why the audit
 // row keys on that uuid rather than on the name it just moved.
-func (p *PG) RenameGroup(ctx context.Context, actorID, groupRef, newName string, action scope.Set) (*Group, error) {
+func (p *PG) RenameGroup(ctx context.Context, actorID, groupRef, newName string, action scope.Set, validateOnly bool) (*Group, error) {
 	if !action.All {
 		return nil, ErrUserForbidden
 	}
@@ -247,6 +247,9 @@ func (p *PG) RenameGroup(ctx context.Context, actorID, groupRef, newName string,
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "user_group", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	if validateOnly {
+		return after, nil // the dry run: checked against the real rows, rolled back
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename group: %w", err)

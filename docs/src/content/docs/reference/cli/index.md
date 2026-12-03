@@ -1386,7 +1386,7 @@ Check a component name
 omniglass component checkName [flags]
 ```
 
-Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update. The parent resolves within the caller's component:read scope and the location within location:read, or as the stored placement of a component the caller can read (a rename check sends its own row's), so any other reference answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
+Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the unplaced/root bucket). Advisory (Save is still gated by the unique constraint). Gated by component:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's component:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -2278,7 +2278,7 @@ Rename a component
 omniglass component rename <name> [flags]
 ```
 
-Moves the component's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by component:rename; read and rename scopes drive the 404 versus 403 split.
+Moves the component's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by component:rename; read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
 
 Arguments:
   <name>  The component's current name, a dotted address, or its uuid; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -2286,6 +2286,7 @@ Arguments:
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--name` | string | (none) | The new name, unique within its placement (lowercase letters, digits, hyphens) |
+| `--validate-only` | bool | `false` | Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. |
 
 Example:
 
@@ -3577,7 +3578,7 @@ Check a location name
 omniglass location checkName [flags]
 ```
 
-Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update. The parent resolves within the caller's location:read scope, or as the stored parent of a location the caller can read (a rename check sends its own row's), so any other parent answers exactly what a parent that does not exist answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
+Reports whether a proposed name is a valid slug and currently free within the given placement (under the given parent, or among roots when no parent is given). Advisory (Save is still gated by the unique constraint). Gated by location:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's location:read scope, so a parent outside read answers exactly what a parent that does not exist answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -3913,7 +3914,7 @@ Rename a location
 omniglass location rename <name> [flags]
 ```
 
-Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split.
+Moves the location's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by location:rename; the read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
 
 Arguments:
   <name>  The location's current name, a dotted address, or its uuid; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -3921,6 +3922,7 @@ Arguments:
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--name` | string | (none) | The new name, unique within its placement (lowercase letters, digits, hyphens) |
+| `--validate-only` | bool | `false` | Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. |
 
 Example:
 
@@ -6546,7 +6548,7 @@ Check a system name
 omniglass system checkName [flags]
 ```
 
-Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. The parent resolves within the caller's system:read scope and the location within location:read, or as the stored placement of a system the caller can read (a rename check sends its own row's), so any other reference answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
+Reports whether a proposed name is a valid slug and currently free within the given placement (parent wins over location; neither means the root/unplaced bucket). Advisory (Save is still gated by the unique constraint). Gated by system:update. It serves a create form; a rename form checks its name with :rename and validate_only. The parent resolves within the caller's system:read scope and the location within location:read, so a reference outside read answers exactly what a reference to nothing answers; availability itself counts every row in the bucket, readable or not, because the unique constraint does.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -7104,7 +7106,7 @@ Rename a system
 omniglass system rename <name> [flags]
 ```
 
-Moves the system's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by system:rename; read and rename scopes drive the 404 versus 403 split.
+Moves the system's name, the address an operator types and every external reference stores. A separate act from an update, and a separately grantable one, because it breaks bookmarks, runbooks, and integration config outside this system; inside it nothing breaks, since every reference holds the uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by system:rename; read and rename scopes drive the 404 versus 403 split. With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
 
 Arguments:
   <name>  The system's current name, a dotted address, or its uuid; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -7112,6 +7114,7 @@ Arguments:
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--name` | string | (none) | The new name, unique within its placement (lowercase letters, digits, hyphens) |
+| `--validate-only` | bool | `false` | Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. |
 
 Example:
 
@@ -8438,11 +8441,12 @@ Rename a user group
 omniglass user-group rename <group> [flags]
 ```
 
-Moves the group's name. A separate act from an update, and a separately grantable one, because it breaks the references stored outside this system; inside it nothing breaks, since membership and grants both key on the group's uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by user_group:rename (all-scope).
+Moves the group's name. A separate act from an update, and a separately grantable one, because it breaks the references stored outside this system; inside it nothing breaks, since membership and grants both key on the group's uuid. A taken name is a 409, an illegal or uuid-shaped one a 422. Gated by user_group:rename (all-scope). With validate_only it runs every one of those checks against the real rows and rolls back, answering exactly as the rename would and writing nothing, so a form checks a typed name with the permission and scope the rename itself takes.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--name` | string | (none) | The new unique group name (lowercase letters, digits, hyphens) |
+| `--validate-only` | bool | `false` | Run the rename's every check against the real rows and roll it back: the answer is exactly the rename's (the renamed row, or its refusal), and nothing is written. A console checks a typed name this way before it saves. |
 
 Example:
 

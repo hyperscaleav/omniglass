@@ -35,7 +35,7 @@ func TestRenameComponent(t *testing.T) {
 
 	// Rename the parent.
 	newName := "disp-root-renamed"
-	up, err := gw.RenameComponent(ctx, "", "disp-root", newName, all, all)
+	up, err := gw.RenameComponent(ctx, "", "disp-root", newName, all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -82,23 +82,23 @@ func TestRenameComponent(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-sibling", ParentName: strptr(newName)}, all, all, all, all, all); err != nil {
 		t.Fatalf("sibling for dup-rename case: %v", err)
 	}
-	if _, err := gw.RenameComponent(ctx, "", "disp-child", "disp-sibling", all, all); !errors.Is(err, storage.ErrComponentExistsUnderParent) {
+	if _, err := gw.RenameComponent(ctx, "", "disp-child", "disp-sibling", all, all, false); !errors.Is(err, storage.ErrComponentExistsUnderParent) {
 		t.Fatalf("dup rename err = %v, want ErrComponentExistsUnderParent", err)
 	}
 
 	// Bad slug -> ErrInvalidEntityName (before touching the DB).
-	if _, err := gw.RenameComponent(ctx, "", "disp-child", "Bad Name", all, all); !errors.Is(err, storage.ErrInvalidEntityName) {
+	if _, err := gw.RenameComponent(ctx, "", "disp-child", "Bad Name", all, all, false); !errors.Is(err, storage.ErrInvalidEntityName) {
 		t.Fatalf("bad-format rename err = %v, want ErrInvalidEntityName", err)
 	}
 
 	// A uuid-shaped name is its own refusal: it satisfies the slug rule completely,
 	// and admitting it would make a name indistinguishable from an id.
-	if _, err := gw.RenameComponent(ctx, "", "disp-child", "019f8754-461f-7b82-b5f2-fc4bbe1c3765", all, all); !errors.Is(err, storage.ErrEntityNameIsUUID) {
+	if _, err := gw.RenameComponent(ctx, "", "disp-child", "019f8754-461f-7b82-b5f2-fc4bbe1c3765", all, all, false); !errors.Is(err, storage.ErrEntityNameIsUUID) {
 		t.Fatalf("uuid-shaped rename err = %v, want ErrEntityNameIsUUID", err)
 	}
 
 	// A missing entity is the ordinary not-found, so the API answers 404.
-	if _, err := gw.RenameComponent(ctx, "", "no-such-component", "whatever", all, all); !errors.Is(err, storage.ErrComponentNotFound) {
+	if _, err := gw.RenameComponent(ctx, "", "no-such-component", "whatever", all, all, false); !errors.Is(err, storage.ErrComponentNotFound) {
 		t.Fatalf("rename of a missing component = %v, want ErrComponentNotFound", err)
 	}
 

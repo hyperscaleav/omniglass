@@ -1454,7 +1454,7 @@ func (p *PG) MoveLocation(ctx context.Context, actorID, name string, move Locati
 //
 // Placement is not revalidated: a name is not part of the placement rule, which
 // reads location_type against the parent's.
-func (p *PG) RenameLocation(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*Location, error) {
+func (p *PG) RenameLocation(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*Location, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename location: %w", err)
@@ -1494,6 +1494,12 @@ func (p *PG) RenameLocation(ctx context.Context, actorID, name, newName string, 
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "location", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	// validateOnly is the dry run (:rename validate_only): every check above,
+	// the unique index included, has run against the real rows, and the
+	// deferred rollback writes nothing, audit row and outpost notice included.
+	if validateOnly {
+		return after, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename location: %w", err)
@@ -1592,7 +1598,7 @@ func (p *PG) resolveForAction(ctx context.Context, q querier, name string, read,
 func (p *PG) LocationNameTaken(ctx context.Context, name string, parentRef *string, read scope.Set) (bool, error) {
 	var exists bool
 	if parentRef != nil && *parentRef != "" {
-		parent, err := resolveBucketRef(ctx, p.pool, locationConfig, *parentRef, read, locationTable, "parent_id", read)
+		parent, err := resolvePlacementRef(ctx, p.pool, locationConfig, *parentRef, read)
 		if err != nil {
 			return false, err
 		}

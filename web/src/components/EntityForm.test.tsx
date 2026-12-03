@@ -4,8 +4,8 @@ import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import EntityForm, { EntityCreateForm } from "./EntityForm";
 import { BladesContext, createBladeController, createEditSlot, type BladeEdit } from "../lib/blades";
-import { SYSTEMS_KEY, checkSystemName, createSystem } from "../lib/systems";
-import { LOCATIONS_KEY, checkLocationName } from "../lib/locations";
+import { SYSTEMS_KEY, checkSystemRename, createSystem } from "../lib/systems";
+import { LOCATIONS_KEY, checkLocationRename } from "../lib/locations";
 import { LOCATION_TYPES_KEY } from "../lib/location_types";
 import { STANDARDS_KEY } from "../lib/standards";
 import { PRODUCTS_KEY } from "../lib/products";
@@ -32,7 +32,7 @@ vi.mock("../lib/locations", async (orig) => {
     updateLocation: vi.fn(async (id: string) => { calls.push(`update:${id}`); return {}; }),
     moveLocation: vi.fn(async (id: string, parent: string) => { calls.push(`move:${id}:${parent}`); return {}; }),
     renameLocation: vi.fn(async (id: string, name: string) => { calls.push(`rename:${id}:${name}`); return {}; }),
-    checkLocationName: vi.fn(),
+    checkLocationRename: vi.fn(),
   };
 });
 
@@ -40,7 +40,7 @@ vi.mock("../lib/systems", async (orig) => {
   const real = await orig<typeof import("../lib/systems")>();
   return {
     ...real,
-    checkSystemName: vi.fn(),
+    checkSystemRename: vi.fn(),
     createSystem: vi.fn(async () => ({ id: "new-system-id" })),
   };
 });
@@ -49,7 +49,7 @@ vi.mock("../lib/components", async (orig) => {
   const real = await orig<typeof import("../lib/components")>();
   return {
     ...real,
-    checkComponentName: vi.fn(),
+    checkComponentRename: vi.fn(),
   };
 });
 
@@ -887,8 +887,8 @@ describe("the one form, empty", () => {
 });
 
 describe("the one form, system rename precheck", () => {
-  it("calls checkSystemName with the system's parent_id and location_id when the system has a parent", async () => {
-    const mockCheckFn = vi.mocked(checkSystemName);
+  it("checks the name with the system's own rename, by its id, not with its placement (#3008)", async () => {
+    const mockCheckFn = vi.mocked(checkSystemRename);
     mockCheckFn.mockResolvedValueOnce({ valid: true, available: true });
 
     // Set up test with a system that has a parent_id
@@ -951,12 +951,12 @@ describe("the one form, system rename precheck", () => {
     fireEvent.click(checkButton);
 
     await waitFor(() => {
-      expect(mockCheckFn).toHaveBeenCalledWith("sibling-name", uuidFor("parent-sys"), uuidFor("ef-room"));
+      expect(mockCheckFn).toHaveBeenCalledWith(uuidFor("child-sys"), "sibling-name");
     });
   });
 
   it("shows an error when the check call fails", async () => {
-    const mockCheckFn = vi.mocked(checkSystemName);
+    const mockCheckFn = vi.mocked(checkSystemRename);
     mockCheckFn.mockRejectedValueOnce(new Error("Check failed"));
 
     const { slot } = mount("system", uuidFor("ef-sys"));
@@ -973,7 +973,7 @@ describe("the one form, system rename precheck", () => {
   });
 
   it("shows Taken when a sibling system's name is checked", async () => {
-    const mockCheckFn = vi.mocked(checkSystemName);
+    const mockCheckFn = vi.mocked(checkSystemRename);
     mockCheckFn.mockResolvedValueOnce({ valid: true, available: false });
 
     const { slot } = mount("system", uuidFor("ef-sys"));
@@ -991,8 +991,8 @@ describe("the one form, system rename precheck", () => {
 });
 
 describe("the one form, location rename precheck", () => {
-  it("calls checkLocationName with the location's parent_id when the location has a parent", async () => {
-    const mockCheckFn = vi.mocked(checkLocationName);
+  it("checks the name with the location's own rename, by its id, not with its parent (#3008)", async () => {
+    const mockCheckFn = vi.mocked(checkLocationRename);
     mockCheckFn.mockResolvedValueOnce({ valid: true, available: true });
 
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
@@ -1032,7 +1032,7 @@ describe("the one form, location rename precheck", () => {
     fireEvent.click(checkButton);
 
     await waitFor(() => {
-      expect(mockCheckFn).toHaveBeenCalledWith("sibling-name", uuidFor("parent-loc"));
+      expect(mockCheckFn).toHaveBeenCalledWith(uuidFor("child-loc"), "sibling-name");
     });
   });
 });

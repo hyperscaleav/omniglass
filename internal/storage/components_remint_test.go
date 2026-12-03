@@ -47,7 +47,7 @@ func TestAMoveThatRestatesItsPlacementKeepsTheName(t *testing.T) {
 	}
 	// An operator claims the first one's name, which frees ordinal 1 in this
 	// bucket. Nothing about the second component changed.
-	if _, err := gw.RenameComponent(ctx, "", first.ID, "house-left", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", first.ID, "house-left", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -87,7 +87,7 @@ func TestARelocateInsideOneParentBucketKeepsTheName(t *testing.T) {
 	if first.Name != "display-1" || second.Name != "display-2" {
 		t.Fatalf("precondition names = %q, %q, want display-1, display-2 (both in the rack's bucket)", first.Name, second.Name)
 	}
-	if _, err := gw.RenameComponent(ctx, "", first.ID, "rack-house-left", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", first.ID, "rack-house-left", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -176,7 +176,7 @@ func TestAReclassifyToTheSameProductKeepsTheName(t *testing.T) {
 	if first.Name != "display-1" || second.Name != "display-2" {
 		t.Fatalf("precondition names = %q, %q, want display-1, display-2", first.Name, second.Name)
 	}
-	if _, err := gw.RenameComponent(ctx, "", first.ID, "reclassify-house-left", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", first.ID, "reclassify-house-left", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 
@@ -223,7 +223,7 @@ func TestAReclassifyWithinOneStemKeepsTheName(t *testing.T) {
 	if first.Name != "display-1" || second.Name != "display-2" {
 		t.Fatalf("precondition names = %q, %q, want display-1, display-2 (both products classify under display)", first.Name, second.Name)
 	}
-	if _, err := gw.RenameComponent(ctx, "", first.ID, "twin-house-left", all, all); err != nil {
+	if _, err := gw.RenameComponent(ctx, "", first.ID, "twin-house-left", all, all, false); err != nil {
 		t.Fatalf("rename the first: %v", err)
 	}
 

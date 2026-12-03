@@ -35,7 +35,7 @@ func TestRenameSystem(t *testing.T) {
 
 	// Rename the parent.
 	newName := "av-root-renamed"
-	up, err := gw.RenameSystem(ctx, "", "av-root", newName, all, all)
+	up, err := gw.RenameSystem(ctx, "", "av-root", newName, all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
@@ -80,23 +80,23 @@ func TestRenameSystem(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "av-sibling", ParentName: strptr(newName)}, all, all, all); err != nil {
 		t.Fatalf("sibling for dup-rename case: %v", err)
 	}
-	if _, err := gw.RenameSystem(ctx, "", "av-child", "av-sibling", all, all); !errors.Is(err, storage.ErrSystemExistsUnderParent) {
+	if _, err := gw.RenameSystem(ctx, "", "av-child", "av-sibling", all, all, false); !errors.Is(err, storage.ErrSystemExistsUnderParent) {
 		t.Fatalf("dup rename err = %v, want ErrSystemExistsUnderParent", err)
 	}
 
 	// Bad slug -> ErrInvalidEntityName (before touching the DB).
-	if _, err := gw.RenameSystem(ctx, "", "av-child", "Bad Name", all, all); !errors.Is(err, storage.ErrInvalidEntityName) {
+	if _, err := gw.RenameSystem(ctx, "", "av-child", "Bad Name", all, all, false); !errors.Is(err, storage.ErrInvalidEntityName) {
 		t.Fatalf("bad-format rename err = %v, want ErrInvalidEntityName", err)
 	}
 
 	// A uuid-shaped name is its own refusal: it satisfies the slug rule completely,
 	// and admitting it would make a name indistinguishable from an id.
-	if _, err := gw.RenameSystem(ctx, "", "av-child", "019f8754-461f-7b82-b5f2-fc4bbe1c3765", all, all); !errors.Is(err, storage.ErrEntityNameIsUUID) {
+	if _, err := gw.RenameSystem(ctx, "", "av-child", "019f8754-461f-7b82-b5f2-fc4bbe1c3765", all, all, false); !errors.Is(err, storage.ErrEntityNameIsUUID) {
 		t.Fatalf("uuid-shaped rename err = %v, want ErrEntityNameIsUUID", err)
 	}
 
 	// A missing entity is the ordinary not-found, so the API answers 404.
-	if _, err := gw.RenameSystem(ctx, "", "no-such-system", "whatever", all, all); !errors.Is(err, storage.ErrSystemNotFound) {
+	if _, err := gw.RenameSystem(ctx, "", "no-such-system", "whatever", all, all, false); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Fatalf("rename of a missing system = %v, want ErrSystemNotFound", err)
 	}
 

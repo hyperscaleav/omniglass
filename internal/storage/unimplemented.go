@@ -110,7 +110,7 @@ func (UnimplementedGateway) GetGroup(context.Context, string, scope.Set) (*Group
 func (UnimplementedGateway) UpdateGroup(context.Context, string, string, GroupPatch, scope.Set) (*Group, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenameGroup(context.Context, string, string, string, scope.Set) (*Group, error) {
+func (UnimplementedGateway) RenameGroup(context.Context, string, string, string, scope.Set, bool) (*Group, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) DeleteGroup(context.Context, string, string, scope.Set) error { return nil }
@@ -252,7 +252,7 @@ func (UnimplementedGateway) CreateLocation(context.Context, string, LocationSpec
 func (UnimplementedGateway) UpdateLocation(context.Context, string, string, LocationPatch, scope.Set, scope.Set) (*Location, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenameLocation(context.Context, string, string, string, scope.Set, scope.Set) (*Location, error) {
+func (UnimplementedGateway) RenameLocation(context.Context, string, string, string, scope.Set, scope.Set, bool) (*Location, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) MoveLocation(context.Context, string, string, LocationMove, scope.Set, scope.Set) (*Location, error) {
@@ -296,7 +296,7 @@ func (UnimplementedGateway) CreateSystem(context.Context, string, SystemSpec, sc
 func (UnimplementedGateway) UpdateSystem(context.Context, string, string, SystemPatch, scope.Set, scope.Set) (*System, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenameSystem(context.Context, string, string, string, scope.Set, scope.Set) (*System, error) {
+func (UnimplementedGateway) RenameSystem(context.Context, string, string, string, scope.Set, scope.Set, bool) (*System, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) MoveSystem(context.Context, string, string, SystemMove, scope.Set, scope.Set, scope.Set) (*System, error) {
@@ -326,7 +326,7 @@ func (UnimplementedGateway) CreateComponent(context.Context, string, ComponentSp
 func (UnimplementedGateway) UpdateComponent(context.Context, string, string, ComponentPatch, scope.Set, scope.Set) (*Component, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) RenameComponent(context.Context, string, string, string, scope.Set, scope.Set) (*Component, error) {
+func (UnimplementedGateway) RenameComponent(context.Context, string, string, string, scope.Set, scope.Set, bool) (*Component, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) MoveComponent(context.Context, string, string, ComponentMove, scope.Set, scope.Set, scope.Set) (*Component, error) {

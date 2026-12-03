@@ -201,7 +201,7 @@ func TestRenamingALocationRestampsTheRowsThatReadIt(t *testing.T) {
 	}
 	beforeElsewhere := inElsewhere.UpdatedAt
 
-	if _, err := gw.RenameLocation(ctx, "", here, "room-204b", all, all); err != nil {
+	if _, err := gw.RenameLocation(ctx, "", here, "room-204b", all, all, false); err != nil {
 		t.Fatalf("rename location: %v", err)
 	}
 
@@ -454,7 +454,7 @@ func TestAnOperatorOwnedLabelSurvivesEveryCascade(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if _, err := gw.RenameLocation(ctx, "", room, "room-renamed", all, all); err != nil {
+	if _, err := gw.RenameLocation(ctx, "", room, "room-renamed", all, all, false); err != nil {
 		t.Fatalf("rename location: %v", err)
 	}
 	if _, err := gw.UpdateSystem(ctx, "", s.ID, storage.SystemPatch{SystemTypeID: strptr("huddle")}, all, all); err != nil {
@@ -863,7 +863,7 @@ func TestNoActLeavesALabelStaleAnywhere(t *testing.T) {
 		run  func() error
 	}{
 		{"rename the location the labels read", func() error {
-			_, err := gw.RenameLocation(ctx, "", roomA.Name, "room-204a", all, all)
+			_, err := gw.RenameLocation(ctx, "", roomA.Name, "room-204a", all, all, false)
 			return err
 		}},
 		{"relabel that location", func() error {
@@ -887,7 +887,7 @@ func TestNoActLeavesALabelStaleAnywhere(t *testing.T) {
 			return err
 		}},
 		{"rename a component", func() error {
-			_, err := gw.RenameComponent(ctx, "", comps[4], "hand-mic", all, all)
+			_, err := gw.RenameComponent(ctx, "", comps[4], "hand-mic", all, all, false)
 			return err
 		}},
 		{"reset a component name", func() error {
@@ -919,7 +919,7 @@ func TestNoActLeavesALabelStaleAnywhere(t *testing.T) {
 			return err
 		}},
 		{"rename a system", func() error {
-			_, err := gw.RenameSystem(ctx, "", board.ID, "sys-board-renamed", all, all)
+			_, err := gw.RenameSystem(ctx, "", board.ID, "sys-board-renamed", all, all, false)
 			return err
 		}},
 		// The two acts that move a system's ORDINAL without an operator naming

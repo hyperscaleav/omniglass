@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { nameCheckOf, type NameCheck } from "./namecheck";
 
 // The systems data layer: thin typed wrappers over the generated client. Systems
 // form a tree (parent_id) and are placed at a location. Components reference a
@@ -126,17 +127,13 @@ export async function moveSystem(name: string, body: MoveSystem): Promise<System
   return data as System;
 }
 
-export type NameCheck = { valid: boolean; available: boolean; reason?: string };
+export type { NameCheck } from "./namecheck";
 
-// checkSystemName checks availability against a placement bucket (#627: name
-// uniqueness is scoped to placement, not the whole fleet), the same one
-// CreateSystem resolves into: parent wins over location, and neither means
-// the unplaced/root bucket. A rename check passes the system's OWN current
-// placement, since a rename does not move it.
-export async function checkSystemName(name: string, parent?: string, location?: string): Promise<NameCheck> {
-  const { data, error } = await api.POST("/systems:checkName", { body: { name, parent, location } });
-  if (error) throw error;
-  return data as NameCheck;
+// checkSystemRename checks a typed name the way the rename would take it: the
+// rename itself with validate_only, which writes nothing (#3008, namecheck.ts).
+export async function checkSystemRename(name: string, to: string): Promise<NameCheck> {
+  const { error } = await api.POST("/systems/{name}:rename", { params: { path: { name } }, body: { name: to, validate_only: true } });
+  return nameCheckOf(error, to);
 }
 
 export async function deleteSystem(name: string): Promise<void> {

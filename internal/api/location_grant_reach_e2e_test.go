@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/jackc/pgx/v5"
 )
 
 // What a LOCATION-scoped deploy grant reaches on the system and component
@@ -446,14 +447,14 @@ func TestACheckNameReferenceOutsideReadIsNotDisclosed(t *testing.T) {
 	}
 }
 
-// TestARenameCheckOfANarrowGrantStillAnswers is the console's rename Check
-// under #3008: the edit form sends the row's own stored parent or location,
-// which a grant on that row alone cannot read (a system grant reads no
-// location, a component grant on a child reads no ancestor). A reference is
-// admitted when the caller can read a row placed at it, since reading that row
-// already told the caller where it sits; one with no readable row placed at it
-// still answers as a reference to nothing.
-func TestARenameCheckOfANarrowGrantStillAnswers(t *testing.T) {
+// TestARenameDryRunAnswersAsTheRenameAndWritesNothing is the console's rename
+// check under #3008: the edit form asks :rename with validate_only rather than
+// :checkName, because :checkName names a placement and a grant on the renamed
+// row alone may not read it (a system grant reads no location, a component
+// grant on a child reads none of its ancestors). The dry run resolves the row
+// in the rename's own scopes, answers exactly what the rename answers, served
+// or refused, and writes nothing: no rename, no audit row.
+func TestARenameDryRunAnswersAsTheRenameAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	f := newLocationGrantFixture(t)
 	ctx := context.Background()
@@ -461,52 +462,83 @@ func TestARenameCheckOfANarrowGrantStillAnswers(t *testing.T) {
 	f.c.do(f.owner, http.MethodPost, "/components", map[string]any{
 		"name": "shelf", "product": "generic-device", "parent": "rack",
 	}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/components", map[string]any{
+		"name": "bracket", "product": "generic-device", "parent": "rack",
+	}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "av-2", "location": "annex"}, http.StatusCreated)
 	avID := entityID(t, f.c, f.owner, "/systems", "av")
 	shelfID := entityID(t, f.c, f.owner, "/components", "shelf")
-	rackID := entityID(t, f.c, f.owner, "/components", "rack")
-	annexID := entityID(t, f.c, f.owner, "/locations", "annex")
-	westID := entityID(t, f.c, f.owner, "/locations", "west")
-	rackWestID := entityID(t, f.c, f.owner, "/components", "rack-west")
 	onAV := userWithGrants(t, ctx, f.dsn, "deploy-on-av", []grant{{role: "deploy", scopeKind: "system", scopeID: avID}})
 	onShelf := userWithGrants(t, ctx, f.dsn, "deploy-on-shelf", []grant{{role: "deploy", scopeKind: "component", scopeID: shelfID}})
 
-	// Neither caller can read the reference its own row is placed by.
+	// Neither caller can read the placement its own row sits by, so neither
+	// could ask :checkName about its row's bucket.
 	f.c.do(onAV, http.MethodGet, "/locations/annex", nil, http.StatusNotFound)
 	f.c.do(onShelf, http.MethodGet, "/components/rack", nil, http.StatusNotFound)
 
-	type advice struct {
-		Valid     bool `json:"valid"`
-		Available bool `json:"available"`
-	}
-	check := func(tok, path string, body map[string]any) advice {
-		var a advice
-		if err := json.Unmarshal(f.c.do(tok, http.MethodPost, path, body, http.StatusOK), &a); err != nil {
-			t.Fatalf("decode %s: %v", path, err)
+	renames := func() int {
+		t.Helper()
+		conn, err := pgx.Connect(ctx, f.dsn)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
 		}
-		return a
+		defer conn.Close(ctx)
+		var n int
+		if err := conn.QueryRow(ctx, `select count(*) from audit_log where verb = 'rename'`).Scan(&n); err != nil {
+			t.Fatalf("count rename audit rows: %v", err)
+		}
+		return n
 	}
-	// The rename Check of av (at annex) and of shelf (under rack) answers.
-	if a := check(onAV, "/systems:checkName", map[string]any{"name": "av-renamed", "location": annexID}); !a.Valid || !a.Available {
-		t.Errorf("system grant: av-renamed at annex = %+v, want valid and free", a)
+	before := renames()
+
+	cases := []struct {
+		name, tok, path, to string
+		want                int
+	}{
+		{"a system grant renames its own system", onAV, "/systems/av:rename", "av-renamed", http.StatusOK},
+		{"a system grant renames onto a taken name", onAV, "/systems/av:rename", "av-2", http.StatusConflict},
+		{"a child component grant renames its own component", onShelf, "/components/shelf:rename", "shelf-renamed", http.StatusOK},
+		{"a child component grant renames onto a taken name", onShelf, "/components/shelf:rename", "bracket", http.StatusConflict},
+		{"an illegal name", onShelf, "/components/shelf:rename", "Bad Name", http.StatusUnprocessableEntity},
 	}
-	if a := check(onShelf, "/components:checkName", map[string]any{"name": "shelf-renamed", "parent": rackID}); !a.Valid || !a.Available {
-		t.Errorf("component grant: shelf-renamed under rack = %+v, want valid and free", a)
+	for _, tc := range cases {
+		dryStatus, dryBody := f.c.send(tc.tok, http.MethodPost, tc.path, map[string]any{"name": tc.to, "validate_only": true})
+		if dryStatus != tc.want {
+			t.Errorf("%s: dry run = %d %s, want %d", tc.name, dryStatus, dryBody, tc.want)
+		}
+		if tc.want != http.StatusOK {
+			// A refused dry run and a refused rename are the same answer.
+			realStatus, realBody := f.c.send(tc.tok, http.MethodPost, tc.path, map[string]any{"name": tc.to})
+			if realStatus != dryStatus || problemDetail(t, realBody) != problemDetail(t, dryBody) {
+				t.Errorf("%s: dry run = %d %s, rename = %d %s, want the same refusal", tc.name, dryStatus, dryBody, realStatus, realBody)
+			}
+			continue
+		}
+		var row struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(dryBody, &row); err != nil || row.Name != tc.to {
+			t.Errorf("%s: dry run answered %s, want the row as renamed to %q", tc.name, dryBody, tc.to)
+		}
 	}
 
-	// No readable row sits at west or under rack-west, so for these callers
-	// each answers exactly as a reference to nothing.
-	nowhere := "019f8754-461f-7b82-b5f2-fc4bbe1c3765"
-	for _, p := range []struct {
-		tok, path, field, unreadable string
-	}{
-		{onAV, "/systems:checkName", "location", westID},
-		{onShelf, "/components:checkName", "parent", rackWestID},
-	} {
-		unreadStatus, unreadBody := f.c.send(p.tok, http.MethodPost, p.path, map[string]any{"name": "x", p.field: p.unreadable})
-		missingStatus, missingBody := f.c.send(p.tok, http.MethodPost, p.path, map[string]any{"name": "x", p.field: nowhere})
-		if unreadStatus < 400 || unreadStatus != missingStatus || problemDetail(t, unreadBody) != problemDetail(t, missingBody) {
-			t.Errorf("%s %s: unreadable = %d %s, nonexistent = %d %s, want the same refusal",
-				p.path, p.field, unreadStatus, unreadBody, missingStatus, missingBody)
-		}
+	// Nothing was written: both rows keep their names and no rename was audited.
+	f.c.do(f.owner, http.MethodGet, "/systems/av", nil, http.StatusOK)
+	f.c.do(f.owner, http.MethodGet, "/components/shelf", nil, http.StatusOK)
+	f.c.do(f.owner, http.MethodGet, "/systems/av-renamed", nil, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodGet, "/components/shelf-renamed", nil, http.StatusNotFound)
+	if after := renames(); after != before {
+		t.Errorf("rename audit rows = %d after the dry runs, want %d: a dry run wrote one", after, before)
 	}
+
+	// The real rename it previewed is then served.
+	f.c.do(onAV, http.MethodPost, "/systems/av:rename", map[string]any{"name": "av-renamed"}, http.StatusOK)
+	f.c.do(onShelf, http.MethodPost, "/components/shelf:rename", map[string]any{"name": "shelf-renamed"}, http.StatusOK)
+
+	// A location and a user group take the same dry run.
+	f.c.do(f.owner, http.MethodPost, "/locations/annex:rename", map[string]any{"name": "annex-2", "validate_only": true}, http.StatusOK)
+	f.c.do(f.owner, http.MethodGet, "/locations/annex", nil, http.StatusOK)
+	f.c.do(f.owner, http.MethodPost, "/user-groups", map[string]any{"name": "night-shift"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/user-groups/night-shift:rename", map[string]any{"name": "late-shift", "validate_only": true}, http.StatusOK)
+	f.c.do(f.owner, http.MethodGet, "/user-groups/night-shift", nil, http.StatusOK)
 }

@@ -17,11 +17,11 @@ import { createPen } from "../lib/namegen";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
-import { SYSTEMS_KEY, listSystems, updateSystem, renameSystem, checkSystemName, type NameCheck } from "../lib/systems";
+import { SYSTEMS_KEY, listSystems, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
 import { FLEET_VIEW_KEY } from "../lib/fleet";
 import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsKey, planMembershipChanges } from "../lib/members";
-import { LOCATIONS_KEY, listLocations, updateLocation, moveLocation, renameLocation, checkLocationName } from "../lib/locations";
-import { COMPONENTS_KEY, listComponents, updateComponent, renameComponent, resetComponentName, checkComponentName } from "../lib/components";
+import { LOCATIONS_KEY, listLocations, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
+import { COMPONENTS_KEY, listComponents, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
 import { STANDARDS_KEY, listStandards } from "../lib/standards";
 import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
 import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
@@ -364,11 +364,15 @@ export default function EntityForm(props: {
     return `Restricted to: ${allowed.map(label).join(", ")}.`;
   };
 
+  // The rename check is the rename itself with validate_only, addressed by the
+  // row's own id: it answers in the rename's permission and scopes, so a grant
+  // on this row alone gets an answer even where it cannot read the row's
+  // placement (#3008).
   const check = (n: string) => {
-    const rec = row();
-    if (props.kind === "system") return checkSystemName(n, (rec?.parent_id as string) || undefined, (rec?.location_id as string) || undefined);
-    if (props.kind === "location") return checkLocationName(n, (rec?.parent_id as string) || undefined);
-    return checkComponentName(n, (rec?.parent_id as string) || undefined, (rec?.location_id as string) || undefined);
+    const id = raw()?.id ?? props.id;
+    if (props.kind === "system") return checkSystemRename(id, n);
+    if (props.kind === "location") return checkLocationRename(id, n);
+    return checkComponentRename(id, n);
   };
 
   async function doReset() {

@@ -7,7 +7,7 @@
   reference, and it breaks that surface for every narrow grant whose row points outside its read
   (#3008's first cut: the console's rename Check sends the row's own location, which a system grant
   cannot read, and got a 422 where it got an answer).
-- **Fix:** grep `web/src` (and the CLI) for every caller of the route and what fills the field;
-  admit a reference that places a row the caller can read (`resolveBucketRef` in
-  `internal/storage/scopedcrud.go`), and pin the narrow-grant caller in an e2e
-  (`TestARenameCheckOfANarrowGrantStillAnswers`).
+- **Fix:** grep `web/src` (and the CLI) for every caller of the route and what fills the field, and
+  give that surface a question it can ask in its own permission and scopes: #3008 moved the rename
+  Check to `:rename` with `validate_only` (ADR-3008), pinned for the narrow grants by
+  `TestARenameDryRunAnswersAsTheRenameAndWritesNothing`.

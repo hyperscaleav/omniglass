@@ -4,7 +4,8 @@
 # (#3008), as the creates, drafts and moves already do (ADR-1964). The regional field tech, granted
 # deploy under Regional Office 01 only, gets the same not-found for a headquarters system it cannot
 # read as for one that exists nowhere, so the advisory no longer says which parents exist, or which
-# names sit under them. A parent inside its grant still gets the availability answer.
+# names sit under them. A parent inside its grant still gets the availability answer, and a rename
+# form checks its name with the rename itself and validate_only, which writes nothing.
 
 Hide
 Type `demo_hush 'hqsys=$(omniglass system list | jq -r "[.systems[] | select(.path | startswith(\"hq.\"))][0].path")'`
@@ -40,5 +41,17 @@ Type `omniglass system create --name regional-check --location regional-01.regio
 Enter
 Wait
 Type `omniglass system checkName --name regional-check --location regional-01.regional-01-main | jq -c '{valid, available}'`
+Enter
+Wait
+Type "# A rename form asks the rename itself, with validate_only: it answers as the rename would"
+Enter
+Wait
+Type `omniglass system rename regional-check --name regional-huddle --validate-only | jq -c '{name}'`
+Enter
+Wait
+Type "# and writes nothing: the system keeps its name"
+Enter
+Wait
+Type `omniglass system get regional-check | jq -c '{name}'`
 Enter
 Wait

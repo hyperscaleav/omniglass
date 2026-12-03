@@ -1140,7 +1140,7 @@ func resolveStandardPatch(ctx context.Context, q querier, ref *string) (*string,
 // ordinal goes to NULL in the same statement. The platform allocated a number
 // for a name that no longer exists, and there is no number it owns for the one
 // the operator chose, whatever digits that name happens to contain.
-func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set) (*System, error) {
+func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, read, action scope.Set, validateOnly bool) (*System, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename system: %w", err)
@@ -1171,6 +1171,12 @@ func (p *PG) RenameSystem(ctx context.Context, actorID, name, newName string, re
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "system", after.ID, before, after); err != nil {
 		return nil, err
+	}
+	// validateOnly is the dry run (:rename validate_only): every check above,
+	// the unique index included, has run against the real rows, and the
+	// deferred rollback writes nothing, audit row and outpost notice included.
+	if validateOnly {
+		return after, nil
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit rename system: %w", err)
@@ -1487,7 +1493,7 @@ func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locati
 	var exists bool
 	switch {
 	case parentRef != nil && *parentRef != "":
-		parent, err := resolveBucketRef(ctx, p.pool, systemConfig, *parentRef, read, systemTable, "parent_id", read)
+		parent, err := resolvePlacementRef(ctx, p.pool, systemConfig, *parentRef, read)
 		if err != nil {
 			return false, err
 		}
@@ -1495,7 +1501,7 @@ func (p *PG) SystemNameTaken(ctx context.Context, name string, parentRef, locati
 			return false, fmt.Errorf("storage: system name taken: %w", err)
 		}
 	case locationRef != nil && *locationRef != "":
-		loc, err := resolveBucketRef(ctx, p.pool, locationConfig, *locationRef, locationRead, systemTable, "location_id", read)
+		loc, err := resolvePlacementRef(ctx, p.pool, locationConfig, *locationRef, locationRead)
 		if err != nil {
 			return false, err
 		}

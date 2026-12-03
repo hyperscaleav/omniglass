@@ -442,7 +442,7 @@ func TestARulesFannedAlarmClearsAcrossAConduitRename(t *testing.T) {
 	if n := open(); n != 1 {
 		t.Fatalf("the fanned call active: %d alarms on the owner, want 1", n)
 	}
-	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all); err != nil {
+	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
 		t.Fatalf("rename the conduit: %v", err)
 	}
 	subject, ev = f.webhookLane(callState("idle"))
@@ -469,7 +469,7 @@ func TestAFannedSampleNamesItsConduitAcrossARename(t *testing.T) {
 	if n := f.count(t, `select count(*) from property where source_conduit_id = $1::uuid`, f.conduit); n != 1 {
 		t.Fatalf("%d fanned property rows record the conduit by uuid, want one", n)
 	}
-	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all); err != nil {
+	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
 		t.Fatalf("rename the conduit: %v", err)
 	}
 	props, err := f.gw.ListPropertySeries(f.ctx, "system", "room-a", "call-state", 0, 10)
@@ -607,7 +607,7 @@ func TestARenamedConduitIsStillOneObserver(t *testing.T) {
 	if _, err := f.gw.SetProperty(f.ctx, "", "system", "room-a", "call-state", "", []byte(`"idle"`), all, all); err != nil {
 		t.Fatalf("declare call-state: %v", err)
 	}
-	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all); err != nil {
+	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
 		t.Fatalf("rename the conduit: %v", err)
 	}
 	subject, ev = f.outpostLane(callState("active"))

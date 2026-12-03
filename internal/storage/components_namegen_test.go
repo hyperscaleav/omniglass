@@ -125,7 +125,7 @@ func TestRenameFreezes(t *testing.T) {
 		t.Fatalf("precondition: NameGenerated = false, want true")
 	}
 
-	renamed, err := gw.RenameComponent(ctx, "", c.ID, "operator-chosen", all, all)
+	renamed, err := gw.RenameComponent(ctx, "", c.ID, "operator-chosen", all, all, false)
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}

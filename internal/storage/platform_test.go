@@ -109,7 +109,7 @@ func TestCreateOutpostRefusesANameAnUnplacedComponentHolds(t *testing.T) {
 func TestPlatformSystemRefusesRename(t *testing.T) {
 	t.Parallel()
 	gw, ctx := platformGateway(t)
-	if _, err := gw.RenameSystem(ctx, "", storage.PlatformSystemName, "my-platform", all, all); !errors.Is(err, storage.ErrPlatformSystemReserved) {
+	if _, err := gw.RenameSystem(ctx, "", storage.PlatformSystemName, "my-platform", all, all, false); !errors.Is(err, storage.ErrPlatformSystemReserved) {
 		t.Errorf("rename = %v, want ErrPlatformSystemReserved", err)
 	}
 	if _, err := gw.ResetSystemName(ctx, "", storage.PlatformSystemName, all, all); !errors.Is(err, storage.ErrPlatformSystemReserved) {
@@ -171,7 +171,7 @@ func TestPlatformComponentRefusesRename(t *testing.T) {
 	t.Parallel()
 	gw, ctx := platformGateway(t)
 	c := platformOutpost(t, ctx, gw, "edge-r")
-	if _, err := gw.RenameComponent(ctx, "", c.Name, "edge-renamed", all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {
+	if _, err := gw.RenameComponent(ctx, "", c.Name, "edge-renamed", all, all, false); !errors.Is(err, storage.ErrPlatformComponentReserved) {
 		t.Errorf("rename = %v, want ErrPlatformComponentReserved", err)
 	}
 	if _, err := gw.ResetComponentName(ctx, "", c.Name, all, all); !errors.Is(err, storage.ErrPlatformComponentReserved) {

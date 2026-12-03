@@ -159,7 +159,7 @@ func TestTheLocationCascadeCostIsFlatInWhatIsPlacedThere(t *testing.T) {
 			}
 		}
 		counter.Reset()
-		if _, err := gw.RenameLocation(ctx, "", from, to, all, all); err != nil {
+		if _, err := gw.RenameLocation(ctx, "", from, to, all, all, false); err != nil {
 			t.Fatalf("rename %s: %v", from, err)
 		}
 		return reading{rows: placed, n: counter.N(), stmts: counter.Summary()}
