@@ -59,6 +59,22 @@ describe("Menu", () => {
     expect(await screen.findByText("History")).toBeTruthy();
   });
 
+  // The chosen item unmounts when the detail swaps in, which drops the focus
+  // to the body: the arrow keys then reach no menu item. Back takes it, and
+  // Back hands it back to the item that opened the detail.
+  it("moves the focus to Back on the detail and to the opener on Back", async () => {
+    render(() => <Subject picked={[]} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Actions for Link Speed" }), { key: "Enter" });
+    const source = (await screen.findAllByRole("menuitem"))[0];
+    await waitFor(() => expect(document.activeElement).toBe(source));
+    fireEvent.keyDown(source, { key: "Enter" });
+    await screen.findByText("Read by the ports poll.");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: /Back/ })));
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    await screen.findByText("History");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: /Source/ })));
+  });
+
   it("closes on Escape and returns the focus to the trigger", async () => {
     render(() => <Subject picked={[]} />);
     const trigger = screen.getByRole("button", { name: "Actions for Link Speed" });

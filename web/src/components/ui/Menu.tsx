@@ -33,9 +33,20 @@ export default function Menu(props: {
 }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const [detail, setDetail] = createSignal<MenuItemDef>();
+  // The item that opened the detail, by group and label (a caller's groups
+  // may be rebuilt on every read, so not by identity): Back hands the focus
+  // back to it.
+  let opener: string | undefined;
+  // The swap unmounts the focused element, which drops the focus out of the
+  // menu (the arrow keys then reach no item): the newly mounted Back, or the
+  // opener on the way back, takes it once it is in the document.
+  const focusOnMount = (el: HTMLElement) => queueMicrotask(() => el.focus());
   const change = (v: boolean) => {
     setOpen(v);
-    if (!v) setDetail(undefined);
+    if (!v) {
+      setDetail(undefined);
+      opener = undefined;
+    }
     props.onOpenChange?.(v);
   };
   const groups = () => props.groups.filter((g) => g.items.length > 0);
@@ -63,10 +74,20 @@ export default function Menu(props: {
                       <For each={g.items}>
                         {(it) => (
                           <Item
+                            ref={(el: HTMLElement) => {
+                              if (opener === `${g.label}/${it.label}`) {
+                                opener = undefined;
+                                focusOnMount(el);
+                              }
+                            }}
                             class={ITEM_CLASS}
                             data-testid={it.testid}
                             closeOnSelect={!it.detail}
-                            onSelect={() => (it.detail ? setDetail(it) : it.onSelect?.())}
+                            onSelect={() => {
+                              if (!it.detail) return it.onSelect?.();
+                              opener = `${g.label}/${it.label}`;
+                              setDetail(it);
+                            }}
                           >
                             {it.label}
                             <Show when={it.detail}>
@@ -85,7 +106,7 @@ export default function Menu(props: {
               <div data-testid="menu-detail" class="flex flex-col gap-1.5 px-2 pb-1">
                 <p class="text-[10.5px] font-semibold uppercase tracking-wide text-faint">{d().label}</p>
                 <div class="text-xs text-base-content/85">{d().detail}</div>
-                <Item class={`${ITEM_CLASS} -mx-2 text-muted`} closeOnSelect={false} onSelect={() => setDetail(undefined)}>
+                <Item ref={focusOnMount} class={`${ITEM_CLASS} -mx-2 text-muted`} closeOnSelect={false} onSelect={() => setDetail(undefined)}>
                   ‹ Back
                 </Item>
               </div>
