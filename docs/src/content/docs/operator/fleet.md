@@ -606,7 +606,8 @@ the switch reports that port down (no link and no PoE through it, which explains
 dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
 a port it has: check the spelling), and **holding this** when
 that upstream's gate is closed on this component's endpoints right now, so they are held until it
-opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each, with every kind it
+opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each (with its port, and the
+same **port down** or **no link reported** mark, on a switch's card), with every kind it
 depends by: when this one goes down it holds them, so "the switch is down, which holds these six
 devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
 cannot see**), never named. A component with no edges says so in one line.
@@ -634,7 +635,8 @@ evidence in words (*LLDP neighbor: the neighbor on ge1 names itself boi-17c-300-
 table: learned this component's MAC address on ge1*); when the tables put it on different ports, the
 row says so. **Accept** records the edge (or moves the existing one to the proposed port), and the
 row moves into Upstream on the component's page and Downstream on the switch's. **Dismiss** turns it
-down, and the same edge is not proposed again. Nothing is recorded until someone accepts it. A switch's
+down, and the same edge is not proposed again. Adding an upstream by hand that a proposal already
+names takes that proposal off the list at once. Nothing is recorded until someone accepts it. A switch's
 page lists every proposal on its ports; a component's page lists its own. The CLI does the same with
 `omniglass dependency-proposal` (`list`, `accept`, `dismiss`).
 

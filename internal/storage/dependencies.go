@@ -180,7 +180,7 @@ func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component s
 	if err != nil {
 		return nil, err
 	}
-	after, err := insertDependency(ctx, tx, actorID, dep.ID, up.ID, spec)
+	after, err := insertDependency(ctx, tx, actorID, dep.ID, up.ID, spec, "")
 	if err != nil {
 		return nil, err
 	}
@@ -192,9 +192,10 @@ func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component s
 
 // insertDependency writes the edge from dep to up, both already resolved in
 // the caller's scope, with its audit row, inside tx: the self and cycle
-// checks under the kind's advisory lock, the insert, and a path edge's
-// worklist announcement. spec's shape is the caller's to have validated.
-func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID string, spec ComponentDependencySpec) (*ComponentDependency, error) {
+// checks under the kind's advisory lock, the insert, a path edge's worklist
+// announcement, and the withdrawal of any open proposal of the same edge but
+// keep (an accept's own). spec's shape is the caller's to have validated.
+func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID string, spec ComponentDependencySpec, keep string) (*ComponentDependency, error) {
 	if depID == upID {
 		return nil, fmt.Errorf("%w: a component does not depend on itself", ErrDependencyInvalid)
 	}
@@ -238,10 +239,29 @@ func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID strin
 			return nil, err
 		}
 	}
+	if err := withdrawDeclaredProposals(ctx, tx, after, keep); err != nil {
+		return nil, err
+	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "component_dependency", after.ID, nil, after.audit()); err != nil {
 		return nil, err
 	}
 	return after, nil
+}
+
+// withdrawDeclaredProposals deletes, in tx, every open proposal of exactly
+// the edge d now declares (#2875): declared is not proposed, so the list
+// stops offering it at once rather than at the source's next pass. A
+// proposal of another shape (the same component on another port) stays, and
+// so does keep, the proposal an accept is deciding. An open proposal is its
+// source's state, never an operator's, so its withdrawal is not audited
+// apart from the edge's own write.
+func withdrawDeclaredProposals(ctx context.Context, tx pgx.Tx, d *ComponentDependency, keep string) error {
+	if _, err := tx.Exec(ctx, `delete from dependency_proposal
+		where component_id = $1 and upstream_id = $2 and kind = $3 and outlet = $4 and port = $5
+		  and state = 'open' and id::text <> $6`, d.ComponentID, d.UpstreamID, d.Kind, d.Outlet, d.Port, keep); err != nil {
+		return fmt.Errorf("storage: withdraw the declared edge's proposals: %w", err)
+	}
+	return nil
 }
 
 // ListComponentDependencies names one component's edges both ways, the

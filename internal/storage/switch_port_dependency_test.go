@@ -410,7 +410,7 @@ func TestAProposalIsVisibleAndDecidableOnlyWithinScope(t *testing.T) {
 
 // A switch whose tables no longer name anyone keeps no open proposal: with
 // nothing left to keep, the withdraw still runs (an empty finding is not a
-// NULL list), and an edge declared by hand as proposed withdraws its proposal.
+// NULL list), and an edge declared by hand as proposed is not reopened.
 func TestAnOpenProposalIsWithdrawnWhenNothingIsLeftToPropose(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
@@ -434,10 +434,38 @@ func TestAnOpenProposalIsWithdrawnWhenNothingIsLeftToPropose(t *testing.T) {
 	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "bar-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge1"}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if n := r.discover(t); n.Withdrawn != 1 {
-		t.Fatalf("the edge declared by hand = %+v, want its proposal withdrawn", n)
+	// The declare withdrew it at once (TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce),
+	// and the next pass does not open it again.
+	if n := r.discover(t); n.Opened != 0 {
+		t.Fatalf("the pass after the edge declared by hand = %+v, want nothing opened", n)
 	}
 	if got := r.proposals(t, storage.ProposalOpen, all); len(got) != 0 {
 		t.Fatalf("after declaring it by hand, open = %s", proposed(got))
+	}
+}
+
+// Declaring an edge by hand withdraws the open proposal of exactly that edge
+// in the same transaction, not on the next pass; a proposal of another shape
+// (the same component on another port) stays.
+func TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r"})
+	r.discover(t)
+	conn := connectDSN(t, r.dsn)
+	if _, err := conn.Exec(ctx, `insert into dependency_proposal (component_id, upstream_id, kind, port, source)
+		values ($1::uuid, $2::uuid, 'path', 'ge9', 'switch-tables')`, r.ids["cam-r"], r.ids["sw-r"]); err != nil {
+		t.Fatal(err)
+	}
+	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge2,cam-r@ge9" {
+		t.Fatalf("open = %s", got)
+	}
+	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "cam-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge2"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge9" {
+		t.Fatalf("after declaring the camera on ge2, open = %s, want its ge2 proposal gone and ge9 kept", got)
 	}
 }

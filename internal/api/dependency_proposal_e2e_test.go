@@ -195,3 +195,19 @@ func TestDependencyProposalScopeOverHTTP(t *testing.T) {
 		t.Fatalf("refused decisions changed the proposals: %s", proposedOn(got))
 	}
 }
+
+// Declaring the proposed edge by hand takes the proposal off the list in the
+// same request, and a proposal of another shape stays.
+func TestDeclaringAProposedEdgeWithdrawsItOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newProposalE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/components/cam-1/dependencies", map[string]any{"upstream": "sw-1", "kind": "path", "port": "ge7"}, http.StatusCreated)
+	if got := proposedOn(f.proposals(f.owner, "?state=open")); got != "bar-1@ge1,cam-1@ge2" {
+		t.Fatalf("after declaring the camera on ge7, open = %s, want both proposals kept", got)
+	}
+	f.c.do(f.owner, http.MethodDelete, "/components/cam-1/dependencies/path/sw-1", nil, http.StatusNoContent)
+	f.c.do(f.owner, http.MethodPost, "/components/cam-1/dependencies", map[string]any{"upstream": "sw-1", "kind": "path", "port": "ge2"}, http.StatusCreated)
+	if got := proposedOn(f.proposals(f.owner, "?state=open")); got != "bar-1@ge1" {
+		t.Fatalf("after declaring the camera on ge2, open = %s, want its proposal gone", got)
+	}
+}

@@ -375,7 +375,8 @@ A proposal is never applied on its own. Accepting one records its edge, or moves
 that kind between the same two components onto the proposed port; dismissing one turns it down, and
 that exact edge is not proposed again. When the tables change (the camera moved to another port), the
 change is a new proposal, never a silent rewrite of the declared edge, and an open proposal the
-tables no longer support is withdrawn. A proposal is listed only to a caller who reads both its ends
+tables no longer support is withdrawn. Declaring an edge by hand withdraws the open proposal of
+exactly that edge at once, in the same transaction. A proposal is listed only to a caller who reads both its ends
 (`component:read`), and deciding it costs `component:update` on the dependent, as recording its edge
 does. The shape is the edge's own, so another source (routing data proposing a signal edge, #2895)
 proposes through the same table.

@@ -28,7 +28,10 @@ refs: [2875, 1648, 2877, 2895, 2861]
      (`switch-tables`), its `evidence` (the table, row, field, value and the port each entry
      names) and its state (open, accepted, dismissed), one row per edge shape. A source reconciles
      its open proposals on an upstream: a finding opens one or refreshes it, an exact declared
-     edge is not proposed, and an open proposal it no longer finds is withdrawn. A dismissed row
+     edge is not proposed, and an open proposal it no longer finds is withdrawn. Declaring an
+     edge (a create, or an accept that records or moves one) withdraws any open proposal of
+     exactly that edge in the same transaction, so the list never offers what is already
+     declared; a proposal of another shape stays. A dismissed row
      keeps that exact edge from being proposed again; any other shape (the component on another
      port) is a new proposal. Accepting records the edge through the same insert a create uses
      (its cycle check) or, when the two components already have an edge of the kind, moves it to

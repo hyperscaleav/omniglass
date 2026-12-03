@@ -261,7 +261,7 @@ func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, r
 	var edge *ComponentDependency
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		if edge, err = insertDependency(ctx, tx, actorID, d.ComponentID, d.UpstreamID, spec); err != nil {
+		if edge, err = insertDependency(ctx, tx, actorID, d.ComponentID, d.UpstreamID, spec, d.ID); err != nil {
 			return nil, nil, err
 		}
 	case err != nil:
@@ -273,6 +273,9 @@ func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, r
 		}
 		if edge, err = scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+` where d.id = $1`, before.ID)); err != nil {
 			return nil, nil, fmt.Errorf("storage: read component dependency: %w", err)
+		}
+		if err := withdrawDeclaredProposals(ctx, tx, edge, d.ID); err != nil {
+			return nil, nil, err
 		}
 		if err := writeAuditRes(ctx, tx, actorID, "update", "component_dependency", edge.ID, before.audit(), edge.audit()); err != nil {
 			return nil, nil, err
