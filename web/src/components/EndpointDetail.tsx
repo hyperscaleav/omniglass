@@ -20,6 +20,7 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { ladder } from "../lib/session";
 import { rel } from "../lib/format";
 import { inputRows, paramRows, boundSecrets, pollRows } from "../lib/endpoint_detail";
+import { valueWords } from "../lib/value_format";
 import Tooltip from "./ui/Tooltip";
 
 // EndpointDetail (#2436): the one body that tells an endpoint's whole story.
@@ -285,7 +286,7 @@ export default function EndpointDetail(props: {
                         <span class={p.reads.length ? "text-base-content/70" : "text-faint"}>{p.result}</span>
                         <Show when={p.reads.length}>
                           <span class="font-data text-muted">
-                            {p.reads.map((r) => `${r.name} ${typeof r.value === "number" ? Number(r.value.toFixed(2)) : String(r.value)}${r.unit ? ` ${r.unit}` : ""}`).join(" · ")}
+                            {p.reads.map((r) => `${r.name} ${valueWords(r.value, r.unit)}`).join(" · ")}
                           </span>
                         </Show>
                       </li>

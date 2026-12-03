@@ -135,7 +135,8 @@ describe("TimelineOverlay", () => {
     mount(() => hour);
     await waitFor(() => expect(screen.getByTestId("timeline-commands-row").querySelector("[role=button]")).toBeTruthy());
     fireEvent.click(screen.getByTestId("timeline-commands-row").querySelector("[role=button]")!);
-    expect(screen.getByText("Open its arc").getAttribute("href")).toBe("/components/disp?tab=activity&command=7");
+    fireEvent.click(screen.getByRole("button", { name: /^Details of .* command 7$/ }));
+    expect(screen.getByRole("link", { name: "Link to this command" }).getAttribute("href")).toBe("/components/disp?tab=timeline&command=7");
     fireEvent.click(screen.getByTestId("timeline-alarm-span"));
     await waitFor(() => expect(screen.getByTestId("timeline-detail").textContent).toContain("raised"));
   });

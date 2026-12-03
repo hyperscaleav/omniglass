@@ -15,11 +15,13 @@ outcome is recorded with its evidence.
 
 ## Reading a component's commands
 
-A component's **Timeline** tab carries its **Commands** above its events: what the component was told
-and where each command stands, newest first. Each row says what was asked: a command that sets one
+A component's **Timeline** tab carries its **Commands** as a lane under its events and logs, on the same
+time axis: what the component was told and where each command stands. A mark on the lane is one command
+(or a count of several close together); open it and each command is one quiet line, newest first. Each
+line says what was asked: a command that sets one
 value reads "to" it (`set-volume to 0.4`), and one whose type carries its value in a param reads
 that param as given, with the row it names by its table's noun (`set-outlet reboot, outlet 1`), so a
-power cycle reads as one and not as the "on" it settles on; its opened row repeats it as **Asked**. A command in flight wears its phase, **queued** (waiting
+power cycle reads as one and not as the "on" it settles on; its opened detail repeats it as **Asked**. A command in flight wears its phase, **queued** (waiting
 for its outpost to take it), **delivered** (its outpost has it; the next observation settles a command that sets a value, and the outpost's report a fire-and-forget one),
 **awaiting reply** or **awaiting observation**, with its settle window counting down beside it; a
 terminal one reads **settled**, **failed** or **timed out**, with why. Hover the phase for what it
@@ -30,9 +32,9 @@ outpost's report decides it: once delivered, its phase hint says the outpost has
 carrying it out settles it; it reads **settled** once the outpost carried it out, **failed** when it
 could not, and **timed out** when no report arrives within its ten minute delivery window (the
 countdown beside it reads "delivery window closes in", and its arc's third step reads **Carried out**
-where another command's reads **Answered**). The list refreshes every second while anything is in flight.
+where another command's reads **Answered**). A command in flight refreshes every second.
 
-The arrow at a row's end opens the command in place: its **arc**, the issue's time and each later
+The arrow at a line's start opens the command in place, with a link to it: its **arc**, the issue's time and each later
 step (delivered to its outpost, answered or, for a fire-and-forget command, carried out, then settled) as how long after the issue it came; **why** it
 settled, failed or timed out; how it **settles** (from the component's reply, an observation of
 what it sets, or for a fire-and-forget command its outpost's report), its window (a fire-and-forget command's delivery window, from its issue to its deadline), the **endpoint**, **outpost** and **driver** that carried it, and who
@@ -43,7 +45,7 @@ after.
 
 ## Issuing a command
 
-**Issue a command** (with `command:issue`, which the **Operator** role carries) sits in the section's
+**Issue a command** (with `command:issue`, which the **Operator** role carries) sits in the lane's
 header wherever a driver attached to one of the component's endpoints binds a command, and offers
 only those commands, since only those reach it. Pick the command, then fill in what it takes. The
 form is generated from the command's own schema, so it never asks you to know a value:
@@ -58,11 +60,11 @@ form is generated from the command's own schema, so it never asks you to know a 
   range.
 
 A fire-and-forget command such as the `reboot` command takes no value. Then **Issue**. A **toast** follows the
-new command live, from queued to its outcome, and its **Open** brings you to its row here, opened.
+new command live, from queued to its outcome, and its **Open** brings you to its line here, opened.
 
 ### When none can reach the component
 
-A component no driver can command says why where its history would be: which drivers its endpoints
+A component no driver can command says why in its empty Commands lane: which drivers its endpoints
 use that bind no command (an SNMP driver reads, it does not set), which drivers do offer commands
 (its product's own driver first, each with the commands it binds), and **Add an endpoint**, which
 opens the form to attach one.
