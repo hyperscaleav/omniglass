@@ -5,7 +5,7 @@ import Tooltip from "./ui/Tooltip";
 import { useCursor } from "../lib/cursor";
 import { BUSY_TONE, EMPTY_TONE, STEADY_FILL, STEADY_TONE, stateFill, stateTone } from "../lib/state_palette";
 import { cursorStep } from "../lib/timeline_lanes";
-import { atWords, envelope, envelopeAt, shareOverTime, stripModel, trendBuckets, type TrendWindow } from "../lib/trends";
+import { atWords, envelope, seriesReach, envelopeAt, shareOverTime, stripModel, trendBuckets, type TrendWindow } from "../lib/trends";
 import type { RowTrend } from "../lib/telemetry_trends";
 
 // The Telemetry list's Trend cell (#3094, the #3061 design). Every trend sits
@@ -131,7 +131,7 @@ export function TrendCell(p: { trend?: RowTrend; window?: TrendWindow; label: st
             <Match when={x().trend.kind === "spark" && (x().trend as Extract<RowTrend, { kind: "spark" }>)}>
               {(s) => (
                 <span data-testid="trend-spark" class="block w-full">
-                  <TimeseriesChart spark sync fluid buckets={s().buckets} resolutionMs={x().window.stepMs} unit={s().unit} now={x().window.to} windowMs={x().window.to - x().window.from} />
+                  <TimeseriesChart spark sync fluid buckets={s().buckets} resolutionMs={x().window.stepMs} reachMs={seriesReach(s().buckets, x().window.stepMs)} unit={s().unit} now={x().window.to} windowMs={x().window.to - x().window.from} />
                 </span>
               )}
             </Match>

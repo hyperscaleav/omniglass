@@ -20,17 +20,43 @@ const ms = (iso: string) => Date.parse(iso);
 // atWords is the cursor's instant as the readouts and the header say it.
 export const atWords = (t: number) => fmtClock(new Date(t).toISOString(), { seconds: true });
 
-// metricAt is one series' value at an instant: the average of the bucket the
-// instant falls in (the range's very end reads the last bucket, which ends
-// there), nothing where that bucket is empty or past the series.
-export function metricAt(buckets: readonly ChartBucket[], t: number, stepMs: number): number | undefined {
-  let hit: ChartBucket | undefined;
-  for (const b of buckets) {
-    const s = ms(b.ts);
-    if ((t >= s && t < s + stepMs) || (t === s + stepMs && !hit)) hit = b;
-    if (t >= s && t < s + stepMs) break;
+type Sample = { t: number; v: number };
+
+// samplesOf is a series' measured buckets, oldest first.
+function samplesOf(buckets: readonly ChartBucket[]): Sample[] {
+  return buckets.filter((b) => b.count > 0 && b.avg !== null).map((b) => ({ t: ms(b.ts), v: b.avg as number })).sort((a, b) => a.t - b.t);
+}
+
+// reachOf is how long a sample stands for its series: half again the
+// series' own cadence (the median gap between its measured buckets), never
+// less than one bucket. A 30 s poll read at a 5 s step leaves five empty
+// buckets between samples; that is its cadence, not a gap in the data.
+export function reachOf(samples: readonly { t: number }[], stepMs: number): number {
+  const gaps = samples.slice(1).map((s, i) => s.t - samples[i].t).sort((a, b) => a - b);
+  return Math.max(stepMs, gaps.length ? 1.5 * median(gaps) : stepMs);
+}
+
+// latestAt is the latest sample at or before t, while it still stands.
+function latestAt(samples: readonly Sample[], t: number, reach: number): number | undefined {
+  let hit: Sample | undefined;
+  for (const s of samples) {
+    if (s.t > t) break;
+    hit = s;
   }
-  return hit && hit.count > 0 && hit.avg !== null ? hit.avg : undefined;
+  return hit && t - hit.t < reach ? hit.v : undefined;
+}
+
+// seriesReach is reachOf for a bucketed series.
+export function seriesReach(buckets: readonly ChartBucket[], stepMs: number): number {
+  return reachOf(samplesOf(buckets), stepMs);
+}
+
+// metricAt is one series' value at an instant: its latest measured bucket
+// at or before it, within the series' own cadence (reachOf), nothing past
+// that or before its first sample. Never an interpolation.
+export function metricAt(buckets: readonly ChartBucket[], t: number, stepMs: number): number | undefined {
+  const samples = samplesOf(buckets);
+  return latestAt(samples, t, reachOf(samples, stepMs));
 }
 
 export type EnvelopePoint = { t: number; min: number; med: number; max: number; n: number };
@@ -40,30 +66,41 @@ const median = (sorted: readonly number[]) => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
-// envelope is a metric key across its instances: at each bucket of the
-// shared grid, the lowest, median and highest of the instances that
-// reported, drawn at the bucket's middle. A bucket no instance reported is
-// left out (no data is never drawn as a value).
+// envelope is a metric key across its instances: at each bucket any instance
+// reported in, the lowest, median and highest of every instance's latest
+// sample still standing (metricAt's rule, so instances polled out of step
+// are all counted), drawn at the bucket's middle. A moment no instance
+// stands at is left out (no data is never drawn as a value).
 export function envelope(series: readonly (readonly ChartBucket[])[], stepMs: number): EnvelopePoint[] {
-  const at = new Map<number, number[]>();
-  for (const s of series) {
-    for (const b of s) {
-      if (b.count === 0 || b.avg === null) continue;
-      const t = ms(b.ts);
-      at.set(t, [...(at.get(t) ?? []), b.avg]);
-    }
-  }
-  return [...at.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([t, vs]) => {
-      const sorted = [...vs].sort((a, b) => a - b);
-      return { t: t + stepMs / 2, min: sorted[0], med: median(sorted), max: sorted[sorted.length - 1], n: sorted.length };
+  const lines = series.map(samplesOf).map((s) => ({ s, reach: reachOf(s, stepMs) }));
+  const times = [...new Set(lines.flatMap((l) => l.s.map((x) => x.t)))].sort((a, b) => a - b);
+  const idx = lines.map(() => -1);
+  const out: EnvelopePoint[] = [];
+  for (const t of times) {
+    const vals: number[] = [];
+    lines.forEach((l, j) => {
+      while (idx[j] + 1 < l.s.length && l.s[idx[j] + 1].t <= t) idx[j]++;
+      const hit = idx[j] >= 0 ? l.s[idx[j]] : undefined;
+      if (hit && t - hit.t < l.reach) vals.push(hit.v);
     });
+    if (!vals.length) continue;
+    const sorted = vals.sort((a, b) => a - b);
+    out.push({ t: t + stepMs / 2, min: sorted[0], med: median(sorted), max: sorted[sorted.length - 1], n: sorted.length });
+  }
+  return out;
 }
 
-// envelopeAt is the envelope's point in force at an instant.
+// envelopeAt is the envelope's point in force at an instant: its latest at
+// or before it, within the envelope's own cadence.
 export function envelopeAt(points: readonly EnvelopePoint[], t: number, stepMs: number): EnvelopePoint | undefined {
-  return points.find((p) => t >= p.t - stepMs / 2 && t < p.t + stepMs / 2);
+  const starts = points.map((p) => ({ t: p.t - stepMs / 2, p }));
+  const reach = reachOf(starts, stepMs);
+  let hit: (typeof starts)[number] | undefined;
+  for (const s of starts) {
+    if (s.t > t) break;
+    hit = s;
+  }
+  return hit && t - hit.t < reach ? hit.p : undefined;
 }
 
 // trendBuckets is how finely a drawn trend divides its width: about one

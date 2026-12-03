@@ -233,6 +233,20 @@ describe("TimeseriesChart as a synced sparkline (#3094)", () => {
     expect(queryByTestId("chart-crosshair")).toBeNull();
   });
 
+  it("finds the point in force within reachMs, so a sparse poll in fine buckets still has its dot", () => {
+    const T2 = Date.parse("2026-08-20T15:30:00Z");
+    const dot = (reachMs?: number) =>
+      render(() => (
+        <CursorProvider>
+          <Set t={T2} />
+          <TimeseriesChart spark sync fluid buckets={buckets} resolutionMs={600_000} reachMs={reachMs} now={now} windowMs={6 * 3600_000} />
+        </CursorProvider>
+      ));
+    expect(dot().queryByTestId("spark-cursor-dot")).toBeNull();
+    cleanup();
+    expect(dot(3 * 3600_000).getByTestId("spark-cursor-dot")).toBeTruthy();
+  });
+
   it("an unsynced sparkline ignores the cursor", () => {
     const { queryByTestId } = render(() => (
       <CursorProvider>

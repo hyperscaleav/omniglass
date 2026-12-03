@@ -21,12 +21,34 @@ describe("metricAt", () => {
   it("reads the last bucket at the instant it ends, the range's very end", () => {
     expect(metricAt(series, T0 + 4 * MIN, MIN)).toBe(4);
   });
-  it("reads nothing in an empty bucket or outside the series", () => {
-    expect(metricAt(series, T0 + 2.5 * MIN, MIN)).toBeUndefined();
+  it("reads nothing in a gap longer than the series' cadence, or outside the series", () => {
+    const gapped = [b(0, 1), b(1, 2), b(2, 3), b(8, 4)];
+    expect(metricAt(gapped, T0 + 5 * MIN, MIN)).toBeUndefined();
     expect(metricAt(series, T0 + 9 * MIN, MIN)).toBeUndefined();
+    expect(metricAt(series, T0 - MIN, MIN)).toBeUndefined();
   });
   it("does not care which order the buckets arrive in", () => {
     expect(metricAt([...series].reverse(), T0 + 1.5 * MIN, MIN)).toBe(2);
+  });
+});
+
+describe("a sparse series in fine buckets (a 30 s poll at a 5 s step)", () => {
+  const S = 5_000;
+  const at5 = (sec: number, avg: number | null): ChartBucket => ({ ts: new Date(T0 + sec * 1000).toISOString(), count: avg === null ? 0 : 1, avg, min: avg, max: avg, last: avg });
+  const poll = [at5(0, 1), at5(5, null), at5(10, null), at5(30, 2), at5(35, null), at5(60, 3)];
+  it("reads the latest sample within the series' own cadence, not only the bucket the instant falls in", () => {
+    expect(metricAt(poll, T0 + 40_000, S)).toBe(2);
+    expect(metricAt(poll, T0 + 12_000, S)).toBe(1);
+  });
+  it("reads nothing once the instant is past the cadence after the last sample", () => {
+    expect(metricAt(poll, T0 + 130_000, S)).toBeUndefined();
+    expect(metricAt(poll, T0 - 1_000, S)).toBeUndefined();
+  });
+  it("draws every instance at every bucket from its latest sample, so offset polls never drop one", () => {
+    const a = [at5(0, 1), at5(30, 1), at5(60, 1)];
+    const b2 = [at5(15, 9), at5(45, 9)];
+    const e = envelope([a, b2], S);
+    expect(e.find((p) => p.t === T0 + 45_000 + S / 2)).toMatchObject({ min: 1, max: 9, n: 2 });
   });
 });
 

@@ -420,7 +420,8 @@ describe("TelemetryTab", () => {
     expect(within(screen.getByTestId("key-row-cpu-utilization")).getByTestId("value").textContent).toBe("4%");
     // The arrows move it back through the range: a hundredth a step.
     for (let i = 0; i < 50; i++) fireEvent.keyDown(cpu, { key: "ArrowLeft" });
-    await waitFor(() => expect(screen.getByTestId("trend-readout").textContent).toMatch(/^no data at /));
+    // Twelve hours back, the sample in force then (a sparse series' own cadence).
+    await waitFor(() => expect(screen.getByTestId("trend-readout").textContent).toMatch(/^20% at /));
     fireEvent.keyDown(cpu, { key: "Escape" });
     await waitFor(() => expect(screen.queryAllByTestId("trend-hairline")).toHaveLength(0));
     expect(screen.getByTestId("trend-header").textContent).toBe("Trend");

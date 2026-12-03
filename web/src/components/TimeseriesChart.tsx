@@ -38,6 +38,10 @@ export default function TimeseriesChart(props: {
   // crosses its line; the row around it sets the cursor and draws the
   // hairline, so it carries no pointer handling of its own.
   sync?: boolean;
+  // How far from the cursor a point still stands for it (a sparse series in
+  // fine buckets reaches its own cadence, lib/trends' reachOf); by default a
+  // bucket.
+  reachMs?: number;
   // `fluid` draws at the width it is given instead of scaling a 640-wide
   // frame (#2424): in a narrow card a scaled frame shrinks its text below
   // reading size, so a fluid chart measures itself and lays out at 1:1.
@@ -87,7 +91,7 @@ export default function TimeseriesChart(props: {
   const hover = createMemo(() => {
     const t = cursor.at();
     if (t === undefined || (props.spark && !props.sync)) return null;
-    const reach = props.buckets ? (props.resolutionMs ?? 3600_000) : Infinity;
+    const reach = props.reachMs ?? (props.buckets ? (props.resolutionMs ?? 3600_000) : Infinity);
     return { x: xAtTime(t, frame()), point: nearestByTime(layout().points, t, reach) };
   });
   // The handler reads the svg off the event it is attached to (the retired band canvas
