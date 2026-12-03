@@ -363,6 +363,12 @@
       "no_label": "no operator surface of its own: the server is shown through its platform component, which carries the label"
     },
     {
+      "table": "poll_read",
+      "shape": "human identifier, not a name",
+      "reason": "when a task last completed a read (#3091), keyed by the task's id, a content hash as task's is; nothing addresses it by name",
+      "labelled": true
+    },
+    {
       "table": "product",
       "shape": "key-bearing",
       "labelled": true
