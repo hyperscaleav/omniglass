@@ -140,6 +140,31 @@ type room struct {
 	participants, start                   int64
 	camera, microphone, speaker, address  string
 	issues                                []string
+	peripherals                           []peripheralRecord
+}
+
+// peripheralRecord is one of a room's peripherals as the dashboard page lists it
+// (#2865): the reference's room-peripherals item (id, name), flattened with
+// the room it is in, the list it is on (camera, microphone, speaker), and its
+// status in the reference's words. The reference lists a room's peripherals on
+// that room alone (one request per room, which no driver declares yet), so the
+// page carries them, the extension reference/README.md names.
+type peripheralRecord struct {
+	RoomID string `json:"room_id"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Status string `json:"status"`
+}
+
+// peripheralOf is a listed component as one of its room's peripherals of a
+// kind; id names it (a built-in one's is its room computer's, suffixed).
+func peripheralOf(room string, l *listed, id, kind string) peripheralRecord {
+	status := "Online"
+	if l.status == "offline" {
+		status = "Offline"
+	}
+	return peripheralRecord{RoomID: room, ID: id, Name: l.name, Kind: kind, Status: status}
 }
 
 // health is the room's health as the platform rates it: critical when the room is
@@ -178,6 +203,7 @@ func roomsFrom(d spec.Component, held map[string]any) []room {
 			participants: spec.Whole(m["participants"]), start: spec.Whole(m["start"])}
 		var computer, camera, microphone *listed
 		var down []issueKind
+		var cameras, microphones []peripheralRecord
 		for i := range byRoom[id] {
 			l := &byRoom[id][i]
 			switch l.kind {
@@ -189,10 +215,12 @@ func roomsFrom(d spec.Component, held map[string]any) []room {
 				if camera == nil {
 					camera = l
 				}
+				cameras = append(cameras, peripheralOf(id, l, l.id, "camera"))
 			case "microphone":
 				if microphone == nil {
 					microphone = l
 				}
+				microphones = append(microphones, peripheralOf(id, l, l.id, "microphone"))
 			}
 			if l.status != "offline" {
 				continue
@@ -210,7 +238,17 @@ func roomsFrom(d spec.Component, held map[string]any) []room {
 		}
 		if computer != nil {
 			r.camera, r.microphone, r.speaker, r.address = computer.name, computer.name, computer.name, computer.address
+			// A room computer's built-in camera and microphone stand in
+			// where the room has none of its own; its speaker always.
+			if len(cameras) == 0 {
+				cameras = append(cameras, peripheralOf(id, computer, computer.id+"-camera", "camera"))
+			}
+			if len(microphones) == 0 {
+				microphones = append(microphones, peripheralOf(id, computer, computer.id+"-microphone", "microphone"))
+			}
+			r.peripherals = append(r.peripherals, peripheralOf(id, computer, computer.id+"-speaker", "speaker"))
 		}
+		r.peripherals = append(append(cameras, microphones...), r.peripherals...)
 		if camera != nil {
 			r.camera = camera.name
 		}
@@ -349,6 +387,14 @@ func dashboardRoomsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse
 	}
 	size := httpapi.Cloud.Size(r.Query)
 	records, next := pageOf(r, ids, byID)
+	peripherals := []peripheralRecord{}
+	byRoom := map[string][]peripheralRecord{}
+	for _, rm := range all {
+		byRoom[rm.id] = rm.peripherals
+	}
+	for _, rec := range records {
+		peripherals = append(peripherals, byRoom[rec.ID]...)
+	}
 	number := 1
 	if after := httpapi.Cloud.After(r.Query); after != "" {
 		number = (sort.SearchStrings(ids, after)+1)/size + 1
@@ -360,7 +406,9 @@ func dashboardRoomsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse
 		PageSize      int               `json:"page_size"`
 		TotalRecords  int               `json:"total_records"`
 		Rooms         []dashboardRecord `json:"rooms"`
-	}{next, (len(ids) + size - 1) / size, number, size, len(ids), records})
+		// The page's rooms' peripherals (the extension peripheralRecord names).
+		Peripherals []peripheralRecord `json:"peripherals"`
+	}{next, (len(ids) + size - 1) / size, number, size, len(ids), records, peripherals})
 }
 
 // roomByID is the room the path names, if the account holds it.

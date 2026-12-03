@@ -160,7 +160,8 @@ func TestTheUCCPlatformListsTheWorldsComponentsPaged(t *testing.T) {
 
 // A component the platform holds goes offline and online by the platform's own
 // route, and each change posts device.status.changed naming the room and the
-// component by id, signed as every post is.
+// component by id, signed as every post is; a participant's posts are the
+// reference's envelope.
 func TestTheUCCPlatformPostsAComponentStatusChange(t *testing.T) {
 	at := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
 	d, _ := uccComponentWorld(t, &at)
@@ -178,18 +179,26 @@ func TestTheUCCPlatformPostsAComponentStatusChange(t *testing.T) {
 			t.Fatalf("a post is not JSON: %v: %s", err, p.Body)
 		}
 		ev, _ := b["event"].(string)
-		if p.Header.Get("X-UCC-Event") != ev || p.Header.Get("X-UCC-Signature") == "" {
-			t.Errorf("post %s is unsigned or its header %q names another event", p.Body, p.Header.Get("X-UCC-Event"))
+		header, _, _ := readUCCPost(t, p)
+		if header == "" || p.Header.Get("X-UCC-Signature") == "" {
+			t.Errorf("post %s is unsigned or names no event", p.Body)
 		}
 		got[ev] = b
 	}
 	if b := got["device.status.changed"]; b["device_id"] != "hq-spare-bar" || b["room_id"] != "hq-new-room" || b["status"] != "offline" {
 		t.Errorf("device post = %v", b)
 	}
-	if b := got["room.participant.joined"]; b["room_id"] != "hq-walk-in" || b["participants"] != float64(4) {
+	// The participant posts are the reference's envelope (#2865): the room is
+	// the meeting's host, and the participant is named, not counted.
+	host := func(b map[string]any) any {
+		p, _ := b["payload"].(map[string]any)
+		o, _ := p["object"].(map[string]any)
+		return o["host_id"]
+	}
+	if b := got["meeting.participant_joined"]; host(b) != "hq-walk-in" || b["room_id"] != nil {
 		t.Errorf("joined post = %v", b)
 	}
-	if b := got["room.participant.left"]; b["room_id"] != "hq-walk-in" || b["participants"] != float64(2) {
+	if b := got["meeting.participant_left"]; host(b) != "hq-walk-in" || b["room_id"] != nil {
 		t.Errorf("left post = %v", b)
 	}
 	// A route's `now` is the component's clock (#2800), the one pinned here.

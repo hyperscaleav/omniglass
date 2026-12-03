@@ -1351,40 +1351,51 @@ drivers:
               attributes:
                 meeting: { extract: { jsonpath: meeting } }
             - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.ended: idle } } }
-        # The account-wide platform's posts (#1282, ADR-1282): each names the
-        # room it is about by id, so the driver declares an identity and the
-        # ingest lands the call on the system or component bound to that room
-        # on this component (the conduit). A room nobody bound lands in the
-        # conduit's unbound inbox. The per-room posts above name no identity
-        # and land on this component, as before.
+        # The account-wide platform's meeting and participant posts (#1282,
+        # #2865) are the reference's envelope: {event, event_ts, payload:
+        # {account_id, object}}, the object the meeting. It names no room: the
+        # room is the meeting's host, the room's own account, so the driver
+        # reads payload.object.host_id as the room's identity and the ingest
+        # lands the call on the system bound to it on this component (the
+        # conduit). A host no binding places (a meeting no room hosts) lands on
+        # no system, counted in the conduit's unbound inbox.
         - name: room-meeting-started
           match: { header: { name: X-UCC-Event, equals: room.meeting.started } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: call-started
               message: { value: "Meeting started" }
               attributes:
-                meeting: { extract: { jsonpath: meeting } }
-            - { name: call-state, extract: { jsonpath: event }, transform: { map: { room.meeting.started: active } } }
+                meeting: { extract: { jsonpath: payload.object.uuid } }
+                topic: { extract: { jsonpath: payload.object.topic } }
+            - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.started: active } } }
         - name: room-meeting-ended
           match: { header: { name: X-UCC-Event, equals: room.meeting.ended } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
-            - { name: call-ended, message: { value: "Meeting ended" } }
-            - { name: call-state, extract: { jsonpath: event }, transform: { map: { room.meeting.ended: idle } } }
-        # A participant joins or leaves a room's meeting (#2790): the post names
-        # the room by id and the headcount after, which lands as the room's
-        # participant count.
+            - name: call-ended
+              message: { value: "Meeting ended" }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
+            - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.ended: idle } } }
+        # A participant joins or leaves a room's meeting: the post names the
+        # participant, not the headcount (the dashboard poll reads that).
         - name: room-participant-joined
           match: { header: { name: X-UCC-Event, equals: room.participant.joined } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
-            - { name: participant-count, extract: { jsonpath: participants } }
+            - name: participant-joined
+              message: { extract: { jsonpath: payload.object.participant.user_name } }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
         - name: room-participant-left
           match: { header: { name: X-UCC-Event, equals: room.participant.left } }
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
-            - { name: participant-count, extract: { jsonpath: participants } }
+            - name: participant-left
+              message: { extract: { jsonpath: payload.object.participant.user_name } }
+              attributes:
+                meeting: { extract: { jsonpath: payload.object.uuid } }
         # A device's status on the platform changes (#2790): the post names the
         # device by its id, which lands on the component bound to it.
         - name: device-status-changed
@@ -1463,17 +1474,18 @@ drivers:
       # The account-wide UCC platform's room admin plane (#1282, #2790), in
       # the shapes a real platform's reference documents (#2865; the reference
       # fixtures sit beside the simulated platform, sim/component/uccplatform/
-      # reference). Three polls of one https endpoint, each walking a
+      # reference). Four polls of one https endpoint, each walking a
       # token-paged list and fanning each record out by its id to the system or
       # component bound to it on this component (the conduit):
-      #   rooms      GET /api/rooms: each room's status and call state
-      #   dashboard  GET /api/metrics/rooms: each room's health, its first
-      #              issue, its selected camera, microphone and speaker (by
-      #              name, and whether each is connected), and the meeting it
-      #              holds (topic, host, headcount)
-      #   devices    GET /api/devices: each managed component's status, model,
-      #              manufacturer and app version; a camera or a microphone is a
-      #              room's peripheral, not a managed device
+      #   rooms        GET /api/rooms: each room's status and call state
+      #   dashboard    GET /api/metrics/rooms: each room's health, its first
+      #                issue, and the meeting it holds (topic, host, headcount)
+      #   peripherals  the same pages' peripherals: each camera, microphone
+      #                and speaker of a room, by name, kind and whether it is
+      #                connected, an instance of the room's per peripheral
+      #   devices      GET /api/devices: each managed component's status,
+      #                model, manufacturer and app version; a camera or a
+      #                microphone is a room's peripheral, not a managed device
       # The platform answers over https on 443, its key pinned on first use,
       # every request carrying its token.
       transport: https
@@ -1520,25 +1532,38 @@ drivers:
               max_pages: 400
           records: rooms
           identity: { key: ucc-room-id, extract: { jsonpath: id } }
-          # Each selected peripheral is a signal of its own: an identified
-          # record fans out to its owner's own value, which names no instance
-          # (ADR-2877 point 11).
           emits:
             - { name: platform-health, extract: { jsonpath: health } }
             # The issues are a list; the path reads scalars, so a regex over the
             # record takes the first issue, empty when the list is.
             - { name: platform-issue, extract: { regex: '"issues":\["?([^"\]]*)' } }
-            - { name: camera-name, extract: { jsonpath: camera } }
-            - { name: microphone-name, extract: { jsonpath: microphone } }
-            - { name: speaker-name, extract: { jsonpath: speaker } }
-            # A peripheral is disconnected exactly while the platform lists its
-            # disconnection among the room's issues.
-            - { name: camera-connection, extract: { regex: '"issues":\[(?:[^\]]*(Selected camera has disconnected))?' }, transform: { map: { "": connected, "Selected camera has disconnected": disconnected } } }
-            - { name: microphone-connection, extract: { regex: '"issues":\[(?:[^\]]*(Selected microphone has disconnected))?' }, transform: { map: { "": connected, "Selected microphone has disconnected": disconnected } } }
-            - { name: speaker-connection, extract: { regex: '"issues":\[(?:[^\]]*(Selected speaker has disconnected))?' }, transform: { map: { "": connected, "Selected speaker has disconnected": disconnected } } }
             - { name: participant-count, extract: { jsonpath: live_meeting.participants } }
             - { name: meeting-topic, extract: { jsonpath: live_meeting.topic } }
             - { name: meeting-host, extract: { jsonpath: live_meeting.host } }
+        # Each room's peripherals (#2865), read off the same dashboard pages
+        # as an identified table (ADR-2865, amending ADR-2877 point 11): one
+        # record per camera, microphone and speaker, fanned out to the room by
+        # its room_id and landed at the peripheral's own id, so a room with two
+        # cameras holds two instances.
+        - name: peripherals
+          schedule: { every: 30s }
+          request:
+            path: /api/metrics/rooms
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 10
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 400
+          records: peripherals
+          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          instance: { jsonpath: id }
+          row: peripheral
+          emits:
+            - { name: peripheral-name, extract: { jsonpath: name } }
+            - { name: peripheral-kind, extract: { jsonpath: kind } }
+            - { name: peripheral-connection, extract: { jsonpath: status }, transform: { map: { Online: connected, Offline: disconnected } } }
         - name: devices
           schedule: { every: 30s }
           request:

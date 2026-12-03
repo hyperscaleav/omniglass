@@ -270,7 +270,7 @@ func startRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	); err != nil {
 		return spec.Failure(500, err.Error())
 	}
-	post(d, eventStarted, meetingBody(eventStarted, room, id, now))
+	post(d, eventStarted, meetingBody(eventStarted, meetingOf{room: room, uuid: id, topic: topic, start: now}, d.Now()))
 	return ack()
 }
 
@@ -283,6 +283,7 @@ func endRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if !ok {
 		return badSegment("room")
 	}
+	held := heldMeeting(d, room)
 	if err := d.WriteMany(
 		surface.Change{Path: roomPath(room, "state"), Value: "idle"}, surface.Change{Path: roomPath(room, "meeting"), Value: ""},
 		surface.Change{Path: roomPath(room, "participants"), Value: int64(0)}, surface.Change{Path: roomPath(room, "topic"), Value: ""},
@@ -290,7 +291,7 @@ func endRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	); err != nil {
 		return spec.Failure(500, err.Error())
 	}
-	post(d, eventEnded, meetingBody(eventEnded, room, "", d.Now().Unix()))
+	post(d, eventEnded, meetingBody(eventEnded, held, d.Now()))
 	return ack()
 }
 
@@ -312,7 +313,7 @@ func participantRoute(event string, def int64) spec.HTTPHandler {
 		if err := d.Write(roomPath(room, "participants"), n); err != nil {
 			return spec.Failure(500, err.Error())
 		}
-		post(d, event, participantBody(event, room, n, d.Now().Unix()))
+		post(d, event, participantBody(event, heldMeeting(d, room), n, d.Now()))
 		return ack()
 	}
 }

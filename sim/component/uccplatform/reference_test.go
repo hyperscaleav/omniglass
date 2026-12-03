@@ -79,6 +79,14 @@ func TestThePlatformAnswersTheReferenceShapes(t *testing.T) {
 		}
 		return b
 	}
+	call(t, f, "POST /api/rooms/meetings/start", `{"room": "sys-b", "id": "m-9", "topic": "Sync"}`)
+	call(t, f, "POST /api/rooms/participants/join", `{"room": "sys-b", "participants": 2}`)
+	call(t, f, "POST /api/rooms/participants/leave", `{"room": "sys-b", "participants": 1}`)
+	call(t, f, "POST /api/rooms/meetings/end", `{"room": "sys-b"}`)
+	posted := map[string][]byte{}
+	for _, p := range f.Posts {
+		posted[p.Headers["X-UCC-Event"]] = p.Body
+	}
 	var alert []byte
 	for _, p := range f.Posts {
 		if p.Headers["X-UCC-Event"] == eventIssue {
@@ -95,11 +103,15 @@ func TestThePlatformAnswersTheReferenceShapes(t *testing.T) {
 		extensions []string
 	}{
 		{"rooms-list.json", get("GET /api/rooms", nil), nil},
-		{"dashboard-rooms-list.json", get("GET /api/metrics/rooms", nil), []string{"rooms[].live_meeting."}},
+		{"dashboard-rooms-list.json", get("GET /api/metrics/rooms", nil), []string{"rooms[].live_meeting.", "peripherals[]."}},
 		{"dashboard-room-detail.json", get("GET /api/metrics/rooms/{id}", one), nil},
 		{"room-devices.json", get("GET /api/rooms/{id}/devices", one), nil},
 		{"devices-list.json", get("GET /api/devices", nil), nil},
 		{"webhook-room-alert.json", alert, nil},
+		{"webhook-meeting-started.json", posted[eventStarted], nil},
+		{"webhook-meeting-ended.json", posted[eventEnded], nil},
+		{"webhook-participant-joined.json", posted[eventJoined], nil},
+		{"webhook-participant-left.json", posted[eventLeft], nil},
 	}
 	for _, c := range cases {
 		raw, err := os.ReadFile(filepath.Join("reference", c.fixture))

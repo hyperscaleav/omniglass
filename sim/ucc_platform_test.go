@@ -43,6 +43,43 @@ func uccCall(t *testing.T, d *Component, method, path, body string) []byte {
 	return rec.Body.Bytes()
 }
 
+// readUCCPost reads a platform post: its event (the header, which a body's own
+// event must agree with), the room it is about and the meeting it names. A
+// meeting or participant post is the reference's envelope (#2865), the room
+// its meeting's host; the platform's own posts name their room_id.
+func readUCCPost(t *testing.T, p ingress.Post) (event, room, meeting string) {
+	t.Helper()
+	var doc struct {
+		Event   string `json:"event"`
+		RoomID  string `json:"room_id"`
+		Payload struct {
+			Object struct {
+				Host string `json:"host_id"`
+				UUID string `json:"uuid"`
+			} `json:"object"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(p.Body, &doc); err != nil {
+		t.Fatalf("a post is not JSON: %v: %s", err, p.Body)
+	}
+	event = p.Header.Get("X-UCC-Event")
+	want := map[string]string{"room.meeting.started": "meeting.started", "room.meeting.ended": "meeting.ended",
+		"room.participant.joined": "meeting.participant_joined", "room.participant.left": "meeting.participant_left"}[event]
+	if want == "" {
+		want = event
+	}
+	if doc.Event != want {
+		t.Errorf("post %s carries event header %q", p.Body, event)
+	}
+	if doc.Payload.Object.Host != "" {
+		if doc.RoomID != "" {
+			t.Errorf("a meeting post names a room the reference does not: %s", p.Body)
+		}
+		return event, doc.Payload.Object.Host, doc.Payload.Object.UUID
+	}
+	return event, doc.RoomID, ""
+}
+
 type uccRooms struct {
 	Rooms []struct {
 		ID, Name, Status string
@@ -89,10 +126,7 @@ func TestTheUCCPlatformSpeaksForManyRooms(t *testing.T) {
 	}
 	read := func(p ingress.Post) post {
 		var raw struct {
-			Event   string `json:"event"`
-			RoomID  string `json:"room_id"`
-			Meeting string `json:"meeting"`
-			Rooms   []struct {
+			Rooms []struct {
 				RoomID string `json:"room_id"`
 				State  string `json:"state"`
 			} `json:"rooms"`
@@ -103,10 +137,8 @@ func TestTheUCCPlatformSpeaksForManyRooms(t *testing.T) {
 		if err := ingress.Authenticate(driver.WebhookHMAC, uccSpec(), ingress.Credential{Key: "ucc-lab-signing-key"}, p, time.Now()); err != nil {
 			t.Fatalf("the server's check refused the post %s: %v", p.Body, err)
 		}
-		if p.Header.Get("X-UCC-Event") != raw.Event {
-			t.Errorf("post %s carries event header %q", p.Body, p.Header.Get("X-UCC-Event"))
-		}
-		out := post{Event: raw.Event, RoomID: raw.RoomID, Meeting: raw.Meeting}
+		event, room, meeting := readUCCPost(t, p)
+		out := post{Event: event, RoomID: room, Meeting: meeting}
 		for _, r := range raw.Rooms {
 			out.Rooms = append(out.Rooms, struct{ RoomID, State string }{r.RoomID, r.State})
 		}

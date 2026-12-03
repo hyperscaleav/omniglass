@@ -76,19 +76,76 @@ func quote(v any) string {
 	return string(b)
 }
 
-// meetingBody is the post of a meeting starting or ending in a room; the room and
-// the meeting are written as they were sent, a start naming its meeting.
-func meetingBody(event, room, meeting string, ts int64) string {
-	if event == eventStarted {
-		return fmt.Sprintf(`{"event":"%s","room_id":"%s","meeting":"%s","ts":%d}`, event, room, meeting, ts)
-	}
-	return fmt.Sprintf(`{"event":"%s","room_id":"%s","ts":%d}`, event, room, ts)
+// The meeting and participant posts are the reference's envelope (#2865): the
+// event, its time in milliseconds, and the account and the meeting under
+// payload. The reference names no room; the room is the meeting's host, the
+// room's own account on the platform, whose user id is the room's id, so the
+// same identity binding places it.
+
+// meetingNames are the reference's event names, by the platform's post.
+var meetingNames = map[string]string{
+	eventStarted: "meeting.started", eventEnded: "meeting.ended",
+	eventJoined: "meeting.participant_joined", eventLeft: "meeting.participant_left",
 }
 
-// participantBody is the post of a participant joining or leaving: the room and the
-// headcount after.
-func participantBody(event, room string, participants int64, ts int64) string {
-	return fmt.Sprintf(`{"event":"%s","room_id":%s,"participants":%d,"ts":%d}`, event, quote(room), participants, ts)
+// meetingOf is a meeting as the reference's object names it: its number and
+// uuid, its host (the room), its topic, start and duration.
+type meetingOf struct {
+	room, uuid, topic string
+	start             int64
+}
+
+func (m meetingOf) object(now time.Time) map[string]any {
+	minutes := int64(0)
+	if m.start > 0 {
+		minutes = int64(now.Sub(time.Unix(m.start, 0)).Minutes())
+	}
+	return map[string]any{
+		"id": digits("meeting:"+m.uuid, 11), "uuid": m.uuid, "host_id": m.room, "host_email": m.room + "@rooms.example",
+		"topic": m.topic, "type": 2, "start_time": iso(m.start), "timezone": "UTC", "duration": minutes,
+	}
+}
+
+// meetingEnvelope renders one post: the event and its time, the account, and
+// the object.
+func meetingEnvelope(event string, now time.Time, object map[string]any) string {
+	b, _ := json.Marshal(map[string]any{"event": meetingNames[event], "event_ts": now.UnixMilli(),
+		"payload": map[string]any{"account_id": account, "object": object}})
+	return string(b)
+}
+
+// meetingBody is the post of a meeting starting or ending; an end carries its
+// end time.
+func meetingBody(event string, m meetingOf, now time.Time) string {
+	o := m.object(now)
+	if event == eventEnded {
+		o["end_time"] = iso(now.Unix())
+	}
+	return meetingEnvelope(event, now, o)
+}
+
+// participantBody is the post of a participant joining or leaving the meeting a
+// room holds: the reference names the participant, not the headcount (the
+// dashboard carries that), so one is named for the headcount it makes.
+func participantBody(event string, m meetingOf, headcount int64, now time.Time) string {
+	o := m.object(now)
+	delete(o, "host_email") // the reference's participant events carry none
+	who := map[string]any{"user_id": digits("participant:"+m.uuid+":"+fmt.Sprint(headcount), 8),
+		"user_name": fmt.Sprintf("Participant %d", headcount), "id": "", "participant_uuid": digits("participant-uuid:"+m.uuid+":"+fmt.Sprint(headcount), 12), "email": ""}
+	if event == eventJoined {
+		who["join_time"] = iso(now.Unix())
+	} else {
+		who["leave_time"], who["leave_reason"] = iso(now.Unix()), "left the meeting"
+	}
+	o["participant"] = who
+	return meetingEnvelope(event, now, o)
+}
+
+// heldMeeting is the meeting a room holds now, as the platform holds it.
+func heldMeeting(d spec.Component, room string) meetingOf {
+	rooms, _ := d.Read(pathRooms).(map[string]any)
+	r, _ := rooms[room].(map[string]any)
+	return meetingOf{room: room, uuid: orText(r["meeting"], ""), topic: orText(r["topic"], ""), start: spec.Whole(r["start"])}
 }
 
 // componentBody is the post of a component's status changing.

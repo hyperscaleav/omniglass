@@ -296,8 +296,9 @@ property_types:
     description: Whether the cloud platform that manages a device hears from it (online) or has lost it (offline), as the platform lists it.
   # What a UCC platform reports of a room and its peripherals (#2865): the room's
   # status on the platform, the health the platform rates it, the first issue it
-  # lists, its selected camera, microphone and speaker by name and whether each
-  # is connected, and the meeting the room holds.
+  # lists, each of its peripherals (an instance per camera, microphone and
+  # speaker) by name, kind and whether it is connected, and the meeting the
+  # room holds.
   - name: room-status
     data_type: string
     validation: { enum: [available, in-meeting, offline, under-construction] }
@@ -311,33 +312,20 @@ property_types:
     data_type: string
     label: Platform Issue
     description: The first issue a UCC platform lists for a room, in its words (a controller or a peripheral disconnected, the room offline); empty when it lists none.
-  - name: camera-name
+  - name: peripheral-name
     data_type: string
-    label: Camera Name
-    description: The camera a room has selected, by the name its UCC platform gives it.
-  - name: microphone-name
+    label: Peripheral Name
+    description: The name a UCC platform gives one of a room's peripherals, an instance per peripheral.
+  - name: peripheral-kind
     data_type: string
-    label: Microphone Name
-    description: The microphone a room has selected, by the name its UCC platform gives it.
-  - name: speaker-name
-    data_type: string
-    label: Speaker Name
-    description: The speaker a room has selected, by the name its UCC platform gives it.
-  - name: camera-connection
+    validation: { enum: [camera, microphone, speaker] }
+    label: Peripheral Kind
+    description: What one of a room's peripherals is (a camera, a microphone or a speaker), as its UCC platform lists it, an instance per peripheral.
+  - name: peripheral-connection
     data_type: string
     validation: { enum: [connected, disconnected] }
-    label: Camera Connection
-    description: Whether a room's selected camera is connected, as its UCC platform reports it.
-  - name: microphone-connection
-    data_type: string
-    validation: { enum: [connected, disconnected] }
-    label: Microphone Connection
-    description: Whether a room's selected microphone is connected, as its UCC platform reports it.
-  - name: speaker-connection
-    data_type: string
-    validation: { enum: [connected, disconnected] }
-    label: Speaker Connection
-    description: Whether a room's selected speaker is connected, as its UCC platform reports it.
+    label: Peripheral Connection
+    description: Whether one of a room's peripherals is connected, as its UCC platform reports it, an instance per peripheral.
   - name: meeting-topic
     data_type: string
     label: Meeting Topic

@@ -147,7 +147,11 @@ func calendarTick() spec.Tick {
 				}
 			}
 			if out.kind != "" {
-				post(d, "room.meeting."+out.kind, fmt.Sprintf(`{"event":"room.meeting.%s","room_id":"%s","meeting":"%s","ts":%d}`, out.kind, out.room, out.meeting, c.Now.Unix()))
+				m := meetingOf{room: out.room, uuid: out.meeting}
+				if r, _ := rooms[out.room].(map[string]any); out.kind == "started" && r != nil {
+					m.topic, m.start = orText(r["topic"], ""), spec.Whole(r["start"])
+				}
+				post(d, "room.meeting."+out.kind, meetingBody("room.meeting."+out.kind, m, c.Now))
 			}
 			issues := announceIssues(d, rooms, subscribed, c.Now)
 			return []surface.Change{{Path: pathRooms, Value: rooms}, {Path: pathAnnounce, Value: out.value()}, {Path: pathTold, Value: newTold}, {Path: pathIssues, Value: issues}}

@@ -532,40 +532,22 @@
    "description": "The first issue a UCC platform lists for a room, in its words (a controller or a peripheral disconnected, the room offline); empty when it lists none."
   },
   {
-   "name": "camera-name",
+   "name": "peripheral-name",
    "data_type": "string",
-   "label": "Camera Name",
-   "description": "The camera a room has selected, by the name its UCC platform gives it."
+   "label": "Peripheral Name",
+   "description": "The name a UCC platform gives one of a room's peripherals, an instance per peripheral."
   },
   {
-   "name": "microphone-name",
+   "name": "peripheral-kind",
    "data_type": "string",
-   "label": "Microphone Name",
-   "description": "The microphone a room has selected, by the name its UCC platform gives it."
+   "label": "Peripheral Kind",
+   "description": "What one of a room's peripherals is (a camera, a microphone or a speaker), as its UCC platform lists it, an instance per peripheral."
   },
   {
-   "name": "speaker-name",
+   "name": "peripheral-connection",
    "data_type": "string",
-   "label": "Speaker Name",
-   "description": "The speaker a room has selected, by the name its UCC platform gives it."
-  },
-  {
-   "name": "camera-connection",
-   "data_type": "string",
-   "label": "Camera Connection",
-   "description": "Whether a room's selected camera is connected, as its UCC platform reports it."
-  },
-  {
-   "name": "microphone-connection",
-   "data_type": "string",
-   "label": "Microphone Connection",
-   "description": "Whether a room's selected microphone is connected, as its UCC platform reports it."
-  },
-  {
-   "name": "speaker-connection",
-   "data_type": "string",
-   "label": "Speaker Connection",
-   "description": "Whether a room's selected speaker is connected, as its UCC platform reports it."
+   "label": "Peripheral Connection",
+   "description": "Whether one of a room's peripherals is connected, as its UCC platform reports it, an instance per peripheral."
   },
   {
    "name": "meeting-topic",
@@ -4235,7 +4217,7 @@
    "label": "UCC Rooms and Devices",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 3
+   "polls": 4
   }
  ],
  "products": [

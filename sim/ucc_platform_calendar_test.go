@@ -242,18 +242,7 @@ func TestTheUCCPlatformPostsAMeetingsBoundaries(t *testing.T) {
 	got := map[string][]told{}
 	for _, p := range posts {
 		var b struct{ Event, RoomID, Meeting string }
-		var raw struct {
-			Event   string `json:"event"`
-			RoomID  string `json:"room_id"`
-			Meeting string `json:"meeting"`
-		}
-		if err := json.Unmarshal(p.Body, &raw); err != nil {
-			t.Fatalf("a post is not JSON: %v: %s", err, p.Body)
-		}
-		b.Event, b.RoomID, b.Meeting = raw.Event, raw.RoomID, raw.Meeting
-		if p.Header.Get("X-UCC-Event") != b.Event {
-			t.Errorf("post %s carries event header %q", p.Body, p.Header.Get("X-UCC-Event"))
-		}
+		b.Event, b.RoomID, b.Meeting = readUCCPost(t, p)
 		if b.Event == "rooms.state" {
 			continue
 		}

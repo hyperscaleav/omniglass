@@ -44,6 +44,40 @@ func subscribed(t *testing.T) *spectest.Fake {
 
 // The account posts nothing before it is subscribed; once it is, each post carries
 // the event in a header and is signed as the subscription says.
+//
+// meetingPost reads a meeting or participant post in the reference's envelope
+// (#2865): its event, the meeting's host (the room's own account), its uuid, the
+// participant's name, and whether any key names a room, which the reference's
+// bodies never do.
+type meetingPost struct {
+	Event, Host, UUID, Topic, Participant string
+	NamesRoom                             bool
+}
+
+func readMeetingPost(t *testing.T, body []byte) meetingPost {
+	t.Helper()
+	var doc struct {
+		Event   string `json:"event"`
+		TS      int64  `json:"event_ts"`
+		Payload struct {
+			Account string `json:"account_id"`
+			Object  struct {
+				ID, UUID, Topic string
+				Host            string `json:"host_id"`
+				Participant     struct {
+					Name string `json:"user_name"`
+				} `json:"participant"`
+			} `json:"object"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil || doc.TS == 0 || doc.Payload.Account == "" || doc.Payload.Object.ID == "" {
+		t.Fatalf("not the reference's envelope (%v): %s", err, body)
+	}
+	o := doc.Payload.Object
+	return meetingPost{Event: doc.Event, Host: o.Host, UUID: o.UUID, Topic: o.Topic, Participant: o.Participant.Name,
+		NamesRoom: strings.Contains(string(body), `"room_id"`) || strings.Contains(string(body), `"room"`)}
+}
+
 func TestPostsWaitForASubscriptionAndAreSignedAsItSays(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	call(t, f, "POST /api/rooms/meetings/start", `{"room": "r1", "id": "m-1"}`)
@@ -56,9 +90,9 @@ func TestPostsWaitForASubscriptionAndAreSignedAsItSays(t *testing.T) {
 		t.Fatalf("posts = %+v", f.Posts)
 	}
 	p := f.Posts[0]
-	want := `{"event":"room.meeting.started","room_id":"r1","meeting":"m-1","ts":` + "1793707200" + `}`
-	if string(p.Body) != want || p.URL != "https://hooks.example/ucc" || p.Headers["X-UCC-Event"] != "room.meeting.started" {
-		t.Errorf("post = %s %s %v", p.URL, p.Body, p.Headers)
+	got := readMeetingPost(t, p.Body)
+	if got != (meetingPost{Event: "meeting.started", Host: "r1", UUID: "m-1", Topic: "Sync"}) || p.URL != "https://hooks.example/ucc" || p.Headers["X-UCC-Event"] != "room.meeting.started" {
+		t.Errorf("post = %s %s %v: %+v", p.URL, p.Body, p.Headers, got)
 	}
 	if s := p.Sign; s == nil || s.Scheme != "hmac" || s.Secret != "k" || s.Header != "X-UCC-Signature" || s.Prefix != "sha256=" || s.Timestamp != "X-UCC-Timestamp" || s.Delivery != "X-UCC-Delivery" {
 		t.Errorf("signing = %+v", s)
@@ -140,15 +174,27 @@ func TestEndJoinLeaveAndComponentStatus(t *testing.T) {
 	if f.Read("status.devices.zd-spare-bar.status") != "offline" || f.Read("status.devices.zd-spare-bar.last_seen") != f.Clock.Unix() {
 		t.Errorf("device = %v seen %v", f.Read("status.devices.zd-spare-bar.status"), f.Read("status.devices.zd-spare-bar.last_seen"))
 	}
-	bodies := []string{}
+	// The meeting and participant posts are the reference's envelope, the room
+	// the meeting's host; the component status post is the platform's own.
+	var events []string
 	for _, p := range f.Posts {
-		bodies = append(bodies, string(p.Body))
-	}
-	got := strings.Join(bodies, "\n")
-	for _, want := range []string{`"event":"room.participant.joined","room_id":"r1","participants":1`, `"event":"room.participant.left","room_id":"r1","participants":0`, `"event":"room.meeting.ended","room_id":"r1","ts"`, `"event":"device.status.changed","room_id":"zr-boardroom-b","device_id":"zd-spare-bar","status":"offline"`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("no post carries %s in\n%s", want, got)
+		if p.Headers["X-UCC-Event"] == "device.status.changed" {
+			if !strings.Contains(string(p.Body), `"event":"device.status.changed","room_id":"zr-boardroom-b","device_id":"zd-spare-bar","status":"offline"`) {
+				t.Errorf("component post = %s", p.Body)
+			}
+			continue
 		}
+		m := readMeetingPost(t, p.Body)
+		if m.Host != "r1" || m.NamesRoom || m.UUID != "m-1" {
+			t.Errorf("%s post = %+v from %s", p.Headers["X-UCC-Event"], m, p.Body)
+		}
+		if strings.HasPrefix(m.Event, "meeting.participant_") && m.Participant == "" {
+			t.Errorf("%s names no participant: %s", m.Event, p.Body)
+		}
+		events = append(events, p.Headers["X-UCC-Event"]+"="+m.Event)
+	}
+	if got := strings.Join(events, ","); got != "room.meeting.started=meeting.started,room.participant.joined=meeting.participant_joined,room.participant.left=meeting.participant_left,room.meeting.ended=meeting.ended" {
+		t.Errorf("posts = %s", got)
 	}
 	if res := call(t, f, "POST /api/devices/status", `{"device": "zd-spare-bar", "status": "asleep"}`); res.Status != 400 {
 		t.Errorf("an unknown device status: %d", res.Status)
@@ -249,8 +295,11 @@ func TestTheCalendarTickReadsRoomsAndAnnouncesBoundaries(t *testing.T) {
 	w.meeting = map[string]calendar.Entry{}
 	f.RoomsRead = w
 	runCalendar(f)
-	if len(f.Posts) != 1 || !strings.Contains(string(f.Posts[0].Body), `"event":"room.meeting.ended","room_id":"sys-a"`) || f.Posts[0].Headers["X-UCC-Event"] != "room.meeting.ended" {
+	if len(f.Posts) != 1 || f.Posts[0].Headers["X-UCC-Event"] != "room.meeting.ended" {
 		t.Fatalf("the end was announced as %+v", f.Posts)
+	}
+	if m := readMeetingPost(t, f.Posts[0].Body); m.Event != "meeting.ended" || m.Host != "sys-a" || m.UUID != "m-"+itoa(start.Unix())+"-sys-a" || m.NamesRoom {
+		t.Fatalf("the end was announced as %+v", m)
 	}
 	runCalendar(f)
 	if len(f.Posts) != 1 {
@@ -260,8 +309,11 @@ func TestTheCalendarTickReadsRoomsAndAnnouncesBoundaries(t *testing.T) {
 	w.meeting = map[string]calendar.Entry{"r1": held}
 	f.RoomsRead = w
 	runCalendar(f)
-	if len(f.Posts) != 2 || !strings.Contains(string(f.Posts[1].Body), `"event":"room.meeting.started","room_id":"sys-a","meeting":"m-`) {
-		t.Errorf("the start was announced as %+v", f.Posts)
+	if len(f.Posts) != 2 {
+		t.Fatalf("the start was announced as %+v", f.Posts)
+	}
+	if m := readMeetingPost(t, f.Posts[1].Body); m.Event != "meeting.started" || m.Host != "sys-a" || m.Topic != "Meeting hosted by Quinn" || m.NamesRoom {
+		t.Errorf("the start was announced as %+v", m)
 	}
 }
 
@@ -406,6 +458,50 @@ func TestAnOfflineRoomKeepsTheIssuesItHad(t *testing.T) {
 	}
 	if len(f.Posts) != 2 {
 		t.Errorf("posts = %d, want the camera's issue and the room's", len(f.Posts))
+	}
+}
+
+// The dashboard page carries every room's peripherals (#2865, the extension the
+// reference README names): each camera and microphone of its own, its room
+// computer's built-in camera and microphone where it has none, and the room
+// computer's speaker, each by id, name and the list it is on, Offline while
+// unplugged. A room with two cameras lists both.
+func TestTheDashboardListsEveryPeripheralOfEachRoom(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	w := healthWorld(map[string]bool{}, "dev-cam2")
+	w.listed = append(w.listed, spec.ListedComponent{ID: "dev-cam2", Name: "a-cam-2", System: "sys-a", Type: "camera", Offline: true, Since: 5})
+	f.RoomsRead = w
+	runCalendar(f)
+	res := route(t, "GET /api/metrics/rooms").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "300"}})
+	var doc struct {
+		Peripherals []struct {
+			RoomID                 string `json:"room_id"`
+			ID, Name, Kind, Status string
+		} `json:"peripherals"`
+	}
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range doc.Peripherals {
+		got[p.ID] = p.RoomID + " " + p.Kind + " " + p.Name + " " + p.Status
+	}
+	want := map[string]string{
+		"dev-cam":              "sys-a camera a-cam Online",
+		"dev-cam2":             "sys-a camera a-cam-2 Offline",
+		"dev-mic":              "sys-a microphone a-mic Online",
+		"dev-bar-speaker":      "sys-a speaker a-bar Online",
+		"dev-codec-camera":     "sys-b camera b-codec Online",
+		"dev-codec-microphone": "sys-b microphone b-codec Online",
+		"dev-codec-speaker":    "sys-b speaker b-codec Online",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("peripherals = %v, want %v", got, want)
+	}
+	for id, v := range want {
+		if got[id] != v {
+			t.Errorf("%s = %q, want %q", id, got[id], v)
+		}
 	}
 }
 
