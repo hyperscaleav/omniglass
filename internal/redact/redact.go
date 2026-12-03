@@ -120,9 +120,12 @@ func keepSpans(text string, keep []string) [][2]int {
 	return spans
 }
 
+// insideSpan reports whether [start, end) lies within a span but is not the
+// whole of it: a match that is the identifier itself is a secret equal to it,
+// and is masked.
 func insideSpan(spans [][2]int, start, end int) bool {
 	for _, s := range spans {
-		if start >= s[0] && end <= s[1] {
+		if start >= s[0] && end <= s[1] && (start != s[0] || end != s[1]) {
 			return true
 		}
 	}

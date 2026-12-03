@@ -6,8 +6,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/redact"
 )
 
-// A kept identifier survives a secret that is a word inside it; the same value
-// outside the identifier is masked, and a secret that contains or overlaps the
+// A kept identifier survives a secret that is a word strictly inside it; the same value
+// outside the identifier is masked, and a secret that equals, contains or overlaps the
 // identifier is masked whole.
 func TestSecretsKeepingLeavesAnIdentifierWhole(t *testing.T) {
 	t.Parallel()
@@ -19,6 +19,7 @@ func TestSecretsKeepingLeavesAnIdentifierWhole(t *testing.T) {
 		{"upper-cased echo outside", "KESTREL-GAZE-API: KESTREL", "kestrel", "KESTREL-GAZE-API: " + mask},
 		{"secret contains the identifier", "x kestrel-gaze-api-9 y", "kestrel-gaze-api-9", "x " + mask + " y"},
 		{"secret overlaps the identifier", "x kestrel-gaze-apiXYZ y", "gaze-apiXYZ", "x kestrel-" + mask + " y"},
+		{"secret is the whole identifier", "poll kestrel-gaze-api/camera: bad", "kestrel-gaze-api", "poll " + mask + "/camera: bad"},
 		{"encoded form outside", "kestrel-gaze-api a2VzdHJlbA", "kestrel", "kestrel-gaze-api " + mask},
 	}
 	for _, c := range cases {
