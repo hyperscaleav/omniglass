@@ -211,7 +211,10 @@ notification as **suppressed**, a consequence of an upstream outage.
 
 Deal with the parent first. When the switch's alarm clears, a consequence whose device came back with it
 closes quietly. One still failing once its rule's own sustain has run since the switch came back is
-**promoted**: it becomes an alarm of its own, notifies then, and its timeline says so. Which alarms are
+**promoted**: it becomes an alarm of its own, notifies then, and its timeline says so. A switch port works
+the same way: pull the cable under a codec and the switch raises one **Port link down** alarm about that
+port (a shipped rule, only for ports a dependency names), and the codec's alarms are its consequences.
+Which alarms are
 consequences follows the [dependencies](/operator/fleet/) recorded on each component (power, host, path
 and signal), never a guess from timing. A consequence of a component you cannot open reads **consequence
 of an upstream outage**, naming nothing.

@@ -73,7 +73,14 @@ refs: [2895, 3099, 3100, 3101, 3102, 2607, 1648, 1652, 2875, 1318, 2927]
   9. **The console.** The fleet queue groups consequences under their root, counted and opened in
      place; Why strips name the root ("upstream switch-1 down since 14:02"); a health header reads
      "impacted by <root>", linked, within the reader's scope.
-  10. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
+  10. **A shipped port rule** (architect, 2026-12-03). `port-link-down`, an official event rule on
+      `link-state`: `value == "down" && instance in component.dependent_ports`, 15 s sustain,
+      `average`, clearing on up or once nothing is declared on the port. The criteria environment
+      gains `component.dependent_ports` (the component's ports a path dependency names), read in
+      the statements that already read the component's name and type. A port with no dependent
+      raises nothing: an unused port going dark is not a fault. It is the storm source a switch
+      gives without being in outage: its alarm roots only what hangs off its port.
+  11. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
      while its hold stands
      ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),
      so it never roots one.

@@ -4652,6 +4652,18 @@
    "clear_event_type": "rule-cleared"
   },
   {
+   "name": "port-link-down",
+   "label": "Port link down",
+   "description": "A switch port that a declared dependent is plugged into lost its link.",
+   "sample_key": "link-state",
+   "fire": "value == \"down\" \u0026\u0026 instance in component.dependent_ports",
+   "clear": "value == \"up\" || !(instance in component.dependent_ports)",
+   "fire_sustain": "15s",
+   "severity": "average",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
    "name": "ingest-lag-high",
    "label": "Ingest lag high",
    "description": "The server is landing telemetry more than 30 seconds behind its sample timestamps.",

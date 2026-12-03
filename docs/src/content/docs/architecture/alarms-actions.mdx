@@ -728,8 +728,14 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   itself a consequence passes its own root on, so a core switch behind an edge switch roots
   everything under both, the way a hold names its root
   ([ADR-1652](/architecture/decisions/#adr-1652-a-path-upstream-holds-its-dependents-on-the-node)).
-  On a `path` edge that names a port, an open alarm on the switch about that port (an alarm whose
-  instance is the port) explains the component plugged into it, and no other.
+  On a `path` edge that names a port, an open alarm on the switch about that port explains the
+  component plugged into it, and no other. Only a rule on the port's `link-state` speaks for a port
+  (a warning on a port's error counter roots nothing), and one ships: **`port-link-down`** fires when
+  a port a path dependency names reads `down` for 15 s, raising one `average` alarm on the switch
+  about that port (the switch reads degraded, not out). Its criteria read
+  the component's `dependent_ports` (the switch's ports a declared dependency names), so a port nothing is
+  plugged into raises nothing. A port declared after it went dark is judged on the switch's next
+  link reading.
 - **It is judged when the alarm opens, and when an outage opens above it.** The rule is "an outage on
   the parent when the child's alarm opens, or opened while it is open", with no time window: when an
   alarm that can explain others opens, every open alarm downstream of its component is judged again.

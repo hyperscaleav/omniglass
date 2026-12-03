@@ -347,6 +347,18 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 // state a path edge's port reads as (#2875).
 const PortLinkKey = "link-state"
 
+// dependentPortsSQL is the ports of component col that a path dependency
+// names, sorted: a rule's component.dependent_ports (#2895).
+func dependentPortsSQL(col string) string {
+	return `array(select distinct d.port from component_dependency d where d.upstream_id = ` + col +
+		` and d.kind = 'path' and d.port is not null and d.port <> '' order by d.port)`
+}
+
+// PortLinkRule is the shipped event rule on PortLinkKey (#2895): a port with
+// a declared dependent going down raises an alarm on the switch about that
+// port, which roots the dependent's alarms (ADR-2895).
+const PortLinkRule = "port-link-down"
+
 // fillPortStates reads, for each listed edge naming a port, the port's link
 // as its upstream last reported it: up, down, or unknown while it reports
 // none. A port that is down explains the component plugged into it being

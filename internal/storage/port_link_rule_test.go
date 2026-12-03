@@ -1,0 +1,95 @@
+package storage_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// The shipped port-link rule (#2895, ADR-2895): a switch port going down
+// with a declared dependent on it raises one alarm on the switch, named for
+// the port, which roots the dependent's alarm and is the only page; a port
+// nothing is declared on raises nothing, since an unused port going dark is
+// no fault.
+func TestTheShippedPortRuleRootsWhatIsPluggedIntoTheDownPort(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(f.ctx) })
+	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	// Every alarm pages here, the port's average one included.
+	if _, err := f.gw.CreateActionRule(f.ctx, "", storage.ActionRuleSpec{Name: "page-all", On: []string{"raised"}, When: "true", Targets: []string{"ops-chat"}}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	link := func(port, v string) {
+		t.Helper()
+		if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switch-1",
+			Key: storage.PortLinkKey, Instance: port, Value: v, TS: time.Now().UTC()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	elapse := func() {
+		t.Helper()
+		if _, err := conn.Exec(f.ctx, `update event_rule_state set since = since - interval '20 seconds'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	portAlarms := func() []storage.Alarm {
+		t.Helper()
+		as, err := f.gw.ListAlarms(f.ctx, "switch-1", storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []storage.Alarm
+		for _, a := range as {
+			if a.RaisedByRule != nil && *a.RaisedByRule == storage.PortLinkRule {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+
+	link("ge5", "down")
+	elapse()
+	if got := portAlarms(); len(got) != 0 {
+		t.Fatalf("ge5, with nothing declared on it, raised %+v", got)
+	}
+
+	link("ge2", "down")
+	elapse()
+	ports := portAlarms()
+	if len(ports) != 1 || ports[0].Instance() != "ge2" {
+		t.Fatalf("ge2 down with speaker-1 on it raised %+v, want one alarm about ge2", ports)
+	}
+	speaker := f.raise(t, "speaker-1", "high", "unreachable")
+	if a := f.alarm(t, "speaker-1", speaker.ID); a.RootAlarmID != ports[0].ID {
+		t.Errorf("speaker-1's alarm = root %q, want the port alarm %s", a.RootAlarmID, ports[0].ID)
+	}
+	live := 0
+	for _, id := range []string{ports[0].ID, speaker.ID} {
+		for _, n := range f.rows(t, id) {
+			if n.Status != storage.NotificationSuppressed {
+				live++
+			}
+		}
+	}
+	if live != 1 {
+		t.Errorf("the port storm wrote %d live notifications, want 1, the port's", live)
+	}
+
+	link("ge2", "up")
+	if got := portAlarms(); len(got) != 0 {
+		t.Errorf("ge2 back up left %+v open", got)
+	}
+}
