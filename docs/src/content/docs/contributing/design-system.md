@@ -241,6 +241,16 @@ the `<tr>` `role="button"` and `tabindex` nests focusable controls inside it, wh
 (the name button and the action buttons stop propagation so a click fires once); keyboard users
 tab to the name button, then the row's actions. Do not add `role="button"` to a row.
 
+**The trailing actions cell is `FlatTable`'s** (#3093). `FlatTable` is the table `FlatList` draws
+(aligned columns under one header, sortable headers, heading rows for a grouping), and a list with a
+toolbar of its own, the component's Telemetry tab, consumes it without the list shell. Its
+trailing cell is a fixed 40px column on every row, so whatever it holds never moves another column:
+in Telemetry, a 24px **⋯** button (its hit area grown by a pseudo-element, not by the row) that
+reads faint until its row is pointed at or focused, and opens the row's `Menu`. A polled list passes
+`rowKey` and draws a stateful cell with `cellAt` (and the actions with `trailingAt`): the cell is
+drawn once per kept row and reads the newest row through an accessor, so a poll every five seconds
+never closes an open menu or popover or drops the focus inside it.
+
 ## Button vocabulary
 
 Buttons use a small set of **semantic intent classes** defined in `app.css`, never the raw daisyUI

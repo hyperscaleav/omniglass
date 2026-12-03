@@ -435,7 +435,7 @@ refused, class `auth`; pointing its `community` input at `sim-community` lifts t
 
 ## Events
 
-Alongside sampled readings, a component carries two occurrence panels on its **Activity** tab, both
+Alongside sampled readings, a component carries two occurrence panels on its **Timeline** tab, both
 read-only and gated by `component:read`. The **Events** panel shows the most recent typed **events**,
 newest first, over the last 24 hours (capped at 200): discrete things that *happened* (a
 `call-started`) that a component published natively, its driver mapped from what it read, or a rule

@@ -474,7 +474,7 @@ Under the health history, the **events** are the system's story on the event lan
 own events and its members', newest first, each row labeled by the owner that raised it;
 and the **logs** are the members' raw lines merged, each naming the component that wrote
 it. Both cover the last 24 hours, capped; both scope to what you can read. A component's
-Activity tab carries its own events the same way.
+Timeline carries its own events the same way.
 
 ## Timeline: what happened, in order
 
@@ -496,7 +496,7 @@ collapsible:
   range, so the signal that crossed the threshold sits right above the span it raised.
 - **Events**, **Logs** and **Commands**: a marker each at its time. Markers too close to tell
   apart become one counted marker; click any marker to list its rows, and a command's row opens its
-  arc on the Activity tab. Logs show lines at the severity you choose and worse.
+  arc in the component's command list. Logs show lines at the severity you choose and worse.
 
 Hover anywhere on the lanes (or focus them and use the arrow keys) and the cursor crosses every
 lane; the line above the lanes reads them at that instant (the health, how many alarms were
@@ -535,29 +535,71 @@ whether the location is the component's own (**set here**) or its system's stand
 it does not have (**from its system**). A component placed somewhere you cannot read shows no
 location card at all, rather than its system's in its place. Then the component card: the health and since when
 (a component has no recorded edges, so since-when is what took it down: the worst active
-alarm and its age), its product, and its tabs.
+alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
+**Configure**.
 
 Overview reads **why** (severity, message, age, and whether anyone has acknowledged it; a
 cleared alarm is history, not a state), **what it is** (product, vendor, driver, and every
-property the contract resolved to a value: model, serial, firmware, the RMA facts), and the
+property the contract resolved to a value: model, serial, firmware, the RMA facts), the
 **systems it serves**, each with the slot it fills there and the primary marked when there
-is more than one. **Vitals** lists the effective metrics that carry a value, a dot marking
-the component speaking rather than a contract default standing in. Each value carries its
-metric's unit (an uptime reads `306 s`, a poll duration `0.15 ms`, a ratio as a percent: `4%`); a decimal is rounded for reading,
-and hovering it shows the exact value. A metric collected through more
-than one endpoint (a connect time both the http and the tcp endpoint measure) shows the newest
-sample and says so, **latest of 2 endpoints (tcp)**: click it for each endpoint's latest value and
-its age. An endpoint you deleted is left out, so its last reading never stands in for the
-component. A reachability probe's result is a state, not a measurement, so Vitals also lists it
-beside the timings it explains: **ICMP Reachable** (`up` or `down`) and **TCP Port Open** (`open` or
-`closed`) for each endpoint that is probed, with a dot and the age of the last result. Each section's explainer is
-on its label's tooltip.
+is more than one, and how it is collected (below). Each section's explainer is on its label's
+tooltip. Overview shows no value twice: every value the component holds is on Telemetry, and
+its charts are on the Timeline.
 
 ::screenshot{#fleet-component}
 
-Below Vitals, the **metrics** grid charts the same metrics over the page's time range (the picker on the tab rail, as on a system), a card per
-metric, every chart on one shared cursor: it is the system view's grid, described there, for one
-component.
+### Telemetry: every value, in one list
+
+**Telemetry** lists every value the component holds now, one quiet row each: a kind icon (a
+**property** is a state it is in, a **metric** a measurement), the name with its unit, the
+current value, and **Last observed**, when collection last saw it. Each value carries its unit (an
+uptime reads `306 s`, a poll duration `0.15 ms`, a ratio as a percent: `4%`); a decimal is rounded
+for reading, and pointing at it shows the exact value. A reachability probe's result is a state,
+not a measurement, so it is listed as a property beside the timings it explains: **ICMP
+Reachable** (`up` or `down`) and **TCP Port Open** (`open` or `closed`) for each endpoint that is
+probed.
+
+Freshness shows only by exception, and every marker follows its value. A fresh value carries
+nothing. A value collection has not seen for three of its poll's intervals (the interval its
+driver declares; ten minutes where none is known) shows its age in the warning colour with a
+clock after it, and pointing at it says how long and how often its poll runs. A value the
+component never reported, where its contract's **default** stands in, carries a muted default tag.
+Where a read says only when a value was stored, not when it was last observed (a property is
+stored when it changes, so a firmware unchanged for days was not last seen days ago), the age is
+muted, says so on hover and never reads stale; where a read carries no time at all, the column
+shows a dash.
+
+**Group by** sets how the list is laid out, and it is part of the address (`?group=`), as are the
+**kind** filter (all, properties or metrics: `?kind=`) and the text filter (`?q=`), so a link
+opens on the same list:
+
+- **Key** (the default): a row per key. A key read from a table (a switch's ports, a PDU's
+  outlets) shows its instances as one line of chips fading off at the column's edge; point at them,
+  or press Enter on them, for a panel listing every instance and its value, and the arrow keys move
+  between them. The chevron opens a row per instance under the key. A metric more than one endpoint
+  measures (a connect time both the http and the tcp endpoint measure) is listed the same way, by
+  endpoint, so each endpoint's latest reads side by side; an endpoint you deleted is left out.
+- **Instance**: the component's own values, then each kind of instance its driver declares
+  (**Ports**, then **Port ge1** and its keys). Instances are named by the row noun their poll
+  declares and its id, so the same port read by two polls is one instance and a port is never
+  merged with an outlet. An instance holding only one key folds into one row (**Outlet 1**, Outlet
+  State, `on`).
+- **Kind**: properties, then metrics, each row naming its instance.
+- **None**: one flat list, with an **Instance** column.
+
+An instance a complete read of its table no longer sees is **missing**: its value dims, and a
+missing tag after its age says since when and when it leaves the list unless it returns.
+
+Each row ends in a **⋯** menu, quiet until you point at or focus the row, offering only what you
+may do with that value. **Source** says in one sentence where the value came from (which driver,
+poll and endpoint read it, or which rule computed it), and a computed value leads on to its
+**calc rule** or **event rule**. **History** opens the Timeline. **Alarm on this** opens a new
+rule already reading that key on this component, for a viewer who may create rules. On a missing
+instance, a viewer who may update the component finds **Remove**, which takes it out of the list
+now (after a confirm) rather than at its table's expiry: its history stays, and it returns if a
+read reports it again. Choose an instance in the chips' panel and the row's menu acts on that
+instance, its heading naming it, until the menu closes. A probe's result has no menu: it has no
+history of its own here and no rule reads it.
 
 **Collection** shows each endpoint with its reachability ladder (the ping answers the path, the
 transport answers the service, the login answers the credential; each rung teaches itself on
@@ -622,7 +664,7 @@ component, the card is read-only. The CLI does the same with `omniglass componen
 
 ::walkthrough{#add-a-dependency}
 
-The component's view refreshes on its own while it is open: its Collection, Vitals, and its alarms
+The component's view refreshes on its own while it is open: its Collection, its values, and its alarms
 with the health they make every 5 seconds, the outpost behind Collection every 10, so an endpoint you
 just added, or a component going down, shows up without a reload. It reads only this component and
 its outpost, never the whole fleet, and stops while the browser tab is hidden.
