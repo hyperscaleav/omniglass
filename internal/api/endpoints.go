@@ -355,11 +355,6 @@ func simAddressTakenDetail(address, holder string) string {
 	return "simulated address " + address + " is already taken by component " + holder
 }
 
-// mapEndpointWriteErr is mapEndpointErr for a create or an edit, which can
-// be refused for a held simulated address. It names the holder only when the
-// caller's component read scope reaches it (a scoped read through the Storage
-// Gateway); otherwise the refusal says another component holds it, so the
-// refusal never discloses a component outside the caller's scope.
 // ErrEndpointComponentOutOfScope is the endpoint create's 403 for a component
 // the caller may read but not attach an endpoint to (#3022). It is only ever
 // returned once the component resolved inside the caller's own component:read:
@@ -367,6 +362,11 @@ func simAddressTakenDetail(address, holder string) string {
 // word for word (ADR-1964).
 const ErrEndpointComponentOutOfScope = "you can read this component, but it is outside the scope your grants let you attach an endpoint to (endpoint:create). Name a component inside that scope, or ask for a grant covering this one."
 
+// mapEndpointWriteErr is mapEndpointErr for a create or an edit, which can
+// be refused for a held simulated address. It names the holder only when the
+// caller's component read scope reaches it (a scoped read through the Storage
+// Gateway); otherwise the refusal says another component holds it, so the
+// refusal never discloses a component outside the caller's scope.
 func (a *authenticator) mapEndpointWriteErr(ctx context.Context, gw storage.Gateway, err error) error {
 	var taken *storage.SimAddressTakenError
 	if errors.As(err, &taken) {
