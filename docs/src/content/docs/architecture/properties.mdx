@@ -394,8 +394,11 @@ own `ts`
 - **A property** is written transition-only, so its row's `ts` is when it last *changed*. Its
   `observed_at` is the last complete read of the poll that emits it (the latest, when several do; on
   the conduit's endpoint, for a fanned value), which advances on every whole run while the value
-  stands still. A probe's readings on the reachability read take the endpoint's reachability probe's
-  last complete run the same way.
+  stands still. A value at a row of the table its poll reads takes the last read that saw that row
+  (`table_instance.last_observed_at`), so a row gone from its table reads as old as its last
+  sighting. A probe's readings on the reachability read take the endpoint's reachability probe's
+  last complete run the same way, except the responsive rung while a refusal holds it, which the
+  probe no longer climbs.
 - **A calculated or system value** has none: no evaluation time is stored. Neither does a value a
   listener or a push reported, which no poll reads.
 

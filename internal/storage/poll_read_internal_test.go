@@ -20,26 +20,30 @@ func TestObservedAtReadsTheEmittingPoll(t *testing.T) {
 		{ComponentID: "disp", Endpoint: "http", Poll: "inputs", ReadAt: t0.Add(time.Second)},
 		{ComponentID: "disp", Endpoint: "http", Poll: "", ReadAt: t0.Add(2 * time.Second)},
 		{ComponentID: "hub", Endpoint: "api", Poll: "rooms", ReadAt: t0.Add(3 * time.Second)},
+		{ComponentID: "disp", Endpoint: "http", Poll: "status", Instance: "ge3", ReadAt: t0.Add(-time.Hour)}, // a row the latest read lacked
 	})
 	at := func(d time.Duration) *time.Time { v := t0.Add(d); return &v }
 	cases := []struct {
 		name      string
 		origin    valueorigin.Origin
 		ownerKind string
+		instance  string
 		want      *time.Time
 	}{
-		{"one poll", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"status"}}, "component", at(0)},
-		{"the latest of two polls", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"status", "inputs"}}, "component", at(time.Second)},
-		{"a probe", valueorigin.Origin{Kind: valueorigin.KindProbed, Endpoint: "http"}, "component", at(2 * time.Second)},
-		{"a fanned value on a system", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "api", Polls: []string{"rooms"}, Conduit: "hub", ConduitID: "hub"}, "system", at(3 * time.Second)},
-		{"a poll not yet read", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"power"}}, "component", nil},
-		{"a listener", valueorigin.Origin{Kind: valueorigin.KindListened, Endpoint: "http", Listeners: []string{"status"}}, "component", nil},
-		{"a calc rule", valueorigin.Calculated("rollup", "r1"), "component", nil},
-		{"a push", valueorigin.Origin{Kind: valueorigin.KindPushed, Sender: "crestron"}, "component", nil},
-		{"a system's own polled value", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"status"}}, "system", nil},
+		{"one poll", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"status"}}, "component", "", at(0)},
+		{"a table row gone from its table", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"status"}}, "component", "ge3", at(-time.Hour)},
+		{"an instance that is no table row", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"status"}}, "component", "intake", at(0)},
+		{"the latest of two polls", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"status", "inputs"}}, "component", "", at(time.Second)},
+		{"a probe", valueorigin.Origin{Kind: valueorigin.KindProbed, Endpoint: "http"}, "component", "", at(2 * time.Second)},
+		{"a fanned value on a system", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "api", Polls: []string{"rooms"}, Conduit: "hub", ConduitID: "hub"}, "system", "", at(3 * time.Second)},
+		{"a poll not yet read", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"power"}}, "component", "", nil},
+		{"a listener", valueorigin.Origin{Kind: valueorigin.KindListened, Endpoint: "http", Listeners: []string{"status"}}, "component", "", nil},
+		{"a calc rule", valueorigin.Calculated("rollup", "r1"), "component", "", nil},
+		{"a push", valueorigin.Origin{Kind: valueorigin.KindPushed, Sender: "crestron"}, "component", "", nil},
+		{"a system's own polled value", valueorigin.Origin{Kind: valueorigin.KindPolled, Endpoint: "http", Polls: []string{"status"}}, "system", "", nil},
 	}
 	for _, c := range cases {
-		got := reads.observedAt(c.origin, readComponent(c.origin, c.ownerKind, "disp"))
+		got := reads.observedAt(c.origin, readComponent(c.origin, c.ownerKind, "disp"), c.instance)
 		switch {
 		case c.want == nil && got != nil:
 			t.Errorf("%s: observed at %v, want none", c.name, *got)

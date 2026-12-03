@@ -23,6 +23,8 @@ refs: [3091, 3061, 933, 943, 2886]
      field marks nothing, so its properties carry no `observed_at` until it is upgraded.
   3. **A property reads its emitting poll's stamp.** Its observed value's origin names the endpoint
      and the polls that emit the key (#2864); `observed_at` is the latest of their stamps, on the
-     conduit's endpoint for a fanned value. A probe's readings take the endpoint's probe stamp.
+     conduit's endpoint for a fanned value. A value at a table row takes the last read that saw the
+     row (`table_instance.last_observed_at`), so a missing row never reads fresh. A probe's readings
+     take the endpoint's probe stamp, but a responsive reading a refusal freezes takes none.
   4. **A calculated or system value has none**, since no evaluation time is stored, and the docs say
      so. A metric needs no stamp: it keeps every reading.

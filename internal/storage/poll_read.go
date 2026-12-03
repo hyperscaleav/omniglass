@@ -20,12 +20,17 @@ type PollRead struct {
 	Endpoint string
 	// Poll is the driver poll's name; empty for the endpoint's reachability
 	// probe, which is no driver function.
-	Poll   string
-	ReadAt time.Time
+	Poll string
+	// Instance, when set, is a row of the table Poll reads (table_instance),
+	// and ReadAt the last complete read of that table that saw the row: a
+	// row the latest read lacked (missing, or ended) stops there while the
+	// poll's own stamp moves on.
+	Instance string
+	ReadAt   time.Time
 }
 
 // pollReadKey addresses one poll of one endpoint of one component.
-type pollReadKey struct{ component, endpoint, poll string }
+type pollReadKey struct{ component, endpoint, poll, instance string }
 
 // pollReads is the last complete read of each poll a read can name.
 type pollReads map[pollReadKey]time.Time
@@ -36,7 +41,7 @@ type pollReads map[pollReadKey]time.Time
 func readsOf(rs []PollRead) pollReads {
 	out := pollReads{}
 	for _, r := range rs {
-		k := pollReadKey{r.ComponentID, r.Endpoint, r.Poll}
+		k := pollReadKey{r.ComponentID, r.Endpoint, r.Poll, r.Instance}
 		if at, ok := out[k]; !ok || r.ReadAt.After(at) {
 			out[k] = r.ReadAt
 		}
@@ -49,8 +54,11 @@ func readsOf(rs []PollRead) pollReads {
 // complete read of any poll that emits it, for a probed value its endpoint's
 // reachability probe's. Any other origin (a declaration, a calc rule, a
 // default, a listener, a push) has no read to time it, and nil says so; so
-// does a poll that has not completed a read since the stamp began. Pure.
-func (r pollReads) observedAt(o valueorigin.Origin, component string) *time.Time {
+// does a poll that has not completed a read since the stamp began. A value at
+// instance that is a row of the table its poll reads takes the last read that
+// saw the row, so a row gone from its table reads as old as its last sighting,
+// never as fresh as the read that lacked it. Pure.
+func (r pollReads) observedAt(o valueorigin.Origin, component, instance string) *time.Time {
 	if component == "" {
 		return nil
 	}
@@ -65,7 +73,10 @@ func (r pollReads) observedAt(o valueorigin.Origin, component string) *time.Time
 	}
 	var latest *time.Time
 	for _, p := range polls {
-		at, ok := r[pollReadKey{component, o.Endpoint, p}]
+		at, ok := r[pollReadKey{component, o.Endpoint, p, instance}]
+		if !ok || instance == "" {
+			at, ok = r[pollReadKey{component, o.Endpoint, p, ""}]
+		}
 		if ok && (latest == nil || at.After(*latest)) {
 			latest = &at
 		}
@@ -103,12 +114,17 @@ func loadPollReads(ctx context.Context, q querier, componentIDs []string) ([]Pol
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := q.Query(ctx, `select e.component::text, e.name, coalesce(k.spec->>'function', ''), max(r.read_at)
+	rows, err := q.Query(ctx, `select e.component::text, e.name, coalesce(k.spec->>'function', ''), '', max(r.read_at)
 		from poll_read r
 		join task k on k.id = r.task_id
 		join endpoint e on e.id = k.endpoint_id
 		where e.component = any($1::uuid[])
-		group by 1, 2, 3`, ids)
+		group by 1, 2, 3
+		union all
+		select e.component::text, e.name, ti.function_name, ti.instance, ti.last_observed_at
+		from table_instance ti
+		join endpoint e on e.id = ti.endpoint_id
+		where e.component = any($1::uuid[]) and ti.instance <> ''`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("storage: poll reads: %w", err)
 	}
@@ -116,7 +132,7 @@ func loadPollReads(ctx context.Context, q querier, componentIDs []string) ([]Pol
 	var out []PollRead
 	for rows.Next() {
 		var r PollRead
-		if err := rows.Scan(&r.ComponentID, &r.Endpoint, &r.Poll, &r.ReadAt); err != nil {
+		if err := rows.Scan(&r.ComponentID, &r.Endpoint, &r.Poll, &r.Instance, &r.ReadAt); err != nil {
 			return nil, fmt.Errorf("storage: scan poll read: %w", err)
 		}
 		out = append(out, r)

@@ -258,7 +258,7 @@ func nameUpstreams(ctx context.Context, gw storage.Gateway, read scope.Set, rows
 func probeReads(reads []storage.PollRead) map[string]*time.Time {
 	out := map[string]*time.Time{}
 	for _, r := range reads {
-		if r.Poll == "" {
+		if r.Poll == "" && r.Instance == "" {
 			at := r.ReadAt
 			out[r.Endpoint] = &at
 		}

@@ -261,7 +261,7 @@ func (p *PG) fillPropertyObserved(ctx context.Context, ownerKind, arc string, es
 	reads := readsOf(rs)
 	for i := range es {
 		if r := es[i].Reconciliation; r != nil && r.Is != nil {
-			es[i].ObservedAt = reads.observedAt(r.IsOrigin, readComponent(r.IsOrigin, ownerKind, arc))
+			es[i].ObservedAt = reads.observedAt(r.IsOrigin, readComponent(r.IsOrigin, ownerKind, arc), r.IsInstance)
 		}
 	}
 	return nil
