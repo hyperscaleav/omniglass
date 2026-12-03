@@ -21,11 +21,13 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
+	"github.com/hyperscaleav/omniglass/internal/discovery"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/sim"
 	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
+	"github.com/hyperscaleav/omniglass/sim/fleet"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
@@ -545,7 +547,7 @@ func TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"link-state", "link-speed", "port-poe-power", "port-error-count"}
+	wantKeys := []string{"link-state", "link-speed", "port-poe-power", "port-error-count", "port-index"}
 	var gotKeys []string
 	for _, em := range fn.Emits {
 		gotKeys = append(gotKeys, em.Name)
@@ -624,6 +626,130 @@ func TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The switch's tables name what is plugged into it (#2875): a rack of one
+// simulated PoE switch, a video bar and a touch panel in one room, run
+// through the shipped driver's ports, neighbors and forwarding polls over
+// real SNMP, and the rows they land handed to discovery's matcher as the
+// server's pass hands them. The bar is proposed on ge1 by its LLDP name,
+// its chassis MAC and its learned address; the panel on ge4 by its LLDP
+// name and address. Nothing else in the room is plugged in.
+func TestThePoESwitchTablesProposeWhatIsPluggedIntoEachPort(t *testing.T) {
+	const drv = "gantry-poe-snmp"
+	sp, err := seed.ShippedDriverSpec(drv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets := map[string]map[string]string{}
+	for _, s := range devseed.SimSecretSpecs() {
+		secrets[s.Name] = s.Fields
+	}
+	cat := shipped.Catalog(t)
+	engine := shipped.Engine(t)
+	engine.SetPortMap(sim.EphemeralPorts)
+	t.Cleanup(engine.StopAll)
+	rack := map[string]string{"sw-r": "gantry-poe-8", "bar-r": "kestrel-vroom", "tp-r": "newtron-panel-7"}
+	addrs := map[string]string{}
+	var snaps []sim.ComponentSnapshot
+	for _, host := range []string{"sw-r", "bar-r", "tp-r"} {
+		res, ok := cat.ForProduct(rack[host])
+		if !ok {
+			t.Fatalf("no family serves %s", rack[host])
+		}
+		addrs[host] = simtest.ClaimLoopback(t)
+		snaps = append(snaps, sim.ComponentSnapshot{ComponentID: host, Hostname: host, LoopbackIP: addrs[host],
+			ProfileName: res.Definition.ID(), Product: rack[host], Version: 1, SiteCode: "HQ", Building: "1", Room: "100"})
+	}
+	if err := engine.Sync(snaps); err != nil {
+		t.Fatal(err)
+	}
+	var sw *sim.Component
+	for _, d := range engine.Components() {
+		if d.ComponentID == "sw-r" {
+			sw = d
+		}
+	}
+	snmp := collection.NewSNMPGetter()
+	runner := &collection.Runner{SNMP: snmp, SNMPWalk: snmp}
+	// rows is each poll's landed values, by key then row.
+	rows := func(poll string) map[string]map[string]string {
+		t.Helper()
+		i := slices.IndexFunc(sp.Polls, func(p driver.Poll) bool { return p.Name == poll })
+		if i < 0 {
+			t.Fatalf("driver %s declares no %s poll", drv, poll)
+		}
+		fn, err := contractBake(drv, sp.Polls[i], contractLanes(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, inputs, err := contractTarget(sp, drv, addrs["sw-r"], sw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task, err := contractTask(sp, inputs, secrets, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task.Fn = fn
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		samples, faults := runner.CollectDriverPoll(ctx, task)
+		for _, e := range faults {
+			t.Errorf("%s fault: %v", poll, e)
+		}
+		out := map[string]map[string]string{}
+		for _, s := range samples {
+			if s.Lane == driver.LaneTable {
+				continue
+			}
+			k := fn.Emits[s.Emit].Name
+			if out[k] == nil {
+				out[k] = map[string]string{}
+			}
+			v := s.Text
+			if !s.IsText {
+				v = strconv.FormatFloat(s.Value, 'f', -1, 64)
+			}
+			out[k][s.Instance] = v
+		}
+		return out
+	}
+	tables := discovery.SwitchTables{Switch: "sw-r"}
+	ports := rows("ports")
+	for name, idx := range ports["port-index"] {
+		tables.Ports = append(tables.Ports, discovery.Port{Name: name, Index: idx})
+	}
+	if len(tables.Ports) != 8 {
+		t.Fatalf("the ports poll indexed %d ports, want 8: %v", len(tables.Ports), ports["port-index"])
+	}
+	lldp := rows("neighbors")
+	for row, name := range lldp["lldp-neighbor-name"] {
+		tables.Neighbors = append(tables.Neighbors, discovery.LLDPRow{Row: row, SystemName: name,
+			ChassisID: lldp["lldp-neighbor-chassis-id"][row], PortID: lldp["lldp-neighbor-port-id"][row]})
+	}
+	for row, port := range rows("forwarding")["fdb-port"] {
+		tables.Forwarding = append(tables.Forwarding, discovery.FDBRow{Row: row, Port: port})
+	}
+	known := []discovery.Known{
+		{ID: "bar-r", Name: "bar-r", MACs: []string{fleet.MAC("bar-r")}},
+		{ID: "tp-r", Name: "tp-r"},
+	}
+	var got []string
+	for _, p := range discovery.MatchSwitchPorts(tables, known) {
+		var ev []string
+		for _, e := range p.Evidence {
+			ev = append(ev, e.Field)
+		}
+		got = append(got, p.Component+"@"+p.Port+"="+strings.Join(ev, "+"))
+	}
+	want := []string{
+		"bar-r@ge1=lldpRemChassisId+lldpRemSysName+dot1qTpFdbAddress",
+		"tp-r@ge4=lldpRemSysName",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("proposals = %v, want %v (tables %+v)", got, want, tables)
 	}
 }
 
