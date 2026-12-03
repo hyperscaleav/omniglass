@@ -45,8 +45,12 @@ func ack() spec.HTTPResponse {
 func routes() []spec.HTTPRoute {
 	return []spec.HTTPRoute{
 		{Match: "GET /", Summary: "UCC platform dashboard: every room on the account", Handle: dashboardRoute},
-		{Match: "GET /api/rooms", Summary: "Every room on the account with its meeting state, a page at a time", Handle: roomsRoute},
-		{Match: "GET /api/devices", Summary: "Every device on the account with its status and firmware, a page at a time", Handle: componentsRoute},
+		{Match: "GET /api/rooms", Summary: "Every room on the account with its status, a page at a time", Handle: roomsRoute},
+		{Match: "GET /api/devices", Summary: "Every managed device on the account with its model, app version and status, a page at a time", Handle: componentsRoute},
+		// The reference's per-room reads and the dashboard (#2865).
+		{Match: "GET /api/rooms/{id}/devices", Summary: "One room's managed devices with their model, address and status", Handle: roomComponentsRoute},
+		{Match: "GET /api/metrics/rooms", Summary: "Every room's status, health, issues and selected peripherals, a page at a time", Handle: dashboardRoomsRoute},
+		{Match: "GET /api/metrics/rooms/{id}", Summary: "One room's status, health, issues, peripherals and live meeting", Handle: dashboardRoomRoute},
 		// The webhook subscription (#1024): where the platform posts its room events
 		// and how each post is signed.
 		{Match: "POST /api/webhooks", Summary: "Subscribe a webhook receiver to every room's meeting events", Handle: webhooksRoute,

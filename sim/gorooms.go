@@ -85,8 +85,15 @@ func (r goRooms) Offline(system string) bool { return r.d.roomOffline(system) }
 func (r goRooms) Listed() []spec.ListedComponent {
 	listed := r.d.world().Listed(r.d.Hostname)
 	out := make([]spec.ListedComponent, 0, len(listed))
+	var addrs map[string]string
+	if r.d.addrSrc != nil && len(listed) > 0 {
+		addrs = r.d.addrSrc()
+	}
 	for _, l := range listed {
-		item := spec.ListedComponent{ID: l.ID, Name: l.Name, System: l.System, Type: l.Type, Firmware: l.Firmware}
+		item := spec.ListedComponent{ID: l.ID, Name: l.Name, System: l.System, Type: l.Type, Firmware: l.Firmware, Address: addrs[l.Name]}
+		if r.d.productSrc != nil {
+			item.Manufacturer, item.Model = r.d.productSrc(l.Product)
+		}
 		item.Since, item.Offline = r.d.unpluggedSince(l)
 		out = append(out, item)
 	}

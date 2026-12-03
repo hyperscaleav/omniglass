@@ -2,6 +2,7 @@ package uccplatform
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -178,7 +179,10 @@ type rooms struct {
 	meeting map[string]calendar.Entry
 	offline map[string]bool
 	books   map[string]behave.Bookings
+	listed  []spec.ListedComponent
 }
+
+func (r rooms) Listed() []spec.ListedComponent { return r.listed }
 
 func (rooms) Served() []spec.ServedRoom {
 	return []spec.ServedRoom{{System: "sys-a", Site: "hq", Building: "tower", Room: "r1", Label: "Curie"}, {System: "sys-b", Site: "hq", Building: "tower", Room: "r2"}}
@@ -231,8 +235,10 @@ func TestTheCalendarTickReadsRoomsAndAnnouncesBoundaries(t *testing.T) {
 	if f.Read("status.rooms.sys-a.name") != "Curie" || f.Read("status.rooms.sys-b.name") != "r2" || f.Read("status.rooms.sys-b.state") != "idle" {
 		t.Errorf("names %v %v, a no-show reads %v", f.Read("status.rooms.sys-a.name"), f.Read("status.rooms.sys-b.name"), f.Read("status.rooms.sys-b.state"))
 	}
-	if b, _ := json.Marshal(f.Read("status.rooms.sys-a.booking")); string(b) != `{"end":200,"start":100,"topic":"Meeting hosted by Quinn"}` {
-		t.Errorf("booking = %s", b)
+	// Who booked the meeting hosts it; the booking itself is the scheduling
+	// platform's to report, and the room holds none (#2865).
+	if f.Read("status.rooms.sys-a.host") != "Quinn" || f.Read("status.rooms.sys-a.location") != "tower" || f.Read("status.rooms.sys-a.booking") != nil {
+		t.Errorf("sys-a holds host %v, location %v, booking %v", f.Read("status.rooms.sys-a.host"), f.Read("status.rooms.sys-a.location"), f.Read("status.rooms.sys-a.booking"))
 	}
 	// The rooms come from the world (#2932): the dev fleet's fixture rooms are
 	// gone once a world places any, and a room a route added is kept.
@@ -271,34 +277,212 @@ func TestAnUnpluggedRoomReadsOffline(t *testing.T) {
 	}
 }
 
-// The room list maps the state to the platform's three statuses, reads a room's
-// booking as it is held (a map in key order, or the empty one), and a room with
-// no name is named by its id.
+// The room list answers the reference's shape (#2865): each room's id twice (id and
+// room_id), name, location, activation code, tags and its status in the reference's
+// words (Available, InMeeting, Offline), and no booking: a room with no name is
+// named by its id.
 func TestTheRoomListReadsEachRoomAsThePlatformDoes(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	_ = f.Write("status.rooms.hq-new.state", "offline")
-	_ = f.Write("status.rooms.hq-new.booking", map[string]any{"topic": "T", "start": int64(5), "end": int64(9)})
 	res := route(t, "GET /api/rooms").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "300"}})
 	var doc struct {
-		Rooms []struct {
-			ID, Name, Status string
-			Booking          map[string]any
-		}
+		Rooms []map[string]any `json:"rooms"`
 	}
 	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, res.Body)
 	}
 	got := map[string]string{}
 	for _, r := range doc.Rooms {
-		got[r.ID] = r.Status + "/" + r.Name
+		got[r["id"].(string)] = fmt.Sprintf("%v/%v", r["status"], r["name"])
+		if r["room_id"] != r["id"] || len(fmt.Sprint(r["activation_code"])) != 19 || r["tag_ids"] == nil {
+			t.Errorf("room %v lacks the reference's fields", r)
+		}
+		if _, ok := r["booking"]; ok {
+			t.Errorf("room %v carries a booking", r["id"])
+		}
 	}
-	for id, want := range map[string]string{"hq-new": "offline/hq-new", "zr-huddle-north": "in-meeting/Huddle North", "zr-boardroom-a": "available/Boardroom A"} {
+	for id, want := range map[string]string{"hq-new": "Offline/hq-new", "zr-huddle-north": "InMeeting/Huddle North", "zr-boardroom-a": "Available/Boardroom A"} {
 		if got[id] != want {
 			t.Errorf("%s reads %q, want %q", id, got[id], want)
 		}
 	}
-	if !strings.Contains(string(res.Body.([]byte)), `"booking": {"end":9,"start":5,"topic":"T"}`) || !strings.Contains(string(res.Body.([]byte)), `"booking": {"topic": "", "start": 0, "end": 0}`) {
-		t.Errorf("bookings are not laid out as held:\n%s", res.Body)
+}
+
+// health is a world of two placed rooms and the components the platform lists in
+// them: sys-a a bar, a controller, a camera and a microphone, sys-b a codec and a
+// scheduling panel.
+func healthWorld(offline map[string]bool, down ...string) rooms {
+	isDown := map[string]bool{}
+	for _, id := range down {
+		isDown[id] = true
+	}
+	var out []spec.ListedComponent
+	for _, l := range []spec.ListedComponent{
+		{ID: "dev-bar", Name: "a-bar", System: "sys-a", Type: "bar", Firmware: "2.7.3", Manufacturer: "Kestrel", Model: "Vroom 50", Address: "127.0.0.9"},
+		{ID: "dev-touch", Name: "a-touch", System: "sys-a", Type: "controller", Firmware: "4.1.2", Manufacturer: "Newtron", Model: "Panel 7"},
+		{ID: "dev-cam", Name: "a-cam", System: "sys-a", Type: "camera", Firmware: "1.0"},
+		{ID: "dev-mic", Name: "a-mic", System: "sys-a", Type: "microphone", Firmware: "1.0"},
+		{ID: "dev-codec", Name: "b-codec", System: "sys-b", Type: "codec", Firmware: "2.7.3"},
+		{ID: "dev-sched", Name: "b-sched", System: "sys-b", Type: "scheduling-panel", Firmware: "3.0"},
+	} {
+		if isDown[l.ID] {
+			l.Offline, l.Since = true, 1000
+		}
+		out = append(out, l)
+	}
+	return rooms{offline: offline, listed: out}
+}
+
+// dashboardOf is the dashboard's rooms by id.
+func dashboardOf(t *testing.T, f *spectest.Fake) map[string]map[string]any {
+	t.Helper()
+	res := route(t, "GET /api/metrics/rooms").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "300"}})
+	var doc struct {
+		Total int              `json:"total_records"`
+		Rooms []map[string]any `json:"rooms"`
+	}
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || doc.Total != len(doc.Rooms) {
+		t.Fatalf("dashboard = %+v (%v) from %s", doc, err, res.Body)
+	}
+	out := map[string]map[string]any{}
+	for _, r := range doc.Rooms {
+		out[r["id"].(string)] = r
+	}
+	return out
+}
+
+// The dashboard rates each room (#2865): healthy with no issue; a warning naming
+// each managed component or peripheral the world has unplugged, in the reference's
+// words; critical with the one issue Room is offline when its codec or bar is
+// down. It names the selected camera, microphone and speaker (the room's own
+// camera and microphone, else its room computer), the room computer's address, and
+// the meeting the room holds.
+func TestTheDashboardRatesEachRoomsHealthAndNamesItsPeripherals(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	f.RoomsRead = healthWorld(map[string]bool{})
+	runCalendar(f)
+	d := dashboardOf(t, f)
+	a, b := d["sys-a"], d["sys-b"]
+	if a["health"] != "healthy" || len(a["issues"].([]any)) != 0 || a["status"] != "Available" {
+		t.Errorf("a room with nothing down reads %v %v %v", a["health"], a["issues"], a["status"])
+	}
+	if a["camera"] != "a-cam" || a["microphone"] != "a-mic" || a["speaker"] != "a-bar" || a["device_ip"] != "Computer : 127.0.0.9" {
+		t.Errorf("sys-a peripherals %v %v %v, address %v", a["camera"], a["microphone"], a["speaker"], a["device_ip"])
+	}
+	if b["camera"] != "b-codec" || b["microphone"] != "b-codec" || b["speaker"] != "b-codec" || b["location"] != "tower" || b["location_id"] == "" {
+		t.Errorf("sys-b reads %v", b)
+	}
+
+	f.RoomsRead = healthWorld(map[string]bool{"sys-b": true}, "dev-touch", "dev-cam", "dev-sched")
+	runCalendar(f)
+	d = dashboardOf(t, f)
+	if a := d["sys-a"]; a["health"] != "warning" || fmt.Sprint(a["issues"]) != "[Selected camera has disconnected Room Controller disconnected]" {
+		t.Errorf("sys-a with its controller and camera down reads %v %v", a["health"], a["issues"])
+	}
+	if b := d["sys-b"]; b["health"] != "critical" || fmt.Sprint(b["issues"]) != "[Room is offline]" || b["status"] != "Offline" {
+		t.Errorf("an offline room reads %v %v %v", b["health"], b["issues"], b["status"])
+	}
+}
+
+// The dashboard carries the meeting a room holds on the list (the extension the
+// reference README names) and on the room's details, empty when it holds none.
+func TestTheDashboardCarriesEachRoomsLiveMeeting(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	start := f.Clock.Add(-75 * time.Minute)
+	held := calendar.MeetingEntry(start, start.Add(2*time.Hour), calendar.Room{Site: "hq", Building: "tower", Room: "r1"}, calendar.Meeting{Actual: 4, Organizer: "Quinn", Outcome: calendar.OutcomeHeld})
+	w := healthWorld(map[string]bool{})
+	w.meeting = map[string]calendar.Entry{"r1": held}
+	f.RoomsRead = w
+	runCalendar(f)
+	lm := dashboardOf(t, f)["sys-a"]["live_meeting"].(map[string]any)
+	if lm["topic"] != "Meeting hosted by Quinn" || lm["host"] != "Quinn" || lm["participants"] != float64(4) || lm["duration"] != "01:15" || lm["start_time"] != start.UTC().Format(time.RFC3339) {
+		t.Errorf("live meeting = %v", lm)
+	}
+	if idle := dashboardOf(t, f)["sys-b"]["live_meeting"].(map[string]any); idle["topic"] != "" || idle["participants"] != float64(0) {
+		t.Errorf("an idle room's live meeting = %v", idle)
+	}
+	res := route(t, "GET /api/metrics/rooms/{id}").Handle(f, spec.HTTPRequest{Params: map[string]string{"id": "sys-a"}})
+	var detail map[string]any
+	if err := json.Unmarshal(res.Body.([]byte), &detail); err != nil || detail["live_meeting"].(map[string]any)["topic"] != "Meeting hosted by Quinn" || detail["past_meetings"] == nil {
+		t.Errorf("detail = %s (%v)", res.Body, err)
+	}
+	if res := route(t, "GET /api/metrics/rooms/{id}").Handle(f, spec.HTTPRequest{Params: map[string]string{"id": "nowhere"}}); res.Status != 404 || !strings.Contains(string(res.Body.([]byte)), "Room not found: nowhere") {
+		t.Errorf("an unknown room = %d %s", res.Status, res.Body)
+	}
+}
+
+// A room's list of managed components names them alone (#2865): the room
+// computer and the controller, each with its type, model, manufacturer, version and
+// address, never the camera or the microphone, which are the room's peripherals.
+func TestARoomsManagedComponentsAreItsComputerAndPanels(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	f.RoomsRead = healthWorld(map[string]bool{}, "dev-touch")
+	runCalendar(f)
+	res := route(t, "GET /api/rooms/{id}/devices").Handle(f, spec.HTTPRequest{Params: map[string]string{"id": "sys-a"}})
+	var doc struct {
+		Components []map[string]any `json:"devices"`
+	}
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 2 {
+		t.Fatalf("devices = %s (%v)", res.Body, err)
+	}
+	bar, touch := doc.Components[0], doc.Components[1]
+	if bar["device_type"] != "Room Computer" || bar["device_model"] != "Vroom 50" || bar["device_manufacturer"] != "Kestrel" || bar["app_version"] != "2.7.3" || bar["ip_address"] != "127.0.0.9" || bar["status"] != "Online" || bar["room_name"] != "Curie" {
+		t.Errorf("the bar reads %v", bar)
+	}
+	if touch["device_type"] != "Controller" || touch["status"] != "Offline" {
+		t.Errorf("the controller reads %v", touch)
+	}
+	if res := route(t, "GET /api/rooms/{id}/devices").Handle(f, spec.HTTPRequest{Params: map[string]string{"id": "nowhere"}}); res.Status != 404 {
+		t.Errorf("an unknown room = %d", res.Status)
+	}
+}
+
+// Once subscribed, the calendar tick posts a room alert in the reference's shape
+// for each issue that appears and clears it in the words that clear it (#2865); a
+// room it learns, or an issue it held before it was subscribed, is learned quietly.
+func TestTheCalendarTickPostsARoomAlertForEachIssue(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	f.RoomsRead = healthWorld(map[string]bool{}, "dev-cam")
+	runCalendar(f)
+	call(t, f, "POST /api/webhooks", `{"url": "https://hooks.example/ucc", "scheme": "hmac", "secret": "k"}`)
+	runCalendar(f)
+	if len(f.Posts) != 0 {
+		t.Fatalf("an issue held before the subscription was posted: %s", f.Posts[0].Body)
+	}
+	f.RoomsRead = healthWorld(map[string]bool{}, "dev-cam", "dev-touch")
+	runCalendar(f)
+	f.RoomsRead = healthWorld(map[string]bool{}, "dev-touch")
+	runCalendar(f)
+	runCalendar(f)
+	if len(f.Posts) != 2 {
+		t.Fatalf("posts = %d, want the controller's alert and the camera's clearing", len(f.Posts))
+	}
+	type alert struct {
+		Event   string `json:"event"`
+		TS      int64  `json:"event_ts"`
+		Payload struct {
+			Account string `json:"account_id"`
+			Object  struct {
+				ID, Issue, RoomName string
+				Kind                int `json:"alert_kind"`
+				Type                int `json:"alert_type"`
+				Component           int `json:"component"`
+			} `json:"object"`
+		} `json:"payload"`
+	}
+	var got []alert
+	for _, p := range f.Posts {
+		var a alert
+		if err := json.Unmarshal(p.Body, &a); err != nil || p.Headers["X-UCC-Event"] != "room.alert" || a.Event != "room.alert" {
+			t.Fatalf("post %s %v: %v", p.Body, p.Headers, err)
+		}
+		got = append(got, a)
+	}
+	if o := got[0].Payload.Object; o.ID != "sys-a" || o.Issue != "Room Controller disconnected" || o.Kind != 1 || o.Type != 1 || o.Component != 2 || got[0].TS != f.Clock.UnixMilli() {
+		t.Errorf("the controller's alert = %+v", got[0])
+	}
+	if o := got[1].Payload.Object; o.Issue != "Selected camera is reconnected" || o.Kind != 2 || o.Type != 2 || o.Component != 5 {
+		t.Errorf("the camera's clearing = %+v", got[1])
 	}
 }
 
@@ -309,35 +493,51 @@ type listing struct{ spec.Rooms }
 
 func (listing) Listed() []spec.ListedComponent {
 	return []spec.ListedComponent{
-		{ID: "dev-a", Name: "a-codec", System: "sys-a", Type: "codec", Firmware: "2.7"},
+		{ID: "dev-a", Name: "a-codec", System: "sys-a", Type: "codec", Firmware: "2.7", Manufacturer: "Kestrel", Model: "Vroom 50"},
 		{ID: "dev-b", Name: "b-bar", System: "sys-a", Type: "bar", Firmware: "2.7", Offline: true, Since: 1234},
+		{ID: "dev-c", Name: "a-cam", System: "sys-a", Type: "camera", Firmware: "1.0"},
 	}
 }
 
 func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	call(t, f, "POST /api/devices/status", `{"device": "hq-reported", "room": "sys-a", "status": "offline"}`)
+	_ = f.Write("status.devices.hq-reported.type", "bar")
+	_ = f.Write("status.devices.hq-mic.type", "microphone")
 	f.RoomsRead = listing{}
 	res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "3"}})
 	var doc struct {
 		Components []struct {
-			ID, Status string
-			LastSeen   int64 `json:"last_seen"`
+			ID       string `json:"device_id"`
+			Status   int    `json:"device_status"`
+			Type     int    `json:"device_type"`
+			Seen     string `json:"last_online"`
+			Model    string `json:"model"`
+			Vendor   string `json:"vendor"`
+			Version  string `json:"app_version"`
+			RoomID   string `json:"room_id"`
+			Enrolled bool   `json:"enrolled_in_management"`
 		} `json:"devices"`
 		Next string `json:"next_page_token"`
 	}
 	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 3 || doc.Next != "" {
 		t.Fatalf("devices = %+v (%v) from %s", doc, err, res.Body)
 	}
-	// The world's components and one a route reported, never the dev fleet's
-	// fixture components once a world lists any (#2932).
+	// The world's managed components and one a route reported, never a
+	// microphone (a peripheral) nor the dev fleet's fixture components once a
+	// world lists any (#2932), each in the reference's numbers.
+	now := f.Clock.UTC().Format(time.RFC3339)
 	for i, want := range []struct {
-		id, status string
-		seen       int64
-	}{{"dev-a", "online", f.Clock.Unix()}, {"dev-b", "offline", 1234}, {"hq-reported", "offline", f.Clock.Unix()}} {
-		if g := doc.Components[i]; g.ID != want.id || g.Status != want.status || g.LastSeen != want.seen {
+		id           string
+		status, kind int
+		seen         string
+	}{{"dev-a", 1, 0, now}, {"dev-b", 0, 0, "1970-01-01T00:20:34Z"}, {"hq-reported", 0, 0, now}} {
+		if g := doc.Components[i]; g.ID != want.id || g.Status != want.status || g.Type != want.kind || g.Seen != want.seen || !g.Enrolled {
 			t.Errorf("device %d = %+v, want %+v", i, g, want)
 		}
+	}
+	if g := doc.Components[0]; g.Model != "Vroom 50" || g.Vendor != "Kestrel" || g.Version != "2.7" || g.RoomID != "sys-a" {
+		t.Errorf("the codec reads %+v", g)
 	}
 }
 

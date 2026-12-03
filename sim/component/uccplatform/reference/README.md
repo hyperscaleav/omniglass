@@ -1,7 +1,8 @@
-# Reference shapes for the meeting platform
+# Reference shapes for the UCC platform
 
-The simulated meeting platform (`ucc-platform`) is designed to the public REST and webhook
-reference of a real cloud meeting platform's room admin plane, under our own names (#2790,
+The simulated UCC platform (`ucc-platform`; "meeting platform" is its synonym) is
+designed to the public REST and webhook
+reference of a real cloud UCC platform's room admin plane, under our own names (#2790,
 #2865). The JSON files here are that reference's documented example bodies, one per surface,
 kept so the simulator and the drivers are held to what a real account answers rather than to
 what we remember of it. `TestThePlatformAnswersTheReferenceShapes` (in `../reference_test.go`)
@@ -25,6 +26,8 @@ OpenAPI 3.1.1 rendering in Markdown beside the HTML page:
 | `dashboard-rooms-with-issues.json` | Dashboard: top 25 rooms with issues, `GET /metrics/issues/zoomrooms` | https://developers.zoom.us/docs/api/accounts/ |
 | `dashboard-room-issues.json` | Dashboard: one room's issues, `GET /metrics/issues/zoomrooms/{zoomroomId}` | https://developers.zoom.us/docs/api/accounts/ |
 | `devices-list.json` | Device management: list devices, `GET /devices` | https://developers.zoom.us/docs/api/meetings/ (`meetings.md`, Devices tag) |
+| `dashboard-meeting-participants.json` | Dashboard: a meeting's participants, `GET /metrics/meetings/{meetingId}/participants` | https://developers.zoom.us/docs/api/accounts/ |
+| `past-meeting-participants.json` | A past meeting's participants, `GET /past_meetings/{meetingId}/participants` | https://developers.zoom.us/docs/api/meetings/ (`meetings.md`, Meetings tag) |
 | `webhook-meeting-started.json` | Event `meeting.started` | https://developers.zoom.us/docs/api/meetings/events/ |
 | `webhook-meeting-ended.json` | Event `meeting.ended` | https://developers.zoom.us/docs/api/meetings/events/ |
 | `webhook-participant-joined.json` | Event `meeting.participant_joined` | https://developers.zoom.us/docs/api/meetings/events/ |
@@ -41,6 +44,7 @@ translations, each applied verbatim:
 | --- | --- |
 | key `zoom_rooms` (dashboard lists) | `rooms` |
 | key `zoom_rooms_count` | `rooms_count` |
+| keys `zoom_number`, `zoom_thin_client_plugin_version` (participants) | `platform_number`, `thin_client_plugin_version` |
 | key `zoom_room_type`, value `ZoomRoom` | `room_type`, `Room` |
 | keys `enrolled_in_zdm`, `connected_to_zdm` | `enrolled_in_management`, `connected_to_management` |
 | keys naming the vendor's display (`..._zoom_rooms...`) | the same with `room` |
@@ -63,6 +67,7 @@ answers it as spelled, since a client of the real API reads that key.
 | `GET /devices` | `GET /api/devices` (token-paged) | `ucc-rooms` poll `devices` |
 | `zoomroom.alert` | posted as `room.alert` | `ucc-webhook` listener `room-alert` |
 | `GET /rooms/{roomId}`, `device_profiles/devices`, the monthly issue reports | not simulated | |
+| the participant lists | not simulated, deferred (below) | |
 
 Facts the reference documents and the simulator follows:
 
@@ -100,6 +105,21 @@ Where the reference is silent, and what the simulator does there:
 - **Device status changes post nothing.** The reference has no device-status event; a
   disconnected controller or scheduling display is a room alert. The simulated
   `device.status.changed` post stays a route-driven extension.
+
+## Recorded and deferred
+
+Two kinds of data the reference returns are recorded here and deliberately not collected:
+
+- **Bookings and schedules.** The room profile's `calendar_resource_id` and check-in settings,
+  and the dashboard's `calender_name`, are the room's calendar. Bookings are being designed as a
+  concept of their own (many booking sources), so the simulator answers these fields for shape
+  and no driver reads them.
+- **Participants.** A meeting's participant list (`dashboard-meeting-participants.json`,
+  `past-meeting-participants.json`) and the participant joined and left webhook bodies
+  (`webhook-participant-joined.json`, `webhook-participant-left.json`) are recorded for #3063,
+  which makes meetings and participants first-class records. Until then the platform keeps its
+  participant count on a room's live meeting and its own `room.participant.joined` and
+  `room.participant.left` posts, unchanged.
 
 ## Refreshing them
 

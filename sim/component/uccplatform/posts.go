@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/surface"
@@ -22,7 +23,37 @@ const (
 	eventLeft      = "room.participant.left"
 	eventComponent = "device.status.changed"
 	eventReport    = "rooms.state"
+	eventAlert     = "room.alert"
 )
+
+// An alert's kind, as the reference numbers it: triggered when a problem appears,
+// cleared when it is resolved.
+const (
+	alertTriggered = 1
+	alertCleared   = 2
+)
+
+// account is the id the platform gives the account every alert names.
+const account = "ucc-lab-account"
+
+// alertBody is a room alert in the reference's shape (#2865): the event, its time
+// in milliseconds, and the room, the issue (or the words that clear it), its type,
+// the component it concerns and whether it was triggered or cleared.
+func alertBody(r room, k issueKind, kind int, now time.Time) string {
+	issue := k.issue
+	if kind == alertCleared {
+		issue = k.cleared
+	}
+	ms := now.UnixMilli()
+	b, _ := json.Marshal(map[string]any{
+		"event": eventAlert, "event_ts": ms,
+		"payload": map[string]any{"account_id": account, "object": map[string]any{
+			"id": r.id, "room_name": r.name, "calendar_name": r.name, "email": r.id + "@rooms.example", "issue": issue,
+			"alert_type": k.alertType, "component": k.component, "alert_time": ms, "alert_kind": kind,
+		}},
+	})
+	return string(b)
+}
 
 // post sends one event to the subscribed receiver, signed as the subscription says,
 // and sends nothing before the account is subscribed (its target is empty).

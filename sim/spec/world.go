@@ -27,8 +27,12 @@ func (r ServedRoom) Calendar() calendar.Room {
 // ListedComponent is a component of a covered room that a meeting platform lists: its
 // id, name, kind and firmware as the world gives them, the system of the room it
 // sits in, and whether the arbiter has it unplugged (and since when, unix seconds).
+// Manufacturer and Model are its product's as the catalog holds them, and Address
+// the address it answers on where this simulator serves it, empty where another
+// does (#2865).
 type ListedComponent struct {
 	ID, Name, System, Type, Firmware string
+	Manufacturer, Model, Address     string
 	Offline                          bool
 	Since                            int64
 }

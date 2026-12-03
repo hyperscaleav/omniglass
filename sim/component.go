@@ -280,6 +280,12 @@ type Component struct {
 	// arbSrc reaches the engine's impairment arbiter (#2799), nil on a component
 	// standing alone.
 	arbSrc func() *Arbiter
+	// productSrc names a product's manufacturer and model as the catalog holds
+	// them, and addrSrc the address each component the engine serves answers
+	// on by hostname (#2865): what a meeting platform reports of a component it
+	// manages. Both nil on a component standing alone.
+	productSrc func(product string) (manufacturer, model string)
+	addrSrc    func() map[string]string
 	// outlets is the family's power face (#2915), nil for a component that
 	// powers nothing; bootDelay is its product's boot delay.
 	outlets   spec.OutletsFunc

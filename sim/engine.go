@@ -590,6 +590,31 @@ func (e *Engine) stopComponent(dev *Component) {
 	dev.StopUDP()
 }
 
+// productIdentity is a product's manufacturer and model as the catalog holds
+// them, empty for a product it does not serve.
+func (e *Engine) productIdentity(product string) (string, string) {
+	if e.cat == nil {
+		return "", ""
+	}
+	r, ok := e.cat.ForProduct(product)
+	if !ok {
+		return "", ""
+	}
+	return r.Identity.Manufacturer, r.Identity.Model
+}
+
+// hostAddrs is the address each component the engine serves answers on, by
+// its hostname.
+func (e *Engine) hostAddrs() map[string]string {
+	out := map[string]string{}
+	for _, c := range e.Components() {
+		if c.LoopbackIP != nil {
+			out[c.Hostname] = c.LoopbackIP.String()
+		}
+	}
+	return out
+}
+
 // Components returns the components currently loaded.
 func (e *Engine) Components() []*Component {
 	e.mu.Lock()
@@ -638,6 +663,8 @@ func (e *Engine) installSeams(dev *Component) {
 	dev.calSrc = e.Calendar
 	dev.worldSrc = e.World
 	dev.arbSrc = func() *Arbiter { return e.arb }
+	dev.productSrc = e.productIdentity
+	dev.addrSrc = e.hostAddrs
 	dev.memo = &e.rooms
 	dev.observe = e.obs.component(dev.ComponentID, dev.Hostname)
 	dev.Logger = func(l RequestLog) {
