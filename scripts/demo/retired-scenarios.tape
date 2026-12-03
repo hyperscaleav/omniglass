@@ -9,10 +9,10 @@
 Type "# The names the hand-seeded fleet carried are refused, naming what exists"
 Enter
 Wait
-Type "omniglass lab run --scenario dev 2>&1 | head -3"
+Type "omniglass lab run --scenario dev 2>&1 | head -3 || true"
 Enter
 Wait
-Type "omniglass seed-dev --scenario storm 2>&1 | head -3"
+Type "omniglass seed-dev --scenario storm 2>&1 | head -3 || true"
 Enter
 Wait
 
@@ -25,6 +25,6 @@ Wait
 Type "# corporate is sized, not copied: a plan of 300 systems starts nothing"
 Enter
 Wait
-Type "omniglass lab run --scenario corporate --systems 300 --plan 2>&1 | head -12"
+Type "omniglass lab run --scenario corporate --systems 300 --plan 2>&1 | sed -n 1,12p"
 Enter
 Wait
