@@ -218,7 +218,8 @@ the Consequences' instance read and console instance table (#2889).
       `instance == "N" && (...)`, a short form lowered first and one that does not lower left for
       the judge to hold; its open alarms close with point 2's reason, its firings and streaks go.
       Each old type is then deleted where nothing references it, else kept; a calc rule reading one
-      keeps it but is not carried over, its input having no instance to hold. **Amended (the
+      keeps it but is not carried over, its input having no instance to hold (superseded by the #2905
+      amendment at the end of this point, which carries calc rules over too). **Amended (the
       architect's rulings of 2026-11-29 under #2891, as built):** a command type says where its
       intended value comes from: `value_param`, the param that carries it, or `intended_value`, one
       value every issue opens (a fixed command), exclusive, each needing a target and held to the
