@@ -505,8 +505,10 @@ func (p *PG) GetEndpoint(ctx context.Context, ref string, read scope.Set) (*Endp
 // an optional outpost, writing the audit row in the same transaction. The create
 // scope is checked against the owning component (the cascade): a component-less
 // endpoint requires an all create scope; a component-bound one requires that
-// component in the create scope. A missing component is a 422, an out-of-scope
-// one a 403, mirroring the component tier's parent-placement split.
+// component in the create scope. A component that is missing or outside
+// spec.ComponentRead is ErrEndpointComponentNotFound (one 422 for both), and a
+// readable one outside create is ErrEndpointComponentOutOfScope (a 403), the
+// three-way split of endpointComponentID (#3022, ADR-1964).
 func (p *PG) CreateEndpoint(ctx context.Context, actorID string, spec EndpointSpec, create scope.Set) (*Endpoint, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
