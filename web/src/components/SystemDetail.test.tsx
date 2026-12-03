@@ -293,6 +293,13 @@ describe("a system with no components (#2464)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start from a standard" }));
     expect(await screen.findByTestId("configure-face")).toBeTruthy();
   });
+  it("a system whose occupants are all hidden from the reader is not empty, and says how many (#3033)", async () => {
+    const qc = blank();
+    seedSystemHealth(qc, SID, { ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth);
+    mountPage(undefined, qc);
+    expect(await screen.findByTestId("hidden-occupants")).toHaveTextContent("2 not visible to you");
+    expect(screen.queryByTestId("system-empty")).toBeNull();
+  });
   it("a system with members shows no empty state", async () => {
     mountPage(undefined, seed());
     await screen.findByTestId("system-detail");

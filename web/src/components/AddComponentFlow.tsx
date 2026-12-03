@@ -407,7 +407,7 @@ export default function AddComponentFlow(): JSX.Element {
                   >
                     <select class="select select-bordered w-full" value={d.slot} onChange={(e) => setD("slot", e.currentTarget.value)} disabled={fitting().length === 0}>
                       <option value="">No slot</option>
-                      <For each={fitting()}>{(s) => <option value={s.name}>{entityLabel(s)}{s.assigned_to?.length ? ` (${s.assigned_to.length} in it)` : ""}</option>}</For>
+                      <For each={fitting()}>{(s) => <option value={s.name}>{entityLabel(s)}{s.assigned ? ` (${s.assigned} in it)` : ""}</option>}</For>
                     </select>
                   </FieldRow>
                 </Show>

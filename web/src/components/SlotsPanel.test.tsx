@@ -91,17 +91,17 @@ const health: FleetHealth = {
     {
       name: "table-mic", label: "Table microphone", impact: "degraded",
       quorum: 2, satisfying: 1, short: 1, spare: 0, impaired: true, active: true,
-      assigned_to: ["mic-1"], down: [], alarms: [],
+      assigned_to: ["mic-1"], hidden: 0, down: [], alarms: [],
     },
     {
       name: "main-display", label: "Main display", impact: "outage",
       quorum: 1, satisfying: 1, short: 0, spare: 0, impaired: false, active: true,
-      assigned_to: ["disp-1"], down: [], alarms: [],
+      assigned_to: ["disp-1"], hidden: 0, down: [], alarms: [],
     },
     {
       name: "spare-panel", label: "Spare panel", impact: "none",
       quorum: 1, satisfying: 0, short: 1, spare: 0, impaired: true, active: true,
-      assigned_to: [], down: [], alarms: [],
+      assigned_to: [], hidden: 0, down: [], alarms: [],
     },
   ],
 };

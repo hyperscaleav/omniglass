@@ -140,6 +140,25 @@ describe("systemZoomVM", () => {
     expect(mic.occupants[1].positionLabel).toBe("Right");
   });
 
+  // The two reads list occupants independently (each is the reader's own
+  // view, #3029 and #3037), so a position belongs to an occupant by its name,
+  // never by where it sits in either list (#3033).
+  it("matches a position to its occupant by name, never by index, and carries the hidden count", () => {
+    const h = {
+      ...health,
+      slots: [{ name: "room-mic", label: "Room Microphone", quorum: 3, satisfying: 2, short: 1, spare: 0, impact: "degraded", impaired: true, active: true, assigned_to: ["mic-1"], hidden: 2, down: [], alarms: [] }],
+    } as unknown as FleetHealth;
+    const d = [{
+      name: "room-mic", label: "Room Microphone", quorum: 3, assigned: 3, impact: "degraded", from_standard: true,
+      accepted_types: ["microphone"], pinned_products: [], assigned_to: ["videobar-1", "mic-1"], positions: [1, 3], position_labels: ["Left", "", "Right"],
+    }] as unknown as EffectiveSlot[];
+    const mic = systemZoomVM(h, d, view, uuidFor("sz-sys")).unconditional[0];
+    expect(mic.occupants.map((o) => [o.name, o.positionLabel, o.position])).toEqual([["mic-1", "Right", 3]]);
+    expect(mic.hidden).toBe(2);
+    // Hidden occupants hold seats: the slot is not an unstaffed gap.
+    expect(mic.gap).toBe("occupant-down");
+  });
+
   it("names the other system a shared occupant serves", () => {
     const bar = vm().choices[0].alternates.find((a) => a.name === "all-in-one")!.slots[0];
     expect(bar.occupants[0].sharedWith).toEqual(["Overflow Room"]);

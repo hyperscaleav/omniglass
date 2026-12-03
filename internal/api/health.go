@@ -107,6 +107,7 @@ type healthSlotBody struct {
 	Spare      int               `json:"spare" doc:"How many occupants the slot has beyond quorum; zero at or below quorum"`
 	Impaired   bool              `json:"impaired" doc:"True when satisfying is below quorum"`
 	AssignedTo []string          `json:"assigned_to" doc:"The assigned components the caller may read (component:read), by name; satisfying, short and spare count every assigned component"`
+	Hidden     int               `json:"hidden" doc:"How many assigned components the caller may not read (component:read): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"`
 	Down       []string          `json:"down" doc:"The assigned components the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded"`
 	Alarms     []healthAlarmBody `json:"alarms" doc:"The active alarms on those down components"`
 	// Choice, Alternate and Active are the #626 grouping: a slot can belong
@@ -207,6 +208,7 @@ func toHealthSlotBody(r *storage.HealthSlot) healthSlotBody {
 		Spare:      r.Spare,
 		Impaired:   r.Impaired,
 		AssignedTo: nonNil(r.AssignedTo),
+		Hidden:     r.Hidden,
 		Down:       nonNil(r.Down),
 		Alarms:     toHealthAlarmBodies(r.Alarms),
 		Choice:     r.Choice,

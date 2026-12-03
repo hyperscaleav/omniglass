@@ -41,6 +41,10 @@ func TestSystemHealthSlotsStayInComponentScope(t *testing.T) {
 		t.Fatalf("an all-scoped reader's slot = %+v, want both bars assigned, down and alarmed (the fixture, not the fix, is wrong)", full.Slots)
 	}
 
+	if full.Slots[0].Hidden != 0 {
+		t.Errorf("an all-scoped reader's hidden = %d, want 0", full.Slots[0].Hidden)
+	}
+
 	readers := []struct {
 		name string
 		read scope.Set
@@ -65,6 +69,9 @@ func TestSystemHealthSlotsStayInComponentScope(t *testing.T) {
 		s := rep.Slots[0]
 		if s.Satisfying != full.Slots[0].Satisfying || s.Short != full.Slots[0].Short || s.Spare != full.Slots[0].Spare || !s.Impaired {
 			t.Errorf("%s: slot counts %+v, want the all-scoped %+v: the counts are the slot's own", r.name, s, full.Slots[0])
+		}
+		if wantHidden := 2 - len(r.want); s.Hidden != wantHidden {
+			t.Errorf("%s: hidden = %d, want %d", r.name, s.Hidden, wantHidden)
 		}
 		if !slices.Equal(s.AssignedTo, r.want) {
 			t.Errorf("%s: assigned_to = %v, want %v", r.name, s.AssignedTo, r.want)

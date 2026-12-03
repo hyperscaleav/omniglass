@@ -65,6 +65,10 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
           <span class="text-faint">·</span>
           <span class="tabular-nums text-incomplete">{strip()!.filled} of {strip()!.total} slots filled</span>
         </Show>
+        <Show when={strip() && strip()!.hidden > 0}>
+          <span class="text-faint">·</span>
+          <span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{strip()!.hiddenNote}</span>
+        </Show>
       </span>
       <For each={why()}>
         {(a) => (

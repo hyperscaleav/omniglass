@@ -72,7 +72,7 @@ const slots = [
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
 
 type Calls = string[];
-function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean } = {}) {
+function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean } = {}) {
   const calls: Calls = [];
   let endpoints: unknown[] = [];
   // The simulator takes the new device on at its next pull: the first read
@@ -88,7 +88,7 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
       const b = JSON.parse(await req.clone().text());
       return json(b.name ? { name: b.name, label: "", rule: "" } : { name: "display-3", ordinal: 3, label: "Display 3", rule: "" });
     }
-    if (line === `GET /systems/${systems[0].id}/slots`) return json({ slots });
+    if (line === `GET /systems/${systems[0].id}/slots`) return json({ slots: opts.hiddenOccupants ? slots.map((r) => (r.name === "display" ? { ...r, assigned: 3, assigned_to: ["display-1"] } : r)) : slots });
     if (line === "GET /outposts/edge-hq/simulation/components:plan") {
       plans++;
       // Another add took the first address between the step and the commit.
@@ -258,6 +258,17 @@ describe("AddComponentFlow", () => {
     await waitFor(() => expect(current()).toBe("Where"));
     expect(screen.getByLabelText("System").textContent).toBe("Lobby AV");
     expect(screen.getByText(/Taken from Lobby AV/)).toBeTruthy();
+  });
+
+  // The slot's own count, not the names this reader may open (#3033): three
+  // occupants, one of them named, reads "3 in it".
+  it("counts a slot's occupants from its assigned count, not the names the reader may read", async () => {
+    stub({ hiddenOccupants: true });
+    mount("/components/add?system=lobby-av&product=boreal-edge-55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    const slot = (await screen.findByLabelText("Slot")) as HTMLSelectElement;
+    await waitFor(() => expect([...slot.options].map((o) => o.textContent)).toEqual(["No slot", "Display (3 in it)"]));
   });
 
   it("plans the simulated device again at the commit, so an address taken since is not reused", async () => {

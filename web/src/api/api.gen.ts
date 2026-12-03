@@ -4539,6 +4539,8 @@ export type HealthSlotBody = {
      * @nullable
      */
   down: string[] | null;
+  /** How many assigned components the caller may not read (component:read): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count */
+  hidden: number;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
   /** True when satisfying is below quorum */

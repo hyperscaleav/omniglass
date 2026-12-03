@@ -367,7 +367,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return b ? memberModel(b, memberCtx()) : { rows: [], groups: [] };
   });
   // Nothing staffs any slot and no component sits loose: the empty state's cue (#2464).
-  const noMembers = createMemo(() => !!bodyOf() && members().rows.length === 0 && members().groups.every((g) => g.members.length === 0));
+  const noMembers = createMemo(() => !!bodyOf() && members().rows.length === 0 && members().groups.every((g) => g.members.length === 0 && g.hidden === 0));
   const componentCount = () => (system()?.dots ?? []).length;
 
   // The ambient stack (the page's own, or the stack this blade sits on):
@@ -448,6 +448,10 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               <Show when={strip() && strip()!.empty > 0}>
                 <span class="text-faint">·</span>
                 <span data-testid="slots-short" class="tabular-nums text-incomplete">{strip()!.filled} of {strip()!.total} slots filled</span>
+              </Show>
+              <Show when={strip() && strip()!.hidden > 0}>
+                <span class="text-faint">·</span>
+                <span data-testid="hidden-occupants-note" class="tabular-nums text-muted">{strip()!.hiddenNote}</span>
               </Show>
             </div>
             <TabRail
