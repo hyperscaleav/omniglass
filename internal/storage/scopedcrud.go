@@ -690,7 +690,8 @@ func resolveScopedRef[T any](ctx context.Context, q querier, cfg scopedConfig[T]
 // for a row on the same tier: under the write scope first (a create's
 // <resource>:create, a move's <resource>:move), and, only when that refuses,
 // under the caller's read scope to decide which refusal the caller may be told
-// (ADR-1343, applied to every tier and to the draft and the move by #1964).
+// (ADR-1343, applied to every tier and to the draft and the move by #1964,
+// and to the component an endpoint create names by #3022).
 //
 //   - Inside write: the parent. Ambiguity is judged inside write (ruling 2 of
 //     #627), so an *ErrAmbiguousName's Candidates never name a row outside it.

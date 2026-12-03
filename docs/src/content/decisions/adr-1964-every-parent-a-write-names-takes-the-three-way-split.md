@@ -3,7 +3,7 @@ title: "Every parent a write names takes the three-way split"
 date: 2026-12-02
 status: "Accepted"
 summary: "ADR-1343's ruling reaches every same-tier parent reference: a component or system create, the three :renderLabel drafts, and the three :move routes resolve the parent under the write scope first and, on refusal, under the tier's own read scope to pick the refusal. A parent outside read and a parent that does not exist are one 404 on each of those routes; a readable parent outside the write scope is a 403 that names the scope, and a root create no grant admits is a 403 that names what would admit it."
-refs: [1964, 1499, 1343, 627]
+refs: [1964, 1499, 1343, 627, 3022]
 ---
 
 - **Date:** 2026-12-02 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#the-three-way-status-split), [API](/architecture/api/)
@@ -25,6 +25,11 @@ refs: [1964, 1499, 1343, 627]
      storage sentinels wrap the tier's `forbidden`, so a check for the generic refusal still holds.
      A location's refusals keep their words; #1499 asked for the two tiers a scoped technician
      builds out.
+  4. **Amended (#3022):** the endpoint create resolves the component it names through the same
+     resolver, with the caller's `component:read` picking the refusal. A component outside read and
+     one that does not exist are one 422 (`component not found`, the status that route already gave
+     a missing component); a readable one outside `endpoint:create` is a 403 naming that scope
+     (`ErrEndpointComponentOutOfScope`, wrapping `ErrEndpointForbidden`).
 - **Context:** ADR-1343 closed the probe on `POST /locations` and named the rest of the routes
   that resolved a body parent under the write scope alone, where an existing parent outside it
   answered 403 and a missing one 422 or 404: any write holder could learn whether a name it cannot

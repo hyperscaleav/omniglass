@@ -651,6 +651,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			outpost, id := in.Outpost, c.ID
 			for _, spec := range simEndpointSpecs(plan.Endpoints) {
 				spec.Component, spec.Outpost, spec.SecretRead, spec.SecretBind, spec.CanAdmin = &id, &outpost, use.Read, use.Bind, use.CanAdmin
+				spec.ComponentRead = a.scopeFor(ctx, "component", "read")
 				ep, err := gw.CreateEndpoint(ctx, actorID(ctx), spec, a.scopeFor(ctx, "endpoint", "create"))
 				if err != nil {
 					undo()

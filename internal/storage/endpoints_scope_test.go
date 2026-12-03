@@ -75,13 +75,14 @@ func TestInterfaceScopeCRUD(t *testing.T) {
 	}
 
 	// Cascade CREATE: A-scope creates a second (different-transport) interface on A,
-	// is forbidden under B and component-less.
+	// is refused under B (which it cannot read, so as a missing component is,
+	// #3022) and forbidden component-less.
 	ifA2, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: strptr("comp-a"), Params: []byte(`{"target":"127.0.0.1"}`)}, readA)
 	if err != nil {
 		t.Errorf("create under A with A-scope = %v, want ok", err)
 	}
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: strptr("comp-b"), Params: []byte(`{"target":"127.0.0.1:1"}`)}, readA); !errors.Is(err, storage.ErrEndpointForbidden) {
-		t.Errorf("create under B with A-scope = %v, want ErrEndpointForbidden", err)
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: strptr("comp-b"), Params: []byte(`{"target":"127.0.0.1:1"}`), ComponentRead: readA}, readA); !errors.Is(err, storage.ErrEndpointComponentNotFound) {
+		t.Errorf("create under B with A-scope = %v, want ErrEndpointComponentNotFound", err)
 	}
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Params: []byte(`{"target":"127.0.0.1:1"}`)}, readA); !errors.Is(err, storage.ErrEndpointForbidden) {
 		t.Errorf("create component-less with A-scope = %v, want ErrEndpointForbidden", err)
