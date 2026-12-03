@@ -176,7 +176,7 @@ func landedKeys(t *testing.T, run probeRun) []string {
 	if err != nil {
 		t.Fatalf("probe: %v", err)
 	}
-	dps = appendVerdict(dps, run.task.ID, map[string]string{})
+	dps = appendVerdict(dps)
 	keys := make([]string, 0, len(dps))
 	for _, d := range dps {
 		keys = append(keys, d.Name)
