@@ -227,6 +227,9 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 				r.Observers[j].ValueOrigin = lk.Observed(e.PropertyTypeName, r.Observers[j].Source, r.Observers[j].Instance, class)
 			}
 		}
+		if r := e.Reconciliation; r != nil && r.Is != nil {
+			e.ObservedAt = r.IsObservedAt // #3091
+		}
 		switch {
 		case e.IsSet:
 			e.ValueOrigin = valueorigin.Declared()

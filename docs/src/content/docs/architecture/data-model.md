@@ -498,6 +498,18 @@ collection: {
     name: text {constraint: primary_key}
     platform_component_id: uuid {constraint: foreign_key}
   }
+  property_observed: {
+    shape: sql_table
+    instance: text {constraint: primary_key}
+    observer: text {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    property_type_id: uuid {constraint: primary_key}
+    provenance: text {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    location_id: uuid {constraint: foreign_key}
+    outpost_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
   sim_impairment: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
@@ -672,6 +684,11 @@ collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id
 collection.outpost_log.outpost_id -> collection.outpost.user_id
 collection.platform_server.platform_component_id -> fleet.component.id
+collection.property_observed.component_id -> fleet.component.id
+collection.property_observed.location_id -> fleet.location.id
+collection.property_observed.outpost_id -> collection.outpost.user_id
+collection.property_observed.property_type_id -> telemetry.property_type.id
+collection.property_observed.system_id -> fleet.system.id
 collection.sim_impairment.component_id -> fleet.component.id
 collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name

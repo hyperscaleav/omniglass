@@ -6123,6 +6123,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "observed_at": {
+            "description": "When the shown value was last observed: the time of the shown sample, since a metric stores every reading. Absent when nothing is sampled, so a contract default standing in carries none",
+            "format": "date-time",
+            "type": "string"
+          },
           "observers": {
             "description": "Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer",
             "items": {
@@ -6198,6 +6203,11 @@
           },
           "label": {
             "description": "The property's human label; omitted when unset",
+            "type": "string"
+          },
+          "observed_at": {
+            "description": "When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a conduit stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value",
+            "format": "date-time",
             "type": "string"
           },
           "property_type_id": {
@@ -14635,6 +14645,11 @@
             "description": "The probe layer word (ping, port, or request: a udp endpoint's request or an snmp endpoint's get answered)",
             "type": "string"
           },
+          "observed_at": {
+            "description": "When the signal was last observed: the last probe run that delivered it, which advances while the signal stands still (ts is when it last changed). Absent until a probe run delivers it",
+            "format": "date-time",
+            "type": "string"
+          },
           "ts": {
             "description": "When the signal last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this",
             "format": "date-time",
@@ -14656,6 +14671,11 @@
       "ReachReadingBody": {
         "additionalProperties": false,
         "properties": {
+          "observed_at": {
+            "description": "When the reading was last observed: the last probe run that delivered it, which advances while the reading stands still (ts is when it last changed). Absent until a probe run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs",
+            "format": "date-time",
+            "type": "string"
+          },
           "reason": {
             "description": "Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason",
             "type": "string"

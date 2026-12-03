@@ -83,6 +83,9 @@ func TestADeletedEndpointsTableInstancesAgeOutLikeEndedOnes(t *testing.T) {
 		if series, props := held(in); series != 0 || props != 0 {
 			t.Fatalf("%s of the deleted endpoint, pruned: want its series and properties gone, got %d %d", in, series, props)
 		}
+		if n := r.count(t, `select count(*) from property_observed where component_id = $1::uuid and instance = '`+in+`'`); n != 0 {
+			t.Fatalf("%s of the deleted endpoint, pruned: want its observed stamps gone (#3091), got %d", in, n)
+		}
 	}
 	if series, props := held("g1"); series != 1 || props == 0 {
 		t.Fatalf("g1, live on another endpoint: want its series and properties kept, got %d %d", series, props)

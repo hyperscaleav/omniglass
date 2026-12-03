@@ -383,6 +383,32 @@ transitions past `retention.property_days` (90), or a type's own `retention_days
 A prune never deletes a declared or intended row, and on the property lane never deletes the latest
 row of a series, since a steady value may hold one row for months.
 
+### When a value was last observed
+
+Every value read carries `observed_at`, when the shown value was last observed, beside the sample's
+own `ts`
+([ADR-3091](/architecture/decisions/#adr-3091-a-value-is-last-observed-when-its-series-last-delivered-it)):
+
+- **A metric** keeps every reading, so its `observed_at` is the shown sample's time. A contract
+  default standing in has none.
+- **A property** is written transition-only, so its row's `ts` is when it last *changed*: the value
+  has held since then. Its `observed_at` is the interval's end, when its series last delivered the
+  value, changed or not, from whatever observer
+  delivered it: a poll, the reachability probe, a listener or a push. A poll that reads only part of
+  what it reads advances it only for what it delivered, so a row gone from its table, or a room a
+  conduit stops reporting for its owner, keeps the time it was last delivered. The reachability read
+  times each probe reading the same way, except the responsive rung while a refusal holds it, which
+  the probe no longer climbs.
+- **A calculated value** has none: a calc rule's output is no observation.
+
+The stamp is `property_observed`, one row per series, the transition guard's (owner, type, instance,
+provenance, observer). The ingest stamps every series a batch delivers in the batch's transaction, in
+one multi-row upsert under the series locks the guard already holds. It is coalesced like the
+endpoint's `last_seen` (a series stamped within a few seconds is skipped), so a series costs at most
+one row write per window however often it is read, and `observed_at` is the later of the stamp and
+the row's own time. The table is filled to 70% with `observed_at` in no index, so each rewrite stays on its page, and
+it has its own autovacuum settings. Only the Storage Gateway reads or writes it.
+
 ## A series chart is truthful at every zoom (#1269)
 
 The samples routes (`GET /{components,systems}/{name}/metrics/{metric}/samples` and
