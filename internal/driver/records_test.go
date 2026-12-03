@@ -290,6 +290,7 @@ func TestIdentityAndRecordsRefusals(t *testing.T) {
 		{"records on a line transport", func() *driver.Spec {
 			s := validSpec()
 			s.Polls[0].Records = "rooms"
+			s.Polls[0].Row = "room"
 			return s
 		}, "records"},
 		{"records on a form webhook", func() *driver.Spec {
@@ -444,6 +445,7 @@ func TestRecordsAreCapped(t *testing.T) {
 func TestRecordsWithoutIdentityRefused(t *testing.T) {
 	s := identifiedHTTPSpec()
 	s.Polls[3].Identity = nil
+	s.Polls[3].Row = "room"
 	if err := s.Validate(identityCatalog()); err != nil {
 		t.Fatalf("a records poll with no identity (a table) refused: %v", err)
 	}

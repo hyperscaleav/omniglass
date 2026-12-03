@@ -29,6 +29,7 @@ func walkSpec() *driver.Spec {
 	s := snmpSpec()
 	s.Polls[0].Request = driver.Request{Get: []string{sysUpTime}, Walk: &driver.Walk{Columns: []string{ifName, ifOperStatus}}}
 	s.Polls[0].Instance = &driver.Extract{OID: ifName}
+	s.Polls[0].Row = "interface"
 	s.Polls[0].Emits = []driver.Emit{
 		{Name: "uptime", Extract: driver.Extract{OID: sysUpTime}},
 		{Name: "video-input", Extract: driver.Extract{OID: ifOperStatus}},
@@ -87,6 +88,7 @@ func TestAWalkPollIsHeldToItsShape(t *testing.T) {
 	}
 	other := validSpec()
 	other.Polls[0].Request.Walk = &driver.Walk{Columns: []string{ifName}}
+	other.Polls[0].Row = "interface"
 	if err := other.Validate(catalog()); err == nil || !strings.Contains(err.Error(), "walk") {
 		t.Fatalf("a walk over tcp = %v, want refused naming walk", err)
 	}
