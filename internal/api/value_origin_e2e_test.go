@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -313,5 +314,22 @@ func TestInstanceRowNamesThePollThatReadItsTable(t *testing.T) {
 	o := body.Keys[0].Instances[0].Origin
 	if o == nil || o.Kind != "polled" || o.Driver != "port-table" || len(o.Polls) != 1 || o.Polls[0] != "ports" || o.Endpoint != "http" {
 		t.Fatalf("a table row's origin = %+v", o)
+	}
+}
+
+// A seeded sample's source is the seeder's tool name; the read says it was
+// seeded by the scene and never names the tool (#2864).
+func TestSeededMetricNamesTheSceneNotTheTool(t *testing.T) {
+	t.Parallel()
+	r := newOriginRig(t)
+	r.push(t, map[string]any{"owner": map[string]any{"kind": "component", "ref": r.roomPC}, "source": "devseed-breadth",
+		"metrics": []map[string]any{{"name": "participant-count", "value": 4}}})
+	var o *originBody
+	waitFor(t, "the seeded sample", func() bool {
+		o = r.metrics(t, r.owner, "/components/room-pc/metrics")["participant-count"].Origin
+		return o != nil
+	})
+	if o.Kind != "seeded" || o.Label != "seeded by the training scene" || strings.Contains(o.Summary, "devseed") {
+		t.Fatalf("seeded origin = %+v", o)
 	}
 }

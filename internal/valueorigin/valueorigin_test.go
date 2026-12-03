@@ -185,3 +185,23 @@ func TestGoneEndpointIsNotAPush(t *testing.T) {
 		t.Fatalf("a gone endpoint's source: %+v", o)
 	}
 }
+
+// A seeder's sources are an internal tool's names: a seeded value reads as
+// seeded by the scene that seeded it, never by the tool (#2864).
+func TestSeededSourcesReadAsTheScene(t *testing.T) {
+	for _, src := range []string{"devseed", "devseed-breadth", "training-scene"} {
+		o := lookup(t).Observed("room-temperature", src, "", writerclass.Collected)
+		if o.Kind != valueorigin.KindSeeded {
+			t.Fatalf("%s: kind = %q, want seeded", src, o.Kind)
+		}
+		if got, want := o.Label(), "seeded by the training scene"; got != want {
+			t.Errorf("%s label = %q, want %q", src, got, want)
+		}
+		if got, want := o.Summary(), "Seeded by the training scene, not observed by a device."; got != want {
+			t.Errorf("%s summary = %q, want %q", src, got, want)
+		}
+		if strings.Contains(o.Label()+o.Summary(), "devseed") {
+			t.Errorf("%s: an internal tool name leaks: %q", src, o.Label()+o.Summary())
+		}
+	}
+}

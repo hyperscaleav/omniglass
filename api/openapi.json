@@ -21524,7 +21524,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it) or scheduled",
+            "description": "How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)",
             "enum": [
               "declared",
               "default",
@@ -21537,7 +21537,8 @@
               "platform",
               "derived",
               "commanded",
-              "scheduled"
+              "scheduled",
+              "seeded"
             ],
             "type": "string"
           },

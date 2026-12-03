@@ -52,11 +52,21 @@ const (
 	KindCommanded Kind = "commanded"
 	// Scheduled: a schedule raised the occurrence.
 	KindScheduled Kind = "scheduled"
+	// Seeded: a demo or training scene wrote it; no device observed it.
+	KindSeeded Kind = "seeded"
 )
+
+// seedSources are the names the seeders stamp on the telemetry they write. They
+// are tool names, not facts an operator should read: a value carrying one reads
+// as seeded by the scene, never by the tool (#2864).
+var seedSources = []string{"devseed", "devseed-breadth", "training-scene"}
+
+// seedScene is the scene a seeded value reads as seeded by.
+const seedScene = "the training scene"
 
 // Kinds lists every kind, for the API's enum.
 func Kinds() []Kind {
-	return []Kind{KindDeclared, KindDefault, KindCalc, KindPolled, KindListened, KindCollected, KindPushed, KindProbed, KindPlatform, KindDerived, KindCommanded, KindScheduled}
+	return []Kind{KindDeclared, KindDefault, KindCalc, KindPolled, KindListened, KindCollected, KindPushed, KindProbed, KindPlatform, KindDerived, KindCommanded, KindScheduled, KindSeeded}
 }
 
 // Origin is where one value came from. The zero value says nothing.
@@ -170,6 +180,9 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 	if source == "" {
 		return Origin{Kind: KindPushed}
 	}
+	if slices.Contains(seedSources, source) {
+		return Origin{Kind: KindSeeded}
+	}
 	if name, epName, ok := strings.Cut(source, "/"); ok {
 		c, found := l.Conduits[name]
 		if !found {
@@ -270,6 +283,8 @@ func (o Origin) Label() string {
 		return "command"
 	case KindScheduled:
 		return "schedule"
+	case KindSeeded:
+		return "seeded by " + seedScene
 	case KindPlatform:
 		return "platform"
 	case KindProbed:
@@ -318,6 +333,8 @@ func (o Origin) Summary() string {
 		return "Caused by a command sent to the device."
 	case KindScheduled:
 		return "Raised by a schedule."
+	case KindSeeded:
+		return "Seeded by " + seedScene + ", not observed by a device."
 	case KindPlatform:
 		return "Written by Omniglass itself."
 	case KindProbed:

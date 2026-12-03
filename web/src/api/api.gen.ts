@@ -1865,7 +1865,7 @@ export const MetricInstanceBodyPresence = {
 } as const;
 
 /**
- * How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it) or scheduled
+ * How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)
  */
 export type ValueOriginBodyKind = typeof ValueOriginBodyKind[keyof typeof ValueOriginBodyKind];
 
@@ -1883,6 +1883,7 @@ export const ValueOriginBodyKind = {
   derived: 'derived',
   commanded: 'commanded',
   scheduled: 'scheduled',
+  seeded: 'seeded',
 } as const;
 
 export type ValueOriginBody = {
@@ -1892,7 +1893,7 @@ export type ValueOriginBody = {
   driver?: string;
   /** The endpoint that observed it: the owner's own, or the conduit's when fanned */
   endpoint?: string;
-  /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it) or scheduled */
+  /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it) */
   kind: ValueOriginBodyKind;
   /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, via Meeting Platform */
   label: string;
