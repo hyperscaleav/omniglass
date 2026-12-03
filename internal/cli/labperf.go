@@ -170,7 +170,8 @@ func newLabPerfCheckCmd() *cobra.Command {
 			"with the baseline. It prints one row a figure and exits nonzero when any reads fail, or when the runs are " +
 			"invalid.\n\n" +
 			"The exact figures (every closed-loop gap, an ingest lag not measured, redeliveries, each kind's delivery " +
-			"loss) fail at any value but 0. The host-independent figures (rows a minute, growth and WAL per system, " +
+			"loss, a stream backlog that grew at every report) fail at any value but 0. The ceiling figure (the busiest " +
+			"ingest lane's busy share) fails past its ceiling on any host. The host-independent figures (rows a minute, growth and WAL per system, " +
 			"samples a batch) gate on any host. The host-dependent figures (latency, CPU, memory, fleet view time) gate " +
 			"only on the host the baseline was generated on; on another they read reported. A gated figure is the " +
 			"median of the runs, and fails only past its tolerance and past the runs' combined spread. Runs that spread " +

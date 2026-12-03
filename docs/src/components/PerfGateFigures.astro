@@ -20,6 +20,7 @@ if (!facts.figures.length || !facts.sizes.length) {
 type Figure = (typeof facts.figures)[number];
 const rule = (f: Figure) => {
   if (f.class === 'exact') return 'must equal the baseline';
+  if (f.class === 'ceiling') return `at most ${f.tolerance} on every run`;
   const pct = `${Math.round(f.tolerance * 100)}%`;
   return f.two_sided ? `within ${pct} either way` : `no more than ${pct} worse`;
 };
