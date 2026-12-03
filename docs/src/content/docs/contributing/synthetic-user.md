@@ -21,8 +21,15 @@ corporate world (`corporate`), at the mission's `systems` when it names one. Sce
 `STACK_SCENARIO`; a fresh install runs no outpost), visits every route in the console's route manifest, and replays
 every [walkthrough](/contributing/demos/) at machine speed, a beat after each action rather
 than a person's pace, all on that one lab in alphabetical order: unlike the recorder, which gives each
-walkthrough a lab of its own, a walkthrough here meets whatever the ones before it left behind (the
-[setup-isolation rule](/contributing/demos/) that keeps their setups apart is checked by `make test-web`). On every surface it records:
+walkthrough a lab of its own, a walkthrough here meets whatever the ones before it left on the server
+(the [setup-isolation rule](/contributing/demos/) that keeps their setups apart is checked by `make test-web`).
+What they leave in the browser it does not meet: each walkthrough plays in a browser context of its
+own, started from the owner's sign-in, as the recorder's is, and the pointer goes to a target before
+the click, as the recorder's cursor does, so a tooltip over the button just pressed closes instead of
+covering the menu it opened. A walkthrough's test timeout counts its setup (some pause for minutes
+with a device unplugged), and one cut off before it reports shows as a failed walkthrough in the
+digest, never as a quieter run. `make probe-replay` is the probe followed by a gate: it exits 1,
+naming each, when any walkthrough failed or never finished. On every surface it records:
 
 - console errors and uncaught page errors;
 - every API call, its status and its time;

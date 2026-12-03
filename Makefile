@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -537,6 +537,13 @@ test-demos: all
 # web/e2e/probe/out/digest.json, the one file an agent reads about the run.
 probe: all
 	bash web/e2e/probe.sh
+
+# The one-stack replay as a gate (#3077): the probe, then a failure (exit 1,
+# each walkthrough named) when any walkthrough failed or never finished. The
+# probe alone never fails on a finding; this is the target for "every
+# walkthrough passes when the others ran first on the same stack".
+probe-replay: probe
+	node web/e2e/replay-gate.mjs web/e2e/probe/out/digest.json
 
 # Backstop cleanup: force-remove any orphaned Postgres test containers left by
 # an interrupted run (a hard kill before the harness TestMain or the ryuk reaper
