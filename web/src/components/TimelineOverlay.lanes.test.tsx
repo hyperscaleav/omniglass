@@ -178,6 +178,17 @@ describe("TimelineOverlay as the one home", () => {
     expect(screen.getByTestId("timeline-lane-commands").getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("does not reopen the asked-for command's detail once the operator closed it, whatever the next read brings", async () => {
+    stub({ commands: [issued(), issued({ id: 8, issued_at: ago(10) })] });
+    mount({ open: 7 });
+    await screen.findByTestId("command-7");
+    fireEvent.click(within(screen.getByTestId("timeline-detail")).getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("timeline-detail")).toBeNull();
+    // The cluster memo recomputes when the range's window slides on a read.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId("timeline-detail")).toBeNull();
+  });
+
   it("offers Issue a command in the commands lane to a caller who may issue, on a component a driver can reach", async () => {
     stub({ commands: [issued()] });
     mount();

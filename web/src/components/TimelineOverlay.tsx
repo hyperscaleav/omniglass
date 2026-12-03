@@ -370,11 +370,15 @@ export default function TimelineOverlay(props: {
   const toggle = (g: Group) => setOverride({ ...override(), [g]: !isOpen(g) });
   // A command asked for by address opens its detail once it has been read, and
   // its lane with it.
+  // It opens once per address: a later read (a poll moving the clusters) must
+  // not reopen a detail the operator closed.
+  let asked: number | undefined;
   createEffect(() => {
     const id = props.openCommand;
-    if (!id) return;
+    if (!id || asked === id) return;
     const c = commandClusters().find((k) => k.items.some((x) => x.id === id));
     if (!c) return;
+    asked = id;
     setSelected((cur) => (cur?.kind === "commands" && cur.open === id ? cur : { kind: "commands", ids: c.items.map((x) => x.id), open: id }));
     setOpened((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
   });
