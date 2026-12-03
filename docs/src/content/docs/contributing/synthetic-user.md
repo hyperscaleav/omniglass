@@ -26,7 +26,10 @@ walkthrough a lab of its own, a walkthrough here meets whatever the ones before 
 
 - console errors and uncaught page errors;
 - every API call, its status and its time;
-- the page's largest contentful paint and cumulative layout shift;
+- the page's largest contentful paint and its layout shift, scored from load only: each page load is
+  scored on its own (a walkthrough's `goto` step starts a new one) up to the first input the replay
+  makes on it, so a change the action caused (live data landing under an open drawer after a Save)
+  is not read as the page jumping while it loads. The 0.1 budget applies to each load's score;
 - the accessibility rules [axe-core](https://github.com/dequelabs/axe-core) finds violated (WCAG 2 A
   and AA);
 - for a walkthrough, whether it reached its end, and if not the step, Playwright's account of what it

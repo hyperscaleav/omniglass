@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_BUDGETS, normalizeText, p95, parseRaw, reduce, routeKey, routeMatchers, serialize } from "../e2e/digestlib.mjs";
+import { DEFAULT_BUDGETS, loadShift, normalizeText, p95, parseRaw, reduce, routeKey, routeMatchers, serialize } from "../e2e/digestlib.mjs";
 
 const TEMPLATES = ["/api/v1/components/{name}/reachability", "/api/v1/components/{name}", "/api/v1/components:search", "/api/v1/locations"];
 
@@ -91,6 +91,30 @@ describe("reduce", () => {
       { kind: "vitals", surface: "route:/b", lcp: 4000, cls: 0.4 },
     ]);
     expect(d.findings.map((f) => `${f.kind}:${f.key}`).sort()).toEqual(["layout-shift:route:/b", "slow-paint:route:/b"]);
+  });
+
+  it("scores a layout shift from load only, not a change the user caused", () => {
+    // A load shift under budget, then live data landing after the final Save
+    // (t=9000, after the first input at t=4000) that would push the document
+    // total over: the old cumulative score read 0.21 and failed.
+    const entries = [
+      { t: 120, v: 0.06 },
+      { t: 9000, v: 0.15 },
+    ];
+    expect(loadShift(entries, 4000)).toBeCloseTo(0.06, 5);
+    expect(reduce([{ kind: "vitals", surface: "walkthrough:w", step: 0, lcp: 500, cls: loadShift(entries, 4000) }]).findings).toEqual([]);
+  });
+
+  it("still scores a load shift over budget, ignoring input-caused entries", () => {
+    const entries = [
+      { t: 100, v: 0.07 },
+      { t: 900, v: 0.06 },
+      { t: 700, v: 0.5, r: true },
+    ];
+    expect(loadShift(entries, null)).toBeCloseTo(0.13, 5);
+    const d = reduce([{ kind: "vitals", surface: "walkthrough:w", step: 2, lcp: 500, cls: loadShift(entries, null) }]);
+    expect(d.findings.map((f) => `${f.kind}:${f.key}`)).toEqual(["layout-shift:walkthrough:w"]);
+    expect(d.findings[0].detail).toContain("step 2");
   });
 
   it("stays under its byte cap however much the run saw, counting what it dropped", () => {
