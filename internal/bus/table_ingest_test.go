@@ -73,7 +73,7 @@ func TestATableReadLandsOneInstancePerRowThroughTheConsumer(t *testing.T) {
 	// table, and t-rooms is that poll's task.
 	spec, _ := json.Marshal(map[string]any{"version": 1, "transport": "http",
 		"polls": []any{map[string]any{"name": "rooms", "schedule": map[string]string{"every": "30s"}, "request": map[string]string{"path": "/api/metrics/rooms"},
-			"records": "rooms", "instance": map[string]string{"jsonpath": "id"},
+			"records": "rooms", "row": "room", "instance": map[string]string{"jsonpath": "id"},
 			"emits": []any{map[string]any{"name": "participant-count", "extract": map[string]string{"jsonpath": "live_meeting.participants"}}}}}})
 	drv, err := f.gw.CreateDriver(f.ctx, "", storage.Driver{Name: "ucc-table", Label: "UCC table", Version: "1.0.0", Spec: spec})
 	if err != nil {
