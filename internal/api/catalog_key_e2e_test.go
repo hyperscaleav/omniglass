@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -117,6 +119,77 @@ func TestAChildRouteOnAQualifiedParentReadsItsOwnRows(t *testing.T) {
 	}
 	if product.Name != "metrics" || product.Label != "Product metrics" {
 		t.Errorf("GET /products/local/metrics = %+v, want the product named metrics", product)
+	}
+}
+
+// A shipped og row the operator's local row of the same name shadows answers
+// its own address on every catalog (#1434): the edge hands storage that row's
+// uuid, and each catalog's item read takes it. The og twin is written here as
+// a release's boot seed would, a copy of the operator's row in og, official.
+func TestAShadowedOgRowAnswersItsOwnAddressOnEveryCatalog(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	tok := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	t.Cleanup(srv.Close)
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+
+	for _, tc := range []struct {
+		collection, table string
+		body              map[string]any
+	}{
+		{"property-types", "property_type", map[string]any{"name": "twin-prop", "data_type": "string"}},
+		{"event-types", "event_type", map[string]any{"name": "twin-event"}},
+		{"command-types", "command_type", map[string]any{"name": "twin-command"}},
+		{"notification-types", "notification_type", map[string]any{"name": "twin-note", "subject": "s", "text": "t"}},
+		{"event-rules", "event_rule", map[string]any{"name": "twin-rule", "sample_key": "endpoint-reachable",
+			"fire_criteria": map[string]any{"op": "eq", "value": "down"}, "fire_event_type": "rule-fired"}},
+		{"vendors", "vendor", map[string]any{"name": "twin-vendor", "label": "Twin"}},
+		{"standards", "standard", map[string]any{"name": "twin-standard", "label": "Twin"}},
+		{"products", "product", map[string]any{"name": "twin-product", "label": "Twin", "kind": "device", "component_type": "generic-device"}},
+	} {
+		name := tc.body["name"].(string)
+		var local catalogKeyRow
+		if err := json.Unmarshal(c.do(tok, http.MethodPost, "/"+tc.collection, tc.body, http.StatusCreated), &local); err != nil {
+			t.Fatal(err)
+		}
+		var ogID string
+		if err := conn.QueryRow(ctx, `with twin as (
+			insert into `+tc.table+` select (jsonb_populate_record(null::`+tc.table+`,
+				to_jsonb(t) || jsonb_build_object('id', gen_random_uuid(), 'namespace', 'og', 'official', true))).*
+			from `+tc.table+` t where t.id = $1 returning id) select id::text from twin`, local.ID).Scan(&ogID); err != nil {
+			t.Fatalf("seed og/%s in %s: %v", name, tc.table, err)
+		}
+		for _, want := range []struct{ ns, id string }{{"og", ogID}, {"local", local.ID}} {
+			path := "/" + tc.collection + "/" + want.ns + "/" + name
+			status, body := c.send(tok, http.MethodGet, path, nil)
+			if status != http.StatusOK {
+				t.Errorf("GET %s = %d %s, want 200", path, status, body)
+				continue
+			}
+			var row catalogKeyRow
+			if err := json.Unmarshal(body, &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.ID != want.id || row.Namespace != want.ns {
+				t.Errorf("GET %s = %s/%s %s, want %s/%s %s", path, row.Namespace, row.Name, row.ID, want.ns, name, want.id)
+			}
+		}
+		if tc.collection == "event-rules" {
+			c.do(tok, http.MethodGet, "/event-rules/og/"+name+"/state", nil, http.StatusOK)
+			c.do(tok, http.MethodPatch, "/event-rules/og/"+name, map[string]any{"enabled": false}, http.StatusConflict)
+		}
 	}
 }
 

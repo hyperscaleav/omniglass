@@ -577,8 +577,8 @@ func countRuleState(ctx context.Context, q querier, r *EventRule, visible scope.
 // live state as counts over the components the visible scope admits.
 func (p *PG) GetEventRule(ctx context.Context, name string, visible scope.Set) (*EventRule, error) {
 	var judged *time.Time
-	r, err := scanEventRuleTrailing(p.pool.QueryRow(ctx, `select `+ruleCols("r.")+`, lj.last_judged_at from event_rule_in_effect() r
-		left join event_rule_live lj on lj.rule_id = r.id where r.name = $1`, name), &judged)
+	r, err := scanEventRuleTrailing(p.pool.QueryRow(ctx, `select `+ruleCols("r.")+`, lj.last_judged_at from `+refRows("event_rule", name)+` r
+		left join event_rule_live lj on lj.rule_id = r.id where r.`+catalogRefCol(name)+` = $1`, name), &judged)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrEventRuleNotFound
 	}
@@ -648,7 +648,7 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 }
 
 func lockMutableEventRule(ctx context.Context, tx pgx.Tx, name string) (EventRule, error) {
-	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where id = (select r.id from event_rule_in_effect() r where r.name = $1) for update`, name))
+	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where id = (select r.id from `+refRows("event_rule", name)+` r where r.`+catalogRefCol(name)+` = $1) for update`, name))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrEventRuleNotFound
 	}
