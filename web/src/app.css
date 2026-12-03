@@ -97,6 +97,8 @@
      (contrast.test.ts holds the numbers). The light ground needs a heavier ink
      for the same ratio, which is why the values differ. */
   --og-text-muted-alpha: 64%; --og-text-faint-alpha: 54%;
+  /* The same two tiers inside a selected menu row, read over its neutral ground (#3027). */
+  --og-selected-muted-alpha: 88%; --og-selected-faint-alpha: 78%;
   /* The expression editor's token colors (#1000): the semantic hues, which
      read on the dark ground. */
   --og-code-keyword: var(--color-secondary); --og-code-atom: var(--color-warning);
@@ -118,6 +120,7 @@
 }
 [data-theme="omniglass-light"] {
   --og-text-muted-alpha: 74%; --og-text-faint-alpha: 66%;
+  --og-selected-muted-alpha: 88%; --og-selected-faint-alpha: 78%;
   /* Darker than the light theme's semantic hues, each at least 4.5:1 as
      14px code text on the light ground, where success, warning and accent
      fall short. */
@@ -141,6 +144,13 @@
    utility, not a plain class, so a hover:/focus: variant on the same element wins. */
 @utility text-muted { color: color-mix(in srgb, var(--color-base-content) var(--og-text-muted-alpha), transparent); }
 @utility text-faint { color: color-mix(in srgb, var(--color-base-content) var(--og-text-faint-alpha), transparent); }
+
+/* A selected menu row paints daisyUI's neutral ground and neutral-content ink, so the
+   page-ink tiers above (dark on the light theme) vanish into it: the sidebar's count
+   pill (#3027). Inside the row they restate over the row's own ink. Unlayered, so it
+   wins over the utility. */
+.menu-active .text-muted { color: color-mix(in srgb, var(--color-neutral-content) var(--og-selected-muted-alpha), transparent); }
+.menu-active .text-faint { color: color-mix(in srgb, var(--color-neutral-content) var(--og-selected-faint-alpha), transparent); }
 
 /* domain badge variants: same shape as daisyUI badge-soft, carrying a color
    daisyUI ships no semantic for. Use as `badge badge-up`, etc. */
