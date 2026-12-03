@@ -880,3 +880,55 @@ func TestLabScaleSeedPlacesEverySystem(t *testing.T) {
 		t.Errorf("the default lab holds no %s system, so this test no longer pins which system is placed nowhere", storage.PlatformSystemName)
 	}
 }
+
+// A volume kept with the retired hand-seeded dev fleet (#2935) is refused,
+// naming --fresh, whichever way the lab is started: the default lab, a sized
+// corporate lab, or empty. The dev fleet left no plan record on the lab, so
+// the world would otherwise be laid over it (or, for empty, come up as an
+// "empty" install holding the old fleet). Its marker is the dev-only user
+// tech-east, which no world seeds.
+func TestAKeptDevFleetVolumeIsRefusedNamingFresh(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	// A marked lab holding the old fleet: an empty lab's first run, then the
+	// dev fleet's own user.
+	if err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false); err != nil {
+		t.Fatalf("the first empty lab: %v", err)
+	}
+	gw, _, err := openLabDB(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreatePerson(ctx, "", storage.PersonSpec{Username: "tech-east"}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	gw.Close()
+
+	scaleSeed := func(systems int) error {
+		plan := corporateScalePlan(t, systems)
+		var outposts []lab.SiteOutpost
+		for i, site := range plan.Sites {
+			outposts = append(outposts, lab.SiteOutpost{Name: labscenario.SiteOutpost(site.Name), TokenHash: fmt.Sprintf("%02d", i)})
+		}
+		_, tokens := scalePusherTokens(t, plan)
+		return runLabScaleSeed(ctx, io.Discard, lab.DefaultScenario, systems, lab.LoginUser, lab.LoginPassword, lab.FormatSiteOutpostTokenHashes(outposts), tokens,
+			scaleSeedFlags{keep: true, noOutpost: false})
+	}
+	for _, c := range []struct {
+		name string
+		run  func() error
+	}{
+		{"lab run (the default world)", func() error { return scaleSeed(lab.DefaultSystems) }},
+		{"lab run --scenario corporate --systems 30", func() error { return scaleSeed(30) }},
+		{"lab run --scenario empty", func() error {
+			return runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false)
+		}},
+	} {
+		name, run := c.name, c.run
+		err := run()
+		if err == nil || !strings.Contains(err.Error(), "--fresh") || !strings.Contains(err.Error(), "dev fleet") {
+			t.Errorf("%s over a kept dev fleet = %v, want a refusal naming the dev fleet and --fresh", name, err)
+		}
+	}
+}

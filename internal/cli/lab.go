@@ -762,6 +762,8 @@ func runLabSeed(ctx context.Context, out io.Writer, outpost, user, password, out
 			}
 			summary += ", with an hour of platform history"
 		}
+	} else if err := refuseRetiredDevFleet(ctx, gw, "lab seed", "start over with omniglass lab run --fresh"); err != nil {
+		return err
 	} else if ok, err := gw.SetPassword(ctx, user, pwHash); err != nil {
 		return err
 	} else if !ok {
@@ -1081,6 +1083,9 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		if err != nil {
 			return err
 		}
+		if err := refuseRetiredDevFleet(ctx, gw, "lab seed", "start over with --fresh"); err != nil {
+			return err
+		}
 		if err := checkKeptScaleLab(ctx, gw, plan, worlds, recorded, "lab seed", "start over with --fresh"); err != nil {
 			return err
 		}
@@ -1172,6 +1177,26 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	}
 	fmt.Fprintln(out, lab.FormatSeedResult(lab.SeedResult{Outpost: !f.noOutpost, Summary: summary}))
 	return nil
+}
+
+// devFleetMarkerUser is a user only the retired hand-seeded dev fleet seeded
+// (#2935): the field tech scoped to its East campus. No world or scene seeds it,
+// so a database holding it was kept from a build that had the dev fleet.
+const devFleetMarkerUser = "tech-east"
+
+// refuseRetiredDevFleet refuses a database kept with the hand-seeded dev fleet
+// (#2935): no scenario seeds it any more and it left no plan record, so a world
+// laid over it, or an "empty" lab running on it, would be neither. startOver says
+// how to discard the database in the caller's terms.
+func refuseRetiredDevFleet(ctx context.Context, gw storage.Gateway, prefix, startOver string) error {
+	_, err := gw.ResolveUsername(ctx, devFleetMarkerUser)
+	if errors.Is(err, storage.ErrUserNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%s: this database was kept with the hand-seeded dev fleet, which no scenario seeds any more (ADR-2863); %s", prefix, startOver)
 }
 
 // checkKeptScaleLab is a kept scale lab's check on a later run (#1633, #2932):

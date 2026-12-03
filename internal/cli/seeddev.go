@@ -122,6 +122,9 @@ func seedDevPlan(ctx context.Context, out io.Writer, gw storage.Gateway, m *labs
 	if err != nil {
 		return err
 	}
+	if err := refuseRetiredDevFleet(ctx, gw, "seed-dev", "seed an empty database"); err != nil {
+		return err
+	}
 	if err := checkKeptScaleLab(ctx, gw, plan, worlds, storage.LabPlan{}, "seed-dev", "seed an empty database"); err != nil {
 		return err
 	}
