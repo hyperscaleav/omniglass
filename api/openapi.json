@@ -1700,6 +1700,11 @@
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
             "type": "string"
           },
+          "instance": {
+            "description": "Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3",
+            "maxLength": 255,
+            "type": "string"
+          },
           "key": {
             "description": "The property or metric the input reads, by name or uuid; the rule holds it by uuid, so a rename changes nothing",
             "minLength": 1,
@@ -1723,6 +1728,10 @@
         "properties": {
           "alias": {
             "description": "The name the reduce's expression binds the input by",
+            "type": "string"
+          },
+          "instance": {
+            "description": "The one instance of the key the input reads; absent for an input that reads every instance",
             "type": "string"
           },
           "key": {

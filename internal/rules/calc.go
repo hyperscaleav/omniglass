@@ -42,12 +42,31 @@ const MaxCalcInputs = 16
 // Window, in seconds, reads the key over a time window instead of its current
 // values (#1142): the list of its samples in the last Window seconds, oldest
 // first, each a record (CalcSample). Zero is the current values.
+//
+// Instance holds the input to one instance of its key (#2905, ADR-2877):
+// outlet 3 of a PDU's outlet-state is instance "3", and the input reads that
+// one value (its samples, windowed) on the owner. Empty reads every instance,
+// as an input always has.
 type CalcInput struct {
-	Alias  string `json:"alias"`
-	Key    string `json:"key"`
-	KeyID  string `json:"key_id,omitempty"`
-	Lane   Lane   `json:"lane,omitempty"`
-	Window int    `json:"window_seconds,omitempty"`
+	Alias    string `json:"alias"`
+	Key      string `json:"key"`
+	KeyID    string `json:"key_id,omitempty"`
+	Lane     Lane   `json:"lane,omitempty"`
+	Window   int    `json:"window_seconds,omitempty"`
+	Instance string `json:"instance,omitempty"`
+}
+
+// MaxCalcInstance is the longest instance an input may hold.
+const MaxCalcInstance = 255
+
+// InputName is how an input's key is named where it is told apart from the
+// same key read at another instance (a missing input, a skipped member):
+// the key, then its instance in brackets when it holds one (outlet-state[3]).
+func InputName(key, instance string) string {
+	if instance == "" {
+		return key
+	}
+	return key + "[" + instance + "]"
 }
 
 // TypedInput is an input with its key's value type resolved from the
@@ -57,7 +76,11 @@ type TypedInput struct {
 	Lane              Lane
 	ValueType         string
 	Window            int
+	Instance          string
 }
+
+// Name is the input's key as InputName tells it.
+func (x TypedInput) Name() string { return InputName(x.Key, x.Instance) }
 
 // MaxCalcWindow is the longest window an input may read over: the staleness
 // bound on a current value (an hour), so a window never reaches past what a
@@ -181,8 +204,8 @@ func resultFor(valueType string) (expression.Result, bool) {
 }
 
 // checkCalcInputs checks an owner kind and its inputs: one to MaxCalcInputs,
-// each named by a unique alias CheckAlias accepts, each key read once, each
-// of a known value type.
+// each named by a unique alias CheckAlias accepts, each key read once at each
+// instance, each of a known value type.
 func checkCalcInputs(ownerKind string, inputs []TypedInput) error {
 	if ownerKind != OwnerComponent && ownerKind != OwnerSystem {
 		return calcErr("owner_kind", "a calc rule derives for a component or a system, not %q", ownerKind)
@@ -205,8 +228,12 @@ func checkCalcInputs(ownerKind string, inputs []TypedInput) error {
 		if x.KeyID != "" {
 			key = string(x.Lane) + ":" + x.KeyID
 		}
+		key += "[" + x.Instance + "]"
 		if seenKey[key] {
-			return calcErr(fmt.Sprintf("inputs[%d].key", i), "%q is read twice; read it once and use its alias", x.Key)
+			return calcErr(fmt.Sprintf("inputs[%d].key", i), "%q is read twice; read it once and use its alias", x.Name())
+		}
+		if len(x.Instance) > MaxCalcInstance {
+			return calcErr(fmt.Sprintf("inputs[%d].instance", i), "an instance is at most %d characters, not %d", MaxCalcInstance, len(x.Instance))
 		}
 		if _, ok := valueGoType(x.ValueType); !ok {
 			return calcErr(fmt.Sprintf("inputs[%d].key", i), "%q has no value type a calc rule reads (%q)", x.Key, x.ValueType)
@@ -274,9 +301,15 @@ func calcEnv(ownerKind string, inputs []TypedInput, output string) (expression.E
 		if ownerKind == OwnerSystem {
 			doc = x.Key + ": every member's current values, one per instance, by member name"
 		}
+		if x.Instance != "" {
+			doc = x.Name() + ": the component's current value at instance " + x.Instance
+			if ownerKind == OwnerSystem {
+				doc = x.Name() + ": every member's current value at instance " + x.Instance + ", by member name"
+			}
+		}
 		if x.Window > 0 {
 			t = sampleType(x.ValueType)
-			doc = fmt.Sprintf("%s: the component's samples over the last %ds, oldest first, one record each", x.Key, x.Window)
+			doc = fmt.Sprintf("%s: the component's samples over the last %ds, oldest first, one record each", x.Name(), x.Window)
 		}
 		lists[i] = reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: reflect.SliceOf(t),
 			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, doc))}
@@ -296,6 +329,15 @@ func calcEnv(ownerKind string, inputs []TypedInput, output string) (expression.E
 	return env, typ, nil
 }
 
+// memberValueDoc says what a member record's value of an input is: its
+// aggregate instance's, or the one instance the input holds.
+func memberValueDoc(x TypedInput) string {
+	if x.Instance != "" {
+		return x.Name() + ": the member's current value at instance " + x.Instance + " (the type's zero when it has none, see has)"
+	}
+	return x.Key + ": the member's own current value (its aggregate instance; the type's zero when it has none, see has)"
+}
+
 // systemEnvType is a system expression's environment: each input's list
 // (lists), then members, one record per slot-bound member in a stable order
 // (name, then id), each with the member's id and name, its own value of each
@@ -308,9 +350,9 @@ func systemEnvType(inputs []TypedInput, lists []reflect.StructField) reflect.Typ
 	for i, x := range inputs {
 		t, _ := valueGoType(x.ValueType)
 		values[i] = reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: t,
-			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, x.Key+": the member's own current value (its aggregate instance; the type's zero when it has none, see has)"))}
+			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, memberValueDoc(x)))}
 		has[i] = reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: reflect.TypeFor[bool](),
-			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, "whether the member holds its own value of "+x.Key))}
+			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, "whether the member holds its own value of "+x.Name()))}
 	}
 	member := reflect.StructOf([]reflect.StructField{
 		{Name: "ID", Type: reflect.TypeFor[string](), Tag: `expr:"id" doc:"The member component's uuid"`},

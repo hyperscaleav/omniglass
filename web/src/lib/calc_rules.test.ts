@@ -2,11 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   type CalcRule,
   aliasError,
+  boundInputs,
   calcStarters,
   createCalcBody,
   draftFromCalcRule,
   emptyCalcDraft,
   hasErrors,
+  inputKeyLabel,
   liveWords,
   previewCalcBody,
   suggestAlias,
@@ -120,6 +122,52 @@ describe("calc rules", () => {
     });
     expect(previewCalcBody(d, "room-mean")).toMatchObject({ name: "room-mean", owner_kind: "system", output_key: "avg-temp", reduce: { expr: "avg(t)" } });
     expect(previewCalcBody(d).name).toBeUndefined();
+  });
+
+  // An input held to an instance (#2905): the draft keeps the instance, so
+  // an edit that changes nothing else never drops it; one key at two
+  // instances is two inputs, and the same instance twice is a key read twice.
+  it("keeps an input's instance through the draft", () => {
+    const held: CalcRule = {
+      ...rule, owner_kind: "component", selector: {},
+      inputs: [
+        { alias: "video", key: "outlet-state", key_id: "33333333-3333-7333-8333-333333333333", lane: "property", instance: "1" },
+        { alias: "amp", key: "outlet-state", key_id: "33333333-3333-7333-8333-333333333333", lane: "property", instance: "3" },
+      ],
+      reduce: { expr: `video[0] + "/" + amp[0]` }, output_key: "pair-state", output_lane: "property",
+    };
+    const d = draftFromCalcRule(held);
+    expect(d.inputs).toEqual([
+      { alias: "video", key: "outlet-state", instance: "1", aliasEdited: true },
+      { alias: "amp", key: "outlet-state", instance: "3", aliasEdited: true },
+    ]);
+    expect(inputKeyLabel(held.inputs[1])).toBe("outlet-state[3]");
+    expect(inputKeyLabel(rule.inputs[0])).toBe("room-temperature");
+    expect(hasErrors(validateCalcDraft(d, "room-mean"))).toBe(false);
+    expect(validateCalcDraft({ ...d, inputs: [d.inputs[0], { ...d.inputs[1], instance: "1" }] }, "room-mean").input?.[1]).toMatch(/outlet-state\[1\] is read twice/);
+    expect(updateCalcBody({ ...d, label: "Pair" }, held)).toEqual({ label: "Pair" });
+    expect(updateCalcBody({ ...d, inputs: [d.inputs[0], { ...d.inputs[1], alias: "amplifier" }], expr: `video[0] + "/" + amplifier[0]` }, held)).toEqual({
+      inputs: [{ alias: "video", key: "outlet-state", instance: "1" }, { alias: "amplifier", key: "outlet-state", instance: "3" }],
+      reduce: { expr: `video[0] + "/" + amplifier[0]` },
+    });
+    expect(createCalcBody({ ...d, name: "copy", inputs: [{ ...d.inputs[0], instance: " 2 " }] }).inputs).toEqual([{ alias: "video", key: "outlet-state", instance: "2" }]);
+    expect(boundInputs(d.inputs)).toEqual([{ alias: "video", key: "outlet-state", instance: "1" }, { alias: "amp", key: "outlet-state", instance: "3" }]);
+  });
+
+  // A windowed input (written from the CLI or the API; the form has no
+  // window field) keeps its window through an edit of its inputs, so giving
+  // it an instance or renaming its alias never turns it into a current-value
+  // read.
+  it("keeps an input's window through an edit of its inputs", () => {
+    const windowed: CalcRule = {
+      ...rule, owner_kind: "component", selector: {},
+      inputs: [{ alias: "t", key: "room-temperature", key_id: "22222222-2222-7222-8222-222222222222", lane: "metric", window_seconds: 300 }],
+    };
+    const d = draftFromCalcRule(windowed);
+    expect(updateCalcBody({ ...d, label: "Mean" }, windowed)).toEqual({ label: "Mean" });
+    expect(updateCalcBody({ ...d, inputs: [{ ...d.inputs[0], instance: "north" }] }, windowed)).toEqual({
+      inputs: [{ alias: "t", key: "room-temperature", window_seconds: 300, instance: "north" }],
+    });
   });
 
   // The starters: each list function with its slot, the cursor

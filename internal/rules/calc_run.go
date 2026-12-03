@@ -162,7 +162,7 @@ func (c *CalcProgram) Reduce(values [][]any) (any, error) {
 func (c *CalcProgram) checkLists(lists [][]any) error {
 	for i, vs := range lists {
 		if len(vs) == 0 {
-			return &MissingInputError{Alias: c.inputs[i].Alias, Key: c.inputs[i].Key}
+			return &MissingInputError{Alias: c.inputs[i].Alias, Key: c.inputs[i].Name()}
 		}
 		for _, v := range vs {
 			if c.inputs[i].Window > 0 {

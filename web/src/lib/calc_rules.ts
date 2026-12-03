@@ -164,9 +164,30 @@ export function suggestAlias(key: string, taken: string[]): string {
 
 // ---- the form draft -------------------------------------------------------
 
-// A draft input: its alias and key, and whether the author has edited the
-// alias (until then, choosing a key fills it from the key's name).
-export type DraftInput = { alias: string; key: string; aliasEdited: boolean };
+// A draft input: its alias and key, the one instance of the key it reads when
+// it holds one (#2905; absent or empty reads every instance), the window it
+// reads over when the rule was written with one (the form has no window field,
+// #1143, so it only carries it through an edit), and whether the author has
+// edited the alias (until then, choosing a key fills it from the key's name).
+export type DraftInput = { alias: string; key: string; instance?: string; window_seconds?: number; aliasEdited: boolean };
+
+// inputKeyLabel names an input's key as the server tells it apart from the
+// same key at another instance: the key, then the instance it holds in
+// brackets (outlet-state[3]).
+export function inputKeyLabel(i: { key: string; instance?: string | null }): string {
+  const n = i.instance?.trim();
+  return n ? `${i.key}[${n}]` : i.key;
+}
+
+// inputOut is an input as a body sends it: its window and its instance only
+// when it has them.
+function inputOut(i: { alias: string; key: string; instance?: string | null; window_seconds?: number | null }): CalcInput {
+  const out: CalcInput = { alias: i.alias, key: i.key };
+  if (i.window_seconds) out.window_seconds = i.window_seconds;
+  const n = i.instance?.trim();
+  if (n) out.instance = n;
+  return out;
+}
 
 export type CalcDraft = {
   name: string;
@@ -200,7 +221,7 @@ export function draftFromCalcRule(r: CalcRule): CalcDraft {
     components: [...(r.selector?.components ?? [])],
     systemTypes: [...(r.selector?.system_types ?? [])],
     systems: [...(r.selector?.systems ?? [])],
-    inputs: (r.inputs ?? []).map((i) => ({ alias: i.alias, key: i.key, aliasEdited: true })),
+    inputs: (r.inputs ?? []).map((i) => ({ ...inputOut(i), aliasEdited: true })),
     expr: r.reduce.expr ?? "",
     outputKey: r.output_key,
     enabled: r.enabled,
@@ -231,13 +252,14 @@ export function validateCalcDraft(d: CalcDraft, editing?: string): CalcDraftErro
   const seenKey = new Set<string>();
   d.inputs.forEach((x, i) => {
     const earlier = d.inputs.slice(0, i).map((y) => y.alias);
+    const key = inputKeyLabel(x);
     if (!x.key) input[i] = "The key this input reads.";
-    else if (seenKey.has(x.key)) input[i] = `${x.key} is read twice; read it once and use its alias.`;
+    else if (seenKey.has(key)) input[i] = `${key} is read twice; read it once and use its alias.`;
     else {
       const a = aliasError(x.alias, earlier);
       if (a) input[i] = a;
     }
-    seenKey.add(x.key);
+    seenKey.add(key);
   });
   if (Object.keys(input).length) e.input = input;
   if (d.inputs.length === 0) e.inputs = "At least one input.";
@@ -255,7 +277,7 @@ export function hasErrors(e: CalcDraftErrors): boolean {
 export function boundInputs(inputs: DraftInput[]): CalcInput[] {
   const out: CalcInput[] = [];
   for (const x of inputs) {
-    if (x.key && !aliasError(x.alias, out.map((y) => y.alias)) && !out.some((y) => y.key === x.key)) out.push({ alias: x.alias, key: x.key });
+    if (x.key && !aliasError(x.alias, out.map((y) => y.alias)) && !out.some((y) => inputKeyLabel(y) === inputKeyLabel(x))) out.push(inputOut(x));
   }
   return out;
 }
@@ -266,7 +288,7 @@ function selectorOut(d: CalcDraft): CalcSelector {
     : { component_types: d.componentTypes, components: d.components };
 }
 
-const inputsOut = (d: CalcDraft): CalcInput[] => d.inputs.map((i) => ({ alias: i.alias, key: i.key }));
+const inputsOut = (d: CalcDraft): CalcInput[] => d.inputs.map(inputOut);
 
 // createCalcBody: the POST a valid draft sends.
 export function createCalcBody(d: CalcDraft): CreateCalcRule {
@@ -298,7 +320,7 @@ export function updateCalcBody(d: CalcDraft, was: CalcRule): UpdateCalcRule {
     : { component_types: was.selector?.component_types ?? [], components: was.selector?.components ?? [] };
   if (!same(sel, wasSel)) body.selector = sel;
   const inputs = inputsOut(d);
-  if (!same(inputs, was.inputs.map((i) => ({ alias: i.alias, key: i.key })))) body.inputs = inputs;
+  if (!same(inputs, was.inputs.map(inputOut))) body.inputs = inputs;
   if (d.expr !== (was.reduce.expr ?? "")) body.reduce = { expr: d.expr };
   if (d.outputKey !== was.output_key) body.output_key = d.outputKey;
   if (d.enabled !== was.enabled) body.enabled = d.enabled;
