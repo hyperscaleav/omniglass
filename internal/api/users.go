@@ -120,7 +120,7 @@ type updateUserInput struct {
 type createGrantInput struct {
 	ID   string `path:"id" doc:"The user, addressed by its uuid, a person's username, or a machine user's name"`
 	Body struct {
-		Role      string `json:"role" minLength:"1" doc:"A role id (viewer, operator, admin, owner, or a custom role)"`
+		Role      string `json:"role" minLength:"1" doc:"The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid"`
 		ScopeKind string `json:"scope_kind" enum:"all,location,system,component" doc:"The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered)"`
 		ScopeID   string `json:"scope_id,omitempty" doc:"The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope"`
 		ScopeOp   string `json:"scope_op,omitempty" enum:"subtree,subtree_excl_root,self" doc:"How the scope root matches the tree: subtree (root + descendants, the default), subtree_excl_root (descendants only for update/delete, root kept for read/create), or self (the root row only). Moot for the all scope."`
@@ -272,7 +272,7 @@ func registerUserRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/users/{id}/grants",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Grant a role to a user",
-		Description:   "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, an unknown role or bad scope 422.",
+		Description:   "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and builtin hold (the refusal names both rows); an unknown role or bad scope is 422.",
 	}, "user_grant", "create"), func(ctx context.Context, in *createGrantInput) (*grantOutput, error) {
 		id, rerr := a.resolveUserRef(ctx, in.ID)
 		if rerr != nil {
@@ -766,6 +766,10 @@ func mapUserErr(err error) error {
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr
 	}
+	var ambiguous *storage.ErrAmbiguousRole
+	if errors.As(err, &ambiguous) {
+		return huma.Error409Conflict(ambiguous.Error())
+	}
 	switch {
 	case errors.Is(err, storage.ErrUserNotFound):
 		return huma.Error404NotFound("user not found")
@@ -828,6 +832,11 @@ func (a *authenticator) grantCoverOK(ctx context.Context, role string) (bool, er
 	}
 	granted, found := grantedPerms(idx, roles, role)
 	if !found {
+		// A bare name both local and builtin hold reaches no row, but it is
+		// not unknown: it is the write's 409 naming both rows (ADR-0318).
+		if ambiguous := storage.AmbiguousRole(roles, role); ambiguous != nil {
+			return false, mapUserErr(ambiguous)
+		}
 		return false, mapUserErr(storage.ErrUnknownRole)
 	}
 	return allScopePerms(ctx, idx, actor).Covers(granted), nil

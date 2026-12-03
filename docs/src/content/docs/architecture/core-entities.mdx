@@ -102,7 +102,7 @@ settles the model:
 ## The catalogs that classify the fleet
 
 A **catalog** row is something the fleet is typed by. Every catalog shares one pattern: shipped rows
-(`official`, namespace `og`) that the boot seed writes and a release may improve, beside an
+(`official`, namespace `builtin`) that the boot seed writes and a release may improve, beside an
 admin's own rows (namespace `local`). The classifiers are:
 
 | Classifies | Catalog | Nests | Admin page |
@@ -260,7 +260,7 @@ Shipped content comes in two kinds, never conflated:
 - **Canonical vocabulary** (the metric, property, event and command type catalogs, and the
   classification catalogs `vendor`, `driver`, `component_type`, `product`, `system_type` and
   `location_type`) is the shared namespace a driver maps onto, identical install to install. The
-  boot seed writes it with an authoritative upsert on every start, as `og` rows an operator never
+  boot seed writes it with an authoritative upsert on every start, as `builtin` rows an operator never
   writes
   ([ADR-0106](/architecture/decisions/#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)).
 
@@ -273,8 +273,8 @@ The edit stores the admin's version of the row's mutable facts in `catalog_shado
 shipped row's uuid, and every read resolves the shadow over it. The shipped row is never written, so
 the next release can still improve it, and `:restoreDefaults` (on component types and location
 types) discards the shadow. **BREAKING (#2916):** each type's `:restore` is a deprecated alias of its
-`:restoreDefaults` (`POST /component-types/{id}:restoreDefaults`, `POST
-/location-types/{id}:restoreDefaults`), the name `/settings` uses for the same undo; it still works,
+`:restoreDefaults` (`POST /component-types/{namespace}/{id}:restoreDefaults`, `POST
+/location-types/{namespace}/{id}:restoreDefaults`), the name `/settings` uses for the same undo; it still works,
 and a later release retires it. A fork restates facts, never structure: the uuid, name, `official` flag and
 parent stay shipped, so foreign keys, tree walks and URLs keep naming the same row. The console
 reads three origins: official, custom, and overridden.

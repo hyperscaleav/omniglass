@@ -82,7 +82,7 @@ func upsertStandardMetricRow(ctx context.Context, q querier, standardID string, 
 	if err := requireCatalogRow(ctx, q, "standard", standardID); err != nil {
 		return nil, err
 	}
-	if err := contractKey(spec.MetricTypeName); err != nil {
+	if err := contractKeyRef(ctx, q, "metric_type", spec.MetricTypeName); err != nil {
 		return nil, err
 	}
 	if err := requireMetricType(ctx, q, spec.MetricTypeName); err != nil {
@@ -90,7 +90,7 @@ func upsertStandardMetricRow(ctx context.Context, q querier, standardID string, 
 	}
 	sm, err := scanStandardMetric(q.QueryRow(ctx, `
 		insert into standard_metric (standard_id, metric_type_id, default_value, required)
-		values ((select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1), (select id from metric_type_in_effect() metric_type where name = $2), $3, $4)
+		values ((select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1), (select id from `+refRows("metric_type", spec.MetricTypeName)+` metric_type where `+catalogRefCol(spec.MetricTypeName)+` = $2), $3, $4)
 		on conflict (standard_id, metric_type_id) do update
 			set default_value = excluded.default_value,
 			    required      = excluded.required,
@@ -143,7 +143,7 @@ func (p *PG) SetStandardMetric(ctx context.Context, actorID, standardID string, 
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanStandardMetric(tx.QueryRow(ctx,
-		`select `+standardMetricCols+` from standard_metric where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and metric_type_id = (select id from metric_type_in_effect() metric_type where name = $2)`,
+		`select `+standardMetricCols+` from standard_metric where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and metric_type_id = (select id from `+refRows("metric_type", spec.MetricTypeName)+` metric_type where `+catalogRefCol(spec.MetricTypeName)+` = $2)`,
 		standardID, spec.MetricTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -187,7 +187,7 @@ func (p *PG) DeleteStandardMetric(ctx context.Context, actorID, standardID, metr
 	// the withdrawn declaration and a missing row is caught without a second read.
 	before, err := scanStandardMetric(tx.QueryRow(ctx, `
 		delete from standard_metric
-		where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and metric_type_id = (select id from metric_type_in_effect() metric_type where name = $2)
+		where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and metric_type_id = (select id from `+refRows("metric_type", metricName)+` metric_type where `+catalogRefCol(metricName)+` = $2)
 		returning `+standardMetricCols, standardID, metricName))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrTypeNotFound

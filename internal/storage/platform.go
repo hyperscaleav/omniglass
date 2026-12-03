@@ -11,7 +11,7 @@ import (
 
 // The platform system (#1094, first built by #1625) is the one system that
 // holds Omniglass's own parts: a component per outpost, and one per server
-// (#1627). The boot seed creates it, of the reserved og system type
+// (#1627). The boot seed creates it, of the reserved builtin system type
 // `platform`, unplaced, so it resolves through the unplaced-root path and only
 // an all-scope read sees it. Outpost registration owns each outpost's component in
 // it. An operator may relabel either, and reshape neither: the Gateway refuses
@@ -20,12 +20,12 @@ import (
 const (
 	// PlatformSystemName is the reserved system's name.
 	PlatformSystemName = "platform"
-	// platformTypeName is the reserved og system_type the platform system
+	// platformTypeName is the reserved builtin system_type the platform system
 	// has and no other system may take.
 	platformTypeName = "platform"
-	// OutpostProductName is the og product every outpost's platform component is.
+	// OutpostProductName is the builtin product every outpost's platform component is.
 	OutpostProductName = "omniglass-outpost"
-	// ServerProductName is the og product every server's platform component
+	// ServerProductName is the builtin product every server's platform component
 	// is.
 	ServerProductName = "omniglass-server"
 	// platformLockKey names the advisory lock the boot's platform step
@@ -65,7 +65,7 @@ func platformSystemID(ctx context.Context, q querier) (*string, error) {
 	var id string
 	err := q.QueryRow(ctx, `
 		select s.id from system s join system_type st on st.id = s.system_type_id
-		where st.namespace = 'og' and st.name = $1`, platformTypeName).Scan(&id)
+		where st.namespace = 'builtin' and st.name = $1`, platformTypeName).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
@@ -79,7 +79,7 @@ func isPlatformSystem(ctx context.Context, q querier, systemID string) (bool, er
 	var ok bool
 	if err := q.QueryRow(ctx, `
 		select exists(select 1 from system s join system_type st on st.id = s.system_type_id
-			where s.id = $1 and st.namespace = 'og' and st.name = $2)`, systemID, platformTypeName).Scan(&ok); err != nil {
+			where s.id = $1 and st.namespace = 'builtin' and st.name = $2)`, systemID, platformTypeName).Scan(&ok); err != nil {
 		return false, fmt.Errorf("storage: platform system check: %w", err)
 	}
 	return ok, nil
@@ -89,7 +89,7 @@ func isPlatformSystem(ctx context.Context, q querier, systemID string) (bool, er
 func isPlatformType(ctx context.Context, q querier, typeID string) (bool, error) {
 	var ok bool
 	if err := q.QueryRow(ctx, `
-		select exists(select 1 from system_type where id = $1 and namespace = 'og' and name = $2)`, typeID, platformTypeName).Scan(&ok); err != nil {
+		select exists(select 1 from system_type where id = $1 and namespace = 'builtin' and name = $2)`, typeID, platformTypeName).Scan(&ok); err != nil {
 		return false, fmt.Errorf("storage: platform type check: %w", err)
 	}
 	return ok, nil
@@ -153,7 +153,7 @@ func refusePlatformComponent(ctx context.Context, q querier, componentID string)
 // createPlatformComponent gives the outpost named outpostName its platform
 // component in the platform system systemID, inside tx, and names it on the
 // outpost row. The component takes the outpost's name, unplaced like its system,
-// classified as the og omniglass-outpost product with a generated label. Its
+// classified as the builtin omniglass-outpost product with a generated label. Its
 // membership is written directly, past addMemberTx's refusal of the platform
 // system, because this is the one writer that system admits.
 //
@@ -181,7 +181,7 @@ func (p *PG) createPlatformComponent(ctx context.Context, tx pgx.Tx, actorID, ou
 	return id, nil
 }
 
-// insertPlatformComponent creates a platform component named name, an og
+// insertPlatformComponent creates a platform component named name, a builtin
 // product, unplaced, in the platform system systemID, inside tx, with a
 // generated label and its audit row. Its membership is written directly,
 // past addMemberTx's refusal of the platform system, because the platform's
@@ -189,7 +189,7 @@ func (p *PG) createPlatformComponent(ctx context.Context, tx pgx.Tx, actorID, ou
 // unplaced component already holds is ErrPlatformComponentNameTaken.
 func (p *PG) insertPlatformComponent(ctx context.Context, tx pgx.Tx, actorID, name, product, systemID string) (string, error) {
 	var productID string
-	if err := tx.QueryRow(ctx, `select id from product where namespace = 'og' and name = $1`, product).Scan(&productID); err != nil {
+	if err := tx.QueryRow(ctx, `select id from product where namespace = 'builtin' and name = $1`, product).Scan(&productID); err != nil {
 		return "", fmt.Errorf("storage: resolve the %s product: %w", product, err)
 	}
 	c, err := scanComponent(tx.QueryRow(ctx, `
@@ -255,7 +255,7 @@ func ServerComponentStem(identity string) string {
 
 // EnsureServerComponent is a server's boot step (#1627): it returns the
 // platform component of the server booting under identity, creating it the
-// first time that identity boots. The component is an og omniglass-server in
+// first time that identity boots. The component is a builtin omniglass-server in
 // the platform system, named for the identity's stem, minted past an
 // unplaced name already held (`<stem>-2`). The platform_server row keys the
 // identity to its component, so a restart finds its own and two servers
@@ -306,7 +306,7 @@ func (p *PG) EnsureServerComponent(ctx context.Context, identity string) (string
 }
 
 // EnsurePlatform is the boot seed's platform step: it creates the platform
-// system if it is absent (of the reserved og type, which the seed's system
+// system if it is absent (of the reserved builtin type, which the seed's system
 // types put in place first), then gives every outpost that has no platform
 // component its component. Idempotent, so it runs on every boot; the second
 // half adopts an outpost registered while the database had no platform system.
@@ -333,7 +333,7 @@ func (p *PG) EnsurePlatform(ctx context.Context) error {
 	}
 	if sysID == nil {
 		var typeID string
-		if err := tx.QueryRow(ctx, `select id from system_type where namespace = 'og' and name = $1`, platformTypeName).Scan(&typeID); err != nil {
+		if err := tx.QueryRow(ctx, `select id from system_type where namespace = 'builtin' and name = $1`, platformTypeName).Scan(&typeID); err != nil {
 			return fmt.Errorf("storage: the %s system type is not seeded: %w", platformTypeName, err)
 		}
 		// The name is minted in the unplaced bucket, bare first: `platform`,

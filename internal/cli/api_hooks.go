@@ -234,3 +234,72 @@ func pathArgs(n int) cobra.PositionalArgs {
 		return nil
 	}
 }
+
+// catalogAddress reads a catalog key positional into the namespace and key
+// path segments its route takes (#1434, ADR-0318): "ns/key" names both, and a
+// bare name follows the search path, the operator's local row first, then the
+// platform's builtin one, by one lookup on the catalog's collection.
+func catalogAddress(cmd *cobra.Command, collection, arg string) (string, string, error) {
+	if ns, key, ok := strings.Cut(arg, "/"); ok {
+		for _, s := range []string{ns, key} {
+			if s == "" || s == "." || s == ".." || strings.Contains(s, "/") {
+				return "", "", fmt.Errorf("argument %q is not a namespace/key address", arg)
+			}
+		}
+		return pathSegment(ns), pathSegment(key), nil
+	}
+	key := pathSegment(arg)
+	client := clientFromCmd(cmd)
+	res, err := client.Do(cmd.Context(), http.MethodGet, "/api/v1/"+collection+"/local/"+key, nil)
+	if err != nil {
+		return "", "", err
+	}
+	switch {
+	case res.OK():
+		return "local", key, nil
+	case res.Status == http.StatusNotFound:
+		return "builtin", key, nil
+	case res.Status == http.StatusUnauthorized || res.Status == http.StatusForbidden:
+		// The caller may not read the catalog, so the search path cannot be
+		// walked; guessing builtin could bind the shipped row a local row of the
+		// name shadows. Ask for the address instead (the write itself needs no
+		// read, so a qualified name goes through).
+		return "", "", fmt.Errorf("resolve %s %q: you may not read %s to follow the search path (the server answered %d); name it local/%s or builtin/%s",
+			collection, arg, collection, res.Status, arg, arg)
+	case res.Status != http.StatusMethodNotAllowed:
+		return "", "", fmt.Errorf("resolve %s %q: the server answered %d", collection, arg, res.Status)
+	}
+	// No item read on this collection (component, system and location
+	// types): its list says whether local holds the key.
+	res, err = client.Do(cmd.Context(), http.MethodGet, "/api/v1/"+collection, nil)
+	if err != nil {
+		return "", "", err
+	}
+	if res.Status == http.StatusUnauthorized || res.Status == http.StatusForbidden {
+		return "", "", fmt.Errorf("resolve %s %q: you may not read %s to follow the search path (the server answered %d); name it local/%s or builtin/%s",
+			collection, arg, collection, res.Status, arg, arg)
+	}
+	if !res.OK() {
+		return "", "", fmt.Errorf("resolve %s %q: the server answered %d", collection, arg, res.Status)
+	}
+	var list map[string]json.RawMessage
+	if err := json.Unmarshal(res.Body, &list); err != nil {
+		return "", "", fmt.Errorf("resolve %s %q: %w", collection, arg, err)
+	}
+	for _, raw := range list {
+		var rows []struct {
+			ID        string `json:"id"`
+			Namespace string `json:"namespace"`
+			Name      string `json:"name"`
+		}
+		if json.Unmarshal(raw, &rows) != nil {
+			continue
+		}
+		for _, r := range rows {
+			if r.Namespace == "local" && (r.Name == arg || r.ID == arg) {
+				return "local", key, nil
+			}
+		}
+	}
+	return "builtin", key, nil
+}

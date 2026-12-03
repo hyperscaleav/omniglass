@@ -61,6 +61,8 @@ import {
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import Truncate from "../components/ui/Truncate";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
@@ -188,7 +190,7 @@ export default function CalcRules(): JSX.Element {
   const canCreate = () => canFleet(me.data, "rule", "create");
   const blades = createBladeController();
   const [editing, setEditing] = createSignal<string | null>(null);
-  const editRow = () => (rules.data ?? []).find((r) => r.name === editing());
+  const editRow = () => findCatalogRow(rules.data, editing() ?? "");
   const backToBlade = (name: string) => {
     setEditing(null);
     blades.push({ kind: "calc-rule", id: name });
@@ -217,7 +219,7 @@ export default function CalcRules(): JSX.Element {
             loading: () => rules.isPending,
             error: () => rules.error,
             filterKeys: [
-              { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+              { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
               { key: "on", type: "string", hint: "exact", get: (r) => r.owner_kind, values: () => ["component", "system"] },
               { key: "writes", type: "string", hint: "exact", get: (r) => r.output_key, values: () => [...new Set(rows().map((r) => r.output_key))] },
               { key: "enabled", type: "string", hint: "exact", get: (r) => (r.enabled ? "enabled" : "disabled"), values: () => ["enabled", "disabled"] },
@@ -225,7 +227,8 @@ export default function CalcRules(): JSX.Element {
             filterPlaceholder: "filter calc rules by name, output…",
             columns,
             empty: "No calc rules yet. A calc rule derives a value from others: whether a component is busy from its call state and occupancy, a system's average temperature from its members.",
-            rowId: (r) => r.name,
+            rowId: (r) => catalogAddress(r),
+            rowFind: findCatalogRow,
             rowAlt: (r) => r.id,
             legacyParam: "rule",
             blades: { registry: { "calc-rule": calcRuleBlade }, rootKind: "calc-rule", controller: blades },
@@ -266,7 +269,7 @@ export default function CalcRules(): JSX.Element {
 // list has loaded, so a blade says "not found" only once it knows.
 function useCalcLookup(ref: string): { row: () => CalcRule | undefined; loaded: () => boolean } {
   const rules = useQuery(() => ({ queryKey: CALC_RULES_KEY, queryFn: listCalcRules }));
-  return { row: () => (rules.data ?? []).find((r) => r.name === ref || r.id === ref), loaded: () => rules.isSuccess };
+  return { row: () => findCatalogRow(rules.data, ref), loaded: () => rules.isSuccess };
 }
 
 // The title reads the row once (see Rules' RuleBladeTitle on why it is not
@@ -402,10 +405,11 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   const row = lookup.row;
   const [err, setErr] = createSignal<string | null>(null);
   const ruleName = () => row()?.name ?? p.name;
+  const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const [stateLimit, setStateLimit] = createSignal(STATE_ROWS);
   const state = useQuery(() => ({
-    queryKey: calcStateKey(ruleName(), stateLimit()),
-    queryFn: () => getCalcState(ruleName(), stateLimit()),
+    queryKey: calcStateKey(stateRef(), stateLimit()),
+    queryFn: () => getCalcState(stateRef(), stateLimit()),
     refetchInterval: DETAIL_POLL_MS,
     enabled: !!row(),
     // Asking for more keeps the owners shown until the longer answer lands.
@@ -417,7 +421,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   async function toggleEnabled(r: CalcRule) {
     setErr(null);
     try {
-      await updateCalcRule(r.name, { enabled: !r.enabled });
+      await updateCalcRule(r, { enabled: !r.enabled });
       await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
     } catch (e) {
       setErr(describeError(e));
@@ -428,7 +432,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "calc rule", name: r.name, consequence: "The values it wrote stay on their owners, as history naming it." }))) return;
     setErr(null);
     try {
-      await deleteCalcRule(r.name);
+      await deleteCalcRule(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
     } catch (e) {
@@ -487,7 +491,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
           </Show>
           <ExpressionNotes testid="calc-warnings" notes={r().calc_warnings} where={(n) => (n.line ? `${n.field}, line ${n.line}, column ${n.column}` : n.field)} />
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={<span class="inline-flex items-center gap-1.5">{originBadge(r().official)}<Show when={r().official}><InfoTip label="official rules" text={CALC_HINTS.official} /></Show></span>} />
             <KVStacked label="Derives on" value={<span class="inline-flex items-center gap-1.5">{ownerBadge(r().owner_kind)}<InfoTip label="owner kind" text={CALC_HINTS.owner} /></span>} />
             <KVStacked
@@ -774,8 +778,8 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       const to = d.name.trim();
       const body = updateCalcBody(d, was);
       let saved = was;
-      if (to === was.name || Object.keys(body).length > 0) saved = await updateCalcRule(was.name, body);
-      if (to !== was.name) saved = await renameCalcRule(was.name, to);
+      if (to === was.name || Object.keys(body).length > 0) saved = await updateCalcRule(was, body);
+      if (to !== was.name) saved = await renameCalcRule(was, to);
       await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
       p.onSaved(saved);
     } catch (e) {

@@ -16,6 +16,8 @@ export type SecretTypeField = {
 };
 
 export type SecretType = {
+  // The namespace the row lives in (ADR-0318): builtin shipped, local the operator's.
+  namespace: string;
   id: string;
   // The name, the operator-facing address (ADR-0062): pickers post and
   // look up by name, never the uuid.
@@ -31,6 +33,7 @@ export async function listSecretTypes(): Promise<SecretType[]> {
   const { data, error } = await api.GET("/secret-types");
   if (error) throw error;
   return (data?.secret_types ?? []).map((t) => ({
+    namespace: t.namespace,
     id: t.id,
     name: t.name,
     label: t.label,

@@ -207,7 +207,7 @@ func resolveRuleType(ctx context.Context, q querier, ref string) (*string, error
 }
 
 // resolveRuleTargets turns a rule's target refs into uuids: a name along the
-// search path, or in the one namespace given (og when the boot seed links a
+// search path, or in the one namespace given (builtin when the boot seed links a
 // shipped rule's targets, so an operator's target of a shipped name is never
 // linked in its place, #1432).
 func resolveRuleTargets(ctx context.Context, q querier, refs []string, namespace string) ([]string, error) {
@@ -302,7 +302,7 @@ func (p *PG) CreateActionRule(ctx context.Context, actorID string, spec ActionRu
 }
 
 // UpsertActionRule installs an official platform rule from the boot seed
-// (#1987), in the og namespace: authoritative on what it ships (label, description, transitions,
+// (#1987), in the builtin namespace: authoritative on what it ships (label, description, transitions,
 // when, type) and on its shipped targets being linked, while enabled, the
 // opt-out allowance and any target an operator added are theirs, so a rule
 // they disabled stays disabled across restarts.
@@ -326,15 +326,15 @@ func (p *PG) UpsertActionRule(ctx context.Context, spec ActionRuleSpec) error {
 	if err != nil {
 		return err
 	}
-	targetIDs, err := resolveRuleTargets(ctx, tx, spec.Targets, NamespaceOG)
+	targetIDs, err := resolveRuleTargets(ctx, tx, spec.Targets, NamespaceBuiltin)
 	if err != nil {
 		return err
 	}
 	var id string
-	// The shipped rule's own og row; an operator's rule of the same name is a
+	// The shipped rule's own builtin row; an operator's rule of the same name is a
 	// different row (it shadows this one by the search path, #1432).
 	err = tx.QueryRow(ctx, `insert into action_rule (namespace, name, label, description, on_transitions, when_expr, notification_type_id, official, opt_out_allowed)
-		values ('og', $1, $2, $3, $4, $5, $6::uuid, true, $7)
+		values ('builtin', $1, $2, $3, $4, $5, $6::uuid, true, $7)
 		on conflict (namespace, name) where owner_user_id is null do update set label = excluded.label, description = excluded.description,
 			on_transitions = excluded.on_transitions, when_expr = excluded.when_expr,
 			notification_type_id = excluded.notification_type_id, official = true,

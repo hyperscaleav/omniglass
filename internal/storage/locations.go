@@ -295,7 +295,7 @@ func (p *PG) UpsertLocationType(ctx context.Context, lt LocationType) error {
 	}
 	if _, err := p.pool.Exec(ctx, `
 		insert into location_type (namespace, name, official, label, icon, allowed_parent_types, label_rule, name_rule)
-		values (case when $2 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7)
+		values (case when $2 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7)
 		on conflict (namespace, name) do update
 			set official             = excluded.official,
 			    label         = excluded.label,

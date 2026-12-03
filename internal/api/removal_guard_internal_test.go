@@ -363,8 +363,8 @@ func TestReplacedRoutesStayAsDeprecatedAliases(t *testing.T) {
 	for _, tc := range []struct{ path, replacedBy string }{
 		{"/users/{id}:archive", "DELETE /users/{id}"},
 		{"/users/{id}:restore", "POST /users/{id}:undelete"},
-		{"/component-types/{id}:restore", "POST /component-types/{id}:restoreDefaults"},
-		{"/location-types/{id}:restore", "POST /location-types/{id}:restoreDefaults"},
+		{"/component-types/{namespace}/{id}:restore", "POST /component-types/{namespace}/{id}:restoreDefaults"},
+		{"/location-types/{namespace}/{id}:restore", "POST /location-types/{namespace}/{id}:restoreDefaults"},
 	} {
 		op, ok := spec.Paths[tc.path]["post"]
 		if !ok {
@@ -376,7 +376,7 @@ func TestReplacedRoutesStayAsDeprecatedAliases(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ method, path string }{
-		{"delete", "/users/{id}"}, {"post", "/users/{id}:undelete"}, {"post", "/component-types/{id}:restoreDefaults"}, {"post", "/location-types/{id}:restoreDefaults"},
+		{"delete", "/users/{id}"}, {"post", "/users/{id}:undelete"}, {"post", "/component-types/{namespace}/{id}:restoreDefaults"}, {"post", "/location-types/{namespace}/{id}:restoreDefaults"},
 	} {
 		if op, ok := spec.Paths[tc.path][tc.method]; !ok || op.Deprecated {
 			t.Errorf("%s %s missing or deprecated; it is the replacement", tc.method, tc.path)

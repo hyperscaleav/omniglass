@@ -38,6 +38,8 @@ import {
 } from "../lib/action_rules";
 import { confirmDelete } from "../lib/confirm";
 import Truncate from "../components/ui/Truncate";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Action rules (Catalog > Actions > Action rules, #1346): when a message about
 // an alarm is sent. On an alarm's raise, clear or both, when the rule's
@@ -95,7 +97,7 @@ export default function ActionRules(): JSX.Element {
   const canCreate = () => canFleet(me.data, "rule", "create");
   const blades = createBladeController();
   const [editing, setEditing] = createSignal<string | null>(null);
-  const editRow = () => (rules.data ?? []).find((r) => r.name === editing());
+  const editRow = () => findCatalogRow(rules.data, editing() ?? "");
   const backToBlade = (name: string) => {
     setEditing(null);
     blades.push({ kind: "action_rule", id: name });
@@ -129,14 +131,15 @@ export default function ActionRules(): JSX.Element {
             loading: () => rules.isPending,
             error: () => rules.error,
             filterKeys: [
-              { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+              { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
               { key: "target", type: "string", hint: "exact", get: (r) => (r.targets ?? []).join(" "), values: () => [...new Set(rows().flatMap((r) => r.targets ?? []))] },
               { key: "enabled", type: "string", hint: "exact", get: (r) => (r.enabled ? "enabled" : "disabled"), values: () => ["enabled", "disabled"] },
             ],
             filterPlaceholder: "filter action rules by name, target…",
             columns,
             empty: "No action rules. An action rule sends a message about an alarm to its targets when the alarm is raised or cleared and its when holds.",
-            rowId: (r) => r.name,
+            rowId: (r) => catalogAddress(r),
+            rowFind: findCatalogRow,
             blades: { registry: { action_rule: actionRuleBlade }, rootKind: "action_rule", controller: blades },
             railExtra: () => (
               <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
@@ -173,7 +176,7 @@ export default function ActionRules(): JSX.Element {
 
 function useActionRuleLookup(name: string): { row: () => ActionRule | undefined; loaded: () => boolean } {
   const rules = useQuery(() => ({ queryKey: ACTION_RULES_KEY, queryFn: listActionRules }));
-  return { row: () => (rules.data ?? []).find((r) => r.name === name), loaded: () => rules.isSuccess };
+  return { row: () => findCatalogRow(rules.data, name), loaded: () => rules.isSuccess };
 }
 
 function ActionRuleBladeTitle(p: { name: string }): JSX.Element {
@@ -201,7 +204,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
   async function toggleEnabled(r: ActionRule) {
     setErr(null);
     try {
-      await updateActionRule(r.name, { enabled: !r.enabled });
+      await updateActionRule(r, { enabled: !r.enabled });
       await qc.invalidateQueries({ queryKey: ACTION_RULES_KEY });
     } catch (e) {
       setErr(describeError(e));
@@ -212,7 +215,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "action rule", name: r.name, consequence: "What it already queued still delivers, and keeps its name." }))) return;
     setErr(null);
     try {
-      await deleteActionRule(r.name);
+      await deleteActionRule(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: ACTION_RULES_KEY });
     } catch (e) {
@@ -264,7 +267,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Status" hint={ACTION_RULE_HINTS.enabled} value={<span data-testid="action-rule-status">{statusPill(r().enabled)}</span>} />
             <KVStacked label="On" hint={ACTION_RULE_HINTS.on} value={<TransitionPills on={r().on} />} />
             <KVStacked
@@ -374,7 +377,7 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
     setWhenRefused(null);
     try {
       const saved = editing
-        ? await updateActionRule(p.rule!.name, updateActionRuleBody(draft(), p.rule!))
+        ? await updateActionRule(p.rule!, updateActionRuleBody(draft(), p.rule!))
         : await createActionRule(createActionRuleBody(draft()));
       await qc.invalidateQueries({ queryKey: ACTION_RULES_KEY });
       p.onSaved(saved);

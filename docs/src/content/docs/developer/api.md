@@ -42,8 +42,8 @@ the scope your grants reach, so a token sees exactly what its user does.
   offered back (today, users), `:undelete` restores it and `:purge` removes it permanently; the other
   soft deletes (an alarm clear, an instance end, a property clear) keep their history and are final.
   **BREAKING (#2916):** `POST /users/{id}:archive` and `:restore` are deprecated aliases of
-  `DELETE /users/{id}` and `POST /users/{id}:undelete`, and `POST /component-types/{id}:restore` and
-  `POST /location-types/{id}:restore` of their `:restoreDefaults`; each still works, marked
+  `DELETE /users/{id}` and `POST /users/{id}:undelete`, and `POST /component-types/{namespace}/{id}:restore` and
+  `POST /location-types/{namespace}/{id}:restore` of their `:restoreDefaults`; each still works, marked
   `deprecated` and naming its replacement.
 - **Batch creates.** `POST /locations:batchCreate`, `/systems:batchCreate` and `/components:batchCreate`
   each take a list of up to 1000 of the single create's own bodies under `requests`, run in order in one

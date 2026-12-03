@@ -62,7 +62,7 @@ func loadDriverCatalog(ctx context.Context, q querier) (catalogMaps, error) {
 }
 
 // loadDriverCatalogIn reads the catalogs a spec validates against in one
-// namespace (a shipped driver against og, the catalog it shipped with), or
+// namespace (a shipped driver against builtin, the catalog it shipped with), or
 // along the search path when namespace is empty (#1432).
 func loadDriverCatalogIn(ctx context.Context, q querier, namespace string) (catalogMaps, error) {
 	cat := catalogMaps{

@@ -26,7 +26,7 @@ func TestALocationHealthNamesOnlyTheSystemsItsReaderLists(t *testing.T) {
 	ctx := context.Background()
 
 	f.c.do(f.owner, http.MethodPost, "/standards", map[string]any{"name": "annex-room", "label": "Annex Room"}, http.StatusCreated)
-	f.c.do(f.owner, http.MethodPatch, "/standards/annex-room/slots/display", map[string]any{
+	f.c.do(f.owner, http.MethodPatch, "/standards/local/annex-room/slots/display", map[string]any{
 		"label": "Display", "quorum": 1, "accepted_types": []string{"generic-device"}, "impact": "outage",
 	}, http.StatusOK)
 	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{

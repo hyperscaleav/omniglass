@@ -59,11 +59,12 @@ func TestSystemTypeRoomBecomesCollaboration(t *testing.T) {
 	// old name, a system typed by it, and an operator's own child type.
 	var id string
 	if err := conn.QueryRow(ctx,
-		`update system_type set name = 'room', label = 'Room' where namespace = 'og' and name = 'collaboration' returning id`).Scan(&id); err != nil {
+		`update system_type set name = 'room', label = 'Room', namespace = 'og' where namespace = 'builtin' and name = 'collaboration' returning id`).Scan(&id); err != nil {
 		t.Fatalf("stand collaboration under its old name: %v", err)
 	}
 	all := scope.Set{All: true}
-	typ := "room"
+	// By uuid: the stood row sits in og, which no bare name reaches now.
+	typ := id
 	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "west-collab", SystemTypeID: &typ}, all, all, all)
 	if err != nil {
 		t.Fatal(err)
@@ -73,9 +74,13 @@ func TestSystemTypeRoomBecomesCollaboration(t *testing.T) {
 		t.Fatalf("add an operator child type: %v", err)
 	}
 
-	// The upgrade: the migration, then the new binary's boot seed.
+	// The upgrade: the migration, the builtin namespace rename after it, then
+	// the new binary's boot seed.
 	if _, err := conn.Exec(ctx, systemTypeUseUpSQL(t)); err != nil {
 		t.Fatalf("apply system type rename: %v", err)
+	}
+	if _, err := conn.Exec(ctx, builtinNamespaceUpSQL(t)); err != nil {
+		t.Fatalf("apply the builtin namespace rename: %v", err)
 	}
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
@@ -90,7 +95,7 @@ func TestSystemTypeRoomBecomesCollaboration(t *testing.T) {
 	}
 	var got, label string
 	if err := conn.QueryRow(ctx,
-		`select id, label from system_type where namespace = 'og' and name = 'collaboration'`).Scan(&got, &label); err != nil {
+		`select id, label from system_type where namespace = 'builtin' and name = 'collaboration'`).Scan(&got, &label); err != nil {
 		t.Fatalf("system type collaboration missing after the upgrade: %v", err)
 	}
 	if got != id {

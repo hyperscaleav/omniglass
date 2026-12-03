@@ -9,6 +9,7 @@ import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
 import { ME_KEY, type Me } from "../lib/auth";
 import { BladeEditContext, createEditSlot } from "../lib/blades";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { uuidFor } from "../lib/testids";
 
 // One editor curates the declared-properties contract of all three classifiers: a
 // product (for its components), a standard (for the systems conforming to it), and
@@ -27,9 +28,9 @@ const contract: ClassifierProperty[] = [
 ];
 
 const catalog: PropertyRow[] = [
-  { name: "seat_count", data_type: "int", label: "Seat count", official: true },
-  { name: "display_count", data_type: "int", label: "Display count", official: true },
-  { name: "has_camera", data_type: "bool", label: "Has camera", official: true },
+  { name: "seat_count", data_type: "int", label: "Seat count", namespace: "builtin", official: true },
+  { name: "display_count", data_type: "int", label: "Display count", namespace: "builtin", official: true },
+  { name: "has_camera", data_type: "bool", label: "Has camera", namespace: "builtin", official: true },
 ];
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
@@ -42,7 +43,7 @@ function json(body: unknown, status = 200) {
 
 function mount(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierProperty[]; editing?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...classifierPropertiesKey(kind, "meeting-room")], opts.lines ?? contract);
+  qc.setQueryData([...classifierPropertiesKey(kind, { namespace: "local", id: "meeting-room" })], opts.lines ?? contract);
   qc.setQueryData([...PROPERTIES_KEY], catalog);
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const edit = createEditSlot();
@@ -50,7 +51,7 @@ function mount(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?
   const result = render(() => (
     <QueryClientProvider client={qc}>
       <BladeEditContext.Provider value={edit}>
-        <ContractEditor classifier={kind} id="meeting-room" official={opts.official ?? false} />
+        <ContractEditor namespace="local" classifier={kind} id="meeting-room" official={opts.official ?? false} />
       </BladeEditContext.Provider>
     </QueryClientProvider>
   ));
@@ -94,7 +95,7 @@ describe("ContractEditor on a standard", () => {
     fireEvent.click(getByLabelText("Declare property"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/meeting-room/properties/has_camera");
+    expect(put!.url).toContain("/standards/local/meeting-room/properties/builtin/has_camera");
     expect(await put!.json()).toEqual({ required: false, default_value: true }); // coerced to bool
   });
 
@@ -117,7 +118,7 @@ describe("ContractEditor on a standard", () => {
     fireEvent.click(getByLabelText("Save display_count"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/meeting-room/properties/display_count");
+    expect(put!.url).toContain("/standards/local/meeting-room/properties/builtin/display_count");
     expect(await put!.json()).toEqual({ required: false, default_value: 3 });
   });
 
@@ -138,7 +139,7 @@ describe("ContractEditor on a standard", () => {
 
     await waitFor(() => expect(del).toBeTruthy());
     expect(confirmSpy.mock.calls[0][0]).toContain("standard's contract"); // the copy names the classifier
-    expect(del!.url).toContain("/standards/meeting-room/properties/seat_count");
+    expect(del!.url).toContain("/standards/local/meeting-room/properties/builtin/seat_count");
   });
 
   it("renders an official standard's contract read-only", () => {
@@ -197,7 +198,7 @@ describe("ContractEditor on a location type", () => {
     fireEvent.click(getByLabelText("Declare property"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/location-types/meeting-room/properties/has_camera");
+    expect(put!.url).toContain("/location-types/local/meeting-room/properties/builtin/has_camera");
   });
 
   // A location type's contract is part of the location_type catalog, so the
@@ -226,14 +227,14 @@ const metricContract: ClassifierMetric[] = [
 ];
 
 const metricCatalog: MetricRow[] = [
-  { name: "icmp-rtt-avg", data_type: "float", label: "ICMP RTT (avg)", official: true },
-  { name: "ssh-handshake-time", data_type: "float", label: "SSH Handshake Time", official: true },
-  { name: "tcp-connect-time", data_type: "float", label: "TCP Connect Time", official: true },
+  { name: "icmp-rtt-avg", data_type: "float", label: "ICMP RTT (avg)", namespace: "builtin", official: true },
+  { name: "ssh-handshake-time", data_type: "float", label: "SSH Handshake Time", namespace: "builtin", official: true },
+  { name: "tcp-connect-time", data_type: "float", label: "TCP Connect Time", namespace: "builtin", official: true },
 ];
 
 function mountMetric(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierMetric[]; editing?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...classifierMetricsKey(kind, "meeting-room")], opts.lines ?? metricContract);
+  qc.setQueryData([...classifierMetricsKey(kind, { namespace: "local", id: "meeting-room" })], opts.lines ?? metricContract);
   qc.setQueryData([...METRICS_KEY], metricCatalog);
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const edit = createEditSlot();
@@ -241,7 +242,7 @@ function mountMetric(kind: ClassifierKind, opts: { me?: Me; official?: boolean; 
   return render(() => (
     <QueryClientProvider client={qc}>
       <BladeEditContext.Provider value={edit}>
-        <ContractEditor classifier={kind} lane="metric" id="meeting-room" official={opts.official ?? false} />
+        <ContractEditor namespace="local" classifier={kind} lane="metric" id="meeting-room" official={opts.official ?? false} />
       </BladeEditContext.Provider>
     </QueryClientProvider>
   ));
@@ -285,7 +286,7 @@ describe("ContractEditor's metric lane", () => {
     fireEvent.click(getByLabelText("Declare metric"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/products/meeting-room/metrics/tcp-connect-time");
+    expect(put!.url).toContain("/products/local/meeting-room/metrics/builtin/tcp-connect-time");
     expect(await put!.json()).toEqual({ required: false, default_value: 42 }); // coerced to number
   });
 
@@ -306,7 +307,126 @@ describe("ContractEditor's metric lane", () => {
 
     await waitFor(() => expect(del).toBeTruthy());
     expect(confirmSpy.mock.calls[0][0]).toContain("standard's contract"); // the copy names the classifier
-    expect(del!.url).toContain("/standards/meeting-room/metrics/icmp-rtt-avg");
+    expect(del!.url).toContain("/standards/local/meeting-room/metrics/builtin/icmp-rtt-avg");
+  });
+
+  // #1434: a line binds its catalog row by uuid, so withdrawing a line bound to
+  // the shipped builtin row reaches builtin, though the operator's local row of the same
+  // name is what the bare name would read.
+  it("withdraws a line bound to a shadowed builtin metric under builtin, not the local row of its name", async () => {
+    answerConfirms(true);
+    let del: Request | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "DELETE") {
+        del = req.clone();
+        return new Response(null, { status: 204 });
+      }
+      return json({ metrics: [] });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
+      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false },
+    ]);
+    qc.setQueryData([...METRICS_KEY], [
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
+      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "float", namespace: "local", official: false },
+    ]);
+    qc.setQueryData([...ME_KEY], owner);
+    const edit = createEditSlot();
+    edit.begin();
+    const { getByLabelText } = render(() => (
+      <QueryClientProvider client={qc}>
+        <BladeEditContext.Provider value={edit}>
+          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
+        </BladeEditContext.Provider>
+      </QueryClientProvider>
+    ));
+    fireEvent.click(getByLabelText("Withdraw room-temperature"));
+    await waitFor(() => expect(del).toBeTruthy());
+    expect(del!.url).toContain("/products/local/meeting-room/metrics/builtin/room-temperature");
+  });
+
+  // A contract may declare both builtin/x and local/x: two lines of one name, each
+  // listed under its namespace and each withdrawn as itself.
+  it("keeps two lines of one name apart, withdrawing the local one under local", async () => {
+    answerConfirms(true);
+    let del: Request | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "DELETE") {
+        del = req.clone();
+        return new Response(null, { status: 204 });
+      }
+      return json({ metrics: [] });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
+      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false },
+      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: true },
+    ]);
+    qc.setQueryData([...METRICS_KEY], [
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
+      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
+    ]);
+    qc.setQueryData([...ME_KEY], owner);
+    const edit = createEditSlot();
+    edit.begin();
+    const { container, getAllByLabelText } = render(() => (
+      <QueryClientProvider client={qc}>
+        <BladeEditContext.Provider value={edit}>
+          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
+        </BladeEditContext.Provider>
+      </QueryClientProvider>
+    ));
+    const keys = [...container.querySelectorAll("[data-catalog-key]")].map((el) => el.getAttribute("data-catalog-key"));
+    expect(keys).toEqual(["builtin/room-temperature", "local/room-temperature"]);
+    fireEvent.click(getAllByLabelText("Withdraw room-temperature")[1]);
+    await waitFor(() => expect(del).toBeTruthy());
+    expect(del!.url).toContain("/products/local/meeting-room/metrics/local/room-temperature");
+  });
+
+  // The picker names a row exactly where builtin and local share a name: with
+  // local/x declared, builtin/x is still offered, by its address, and declared under
+  // builtin with builtin's data type.
+  it("offers builtin/x beside a declared local/x and declares it under builtin", async () => {
+    let put: Request | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "PUT") {
+        put = req.clone();
+        return json({ metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false });
+      }
+      return json({ metrics: [] });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
+      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: false },
+    ]);
+    qc.setQueryData([...METRICS_KEY], [
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
+      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
+    ]);
+    qc.setQueryData([...ME_KEY], owner);
+    const edit = createEditSlot();
+    edit.begin();
+    const { getByLabelText } = render(() => (
+      <QueryClientProvider client={qc}>
+        <BladeEditContext.Provider value={edit}>
+          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
+        </BladeEditContext.Provider>
+      </QueryClientProvider>
+    ));
+    const picker = getByLabelText("Metric to declare") as HTMLSelectElement;
+    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "builtin/room-temperature"]);
+    fireEvent.change(picker, { target: { value: "builtin/room-temperature" } });
+    const def = getByLabelText("Default for the new metric") as HTMLInputElement;
+    expect(def.placeholder).toContain("float");
+    fireEvent.input(def, { target: { value: "21.5" } });
+    fireEvent.click(getByLabelText("Declare metric"));
+    await waitFor(() => expect(put).toBeTruthy());
+    expect(put!.url).toContain("/products/local/meeting-room/metrics/builtin/room-temperature");
+    expect(await put!.json()).toEqual({ required: false, default_value: 21.5 });
   });
 
   it("renders an official classifier's metric contract read-only", () => {

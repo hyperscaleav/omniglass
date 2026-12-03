@@ -64,14 +64,14 @@ func newPlatformViewFixture(t *testing.T) platformViewFixture {
 	if _, err := conn.Exec(ctx, `
 		insert into property (owner_kind, system_id, property_type_id, instance, value, provenance, source_rule)
 		values ('system', (select id from system where name = $1),
-		        (select id from property_type where namespace = 'og' and name = 'health'), '', to_jsonb('degraded'::text), 'calculated', 'test')`,
+		        (select id from property_type where namespace = 'builtin' and name = 'health'), '', to_jsonb('degraded'::text), 'calculated', 'test')`,
 		storage.PlatformSystemName); err != nil {
 		t.Fatalf("record the platform verdict: %v", err)
 	}
 	if _, err := conn.Exec(ctx, `
 		insert into property (owner_kind, component_id, property_type_id, instance, value, provenance, source_rule)
 		values ('component', $1::uuid,
-		        (select id from property_type where namespace = 'og' and name = 'health'), '', to_jsonb('outage'::text), 'calculated', 'test')`,
+		        (select id from property_type where namespace = 'builtin' and name = 'health'), '', to_jsonb('outage'::text), 'calculated', 'test')`,
 		f.bravo.ID); err != nil {
 		t.Fatalf("record edge-bravo's verdict: %v", err)
 	}

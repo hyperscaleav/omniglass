@@ -73,9 +73,9 @@ func grantRoles(t *testing.T, body []byte) []string {
 func TestAGrantNamingARoleByUUIDIsHeldToTheGrantersCover(t *testing.T) {
 	t.Parallel()
 	c, dsn, admin := grantGuardServer(t)
-	ownerID := roleRowID(t, dsn, `select id::text from role where namespace = 'og' and name = 'owner'`)
-	viewerID := roleRowID(t, dsn, `select id::text from role where namespace = 'og' and name = 'viewer'`)
-	operatorID := roleRowID(t, dsn, `select id::text from role where namespace = 'og' and name = 'operator'`)
+	ownerID := roleRowID(t, dsn, `select id::text from role where namespace = 'builtin' and name = 'owner'`)
+	viewerID := roleRowID(t, dsn, `select id::text from role where namespace = 'builtin' and name = 'viewer'`)
+	operatorID := roleRowID(t, dsn, `select id::text from role where namespace = 'builtin' and name = 'operator'`)
 	c.do(admin, http.MethodPost, "/users", map[string]string{"username": "erin", "password": "orange-boat-42x"}, http.StatusCreated)
 	c.do(admin, http.MethodPost, "/user-groups", map[string]string{"name": "day-shift"}, http.StatusCreated)
 
@@ -101,16 +101,16 @@ func TestAGrantNamingARoleByUUIDIsHeldToTheGrantersCover(t *testing.T) {
 }
 
 // A uuid is its exact row even where its bare name is one both the operator's
-// local and the platform's og namespace hold, a name no bare reference
+// local and the platform's builtin namespace hold, a name no bare reference
 // reaches: the guard measures the row the uuid names, so the wider of the two
 // is still held to the granter's cover and the narrower still grants.
 func TestAGrantNamingAShadowedRoleByUUIDIsHeldToTheGrantersCover(t *testing.T) {
 	t.Parallel()
 	c, dsn, admin := grantGuardServer(t)
 	// The shadow arises as it does in the field: the operator's local row
-	// first, then a release shipping og's own row of that name.
+	// first, then a release shipping builtin's own row of that name.
 	wideID := roleRowID(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-lead', 'local', false, '{>}') returning id::text`)
-	narrowID := roleRowID(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-lead', 'og', true, '{component:read}') returning id::text`)
+	narrowID := roleRowID(t, dsn, `insert into role (name, namespace, official, permissions) values ('duty-lead', 'builtin', true, '{component:read}') returning id::text`)
 	c.do(admin, http.MethodPost, "/users", map[string]string{"username": "gale", "password": "orange-boat-42x"}, http.StatusCreated)
 	c.do(admin, http.MethodPost, "/user-groups", map[string]string{"name": "swing-shift"}, http.StatusCreated)
 

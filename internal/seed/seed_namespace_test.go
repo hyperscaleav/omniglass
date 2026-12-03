@@ -35,7 +35,7 @@ func officialTables(t *testing.T, ctx context.Context, conn *pgx.Conn) []string 
 // TestEveryOfficialCatalogIsNamespacedAndTheSeedWritesOnlyOg holds the two
 // halves of the namespace rule on every catalog the schema reports:
 //
-//   - the boot seed lands its rows in `og`, and nothing else is `og`;
+//   - the boot seed lands its rows in `builtin`, and nothing else is `builtin`;
 //   - the seed never writes an operator's row. Every seeded row is turned into
 //     an operator's (`local`, not official, a changed label where the table has
 //     one), the seed runs again, and each of those rows must read back exactly
@@ -62,25 +62,25 @@ func TestEveryOfficialCatalogIsNamespacedAndTheSeedWritesOnlyOg(t *testing.T) {
 
 	seeded := 0
 	countOfficial := map[string]int{}
-	// A reserved key an operator holds beside og's reaches neither row in the
+	// A reserved key an operator holds beside builtin's reaches neither row in the
 	// signal catalogs (#1447), so a bare name of one reaches nothing.
 	countReserved := map[string]int{}
 	signal := map[string]bool{"metric_type": true, "property_type": true, "event_type": true}
 	for _, table := range tables {
 		id := pgx.Identifier{table}.Sanitize()
-		var stray, unofficialOg, n int
+		var stray, unofficialBuiltin, n int
 		if err := conn.QueryRow(ctx, `select
-				count(*) filter (where official and namespace <> 'og'),
-				count(*) filter (where namespace = 'og' and not official),
+				count(*) filter (where official and namespace <> 'builtin'),
+				count(*) filter (where namespace = 'builtin' and not official),
 				count(*) filter (where official)
-			from `+id).Scan(&stray, &unofficialOg, &n); err != nil {
+			from `+id).Scan(&stray, &unofficialBuiltin, &n); err != nil {
 			t.Fatalf("%s: read namespaces (every official catalog needs a namespace column): %v", table, err)
 		}
 		if stray != 0 {
-			t.Errorf("%s: %d seeded rows outside og", table, stray)
+			t.Errorf("%s: %d seeded rows outside builtin", table, stray)
 		}
-		if unofficialOg != 0 {
-			t.Errorf("%s: %d og rows not official", table, unofficialOg)
+		if unofficialBuiltin != 0 {
+			t.Errorf("%s: %d builtin rows not official", table, unofficialBuiltin)
 		}
 		seeded += n
 		countOfficial[table] = n
@@ -153,28 +153,28 @@ func TestEveryOfficialCatalogIsNamespacedAndTheSeedWritesOnlyOg(t *testing.T) {
 		t.Fatalf("a release meeting the operator's rows must still boot: %v", err)
 	}
 
-	// The shipped rows are back in og beside the operator's (#1432), and a bare
-	// name resolves to the operator's: local shadows og. A role refuses the
+	// The shipped rows are back in builtin beside the operator's (#1432), and a bare
+	// name resolves to the operator's: local shadows builtin. A role refuses the
 	// ambiguity instead, so its bare name resolves to nothing, as does a
 	// reserved signal key (#1447); severity levels keep one row per name
 	// (overridden, never shadowed), so none is written.
 	for _, table := range tables {
 		id := pgx.Identifier{table}.Sanitize()
-		var og, shadowedOg int
-		if err := conn.QueryRow(ctx, `select count(*) filter (where namespace = 'og'),
-			count(*) filter (where namespace = 'og' and exists (
+		var builtin, shadowedBuiltin int
+		if err := conn.QueryRow(ctx, `select count(*) filter (where namespace = 'builtin'),
+			count(*) filter (where namespace = 'builtin' and exists (
 				select 1 from `+id+` l where l.namespace = 'local' and l.name = t.name))
-			from `+id+` t`).Scan(&og, &shadowedOg); err != nil {
-			t.Fatalf("%s: count og rows: %v", table, err)
+			from `+id+` t`).Scan(&builtin, &shadowedBuiltin); err != nil {
+			t.Fatalf("%s: count builtin rows: %v", table, err)
 		}
 		if table == "severity_level" {
-			if og != 0 {
-				t.Errorf("severity_level: %d og levels beside the operator's of the same names, want none", og)
+			if builtin != 0 {
+				t.Errorf("severity_level: %d builtin levels beside the operator's of the same names, want none", builtin)
 			}
 			continue
 		}
-		if og != shadowedOg || og != countOfficial[table] {
-			t.Errorf("%s: %d og rows (%d beside an operator's of the same name), want the %d shipped", table, og, shadowedOg, countOfficial[table])
+		if builtin != shadowedBuiltin || builtin != countOfficial[table] {
+			t.Errorf("%s: %d builtin rows (%d beside an operator's of the same name), want the %d shipped", table, builtin, shadowedBuiltin, countOfficial[table])
 		}
 		var reached, local int
 		if err := conn.QueryRow(ctx, `select count(*), count(*) filter (where namespace = 'local') from `+table+`_in_effect()`).Scan(&reached, &local); err != nil {

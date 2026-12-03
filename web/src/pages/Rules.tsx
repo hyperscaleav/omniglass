@@ -78,6 +78,8 @@ import {
 import { previewEventRule, type RulePreview } from "../lib/expressions";
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Rules (Catalog > Actions > Rules, #921): the event rule catalog. A rule reads
 // one sample key across the components it selects and raises an alarm at its
@@ -229,7 +231,7 @@ export default function Rules(): JSX.Element {
   const prefill = openNew ? ruleFormPrefill(params) : undefined;
   if (openNew) queueMicrotask(() => setParams({ new: undefined, reads: undefined, component: undefined }, { replace: true }));
   const [editing, setEditing] = createSignal<string | null>(null);
-  const editRow = () => (rules.data ?? []).find((r) => r.name === editing());
+  const editRow = () => findCatalogRow(rules.data, editing() ?? "");
   const backToBlade = (name: string) => {
     setEditing(null);
     blades.push({ kind: "rule", id: name });
@@ -278,7 +280,7 @@ export default function Rules(): JSX.Element {
             loading: () => rules.isPending,
             error: () => rules.error,
             filterKeys: [
-              { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+              { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
               { key: "reads", type: "string", hint: "exact", get: (r) => r.sample_key, values: () => [...new Set(rows().map((r) => r.sample_key))] },
               { key: "lane", type: "string", hint: "exact", get: (r) => r.sample_lane, values: () => ["property", "metric"] },
               { key: "severity", type: "string", hint: "exact", get: (r) => r.severity ?? "informational", values: () => [...new Set(rows().map((r) => r.severity ?? "informational"))] },
@@ -288,7 +290,8 @@ export default function Rules(): JSX.Element {
             filterPlaceholder: "filter rules by name, key, severity…",
             columns,
             empty: "No rules yet.",
-            rowId: (r) => r.name,
+            rowId: (r) => catalogAddress(r),
+            rowFind: findCatalogRow,
             rowAlt: (r) => r.id,
             legacyParam: "rule",
             blades: { registry: { rule: ruleBlade }, rootKind: "rule", controller: blades },
@@ -335,7 +338,7 @@ function useRuleRow(name: string): () => EventRule | undefined {
 // (#977), so a link written before a rename still opens the rule.
 function useRuleLookup(ref: string): { row: () => EventRule | undefined; loaded: () => boolean } {
   const rules = useQuery(() => ({ queryKey: EVENT_RULES_KEY, queryFn: listEventRules }));
-  return { row: () => (rules.data ?? []).find((r) => r.name === ref || r.id === ref), loaded: () => rules.isSuccess };
+  return { row: () => findCatalogRow(rules.data, ref), loaded: () => rules.isSuccess };
 }
 
 // RuleBladeTitle reads the rule's row once. Written inline as
@@ -444,9 +447,10 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   // No row, no state to read: a link naming a rule that is gone reads nothing.
   // The state reads by the rule's current name: the blade may be opened by uuid.
   const ruleName = () => row()?.name ?? p.name;
+  const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const state = useQuery(() => ({
-    queryKey: ruleStateKey(ruleName()),
-    queryFn: () => getRuleState(ruleName()),
+    queryKey: ruleStateKey(stateRef()),
+    queryFn: () => getRuleState(stateRef()),
     refetchInterval: DETAIL_POLL_MS,
     enabled: !!row(),
   }));
@@ -456,7 +460,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   async function toggleEnabled(r: EventRule) {
     setErr(null);
     try {
-      await updateEventRule(r.name, { enabled: !r.enabled });
+      await updateEventRule(r, { enabled: !r.enabled });
       await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
     } catch (e) {
       setErr(describeError(e));
@@ -467,7 +471,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "rule", name: r.name, consequence: "Deleting it clears the alarms it holds open; its past alarms stay in each component's history, no longer naming it." }))) return;
     setErr(null);
     try {
-      await deleteEventRule(r.name);
+      await deleteEventRule(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
     } catch (e) {
@@ -524,7 +528,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked
               label="Origin"
               value={
@@ -926,8 +930,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       const body = updateBody(d, was, dataType());
       let saved = was;
       // A rename alone sends no PATCH: there is nothing else to write.
-      if (to === was.name || Object.keys(body).length > 0) saved = await updateEventRule(was.name, body);
-      if (to !== was.name) saved = await renameEventRule(was.name, to);
+      if (to === was.name || Object.keys(body).length > 0) saved = await updateEventRule(was, body);
+      if (to !== was.name) saved = await renameEventRule(was, to);
       await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
       p.onSaved(saved);
     } catch (e) {

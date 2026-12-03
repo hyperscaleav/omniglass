@@ -177,7 +177,7 @@ func (e *envSecret) asSecret() Secret {
 // ok is false when the environment declares no such secret of that type.
 func (p *PG) envPlatformFields(name, typ string) (map[string]string, bool) {
 	e := p.envSecretNamed(name)
-	if e == nil || e.typ.Name != typ || e.typ.Namespace != "og" {
+	if e == nil || e.typ.Name != typ || e.typ.Namespace != "builtin" {
 		return nil, false
 	}
 	return e.Fields, true

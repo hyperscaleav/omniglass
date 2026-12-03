@@ -21,11 +21,11 @@ func TestGrantedPermsMeasuresTheExactRow(t *testing.T) {
 		operatorID = "00000000-0000-4000-8000-000000000005"
 	)
 	roles := []storage.Role{
-		{ID: ownerID, Namespace: storage.NamespaceOG, Name: "owner", Permissions: []string{">"}},
-		{ID: viewerID, Namespace: storage.NamespaceOG, Name: "viewer", Permissions: []string{"*:read"}},
-		{ID: operatorID, Namespace: storage.NamespaceOG, Name: "operator", Permissions: []string{"component:update"}, Inherits: []string{"viewer"}},
+		{ID: ownerID, Namespace: storage.NamespaceBuiltin, Name: "owner", Permissions: []string{">"}},
+		{ID: viewerID, Namespace: storage.NamespaceBuiltin, Name: "viewer", Permissions: []string{"*:read"}},
+		{ID: operatorID, Namespace: storage.NamespaceBuiltin, Name: "operator", Permissions: []string{"component:update"}, Inherits: []string{"viewer"}},
 		{ID: wideID, Namespace: storage.NamespaceLocal, Name: "duty-lead", Permissions: []string{">"}},
-		{ID: narrowID, Namespace: storage.NamespaceOG, Name: "duty-lead", Permissions: []string{"component:read"}},
+		{ID: narrowID, Namespace: storage.NamespaceBuiltin, Name: "duty-lead", Permissions: []string{"component:read"}},
 	}
 	idx := rbac.NewRoleIndex(nil)
 	for _, r := range storage.RolesInEffect(roles) {

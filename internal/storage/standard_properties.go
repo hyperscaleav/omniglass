@@ -82,7 +82,7 @@ func upsertStandardPropertyRow(ctx context.Context, q querier, standardID string
 	if err := q.QueryRow(ctx, `select true from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1`, standardID).Scan(&known); err != nil {
 		return nil, ErrTypeNotFound
 	}
-	if err := contractKey(spec.PropertyTypeName); err != nil {
+	if err := contractKeyRef(ctx, q, "property_type", spec.PropertyTypeName); err != nil {
 		return nil, err
 	}
 	if err := requireProperty(ctx, q, spec.PropertyTypeName); err != nil {
@@ -90,7 +90,7 @@ func upsertStandardPropertyRow(ctx context.Context, q querier, standardID string
 	}
 	pp, err := scanStandardProperty(q.QueryRow(ctx, `
 		insert into standard_property (standard_id, property_type_id, default_value, required)
-		values ((select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1), (select id from property_type_in_effect() property_type where name = $2), $3, $4)
+		values ((select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1), (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2), $3, $4)
 		on conflict (standard_id, property_type_id) do update
 			set default_value = excluded.default_value,
 			    required      = excluded.required,
@@ -141,7 +141,7 @@ func (p *PG) SetStandardProperty(ctx context.Context, actorID, standardID string
 		return nil, err
 	}
 	// A reserved key is refused as such before its default is judged.
-	if err := contractKey(spec.PropertyTypeName); err != nil {
+	if err := contractKeyRef(ctx, tx, "property_type", spec.PropertyTypeName); err != nil {
 		return nil, err
 	}
 	if err := checkContractDefault(ctx, tx, spec.PropertyTypeName, spec.DefaultValue); err != nil {
@@ -150,7 +150,7 @@ func (p *PG) SetStandardProperty(ctx context.Context, actorID, standardID string
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanStandardProperty(tx.QueryRow(ctx,
-		`select `+standardPropertyCols+` from standard_property where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and property_type_id = (select id from property_type_in_effect() property_type where name = $2)`,
+		`select `+standardPropertyCols+` from standard_property where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`,
 		standardID, spec.PropertyTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -194,7 +194,7 @@ func (p *PG) DeleteStandardProperty(ctx context.Context, actorID, standardID, pr
 	// the withdrawn declaration and a missing row is caught without a second read.
 	before, err := scanStandardProperty(tx.QueryRow(ctx, `
 		delete from standard_property
-		where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
+		where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and property_type_id = (select id from `+refRows("property_type", propertyName)+` property_type where `+catalogRefCol(propertyName)+` = $2)
 		returning `+standardPropertyCols, standardID, propertyName))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrTypeNotFound

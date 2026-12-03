@@ -8,6 +8,8 @@ import KVStacked from "../components/KVStacked";
 import { type SecretType, SECRET_TYPES_KEY, listSecretTypes } from "../lib/secret_types";
 import { type BladeDef, useBladeEdit } from "../lib/blades";
 import { READ_ONLY_KIND_LOCK } from "../lib/catalog";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Secret types (Catalog > Secrets): the shapes a secret can take (snmp-community, basic-auth, and
 // the rest), read-only by design. The catalog is authoritative release-owned
@@ -47,13 +49,14 @@ export default function SecretTypes() {
         loading: () => types.isPending,
         error: () => types.error,
         filterKeys: [
-          { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+          { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
           { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
         ],
         filterPlaceholder: "filter secret types by name…",
         columns,
         empty: "No secret types.",
-        rowId: (r) => r.name,
+        rowId: (r) => catalogAddress(r),
+        rowFind: findCatalogRow,
         blades: { registry: { secret_type: secretTypeBlade }, rootKind: "secret_type" },
         // No create: the catalog is seeded-only, for every caller.
       }}
@@ -72,7 +75,7 @@ export const secretTypeBlade: BladeDef = {
 
 function useSecretTypeRow(id: string): () => SecretType | undefined {
   const types = useQuery(() => ({ queryKey: SECRET_TYPES_KEY, queryFn: listSecretTypes }));
-  return () => (types.data ?? []).find((r) => r.name === id);
+  return () => findCatalogRow(types.data, id);
 }
 
 function SecretTypeBladeTitle(p: { id: string }): JSX.Element {
@@ -94,6 +97,7 @@ function SecretTypeBladeBody(p: { id: string }): JSX.Element {
       {(r) => (
         <div class="flex flex-col gap-4">
           <div class="grid grid-cols-2 gap-3 text-sm">
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>

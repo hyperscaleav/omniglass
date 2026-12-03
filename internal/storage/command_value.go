@@ -230,7 +230,7 @@ func loadValueTarget(ctx context.Context, q querier, propID, metricID *string) (
 // checked against it.
 func checkStoredCommandValue(ctx context.Context, q querier, name string) error {
 	var id string
-	if err := q.QueryRow(ctx, `select id::text from command_type_in_effect() command_type where name = $1`, name).Scan(&id); err != nil {
+	if err := q.QueryRow(ctx, `select id::text from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1`, name).Scan(&id); err != nil {
 		return fmt.Errorf("storage: load command type %q: %w", name, err)
 	}
 	return checkCommandTypeRow(ctx, q, id)

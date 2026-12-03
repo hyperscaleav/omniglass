@@ -587,7 +587,7 @@ func dropForeignLinksOfOwners(ctx context.Context, tx pgx.Tx, actorID string) er
 	rows, err := tx.Query(ctx, `delete from credential c
 		where c.kind = 'oidc' and c.linked_by is distinct from c.user_id
 		  and exists (select 1 from user_grant g
-		      where g.role_id = (select id from role where namespace = 'og' and name = 'owner') and g.scope_kind = 'all'
+		      where g.role_id = (select id from role where namespace = 'builtin' and name = 'owner') and g.scope_kind = 'all'
 		        and (g.user_id = c.user_id or g.group_id in (select group_id from user_group_member m where m.user_id = c.user_id)))
 		returning c.id, c.user_id::text, c.identifier, coalesce(c.linked_by::text, '')`)
 	if err != nil {

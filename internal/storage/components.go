@@ -585,7 +585,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// classification is resolvable.
 	c, err := scanComponent(tx.QueryRow(ctx, `
 		insert into component (name, label, parent_id, location_id, product_id, name_generated, ordinal, label_generated)
-		values ($1, $2, $3, $4, coalesce($5::uuid, (select id from product where namespace = 'og' and name = 'generic-device')), $6, $7, $8)
+		values ($1, $2, $3, $4, coalesce($5::uuid, (select id from product where namespace = 'builtin' and name = 'generic-device')), $6, $7, $8)
 		returning `+componentCols,
 		name, labelOrNull(spec.Label), parentID, locationID, productID, generated, ordinal, strings.TrimSpace(spec.Label) == ""))
 	if err != nil {
@@ -780,7 +780,7 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 			-- the gateway directly.
 			product_id   = case
 				when $3::text is null then product_id
-				when $3 = '' then (select id from product where namespace = 'og' and name = 'generic-device')
+				when $3 = '' then (select id from product where namespace = 'builtin' and name = 'generic-device')
 				else $4::uuid
 			end,
 			updated_at   = now()
