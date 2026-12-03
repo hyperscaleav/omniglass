@@ -1,15 +1,15 @@
 # A catalog row is addressed as namespace/key
 #
-# Every catalog row lives in a namespace: og for the rows Omniglass ships, local for the ones you
+# Every catalog row lives in a namespace: builtin for the rows Omniglass ships, local for the ones you
 # make (#318). Every catalog route now takes the namespace as its own path segment,
 # /metric-types/{namespace}/{key}, so a shipped row and yours of the same name each answer their own
 # address (#1434). The CLI takes the same pair as one argument, ns/key, or a bare name it reads the
 # way the platform does: yours first, then the shipped one.
 
-Type "# icmp-rtt-avg ships with Omniglass, so its address is og/icmp-rtt-avg"
+Type "# icmp-rtt-avg ships with Omniglass, so its address is builtin/icmp-rtt-avg"
 Enter
 Wait
-Type `omniglass metric-type get og/icmp-rtt-avg | jq -c '{namespace, name, official}'`
+Type `omniglass metric-type get builtin/icmp-rtt-avg | jq -c '{namespace, name, official}'`
 Enter
 Wait
 
@@ -36,7 +36,7 @@ Wait
 Type "# A child route reads each key in its own namespace: your standard, the shipped metric"
 Enter
 Wait
-Type `omniglass standard metric update local/meeting-room og/audio-level --required=false | jq -c '{metric_type_name, required}'`
+Type `omniglass standard metric update local/meeting-room builtin/audio-level --required=false | jq -c '{metric_type_name, required}'`
 Enter
 Wait
 Type `omniglass standard metric list local/meeting-room | jq -c '[.metrics[].metric_type_name]'`
