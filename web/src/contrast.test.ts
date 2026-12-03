@@ -56,6 +56,38 @@ describe("muted text tiers", () => {
   }
 });
 
+// A selected menu row paints the theme's neutral ground with its neutral-content ink
+// (daisyUI's --menu-active-bg / -fg), not the page ground. A muted or faint line in it
+// (the sidebar's count pill, #3027) is the page ink at an alpha, which on the light
+// theme is dark on dark. Inside the selected row those tiers read as the row's own ink
+// at a per-theme alpha, held here against the neutral ground.
+describe("muted text in a selected menu row (#3027)", () => {
+  it("restates both tiers over the row's own ink", () => {
+    expect(css).toMatch(/\.menu-active\s+\.text-muted[^{]*\{[^}]*--color-neutral-content[^}]*--og-selected-muted-alpha/);
+    expect(css).toMatch(/\.menu-active\s+\.text-faint[^{]*\{[^}]*--color-neutral-content[^}]*--og-selected-faint-alpha/);
+  });
+  for (const theme of ["omniglass-dark", "omniglass-light"]) {
+    for (const tier of ["muted", "faint"]) {
+      it(`${tier} text clears AA on the ${theme} selected row`, () => {
+        const t = themeBlock(theme);
+        const a = alpha(overrideBlock(theme), `--og-selected-${tier}-alpha`);
+        expect(a, `--og-selected-${tier}-alpha is defined for ${theme}`).toBeDefined();
+        const ink = rgb(token(t, "--color-neutral-content") as string);
+        const ground = rgb(token(t, "--color-neutral") as string);
+        const r = ratio(over(ink, ground, a as number), ground);
+        expect(r, `${tier} on the selected row: ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA + TINT_HEADROOM);
+      });
+    }
+  }
+  it("the unfixed state is what the ticket says: faint page ink on the light neutral is under AA", () => {
+    const t = themeBlock("omniglass-light");
+    const ink = rgb(token(t, "--color-base-content") as string);
+    const ground = rgb(token(t, "--color-neutral") as string);
+    const a = alpha(overrideBlock("omniglass-light"), "--og-text-faint-alpha") as number;
+    expect(ratio(over(ink, ground, a), ground)).toBeLessThan(AA);
+  });
+});
+
 function walk(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
