@@ -5977,6 +5977,10 @@ components:
           type:
             - array
             - "null"
+        hidden:
+          description: "How many assigned components the caller may not read (component:read): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"
+          format: int64
+          type: integer
         impact:
           description: "What an impaired slot means for its system: outage, degraded, or none"
           type: string
@@ -6012,6 +6016,7 @@ components:
         - spare
         - impaired
         - assigned_to
+        - hidden
         - down
         - alarms
         - active

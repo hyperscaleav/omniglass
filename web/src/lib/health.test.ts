@@ -23,6 +23,7 @@ const slot = (over: Partial<HealthSlot>): HealthSlot => ({
   spare: 0,
   down: [],
   assigned_to: [],
+  hidden: 0,
   alarms: [],
   active: true,
   ...over,

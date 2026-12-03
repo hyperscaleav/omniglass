@@ -154,6 +154,7 @@ type HealthSlot struct {
 	Spare      int // how many occupants the slot has beyond quorum
 	Impaired   bool
 	AssignedTo []string
+	Hidden     int      // assignees the caller may not read: counted, never named (#3033)
 	Down       []string // assigned components whose own verdict is outage
 	Alarms     []Alarm  // the active alarms on those down components
 	Choice     string   // the choice this slot belongs to; empty when unconditional
@@ -1483,6 +1484,7 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 			row.AssignedTo = append(row.AssignedTo, c.Name)
 		}
 	}
+	row.Hidden = len(r.Assigned) - len(row.AssignedTo)
 	if !row.Impaired {
 		return row, nil
 	}

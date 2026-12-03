@@ -81,6 +81,18 @@ export default function MemberRows(props: { rows: MemberRow[]; groups: MemberGro
               <span />
             </div>
             <For each={g.members}>{(r) => <Row row={r} depth={1} onOpen={props.onOpen} />}</For>
+            <Show when={g.hidden > 0}>
+              <div data-testid="hidden-occupants" class={`grid ${MEMBER_COLS} h-9 items-center px-4`}>
+                <span class="flex items-center gap-2 pr-4" style={{ "padding-left": "22px" }}>
+                  <span class="h-4 w-4 flex-none rounded border border-base-content/30 bg-base-200" aria-hidden="true" />
+                  <span class="text-[13px] italic text-muted">{g.hidden} not visible to you</span>
+                </span>
+                <span class={ROOMY_ONLY} />
+                <span class={WIDE_ONLY} />
+                <span class={NARROW_HIDDEN} />
+                <span />
+              </div>
+            </Show>
             <For each={Array.from({ length: g.empty })}>
               {() => (
                 <div data-testid="empty-slot" class={`grid ${MEMBER_COLS} h-9 items-center px-4`}>

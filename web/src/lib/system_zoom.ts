@@ -60,6 +60,10 @@ export type SlotVM = {
   acceptedTypes: string[];
   pinnedProducts: string[];
   occupants: SlotOccupant[];
+  // Occupants the reader may not open: counted by the health read, never
+  // named (#3033). They hold seats, so they are neither an unstaffed gap nor
+  // a position's label.
+  hidden: number;
   // The kind of gap a short slot has: unstaffed (nobody assigned enough, a
   // commissioning gap, reads incomplete) or occupant-down (assigned hardware
   // failing, the slot's declared impact applies). none when whole.
@@ -98,9 +102,18 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
     const decl = declaredByName.get(r.name);
     const positions = decl?.positions ?? [];
     const labels = decl?.position_labels ?? [];
+    // The slots read lists occupants by name with their positions beside them,
+    // and the health read lists its own (each is the reader's view): a
+    // position belongs to the name it was declared against, never to the
+    // index of either list (#3033). A name held twice takes its positions in
+    // order.
+    const positionsByName = new Map<string, number[]>();
+    (decl?.assigned_to ?? []).forEach((name, i) => {
+      if (positions[i] !== undefined) positionsByName.set(name, [...(positionsByName.get(name) ?? []), positions[i]]);
+    });
     const occupants: SlotOccupant[] = (r.assigned_to ?? []).map((name, i) => {
       const dot = dotsByName.get(name);
-      const pos = positions[i];
+      const pos = positionsByName.get(name)?.shift();
       const positionLabel = pos !== undefined && labels[pos - 1] ? labels[pos - 1] : undefined;
       const position = pos ?? i + 1;
       return {
@@ -113,6 +126,11 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       };
     });
     const down = (r.down ?? []).length > 0;
+    const hidden = r.hidden ?? 0;
+    // Every assignee holds a seat, named or not: a slot with as many as its
+    // quorum wants is impaired because an occupant is failing, not because
+    // nobody was assigned.
+    const held = occupants.length + hidden;
     return {
       name: r.name,
       label: entityLabel(r),
@@ -128,7 +146,8 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       acceptedTypes: decl?.accepted_types ?? [],
       pinnedProducts: decl?.pinned_products ?? [],
       occupants,
-      gap: !r.impaired ? "none" : down ? "occupant-down" : "unstaffed",
+      hidden,
+      gap: !r.impaired ? "none" : down || (hidden > 0 && held >= r.quorum) ? "occupant-down" : "unstaffed",
     };
   };
 
@@ -298,6 +317,8 @@ export type SlotGroup = {
   impact: string;
   // The occupant names, in position order; empty for an unstaffed slot.
   members: string[];
+  // Occupants the reader may not open: counted, never named (#3033).
+  hidden: number;
   // The occupants' full cards, badges included: a grouped component has ONE
   // home on the page (inside its group), so a bar that also answers an
   // ungrouped slot renders here wearing both badges.
@@ -327,7 +348,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
     // Grouping earns its chrome: quorum beyond one, or anything short of
     // whole (an unstaffed or short slot is outstanding work the badge
     // cannot carry).
-    const grouped = slot.quorum > 1 || slot.short > 0 || slot.occupants.length === 0;
+    const grouped = slot.quorum > 1 || slot.short > 0 || slot.occupants.length + slot.hidden === 0 || slot.hidden > 0;
     if (grouped) {
       groups.push({
         name: slot.name,
@@ -338,6 +359,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
         spare: slot.spare,
         impact: slot.impact,
         members: slot.occupants.map((o) => o.name),
+        hidden: slot.hidden,
         memberCards: [],
       });
     }

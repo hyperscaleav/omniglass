@@ -253,7 +253,9 @@ a slot's assigned components, the ones down and their alarms, is one the caller'
 admits. The health, the reason and each slot's counts are the system's own, counted over every assigned
 component, so they are the same for everyone who may read the system. A reader who cannot open the
 component at fault sees its slot impaired with no name in `down`, and the reason still says the slot is
-impaired rather than never installed (#3021, the rule a
+impaired rather than never installed, and its `hidden` count says how many assigned components the
+reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
+visible to you" rather than as empty (#3021, #3033; the rule a
 location's explanation follows for the systems beneath it,
 [ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)).
 

@@ -67,6 +67,7 @@ func TestASystemHealthNamesOnlyTheComponentsItsReaderCanOpen(t *testing.T) {
 		Impaired   bool        `json:"impaired"`
 		AssignedTo []string    `json:"assigned_to"`
 		Down       []string    `json:"down"`
+		Hidden     int         `json:"hidden"`
 		Alarms     []alarmWire `json:"alarms"`
 	}
 	type wire struct {
@@ -87,6 +88,9 @@ func TestASystemHealthNamesOnlyTheComponentsItsReaderCanOpen(t *testing.T) {
 		return w, string(raw)
 	}
 	full, _ := read(owner)
+	if full.Slots[0].Hidden != 0 {
+		t.Errorf("owner: hidden = %d, want 0: a reader who can open every occupant has none hidden", full.Slots[0].Hidden)
+	}
 	if full.Verdict != "outage" || len(full.Slots) != 1 || len(full.Slots[0].Down) != 2 || len(full.Slots[0].Alarms) != 2 {
 		t.Fatalf("owner reads %+v, want an outage with both displays down and alarmed (the fixture, not the fix, is wrong)", full)
 	}
@@ -120,6 +124,9 @@ func TestASystemHealthNamesOnlyTheComponentsItsReaderCanOpen(t *testing.T) {
 		}
 		if !slices.Equal(s.AssignedTo, r.opens) || !slices.Equal(s.Down, r.opens) {
 			t.Errorf("%s: assigned_to %v, down %v, want %v in both", r.name, s.AssignedTo, s.Down, r.opens)
+		}
+		if wantHidden := 2 - len(r.opens); s.Hidden != wantHidden {
+			t.Errorf("%s: hidden = %d, want %d (the occupants outside the reader's scope, counted and never named)", r.name, s.Hidden, wantHidden)
 		}
 		named := []string{}
 		for _, a := range s.Alarms {
