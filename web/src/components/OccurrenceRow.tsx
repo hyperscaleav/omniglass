@@ -5,6 +5,7 @@ import { formatAttributes } from "../lib/events";
 import { arrivedApart, messageParts, type Occurrence } from "../lib/occurrence";
 import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
 import RuleLink from "./RuleLink";
+import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import Tooltip from "./ui/Tooltip";
 
 // OccurrenceRow is the one row an event or a log line wears wherever it is listed
@@ -91,11 +92,16 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
         {/* A rule's event names the rule and carries the alarm it moved (#951):
             beside the row's button, never inside it. */}
         <Show when={p.o.rule}>{(r) => <RuleLink name={r().name} id={r().id} />}</Show>
+        {/* Where it came from (#2864): the driver and listener or poll that
+            caught it, and the conduit when fanned. A rule's event is named by
+            its RuleLink above, so the mark would say it twice. */}
+        <Show when={!p.o.rule}><ValueOrigin quiet origin={p.o.valueOrigin} /></Show>
         <Show when={p.o.alarm}>{(a) => timelines.button(a().id, p.o.message)}</Show>
       </div>
       <Show when={open()}>
         <div id={detailId} data-testid="occurrence-detail" class="flex min-w-0 flex-col gap-1.5 pl-[4.5rem] text-[12px]">
           <p class="whitespace-pre-wrap text-sm text-base-content/85 [overflow-wrap:anywhere]">{p.o.message}</p>
+          <ValueOriginLine origin={p.o.valueOrigin} />
           <Show when={facts().length}>
             <dl class="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-muted">
               <For each={facts()}>

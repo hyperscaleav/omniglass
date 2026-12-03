@@ -3,7 +3,7 @@ import { useQueries, useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import TimeseriesChart from "./TimeseriesChart";
-import { CalcRuleLink } from "./RuleLink";
+import ValueOrigin from "./ValueOrigin";
 import { CursorProvider } from "../lib/cursor";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
 import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
@@ -99,10 +99,8 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
                         <span class="text-xs text-faint">{m().unit}</span>
                       </Show>
                       <span class="ml-auto flex items-baseline gap-1.5">
-                        <Show when={m().source_rule && m().source_rule_id}>
-                          <CalcRuleLink name={m().source_rule!} id={m().source_rule_id!} />
-                        </Show>
-                        <Show when={!m().is_sampled}>
+                        <ValueOrigin quiet origin={m().value_origin} />
+                        <Show when={!m().is_sampled && !m().value_origin}>
                           <span class="text-[10px] text-faint">contract default</span>
                         </Show>
                         <Show when={m().value !== null && m().value !== undefined}>

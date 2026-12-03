@@ -8,7 +8,7 @@ import { locationIndex, type FleetSystem, type FleetView } from "./fleet";
 import { systemAddress } from "./system_name";
 import { sortAlarms, type Alarm } from "./alarms";
 import type { SeverityLevel } from "./severity";
-import type { EffectiveMetricBody, EffectivePropertyBody } from "../api/api.gen";
+import type { EffectiveMetricBody, EffectivePropertyBody, ValueOriginBody } from "../api/api.gen";
 import type { Member } from "./members";
 import type { Outpost } from "./outposts";
 import { outpostStatus } from "./outposts";
@@ -150,7 +150,7 @@ export function identityRows(props: EffectivePropertyBody[]): IdentityRow[] {
 // one did (#999). spread is present only when the metric has more than one
 // live instance (#1020): the row shows the newest, and says which and of how
 // many; a single-instance metric carries none and reads as it always did.
-export type VitalRow = { name: string; label: string; value: unknown; unit?: string; sampled: boolean; sourceRule?: string; sourceRuleId?: string; spread?: VitalSpread };
+export type VitalRow = { name: string; label: string; value: unknown; unit?: string; sampled: boolean; sourceRule?: string; sourceRuleId?: string; origin?: ValueOriginBody; spread?: VitalSpread };
 
 // unit is the metric type's display unit, carried by the read (#1550) so the
 // row never shows a bare number; absent when the type names none.
@@ -160,7 +160,7 @@ export type VitalRow = { name: string; label: string; value: unknown; unit?: str
 // newest first (the server's order). A key with one instance and several
 // observers spreads over its observers instead, each line's instance then
 // naming the observer.
-export type VitalInstance = { instance: string; value: unknown; ts: string; endpoint: boolean };
+export type VitalInstance = { instance: string; value: unknown; ts: string; endpoint: boolean; origin?: ValueOriginBody };
 export type VitalSpread = { shown: string; count: number; instances: VitalInstance[] };
 
 // vitalRows is the same rule over the metric lane, with the live-series
@@ -172,18 +172,19 @@ export function vitalRows(metrics: EffectiveMetricBody[]): VitalRow[] {
     .map((m) => {
       const row: VitalRow = { name: m.metric_type_name, label: entityLabel({ name: m.metric_type_name, label: m.label }), value: m.value, sampled: m.is_sampled };
       if (m.unit) row.unit = m.unit;
+      if (m.value_origin) row.origin = m.value_origin;
       if (m.source_rule && m.source_rule_id) Object.assign(row, { sourceRule: m.source_rule, sourceRuleId: m.source_rule_id });
       if ((m.instance_count ?? 0) > 1 && m.instances?.length) {
         // The read lists missing and ended table rows too (#2887); the spread
         // is the live series alone.
         const live = m.instances.filter((i) => (i.presence ?? "live") === "live");
-        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: live.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint })) };
+        row.spread = { shown: m.instance ?? "", count: m.instance_count, instances: live.map((i) => ({ instance: i.instance, value: i.value, ts: i.ts, endpoint: i.endpoint, origin: i.value_origin })) };
       } else if ((m.observers?.length ?? 0) > 1) {
         // One instance, several observers (ADR-2877): two endpoints reading
         // the component's own value. The row shows the newest observer's and
         // spreads over each one's latest, named by its observer.
         const obs = m.observers!;
-        row.spread = { shown: m.source ?? "", count: obs.length, instances: obs.map((o) => ({ instance: o.source, value: o.value, ts: o.ts, endpoint: o.endpoint })) };
+        row.spread = { shown: m.source ?? "", count: obs.length, instances: obs.map((o) => ({ instance: o.source, value: o.value, ts: o.ts, endpoint: o.endpoint, origin: o.value_origin })) };
       }
       return row;
     });

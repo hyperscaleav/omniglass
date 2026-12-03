@@ -16,9 +16,11 @@ afterEach(() => {
 
 const HOUR = 3600_000;
 const metrics = [
-  { metric_type_name: "cpu-load", label: "CPU load", unit: "percent", value: 42.5, is_sampled: true, from_contract: true, instance: "" },
+  { metric_type_name: "cpu-load", label: "CPU load", unit: "percent", value: 42.5, is_sampled: true, from_contract: true, instance: "",
+    value_origin: { kind: "polled", label: "snmp-generic, poll scalars", summary: "Read by snmp-generic's scalars poll over snmp.", driver: "snmp-generic", polls: ["scalars"], endpoint: "snmp" } },
   { metric_type_name: "rtt", label: "Round trip", unit: "ms", value: 3, is_sampled: true, from_contract: true, instance: "" },
-  { metric_type_name: "fan-speed", label: "Fan speed", value: 0, is_sampled: false, from_contract: true, instance: "" },
+  { metric_type_name: "fan-speed", label: "Fan speed", value: 0, is_sampled: false, from_contract: true, instance: "",
+    value_origin: { kind: "default", label: "contract default", summary: "The contract default: nothing has reported this value yet." } },
 ];
 
 // Buckets ending now, one every `res` seconds, the last few hours filled.
@@ -175,5 +177,24 @@ await waitFor(() => expect(read(reads, "/systems/room-1/metrics/rtt/samples?hour
     mount("components", "cam-1", () => ({ kind: "preset", preset: "6h" }));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId("metrics-grid")).toBeNull();
+  });
+});
+
+describe("MetricsGrid origins (#2864)", () => {
+  it("says on each card where its current value came from, and that a default stands in", async () => {
+    stub([]);
+    mount("components", "cam-1", () => ({ kind: "preset", preset: "6h" }));
+    await waitFor(() => expect(screen.getAllByTestId("timeseries-chart")).toHaveLength(2));
+    const cpu = within(screen.getByTestId("metric-card-cpu-load")).getByTestId("value-origin");
+    // Quiet: the card draws no origin text (a long one would truncate the title);
+    // the mark's name is the sentence, and the title shows whole.
+    expect(cpu.textContent).toBe("");
+    expect(screen.getByTestId("metric-card-cpu-load").textContent).not.toContain("snmp-generic");
+    expect(cpu.getAttribute("aria-label")).toBe("Read by snmp-generic's scalars poll over snmp.");
+    const def = within(screen.getByTestId("metric-card-fan-speed")).getByTestId("value-origin");
+    expect(def.textContent).toBe("");
+    expect(def.getAttribute("aria-label")).toBe("The contract default: nothing has reported this value yet.");
+    // A metric with no origin on the wire draws none.
+    expect(within(screen.getByTestId("metric-card-rtt")).queryByTestId("value-origin")).toBeNull();
   });
 });

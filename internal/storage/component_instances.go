@@ -12,6 +12,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/rejection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 )
 
 // A component's instances, key by key (#2889, ADR-2877's Consequences: the
@@ -97,6 +98,10 @@ type KeyInstance struct {
 	MissingSince   *time.Time
 	Expiry         time.Duration
 	EndsAt         *time.Time
+	// ValueOrigin is where the shown value came from (#2864): the observer's
+	// driver and, for a table's row, the very poll that read the table, with
+	// the conduit when fanned.
+	ValueOrigin valueorigin.Origin
 }
 
 // instancePerspective is one observed perspective (an instance and the
@@ -215,7 +220,7 @@ func (p *PG) ComponentInstances(ctx context.Context, componentRef, key string, r
 		out = append(out, k)
 	}
 	orderByRead(out)
-	return out, nil
+	return out, p.fillInstanceOrigins(ctx, arc, out)
 }
 
 // orderByRead orders a component's keys as their table reads lay them out:

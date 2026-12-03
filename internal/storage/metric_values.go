@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
@@ -56,6 +57,11 @@ type EffectiveMetric struct {
 	// <conduit>/<endpoint>; "" for a calculated sample and when nothing is
 	// sampled. Two observers of one instance read as its newest (#2885).
 	Source string
+	// ValueOrigin is where the shown value came from (#2864): the calc rule
+	// that derived it, the driver poll or listener, the conduit and endpoint
+	// that read it, or the contract default standing in; the zero Origin when
+	// the metric has no value.
+	ValueOrigin valueorigin.Origin
 	// Observers lists every live observer's latest of every live instance
 	// (ADR-2877: two observers of one instance are two perspectives), newest
 	// first, only when some instance has more than one: the shown sample is
@@ -75,6 +81,8 @@ type ObserverSample struct {
 	// Endpoint is true when the source names an endpoint the owner has
 	// itself (not a push sender, not a conduit's fanned value).
 	Endpoint bool `json:"endpoint"`
+	// ValueOrigin is where that observer's reading came from (#2864).
+	ValueOrigin valueorigin.Origin `json:"-"`
 }
 
 // MetricInstanceSample is one live instance's latest sample of a metric on an
@@ -95,6 +103,8 @@ type MetricInstanceSample struct {
 	Presence       string     `json:"presence"`
 	LastObservedAt *time.Time `json:"last_observed_at"`
 	MissingSince   *time.Time `json:"missing_since"`
+	// ValueOrigin is where that instance's sample came from (#2864).
+	ValueOrigin valueorigin.Origin `json:"-"`
 }
 
 // EffectiveMetrics resolves an instance's declared metrics: every metric its
@@ -192,7 +202,11 @@ func (p *PG) EffectiveMetrics(ctx context.Context, ownerKind, ownerID string, re
 		e.Value = copyRaw(val)
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, p.fillMetricOrigins(ctx, ownerKind, arc, out)
 }
 
 // effectiveMetricsQuery is EffectiveMetrics' statement and its arguments for

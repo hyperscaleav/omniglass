@@ -389,6 +389,40 @@ which holds only what is declared or calculated. A calculated property is not re
 asked for its value), so it shows in Properties alone. A location has no Reconciliation panel: a
 location owns no observed value.
 
+## Where a value came from
+
+Every value the console shows says where it came from, so a number on a room's page is never an
+unexplained fact. The surfaces that show a value among others stay quiet: on a property row, a vital, a
+metric card and an event row a small source mark sits beside the value, and hovering it, or tabbing to it,
+tells one sentence of what collection did. The instance table says it in full in its **Read by** column,
+the reconciliation beside the observed value, and a property's detail blade and an event's open row carry
+it as the **Origin** line. A property with no current value shows no origin; where a value was only observed,
+the origin is in the reconciliation, beside it.
+
+| It says | When | Example |
+|---|---|---|
+| **declared** | an operator set the value; nothing observed it | *Declared by an operator, not observed.* |
+| **contract default** | nothing has reported it yet, so the classifier's default stands in | |
+| **by calc rule *name*** | a [calc rule](/admin/calc-rules/) derived it, linked to the rule | *Calculated by calc rule room-occupancy.* |
+| ***driver*, poll *name*** | a driver's poll read it over the component's own endpoint | *Read by ucc-rooms' rooms poll over https.* |
+| ***driver*, listener *name*** | a driver's listener heard it (a webhook or a held session) | *Heard by ucc-webhook's meeting-started listener over webhook.* |
+| ***driver*, poll *name*, via *conduit*** | a [conduit](/architecture/collection/) component's poll read it for many owners and fanned it out to this one | *Read by ucc-rooms' rooms poll, via Meeting Platform, which fans each record out to the owner bound to it.* |
+| **pushed by *sender*** | a sender wrote it to the push API | |
+| **seeded by the training scene** | a demo scene wrote it; no device observed it | *Seeded by the training scene, not observed by a device.* |
+| **outpost, *endpoint*** | the outpost itself reported it (a probe, a failed collection), not a driver's function | *Reported by the outpost itself over https, not by a driver's function.* |
+
+A booking count on a system reads *via* the platform component it came through, because the system
+has no endpoint of its own: the platform's one poll read every room and passed each room's values to
+the system its room id is bound to. An event row names the same way; one an event rule derived is
+named by its rule, as before. A sample records who observed it, not which function of the driver
+produced the value, so when several functions of one driver emit the same key the line names each of
+them. A value that came through a conduit you cannot read names the conduit and nothing of its
+driver, endpoint or poll, as a conduit's own page does for you.
+
+The line is not worked out in the browser: every read that returns a value carries a `value_origin`
+block (kind, label, summary, driver, polls, listeners, endpoint, conduit, rule) generated on the server from
+the sample and the driver catalog, so the API, the CLI and the console say the same thing.
+
 ## A key's instances
 
 Some keys hold several values on one component: a power conditioner's **outlet state**, one per
@@ -397,8 +431,8 @@ table the component's endpoint reads (outlet `3`, port `ge-0/0/2`), whichever en
 by the driver itself when it declares a fixed set (`fan-speed[intake]`, `fan-speed[exhaust]`). A
 component's **Overview** draws **one table per table read**, under the **Vitals**: every key one poll
 reads is a column of the same table, one row per instance. A PoE switch's ports read as **Port | Link
-State | Link Speed | Port PoE Power | Port Error Count | Last observed**, each cell that key's latest
-value with its unit; a PDU, whose outlet poll reads one key, shows **Outlet | Value | Last observed**
+State | Link Speed | Port PoE Power | Port Error Count | Last observed | Read by**, each cell that key's latest
+value with its unit; a PDU, whose outlet poll reads one key, shows **Outlet | Value | Last observed | Read by**
 and each row's sparkline beside it. The first column, the count (*3 outlets live, 1 missing*), the
 remove's confirm and the alarm rule's field are named by the noun the driver gives one row of that read
 (`row: outlet`, `row: port`), and say **Instance** when it gives none. Last observed is when a read of

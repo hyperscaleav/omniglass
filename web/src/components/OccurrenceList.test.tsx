@@ -36,7 +36,8 @@ function mountList(qc: QueryClient, ui: () => any) {
 const events: ComponentEvents = {
   component: "disp-1",
   events: [
-    { ts: nowIso, key: "call-started", event_type_id: "0192a5f0-1111-7000-8000-0000000000a1", origin: "caught", message: "call started with room-204", provenance: "observed", source: "xapi", attributes: { peer: "sip:room-204", protocol: "sip" } },
+    { ts: nowIso, key: "call-started", event_type_id: "0192a5f0-1111-7000-8000-0000000000a1", origin: "caught", message: "call started with room-204", provenance: "observed", source: "xapi", attributes: { peer: "sip:room-204", protocol: "sip" },
+      value_origin: { kind: "listened", label: "cisco-xapi, listener call-events", summary: "Heard by cisco-xapi's call-events listener over xapi.", driver: "cisco-xapi", listeners: ["call-events"], endpoint: "xapi" } },
     { ts: nowIso, key: "meeting.ended", event_type_id: "0192a5f0-2222-7000-8000-0000000000a2", origin: "derived", message: "meeting ended (call dropped, no rejoin)", provenance: "observed", source: "rule" },
   ],
 };
@@ -349,5 +350,20 @@ describe("OccurrenceRow columns", () => {
     expect(d.textContent).toContain("scheduler");
     expect(d.textContent).toContain("retention");
     expect(d.textContent).toContain('"dropped": 4');
+  });
+});
+
+describe("OccurrenceList origins (#2864)", () => {
+  it("names on an event's row the driver and listener that caught it, and the whole sentence in its open detail", () => {
+    const { getAllByTestId } = mountEvents();
+    const row = getAllByTestId("occurrence-row")[0];
+    const o = within(row).getByTestId("value-origin");
+    expect(o.textContent).toBe("");
+    expect(row.textContent).not.toContain("cisco-xapi");
+    expect(o.getAttribute("aria-label")).toBe("Heard by cisco-xapi's call-events listener over xapi.");
+    fireEvent.click(within(row).getByRole("button", { name: /call-started/ }));
+    expect(within(row).getByTestId("value-origin-line").textContent).toContain("Heard by cisco-xapi's call-events listener over xapi.");
+    // A row the server gave no origin draws none.
+    expect(within(getAllByTestId("occurrence-row")[1]).queryByTestId("value-origin")).toBeNull();
   });
 });

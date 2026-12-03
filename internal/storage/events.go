@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/tail"
+	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 )
 
 // EventWrite is one occurrence to persist. It shares the owner-arc shape of a
@@ -63,6 +64,10 @@ type Event struct {
 	// OwnerID is the owning row's uuid, populated beside Owner by the
 	// system-scoped read, where names repeat across one list's owners.
 	OwnerID string
+	// ValueOrigin is where the occurrence came from (#2864): the rule that
+	// derived it, the command that caused it, or the driver poll or listener
+	// and conduit that caught it. Origin above is how it arrived.
+	ValueOrigin valueorigin.Origin
 }
 
 // eventLineageCols reads an event's rule and alarm, the trailing columns
@@ -284,7 +289,8 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, windo
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: iterate events %s: %w", componentRef, err)
 	}
-	return out, nil
+	rows.Close()
+	return out, p.fillEventOrigins(ctx, "component", c.ID, out)
 }
 
 // ListSystemEvents returns the system's own events AND its members', one list
@@ -346,5 +352,9 @@ func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, p.fillEventOrigins(ctx, "system", systemID, out)
 }

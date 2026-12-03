@@ -45,19 +45,20 @@ type instanceTableBody struct {
 }
 
 type keyInstanceBody struct {
-	Instance       string          `json:"instance" doc:"Which value of the key it is (a port, an outlet, a channel), empty for the component's own value"`
-	Value          json.RawMessage `json:"value" doc:"Its latest value: the newest live observer's, or a missing row's last"`
-	TS             time.Time       `json:"ts" doc:"When that value was taken"`
-	Source         string          `json:"source" doc:"Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint>"`
-	Sources        []string        `json:"sources" doc:"Every live observer of the instance, newest first; a missing row's last observer alone"`
-	Endpoint       bool            `json:"endpoint" doc:"True when the instance names an endpoint of the component (a probe key's instance)"`
-	Presence       string          `json:"presence" enum:"live,missing" doc:"live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did"`
-	TableEndpoint  string          `json:"table_endpoint,omitempty" required:"false" doc:"The endpoint whose table holds the row; absent for a value that is no table's row"`
-	TablePoll      string          `json:"table_poll,omitempty" required:"false" doc:"The poll that reads that table; absent for a value that is no table's row"`
-	LastObservedAt *time.Time      `json:"last_observed_at,omitempty" required:"false" doc:"When a complete read of its table last saw the row; absent for a value that is no table's row"`
-	MissingSince   *time.Time      `json:"missing_since,omitempty" required:"false" doc:"When the first complete read of its table without the row arrived; missing rows only"`
-	ExpirySeconds  int64           `json:"expiry_seconds,omitempty" required:"false" doc:"A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only"`
-	EndsAt         *time.Time      `json:"ends_at,omitempty" required:"false" doc:"When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only"`
+	Instance       string           `json:"instance" doc:"Which value of the key it is (a port, an outlet, a channel), empty for the component's own value"`
+	Value          json.RawMessage  `json:"value" doc:"Its latest value: the newest live observer's, or a missing row's last"`
+	TS             time.Time        `json:"ts" doc:"When that value was taken"`
+	Source         string           `json:"source" doc:"Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint>"`
+	Sources        []string         `json:"sources" doc:"Every live observer of the instance, newest first; a missing row's last observer alone"`
+	Endpoint       bool             `json:"endpoint" doc:"True when the instance names an endpoint of the component (a probe key's instance)"`
+	Presence       string           `json:"presence" enum:"live,missing" doc:"live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did"`
+	TableEndpoint  string           `json:"table_endpoint,omitempty" required:"false" doc:"The endpoint whose table holds the row; absent for a value that is no table's row"`
+	TablePoll      string           `json:"table_poll,omitempty" required:"false" doc:"The poll that reads that table; absent for a value that is no table's row"`
+	LastObservedAt *time.Time       `json:"last_observed_at,omitempty" required:"false" doc:"When a complete read of its table last saw the row; absent for a value that is no table's row"`
+	MissingSince   *time.Time       `json:"missing_since,omitempty" required:"false" doc:"When the first complete read of its table without the row arrived; missing rows only"`
+	ExpirySeconds  int64            `json:"expiry_seconds,omitempty" required:"false" doc:"A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only"`
+	EndsAt         *time.Time       `json:"ends_at,omitempty" required:"false" doc:"When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only"`
+	ValueOrigin    *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was"`
 }
 
 type keyInstancesBody struct {
@@ -101,7 +102,8 @@ func toKeyInstancesBodies(in []storage.KeyInstances) []keyInstancesBody {
 		for _, in := range k.Instances {
 			b.Instances = append(b.Instances, keyInstanceBody{Instance: in.Instance, Value: in.Value, TS: in.TS, Source: in.Source,
 				Sources: in.Sources, Endpoint: in.Endpoint, Presence: in.Presence, TableEndpoint: in.TableEndpoint, TablePoll: in.TablePoll,
-				LastObservedAt: in.LastObservedAt, MissingSince: in.MissingSince, ExpirySeconds: int64(in.Expiry / time.Second), EndsAt: in.EndsAt})
+				LastObservedAt: in.LastObservedAt, MissingSince: in.MissingSince, ExpirySeconds: int64(in.Expiry / time.Second), EndsAt: in.EndsAt,
+				ValueOrigin: toValueOriginBody(in.ValueOrigin)})
 		}
 		out = append(out, b)
 	}
@@ -119,6 +121,9 @@ func registerTableInstanceRoutes(api huma.API, a *authenticator, gw storage.Gate
 		keys, err := gw.ComponentInstances(ctx, in.Name, in.Key, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapComponentErr(err)
+		}
+		if err := a.redactOrigins(ctx, gw, instanceOriginPtrs(keys)); err != nil {
+			return nil, huma.Error500InternalServerError("read value origins")
 		}
 		out := &listInstancesOutput{}
 		out.Body.Component = in.Name

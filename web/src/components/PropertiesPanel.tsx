@@ -1,3 +1,4 @@
+import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import { CalcRuleLink } from "./RuleLink";
 import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, on, onCleanup, type JSX } from "solid-js";
@@ -167,6 +168,9 @@ export default function PropertiesPanel(
   const [errs, setErrs] = createStore<Record<string, string | undefined>>({});
   const [invalid, setInvalid] = createStore<Record<string, boolean>>({});
 
+  // A row with no current value has no origin to show: where a value was only
+  // observed, the origin sits beside it in Reconciliation (#2864).
+  const hasValue = (p: EffectiveProperty) => p.value !== null && p.value !== undefined;
   const resolvedStr = (p: EffectiveProperty) => (p.value !== null && p.value !== undefined ? displayValue(p.value) : "");
   const hasDefault = (p: EffectiveProperty) => p.default_value !== null && p.default_value !== undefined;
   // A required property with no contract default is always overridden: there is
@@ -255,6 +259,7 @@ export default function PropertiesPanel(
         onInput={(v) => setDrafts(p.property_type_name, v)}
         onDrillIn={props.onOpen ? () => props.onOpen?.(p.property_type_name) : undefined}
         first={first()}
+        aside={hasValue(p) ? <ValueOrigin quiet noRule origin={p.value_origin} /> : undefined}
       />
       <Show when={p.source_rule_id && !p.is_set}>
         <div class="px-3 pb-2 text-[11px] text-faint">
@@ -301,7 +306,7 @@ export default function PropertiesPanel(
                 <div data-property={p.property_type_name} class="flex items-baseline gap-2 px-3 py-2 text-sm" classList={{ "border-t border-base-300": i() > 0 }}>
                   <span class="text-base-content/70">{entityLabel({ name: p.property_type_name, label: p.label })}</span>
                   <span class="font-data text-[12px]">{resolvedStr(p)}</span>
-                  <span class="ml-auto"><CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} /></span>
+                  <span class="ml-auto flex items-baseline gap-1.5"><CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} /><Show when={hasValue(p)}><ValueOrigin quiet noRule origin={p.value_origin} /></Show></span>
                 </div>
               )}
             </For>
@@ -402,6 +407,7 @@ function PropertyResolutionDetail(props: { kind: PropertyOwnerKind; property: Ef
   const hasDefault = () => p().default_value !== null && p().default_value !== undefined;
   return (
     <div class="flex flex-col gap-5">
+      <ValueOriginLine origin={p().value_origin} />
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint">
         <span>key <span class="font-data text-base-content/70">{p().property_type_name}</span></span>
         <span>type <span class="font-data text-base-content/70">{p().data_type}</span></span>

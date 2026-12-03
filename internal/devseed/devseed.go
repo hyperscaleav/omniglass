@@ -293,8 +293,8 @@ func seedStandardMetrics(ctx context.Context, gw storage.Gateway, sysIDs map[str
 	for i := range temps {
 		ts := now.Add(-time.Duration(len(temps)-1-i) * 3 * time.Hour).Add(-4 * time.Minute)
 		writes = append(writes,
-			storage.MetricSampleWrite{OwnerKind: "system", OwnerID: sysID, Key: "room-temperature", Value: temps[i], Source: "devseed", TS: ts},
-			storage.MetricSampleWrite{OwnerKind: "system", OwnerID: sysID, Key: "occupancy-count", Value: occ[i], Source: "devseed", TS: ts},
+			storage.MetricSampleWrite{OwnerKind: "system", OwnerID: sysID, Key: "room-temperature", Value: temps[i], Source: "training-scene", TS: ts},
+			storage.MetricSampleWrite{OwnerKind: "system", OwnerID: sysID, Key: "occupancy-count", Value: occ[i], Source: "training-scene", TS: ts},
 		)
 	}
 	// The room's sensors are an outside producer: the push lane's writer.
@@ -500,7 +500,7 @@ func seedBreadthRTT(ctx context.Context, gw storage.Gateway, compIDs map[string]
 		var series []storage.MetricSampleWrite
 		for j := 0; j < 8; j++ {
 			ts := now.Add(-time.Duration(7-j) * 3 * time.Hour)
-			series = append(series, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: id, Key: "icmp-rtt-avg", Instance: ep, Value: 4.5 + float64(i) + 0.3*float64(j%3), Source: "devseed-breadth", TS: ts})
+			series = append(series, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: id, Key: "icmp-rtt-avg", Instance: ep, Value: 4.5 + float64(i) + 0.3*float64(j%3), Source: "training-scene", TS: ts})
 		}
 		if err := gw.InsertMetricSamples(ctx, storage.OutpostWriter(id, ep), series); err != nil {
 			return fmt.Errorf("devseed: breadth rtt samples: %w", err)
@@ -529,7 +529,7 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 		return fmt.Errorf("devseed: check breadth events: %w", err)
 	}
 	for _, e := range existing {
-		if e.Source == "devseed-breadth" {
+		if e.Source == "training-scene" || e.Source == "devseed-breadth" {
 			return nil
 		}
 	}
@@ -545,8 +545,8 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 		}
 		base := now.Add(-time.Duration(2+i) * time.Hour)
 		events = append(events,
-			storage.EventWrite{OwnerKind: "component", OwnerID: id, Key: "call-started", Message: "call started", Source: "devseed-breadth", TS: base},
-			storage.EventWrite{OwnerKind: "component", OwnerID: id, Key: "call-ended", Message: fmt.Sprintf("call ended after %d minutes", 24+7*i), Source: "devseed-breadth", TS: base.Add(time.Duration(24+7*i) * time.Minute)},
+			storage.EventWrite{OwnerKind: "component", OwnerID: id, Key: "call-started", Message: "call started", Source: "training-scene", TS: base},
+			storage.EventWrite{OwnerKind: "component", OwnerID: id, Key: "call-ended", Message: fmt.Sprintf("call ended after %d minutes", 24+7*i), Source: "training-scene", TS: base.Add(time.Duration(24+7*i) * time.Minute)},
 		)
 	}
 	// Input changes and a firmware update on displays.
@@ -555,7 +555,7 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 		if !ok {
 			continue
 		}
-		events = append(events, storage.EventWrite{OwnerKind: "component", OwnerID: id, Key: "input-changed", Message: "HDMI 2 to HDMI 1", Source: "devseed-breadth", TS: now.Add(-time.Duration(5+i) * time.Hour)})
+		events = append(events, storage.EventWrite{OwnerKind: "component", OwnerID: id, Key: "input-changed", Message: "HDMI 2 to HDMI 1", Source: "training-scene", TS: now.Add(-time.Duration(5+i) * time.Hour)})
 	}
 	if err := gw.InsertEvents(ctx, storage.PushWriter(), events); err != nil {
 		return fmt.Errorf("devseed: breadth events: %w", err)
@@ -596,8 +596,8 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 		for j := 0; j < 5; j++ {
 			ts := now.Add(-time.Duration(4-j) * 5 * time.Hour)
 			samples = append(samples,
-				storage.MetricSampleWrite{OwnerKind: "system", OwnerID: id, Key: "room-temperature", Value: 21.0 + float64(i%5)*0.4 + 0.5*float64(j%2), Source: "devseed-breadth", TS: ts},
-				storage.MetricSampleWrite{OwnerKind: "system", OwnerID: id, Key: "occupancy-count", Value: float64((i + j) % 7), Source: "devseed-breadth", TS: ts},
+				storage.MetricSampleWrite{OwnerKind: "system", OwnerID: id, Key: "room-temperature", Value: 21.0 + float64(i%5)*0.4 + 0.5*float64(j%2), Source: "training-scene", TS: ts},
+				storage.MetricSampleWrite{OwnerKind: "system", OwnerID: id, Key: "occupancy-count", Value: float64((i + j) % 7), Source: "training-scene", TS: ts},
 			)
 		}
 	}
