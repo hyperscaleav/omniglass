@@ -527,7 +527,9 @@ func TestViewsWatchEndsAtItsLifetime(t *testing.T) {
 	start := time.Now()
 	w := f.openWatch(t, f.ownerTok, []map[string]any{metricBinding(nil)}, "")
 	// A loaded runner can hold this goroutine for most of the lifetime after
-	// the headers arrive; the stall is forced here.
+	// the headers arrive; the stall is forced here. It is the guard on the
+	// baseline above: moving `start` below this sleep (the old order) reads
+	// the end as ~200ms and fails the test every run.
 	time.Sleep(800 * time.Millisecond)
 	w.ends(t, "it ran its lifetime", 10*time.Second)
 	if took := time.Since(start); took < time.Second {
