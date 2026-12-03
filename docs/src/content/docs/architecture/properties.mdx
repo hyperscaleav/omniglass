@@ -387,27 +387,25 @@ row of a series, since a steady value may hold one row for months.
 
 Every value read carries `observed_at`, when the shown value was last observed, beside the sample's
 own `ts`
-([ADR-3091](/architecture/decisions/#adr-3091-a-value-is-last-observed-at-its-polls-last-complete-read)):
+([ADR-3091](/architecture/decisions/#adr-3091-a-value-is-last-observed-when-its-series-last-delivered-it)):
 
 - **A metric** keeps every reading, so its `observed_at` is the shown sample's time. A contract
   default standing in has none.
 - **A property** is written transition-only, so its row's `ts` is when it last *changed*. Its
-  `observed_at` is the last complete read of the poll that emits it (the latest, when several do; on
-  the conduit's endpoint, for a fanned value), which advances on every whole run while the value
-  stands still. A value at a row of the table its poll reads takes the last read that saw that row
-  (`table_instance.last_observed_at`), so a row gone from its table reads as old as its last
-  sighting. A probe's readings on the reachability read take the endpoint's reachability probe's
-  last complete run the same way, except the responsive rung while a refusal holds it, which the
-  probe no longer climbs.
-- **A calculated or system value** has none: no evaluation time is stored. Neither does a value a
-  listener or a push reported, which no poll reads.
+  `observed_at` is when its series last delivered the value, changed or not, from whatever observer
+  delivered it: a poll, the reachability probe, a listener or a push. A poll that reads only part of
+  what it reads advances it only for what it delivered, so a row gone from its table, or a room a
+  conduit stops reporting for its owner, keeps the time it was last delivered. The reachability read
+  times each probe reading the same way, except the responsive rung while a refusal holds it, which
+  the probe no longer climbs.
+- **A calculated value** has none: a calc rule's output is no observation.
 
-The stamp is `poll_read`, one row per task (a task is one poll, or the reachability probe, of one
-endpoint), written by the batch that lands a run the outpost marked a complete read
-(`read_complete` on the task group). A run that faulted, or read only part of what it reads, is not
-marked, so its stamp stays where the last whole run left it and the value reads stale. The write is
-coalesced like the endpoint's `last_seen` (a row stamped within a few seconds is skipped), so a poll
-run costs at most one row write and a batch one statement, never a write per value.
+The stamp is `property_observed`, one row per series, the transition guard's (owner, type, instance,
+provenance, observer). The ingest stamps every series a batch delivers in the batch's transaction, in
+one multi-row upsert under the series locks the guard already holds. It is coalesced like the
+endpoint's `last_seen` (a series stamped within a few seconds is skipped), so a series costs at most
+one row write per window however often it is read, and `observed_at` is the later of the stamp and
+the row's own time.
 
 ## A series chart is truthful at every zoom (#1269)
 

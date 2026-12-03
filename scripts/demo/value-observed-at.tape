@@ -1,9 +1,9 @@
 # Every value says when it was last observed
 #
 # A property is stored only when it changes, so its own time is when it last changed. Each value read
-# now carries observed_at (#3091): for a property, the last complete read of the poll that emits it,
-# which advances on every whole run while the value stands still; for a metric, its newest sample's
-# time; for a probe's reading, the probe's last run.
+# now carries observed_at (#3091): for a property, when its series last delivered the value, which
+# advances on every poll while the value stands still; for a metric, its newest sample's time; for a
+# probe's reading, the last probe run that delivered it.
 
 Type "# The conference room's PDU reads each outlet's state over SNMP"
 Enter
@@ -19,7 +19,7 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# The outlet state as it stands, and when its poll last read it"
+Type "# The outlet state as it stands, and when a poll last delivered it"
 Enter
 Wait
 Type `omniglass component property list "$p" | jq -c '.properties[] | select(.property_type_name == "outlet-state") | {is: .reconciliation.is, observed_at}'`
