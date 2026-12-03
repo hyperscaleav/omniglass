@@ -72,8 +72,22 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
   for (const m of r.metrics) {
     const key = m.metric_type_name;
     if (!(m.from_contract || m.is_sampled) || !present(m.value) || tabled.has(key) || isLifecycleMetric(key)) continue;
+    const label = entityLabel({ name: key, label: m.label });
+    // A metric several endpoints collect (#1020) is listed by each one's
+    // latest, its instances named by endpoint, not once by the newest.
+    const spread = (m.instances ?? []).filter((i) => (i.presence ?? "live") === "live");
+    if ((m.instance_count ?? 0) > 1 && spread.length > 1) {
+      const group = spreadGroup(key, spread.every((i) => i.endpoint));
+      for (const i of spread) {
+        out.push({
+          id: `${key}@${i.instance}`, key, label, lane: "metric", instance: i.instance, group, value: i.value, unit: m.unit, presence: "live",
+          observed: lastObserved({ kind: "metric-instance", instance: i }), intervalMs: r.intervals.get(key), isDefault: false, origin: i.value_origin,
+        });
+      }
+      continue;
+    }
     out.push({
-      id: `${key}@`, key, label: entityLabel({ name: key, label: m.label }), lane: "metric", instance: "", value: m.value, unit: m.unit, presence: "live",
+      id: `${key}@`, key, label, lane: "metric", instance: "", value: m.value, unit: m.unit, presence: "live",
       observed: lastObserved({ kind: "metric", metric: m }), intervalMs: r.intervals.get(key), isDefault: !m.is_sampled, origin: m.value_origin,
     });
   }
@@ -98,6 +112,14 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
     }
   }
   return out;
+}
+
+// spreadGroup is the instances of a metric several endpoints collect: named
+// "endpoint" when every one is an endpoint of the component (the server says
+// which), "instance" when one is not (the owner-level series, a push). It is
+// no table read, so it has nothing to remove.
+function spreadGroup(key: string, endpoints: boolean): InstanceGroup {
+  return { id: `spread:${key}`, noun: endpoints ? "endpoint" : "instance", keys: [], rows: [], reads: [] };
 }
 
 // everyMs reads a driver's schedule.every ("30s", "1.5m", "250ms", "2h").

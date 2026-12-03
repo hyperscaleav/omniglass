@@ -13,6 +13,7 @@ import type { ProbeRow } from "../lib/component_leaf";
 import type { DetailHost } from "../lib/tabstate";
 import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { axeViolations } from "../test-axe";
+import { uuidFor } from "../lib/testids";
 
 // The Telemetry tab (#3093): every value of a component in one list,
 // grouped by key, instance, kind or not at all, its ⋯ menu offering only
@@ -51,7 +52,7 @@ function seed(me: Me = root) {
     tkey("link-speed", "Link Speed", "metric", "port-stats", "port", [cell("ge1", 1000), cell("ge2", 100)], "Mbps"),
     tkey("outlet-state", "Outlet State", "property", "outlets", "outlet", [cell("1", "on")]),
   ]);
-  qc.setQueryData([...DRIVERS_KEY], [{ id: "d", name: "sw-snmp", label: "Switch", official: true, spec: { version: 1, transport: "snmp", polls: [{ name: "system", schedule: { every: "30s" }, request: {}, emits: [{ name: "uptime" }, { name: "cpu-utilization" }] }] } }]);
+  qc.setQueryData([...DRIVERS_KEY], [{ id: uuidFor("tt-driver"), name: "sw-snmp", label: "Switch", official: true, spec: { version: 1, transport: "snmp", polls: [{ name: "system", schedule: { every: "30s" }, request: {}, emits: [{ name: "uptime" }, { name: "cpu-utilization" }] }] } }]);
   return qc;
 }
 

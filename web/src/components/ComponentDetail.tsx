@@ -1,4 +1,4 @@
-import { For, Index, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
+import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -23,16 +23,9 @@ import ReachLadder from "./ReachLadder";
 import SessionPill from "./SessionPill";
 import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
-import InfoTip from "./InfoTip";
-import { ChevronRight } from "./icons";
 import { CalcRuleLink } from "./RuleLink";
-import ValueOrigin from "./ValueOrigin";
-import AlarmOnThis from "./AlarmOnThis";
-import InstanceTable from "./InstanceTable";
-import { instanceGroups } from "../lib/instance_groups";
-import KeyedFor from "./KeyedFor";
-import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys, sparkLimit, sparkLines, tableKeys } from "../lib/component_instances";
-import { SERIES_POLL_MS, metricSeries, metricSeriesKey, propertySeries, propertySeriesKey } from "../lib/series";
+import TelemetryTab from "./TelemetryTab";
+import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys } from "../lib/component_instances";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
@@ -57,17 +50,14 @@ import { getOutpost, outpostKey } from "../lib/outposts";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
-import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, instanceName, runningDrivers, leafAlarmSince, membershipRows, probeRows, spreadSummary, vitalRows } from "../lib/component_leaf";
-import { displayUnit, formatValue, unitGap } from "../lib/value_format";
+import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, runningDrivers, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
-import { createToggles } from "../lib/toggles";
 import { systemSlots, systemSlotsKey, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
 import { SYSTEM_HEALTH_PREFIX, SYSTEM_HEALTHS_KEY } from "../lib/health";
 import { isRoomOf, slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
-import Tooltip from "./ui/Tooltip";
 
 // ComponentDetail (#637, reoriented in #872, one body for both hosts since
 // #2423): a component's whole detail body, rendered by its page
@@ -81,11 +71,12 @@ import Tooltip from "./ui/Tooltip";
 // A component is a piece of a system. Its location is a card of context (its
 // own, or its system's standing in for one it does not have, and the card says
 // which); then the component itself: health, since-when (what took it down),
-// and its three tabs. Overview reads why, what it is, the systems it serves and
-// the slot it fills in each, its vitals, and collection in context: the one
+// and its four tabs (#3093). Overview reads why, what it is, the systems it
+// serves and the slot it fills in each, and collection in context: the one
 // place an outpost appears to an operator, because the distinction that matters
 // is stated here plainly (a healthy outpost with a stale sample means the
-// component or the path, not collection).
+// component or the path, not collection). Telemetry lists every value it
+// holds; Timeline is everything that happened over the page's range.
 //
 // Seams for the work that lands on this body: the Overview's section grid
 // (#1836, #2424), the Activity tab's occurrence rows (#2425, #2437), the
@@ -116,15 +107,16 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const [railEnd, setRailEnd] = createSignal<HTMLElement>();
   // In a blade, closing or popping it asks the same guard a tab switch does.
   if (props.host === "blade") onCleanup(blades.guard({ kind: "component", id: props.id }, leave));
-  // Three tabs (#826): Overview, Activity, Configure. A legacy ?tab=events
-  // address lands on Activity, which absorbed it.
+  // Four tabs (#3093): Overview, Telemetry, Timeline, Configure. Activity's
+  // commands, events and logs moved onto the Timeline, so an older
+  // ?tab=activity (or ?tab=events, ?tab=logs) address lands there.
   const leafTabs = createMemo(() => [
     { key: "overview", label: "Overview" },
-    { key: "activity", label: "Activity" },
+    { key: "telemetry", label: "Telemetry" },
     { key: "timeline", label: "Timeline" },
     configureTab(me.data, "component"),
   ]);
-  const tabState = createTabState(props.host, leafTabs, { legacy: { events: "activity" } });
+  const tabState = createTabState(props.host, leafTabs, { legacy: { activity: "timeline", events: "timeline", logs: "timeline" } });
   const leafTab = tabState.active;
   // The time range (#2304): the metrics grid and the timeline read over it. A
   // blade opens on its page's range and keeps its own.
@@ -201,34 +193,14 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // view's dot (read once, for the location and the path) stands in until then.
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
   // A key read as a table, or declared with static instances (#2889), is
-  // drawn as its instance table, polled with the vitals; its rows' sparklines read
-  // the key's series on the slower series clock (a property's last day, a
-  // metric's last hour).
+  // listed by its instances on Telemetry, so What it is leaves it out.
   const instancesQ = useQuery(() => ({
     queryKey: componentInstancesKey(id()),
     queryFn: () => componentInstances(id()),
     enabled: !!component(),
     refetchInterval: LEAF_POLL_MS,
   }));
-  const drawn = createMemo(() => tableKeys(instancesQ.data));
-  const groups = createMemo(() => instanceGroups(drawn()));
   const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
-  const sparkHours = (lane: string) => (lane === "metric" ? 1 : 24);
-  const instanceSeries = useQueries(() => ({
-    queries: drawn().map((k) =>
-      k.lane === "metric"
-        ? { queryKey: [...metricSeriesKey("components", id(), k.key, 1), sparkLimit((k.instances ?? []).length, "metric")], queryFn: () => metricSeries("components", id(), k.key, 1, sparkLimit((k.instances ?? []).length, "metric")), refetchInterval: SERIES_POLL_MS }
-        : { queryKey: [...propertySeriesKey("components", id(), k.key, 24), sparkLimit((k.instances ?? []).length, "property")], queryFn: () => propertySeries("components", id(), k.key, 24, sparkLimit((k.instances ?? []).length, "property")), refetchInterval: SERIES_POLL_MS },
-    ),
-  }));
-  const sparkByKey = createMemo(() => {
-    const out = new Map<string, { lines: ReturnType<typeof sparkLines>; at: number }>();
-    drawn().forEach((k, i) => {
-      const q = instanceSeries[i];
-      if (q?.data) out.set(k.key, { lines: sparkLines(q.data, k.lane, k.instances), at: q.dataUpdatedAt || pageNow() });
-    });
-    return out;
-  });
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
@@ -243,20 +215,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   };
   const identity = createMemo(() => identityRows(propsQ.data ?? []).filter((r) => !instanceKeys().has(r.name)));
   const lifecycle = createMemo(() => lifecycleRows(propsQ.data ?? [], metricsQ.data ?? []));
-  const vitals = createMemo(() => vitalRows(metricsQ.data ?? []).filter((v) => !instanceKeys().has(v.name)));
   // A probe's up or down is a property, not a metric (#1595, #1729): it rides
-  // the reachability read, so Vitals draws it beside the timings it explains.
+  // the reachability read, so Telemetry lists it beside the timings it explains.
   const probeLabels = createMemo(() => new Map((propertyTypes.data ?? []).map((t) => [t.name, t.label])));
   const probes = createMemo(() => probeRows(reach.data?.endpoints ?? [], probeLabels()));
-  const probeEndpoints = createMemo(() => new Set(probes().map((p) => p.endpoint)).size);
-  // The vitals rows are kept by metric name, never by the objects a poll
-  // hands back (each poll is fresh), so an opened row and its tooltip survive
-  // the next poll, the rule the collection rows below follow (#1059).
-  const vitalKeys = createMemo(() => vitals().map((v) => v.name), undefined, {
-    equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
-  });
-  const vitalByKey = createMemo(() => new Map(vitals().map((v) => [v.name, v])));
-  const vitalSpreads = createToggles("vital-instances");
 
   const product = createMemo(() => (products.data ?? []).find((p) => p.name === component()?.product));
   const rows = createMemo(() => (view.data && memberships.data ? membershipRows(memberships.data, view.data) : []));
@@ -364,8 +326,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               endRef={setRailEnd}
               state={tabState}
               guard={leave}
-              // The range governs Overview's metrics grid (#2424) and the Timeline.
-              end={leafTab() === "overview" || leafTab() === "timeline" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
+              // The range governs the Timeline.
+              end={leafTab() === "timeline" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
             />
             <Show when={rangeDenied()}>
               <p data-testid="range-denied" role="status" class="px-4 pt-2 text-xs text-warning">
@@ -377,37 +339,50 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   another face, never this one's drafts (#854). */}
               <ConfigureFace mount={railEnd} kind="component" id={id()} guard={leave} host={props.host} destructive={destructive} />
             </Show>
-            {/* One axis of what happened (#2425), above the metrics on the same cursor. */}
+            {/* One axis of what happened (#2425), above the metrics on the same
+                cursor; then what it was told and what it has been saying, which
+                the Activity tab held until #3093 (#3096 moves them onto the
+                overlay). */}
             <Show when={leafTab() === "timeline"}>
               <CursorProvider>
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
                   <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" id={oid} range={range()} />}</Show>
                   <MetricsGrid kind="components" id={id()} range={range()} omit={instanceKeys()} />
+                  {/* What it was told and where each command stands (#1155),
+                      above what it has been saying. */}
+                  <Show when={can(me.data, "command", "read")}>
+                    <CommandsPanel component={id()} name={component()?.name ?? id()} componentId={component()?.id} open={openCommand()} productDriver={product()?.driver} onAddEndpoint={can(me.data, "endpoint", "create") ? () => blades.push({ kind: "endpoint-create", id: component()?.id ?? id() }) : undefined} />
+                  </Show>
+                  <OccurrenceList
+                    kind="events"
+                    scope={{ type: "component", name: id() }}
+                    hint="Discrete occurrences a component published natively (its driver maps them to their event types) or a rule derived, as opposed to the sampled metric and state values on Telemetry. Newest first, last 24 hours."
+                  />
+                  {/* The component's own words beside its occurrences (#1145):
+                      the log lines its driver read and its listeners left
+                      unclaimed. */}
+                  <OccurrenceList
+                    kind="logs"
+                    scope={{ type: "component", name: id() }}
+                    hint="Raw log lines the component emitted, the ingest lane, untyped, that a rule may later derive events from: what its driver read as a log line, and anything its listeners did not claim. Newest first, last 24 hours."
+                  />
                 </div>
               </CursorProvider>
             </Show>
-            <Show when={leafTab() === "activity"}>
-              <div data-testid="activity-tab" class="flex flex-col gap-5 p-4">
-                {/* What it was told and where each command stands (#1155),
-                    above what it has been saying. */}
-                <Show when={can(me.data, "command", "read")}>
-                  <CommandsPanel component={id()} name={component()?.name ?? id()} componentId={component()?.id} open={openCommand()} productDriver={product()?.driver} onAddEndpoint={can(me.data, "endpoint", "create") ? () => blades.push({ kind: "endpoint-create", id: component()?.id ?? id() }) : undefined} />
-                </Show>
-                <OccurrenceList
-                  kind="events"
-                  scope={{ type: "component", name: id() }}
-                  hint="Discrete occurrences a component published natively (its driver maps them to their event types) or a rule derived, as opposed to the sampled metric and state values above. Newest first, last 24 hours."
-                />
-                {/* The component's own words beside its occurrences (#1145):
-                    the log lines its driver read and its listeners left
-                    unclaimed. */}
-                <OccurrenceList
-                  kind="logs"
-                  scope={{ type: "component", name: id() }}
-                  hint="Raw log lines the component emitted, the ingest lane, untyped, that a rule may later derive events from: what its driver read as a log line, and anything its listeners did not claim. Newest first, last 24 hours."
-                />
-              </div>
+            {/* Every value it holds, in one list (#3093). */}
+            <Show when={leafTab() === "telemetry"}>
+              <TelemetryTab
+                id={id()}
+                componentId={component()?.id ?? id()}
+                host={props.host}
+                probes={probes()}
+                drivers={drivers()}
+                reporter={component() ? entityLabel(component()!) : "the component"}
+                canRemove={canUpdate()}
+                onRemove={removeRow}
+                onHistory={() => tabState.select("timeline")}
+              />
             </Show>
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
@@ -542,133 +517,6 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     </Show>
                   </section>
                 </div>
-            <Show when={vitals().length > 0 || probes().length > 0}>
-              <section data-testid="leaf-vitals" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                <Eyebrow label="Vitals" hint="The latest sample per series; a dot marks the component speaking, not a contract default standing in. A probe row is its last result, up or down, with its age. A metric several endpoints collect shows the newest of them and says which." />
-                {/* Rows align on their first baseline (#1379): the label is
-                    the card's text and the value smaller monospace, and a
-                    stretched row would start each at the top, lifting the
-                    value above its label. */}
-                <dl class="mt-2 grid grid-cols-[minmax(7rem,max-content)_minmax(5rem,max-content)_1fr] items-baseline gap-x-3 gap-y-1">
-                  <For each={vitalKeys()}>
-                    {(key) => (
-                      <Show when={vitalByKey().get(key)}>
-                        {(row) => (
-                          <>
-                            <dt class="text-faint">{row().label}</dt>
-                            <dd data-testid={`vital-${key}`} class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono text-xs">
-                              <Tooltip as="span" tabIndex={0} content={formatValue(row().value, row().unit).text !== String(row().value) ? String(row().value) : undefined}>
-                                {formatValue(row().value, row().unit).text}
-                                <Show when={displayUnit(row().unit)}>
-                                  {(u) => (
-                                    <>
-                                      {unitGap(u())}
-                                      <span data-testid="vital-unit" class="text-faint">{u()}</span>
-                                    </>
-                                  )}
-                                </Show>
-                              </Tooltip>
-                              <Show when={row().sampled} fallback={<Show when={!row().origin}><span class="text-[10px] text-faint">contract default</span></Show>}>
-                                {/* Centered on the value's digits, not on its line box,
-                                    which rests the dot on the baseline (#1379). */}
-                                <Tooltip as="span" tabIndex={0} class="h-1.5 w-1.5 flex-none -translate-y-px self-center rounded-full bg-success" content="live series" />
-                              </Show>
-                              <ValueOrigin quiet origin={row().origin} />
-                              <AlarmOnThis reads={key} componentId={component()?.id ?? id()} label={row().label} />
-                            </dd>
-                            {/* Several endpoints collect it (#1020): the row
-                                shows the newest, says which and of how many,
-                                and opens to each one's latest. Its own column,
-                                so the captions align whatever the values' widths. */}
-                            <dd data-testid={`vital-spread-${key}`} class="flex items-baseline">
-                              <Show when={row().spread}>
-                                {(sp) => (
-                                  <span class="inline-flex items-center gap-1 self-center text-[11px] text-muted">
-                                    <button
-                                      type="button"
-                                      class="inline-flex cursor-pointer items-center gap-0.5 hover:text-base-content"
-                                      aria-expanded={vitalSpreads.isOpen(key)}
-                                      aria-controls={vitalSpreads.panelId(key)}
-                                      onClick={() => vitalSpreads.toggle(key)}
-                                    >
-                                      <span class={`text-faint transition-transform ${vitalSpreads.isOpen(key) ? "rotate-90" : ""}`}><ChevronRight size={11} /></span>
-                                      {spreadSummary(sp())}
-                                    </button>
-                                    <InfoTip
-                                      label={`which endpoint ${row().label} shows`}
-                                      text="This metric has more than one live series here, one for each endpoint that collects it (or the component as a whole). The row shows the newest sample across them and names the one it came from; open it for each one's latest. An endpoint since deleted is left out."
-                                    />
-                                  </span>
-                                )}
-                              </Show>
-                            </dd>
-                            <Show when={row().spread && vitalSpreads.isOpen(key) ? row().spread : undefined}>
-                              {(sp) => (
-                                <dd class="col-span-2 col-start-2 mb-1">
-                                  <ul id={vitalSpreads.panelId(key)} data-testid={`vital-instances-${key}`} class="flex flex-col gap-0.5 border-l border-base-300 pl-2.5 text-xs">
-                                    <For each={sp().instances}>
-                                      {(it) => (
-                                        <li class="flex items-baseline gap-2">
-                                          <span class="min-w-14 text-muted" classList={{ "font-medium text-base-content/85": it.instance === sp().shown }}>{instanceName(it.instance)}</span>
-                                          <Tooltip as="span" tabIndex={0} class="font-data" content={formatValue(it.value, row().unit).text !== String(it.value) ? String(it.value) : undefined}>
-                                            {formatValue(it.value, row().unit).text}
-                                            <Show when={displayUnit(row().unit)}>{(u) => <>{unitGap(u())}<span class="text-faint">{u()}</span></>}</Show>
-                                          </Tooltip>
-                                          <span class="text-[11px] text-faint">{ageWords(it.ts, pageNow())}</span>
-                                          <ValueOrigin quiet origin={it.origin} />
-                                        </li>
-                                      )}
-                                    </For>
-                                  </ul>
-                                </dd>
-                              )}
-                            </Show>
-                          </>
-                        )}
-                      </Show>
-                    )}
-                  </For>
-                  {/* Each probe's last result, up or down, with its age (#1729). */}
-                  <Index each={probes()}>
-                    {(p) => (
-                      <>
-                        <dt class="text-faint">
-                          {p().label}
-                          <Show when={probeEndpoints() > 1}>
-                            <span class="ml-1 text-[11px] text-faint">{p().endpoint}</span>
-                          </Show>
-                        </dt>
-                        <dd data-testid={`vital-${p().check}`} class="flex items-baseline gap-x-1.5 font-mono text-xs">
-                          {p().word}
-                          <span class="inline-block size-1.5 flex-none -translate-y-px self-center rounded-full" classList={{ "bg-success": p().up, "bg-error": !p().up }} />
-                        </dd>
-                        <dd data-testid={`vital-probe-age-${p().check}`} class="text-[11px] text-faint">{ageWords(p().ts, pageNow())}</dd>
-                      </>
-                    )}
-                  </Index>
-                </dl>
-              </section>
-            </Show>
-            {/* Each table read (an outlet, a port per row), one table with a
-                column per key it reads (#2889). */}
-            <KeyedFor each={groups()} by={(g) => g.id}>
-              {(g) => (
-                <InstanceTable
-                  group={g()}
-                  componentId={component()?.id ?? id()}
-                  reporter={component() ? entityLabel(component()!) : "the component"}
-                  series={(key) => sparkByKey().get(key)?.lines}
-                  seriesHours={sparkHours}
-                  seriesNow={sparkByKey().get(g().keys[0].key)?.at ?? pageNow()}
-                  now={pageNow()}
-                  canRemove={canUpdate()}
-                  onRemove={(instance) => removeRow(instance, g().reads)}
-                />
-              )}
-            </KeyedFor>
-            {/* Seam: each endpoint row below is what #2436's shared
-                endpoint body takes over. */}
-            <MetricsGrid kind="components" id={id()} range={range()} omit={instanceKeys()} />
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
               <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-muted">No endpoint declared yet, so nothing collects from this component.</p>}>

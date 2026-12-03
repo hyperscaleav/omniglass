@@ -91,6 +91,32 @@ describe("telemetryItems", () => {
   });
 });
 
+describe("a metric several endpoints collect (#1020)", () => {
+  const spread = (instances: { instance: string; value: number; endpoint: boolean; presence?: "live" | "missing" }[]) =>
+    telemetryItems({
+      properties: [], probes: [], intervals: new Map(), instances: [],
+      metrics: [metric("tcp-connect-time", 4.8, { unit: "ms", instance: "tcp", instance_count: instances.length, instances: instances.map((i) => ({ ts: T, source: i.instance, presence: "live", ...i })) })],
+    });
+
+  it("lists each endpoint's latest, named by endpoint, and not the newest a second time", () => {
+    const xs = spread([{ instance: "tcp", value: 4.8, endpoint: true }, { instance: "http", value: 2.2, endpoint: true }]);
+    expect(xs.map((x) => `${x.id}=${x.value}`).sort()).toEqual(["tcp-connect-time@http=2.2", "tcp-connect-time@tcp=4.8"]);
+    expect(instanceLabel(xs[0])).toMatch(/^Endpoint /);
+    const heads = listEntries(xs, "instance", new Set(), "This component").filter((e) => e.kind === "group").map((e) => (e.kind === "group" ? e.label : ""));
+    expect(heads).toEqual(["Endpoints · 2"]);
+  });
+
+  it("names them instances when one is no endpoint, and leaves a missing one out", () => {
+    const xs = spread([{ instance: "", value: 9, endpoint: false }, { instance: "tcp", value: 4.8, endpoint: true }, { instance: "udp", value: 1, endpoint: true, presence: "missing" }]);
+    expect(xs.map((x) => x.instance).sort()).toEqual(["", "tcp"]);
+    expect(xs[0].group?.noun).toBe("instance");
+  });
+
+  it("keeps a metric one endpoint collects one value", () => {
+    expect(spread([{ instance: "tcp", value: 4.8, endpoint: true }]).map((x) => x.id)).toEqual(["tcp-connect-time@"]);
+  });
+});
+
 describe("driverIntervals", () => {
   it("reads each emitted key's fastest poll from the drivers this component runs", () => {
     const d = (name: string, polls: { every: string; emits: string[] }[]): Driver => ({

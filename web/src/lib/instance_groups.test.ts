@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { countWords, instanceGroups, nounWords, removeWords, rowNoun } from "./instance_groups";
+import { instanceGroups, nounWords, removeWords, rowNoun } from "./instance_groups";
 import type { ComponentInstance, ComponentKeyInstances } from "./component_instances";
 
 // One table per table read (#2889, the architect's rulings of 2026-11-29 on
@@ -54,13 +54,6 @@ describe("instance groups", () => {
     expect(nounWords("switch").many).toBe("switches");
     expect(nounWords("battery").many).toBe("batteries");
     expect(nounWords("bay").many).toBe("bays");
-  });
-
-  it("counts a table's rows in its noun", () => {
-    expect(countWords(3, 1, "outlet")).toBe("3 outlets live, 1 missing");
-    expect(countWords(1, 0, "outlet")).toBe("1 outlet live");
-    expect(countWords(8, 0, "")).toBe("8 instances live");
-    expect(countWords(0, 2, "port")).toBe("0 ports live, 2 missing");
   });
 
   it("words the remove: history stays, and the row returns if the component reports it again", () => {

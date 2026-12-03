@@ -15,7 +15,7 @@ import { confirmAction } from "../lib/confirm";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
 import { effectiveProperties, effectivePropertiesKey } from "../lib/component_properties";
 import { componentInstances, componentInstancesKey, missingWords } from "../lib/component_instances";
-import { LEAF_POLL_MS, instanceName, type ProbeRow } from "../lib/component_leaf";
+import { instanceName, type ProbeRow } from "../lib/component_leaf";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
 import { rel } from "../lib/format";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
@@ -98,11 +98,11 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const me = useMe();
   const now = createClock(CLOCK_TICK_MS);
   const state = createListState(props.host);
-  // The same reads (and query keys) the page's Overview polls, so the tab
-  // adds no request of its own but the driver catalog.
-  const propsQ = useQuery(() => ({ queryKey: effectivePropertiesKey(props.id), queryFn: () => effectiveProperties(props.id), refetchInterval: LEAF_POLL_MS }));
-  const metricsQ = useQuery(() => ({ queryKey: effectiveMetricsKey(props.id), queryFn: () => effectiveMetrics(props.id), refetchInterval: LEAF_POLL_MS }));
-  const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), refetchInterval: LEAF_POLL_MS }));
+  // The same reads (and query keys) the detail body around it keeps fresh,
+  // so the tab adds no poll and no request of its own but the driver catalog.
+  const propsQ = useQuery(() => ({ queryKey: effectivePropertiesKey(props.id), queryFn: () => effectiveProperties(props.id) }));
+  const metricsQ = useQuery(() => ({ queryKey: effectiveMetricsKey(props.id), queryFn: () => effectiveMetrics(props.id) }));
+  const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id) }));
   const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
   const intervals = createMemo(() => driverIntervals(driversQ.data ?? [], props.drivers));
   const items = createMemo(() =>
@@ -288,7 +288,10 @@ export function KindIcon(p: { lane: Lane; probe?: boolean }): JSX.Element {
 function NameLabel(p: { label: string; unit?: string; keyName: string }): JSX.Element {
   return (
     <>
-      <span title={p.keyName !== p.label ? p.keyName : undefined}>{p.label}</span>
+      {/* The catalog key behind the label, on hover. */}
+      <Show when={p.keyName !== p.label} fallback={<span>{p.label}</span>}>
+        <Tooltip as="span" content={p.keyName}>{p.label}</Tooltip>
+      </Show>
       <Show when={displayUnit(p.unit)}>{(u) => <span data-testid="name-unit" class="text-xs text-faint">{u()}</span>}</Show>
     </>
   );
@@ -374,9 +377,17 @@ function ItemName(p: { entry: Extract<TelemetryEntry, { kind: "item" }>; group: 
 // default stands in; dimmed while its instance is missing.
 export function ValueCell(p: { item: TelemetryItem }): JSX.Element {
   const f = () => formatValue(p.item.value, p.item.unit);
+  const raw = () => (typeof p.item.value === "number" && f().text !== String(p.item.value) ? String(p.item.value) : undefined);
   return (
     <span data-testid="value" class="inline-flex items-baseline gap-1.5 whitespace-nowrap font-data text-xs" classList={{ "opacity-50": p.item.presence === "missing" }}>
-      <span class="tabular-nums">{f().text}<Show when={f().unit === "%"}>%</Show></span>
+      {/* A rounded number keeps its raw value one hover or focus away (#1550). */}
+      <Show when={raw()} fallback={<span class="tabular-nums">{f().text}<Show when={f().unit === "%"}>%</Show></span>}>
+        {(r) => (
+          <Tooltip as="span" tabIndex={0} data-testid="value-raw" class="tabular-nums" content={r()}>
+            {f().text}<Show when={f().unit === "%"}>%</Show>
+          </Tooltip>
+        )}
+      </Show>
       <Show when={f().unit && f().unit !== "%"}>
         <span class="text-faint">{f().unit}</span>
       </Show>
@@ -616,7 +627,7 @@ function RowActions(p: { entry: TelemetryEntry; ctx: RowCtx; active?: TelemetryI
               heading={name()}
               groups={groups()}
               onOpenChange={(v) => !v && p.onMenuClosed()}
-              class="relative inline-flex size-6 cursor-pointer items-center justify-center rounded-field text-base-content/35 after:absolute after:-inset-y-2 after:-inset-x-1 after:content-[''] hover:bg-base-content/10 group-hover:text-base-content group-focus-within:text-base-content focus-visible:text-base-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 data-[expanded]:bg-base-content/10 data-[expanded]:text-base-content"
+              class="relative inline-flex size-6 cursor-pointer items-center justify-center rounded-field text-faint after:absolute after:-inset-y-2 after:-inset-x-1 after:content-[''] hover:bg-base-content/10 group-hover:text-base-content group-focus-within:text-base-content focus-visible:text-base-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 data-[expanded]:bg-base-content/10 data-[expanded]:text-base-content"
             >
               <MoreHorizontal size={14} />
             </Menu>

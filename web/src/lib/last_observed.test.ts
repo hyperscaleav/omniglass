@@ -43,6 +43,10 @@ describe("lastObserved", () => {
     expect(lastObserved({ kind: "instance", lane: "property", cell: cell() })).toEqual({ at: "2026-12-03T09:00:00Z", exact: false });
   });
 
+  it("reads one endpoint's latest sample of a metric several collect as exact", () => {
+    expect(lastObserved({ kind: "metric-instance", instance: { instance: "tcp", ts: "2026-12-03T10:01:00Z", value: 4.8, source: "tcp", endpoint: true, presence: "live" } })).toEqual({ at: "2026-12-03T10:01:00Z", exact: true });
+  });
+
   it("reads a probe's result time as not exact: a probe result is kept on change", () => {
     const p: ProbeRow = { key: "e:icmp-reachable", check: "icmp-reachable", label: "Ping", word: "answers", up: true, ts: "2026-12-03T10:00:00Z", endpoint: "e" };
     expect(lastObserved({ kind: "probe", probe: p })).toEqual({ at: "2026-12-03T10:00:00Z", exact: false });

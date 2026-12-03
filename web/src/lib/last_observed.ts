@@ -1,3 +1,4 @@
+import type { MetricInstanceBody } from "../api/api.gen";
 import type { EffectiveMetric } from "./component_metrics";
 import type { EffectiveProperty } from "./component_properties";
 import type { ComponentInstance } from "./component_instances";
@@ -20,6 +21,7 @@ export type ObservedSource =
   | { kind: "metric"; metric: EffectiveMetric }
   | { kind: "property"; property: EffectiveProperty }
   | { kind: "instance"; lane: "property" | "metric"; cell: ComponentInstance }
+  | { kind: "metric-instance"; instance: MetricInstanceBody }
   | { kind: "probe"; probe: ProbeRow };
 
 const newest = (xs: (string | undefined)[]) => xs.filter((x): x is string => !!x).sort().at(-1);
@@ -43,6 +45,9 @@ export function lastObserved(src: ObservedSource): Observation {
       if (c.last_observed_at) return { at: c.last_observed_at, exact: true };
       return { at: c.ts, exact: src.lane === "metric" };
     }
+    case "metric-instance":
+      // One endpoint's latest sample of a metric several collect.
+      return { at: src.instance.last_observed_at ?? src.instance.ts, exact: true };
     case "probe":
       return { at: src.probe.ts, exact: false };
   }
