@@ -134,3 +134,39 @@ func TestTheErrorSummaryCutLeavesOnlyTheBodyOnAnAmbiguousName(t *testing.T) {
 		t.Errorf("text left after the body for jq to choke on: %q", rest)
 	}
 }
+
+// The test above writes the "error:" line itself; this runs the function Execute
+// prints it with, for both kinds of failure (an HTTP error whose body already
+// went to stderr, and a usage error that printed nothing), and pins the contract
+// the demo tapes' `sed '/^error:/,$d'` relies on (#3026): the summary starts with
+// the literal `error:`, so cutting there leaves exactly the body, or nothing.
+func TestTheErrorSummaryStartsWithErrorAfterAnyBody(t *testing.T) {
+	const problem = `{"title":"Not Found","status":404,"detail":"system not found"}`
+	_, stderr, err := runOneCommand(t, http.StatusNotFound, problem)
+	var all bytes.Buffer
+	all.WriteString(stderr)
+	reportError(&all, err)
+	lines := strings.Split(strings.TrimRight(all.String(), "\n"), "\n")
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "error: ") {
+		t.Errorf("HTTP failure: last stderr line %q does not start with \"error: \"", last)
+	}
+	cut := all.String()[:strings.Index(all.String(), "\nerror:")+1]
+	var shown struct{ Detail string }
+	if jerr := json.Unmarshal([]byte(cut), &shown); jerr != nil || shown.Detail != "system not found" {
+		t.Errorf("cutting at the first error: line leaves %q, want exactly the body (%v)", cut, jerr)
+	}
+
+	root := newRoot("test", "")
+	root.SetArgs([]string{"--no-such-flag"})
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	uerr := root.Execute()
+	if uerr == nil {
+		t.Fatal("an unknown flag returned no error")
+	}
+	var usage bytes.Buffer
+	reportError(&usage, uerr)
+	if !strings.HasPrefix(usage.String(), "error: ") {
+		t.Errorf("usage failure: summary %q does not start with \"error: \"", usage.String())
+	}
+}

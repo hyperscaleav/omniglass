@@ -5,6 +5,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/hyperscaleav/omniglass/internal/config"
@@ -92,6 +93,14 @@ func rejectUnknownVerbs(parent *cobra.Command) {
 // reference is always the real command surface, never a hand-maintained copy.
 func Root(version string) *cobra.Command { return newRoot(version, "") }
 
+// reportError writes the one-line summary every failed command ends on, after
+// any body it already printed to stderr. The line starts with the literal
+// `error:`: the demo tapes cut stderr there with `sed '/^error:/,$d'` to leave
+// only the server's problem body for jq (#3026).
+func reportError(w io.Writer, err error) {
+	fmt.Fprintln(w, "error:", err)
+}
+
 // Execute runs the root command. version is the build-time-injected release
 // tag (or "dev" for local builds), surfaced via `omniglass --version`;
 // imageDigest is the release image's digest, injected beside it (empty for
@@ -101,11 +110,11 @@ func Execute(version, imageDigest string) {
 	// the shell already set: a lab's Bedrock five live in .env.local and
 	// reach the server with nothing exported.
 	if _, err := config.LoadDotEnvFromWorkingDir(); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		reportError(os.Stderr, err)
 		os.Exit(1)
 	}
 	if err := newRoot(version, imageDigest).Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		reportError(os.Stderr, err)
 		os.Exit(1)
 	}
 }
