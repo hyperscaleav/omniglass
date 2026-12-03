@@ -39,3 +39,35 @@ func tsSince(col string, window time.Duration, args ...any) (string, []any) {
 	}
 	return fmt.Sprintf("%s >= now() - make_interval(secs => $%d)", col, len(args)+1), append(args, window.Seconds())
 }
+
+// HistoryRange bounds a history read. Since and Until are instants the caller
+// named (a request's own query parameters); a zero value is no bound on that
+// side. With Since zero, Window is the trailing window measured on the
+// database's clock (tsSince, #719), so the default boundary is never an
+// instant the server process computed. The zero HistoryRange is the whole
+// history.
+type HistoryRange struct {
+	Since  time.Time
+	Until  time.Time
+	Window time.Duration
+}
+
+// Trailing is the range of the last d, counted back from the database's clock.
+func Trailing(d time.Duration) HistoryRange { return HistoryRange{Window: d} }
+
+// predicate renders the range as a where fragment on col, appending its
+// arguments after args (the fragment's first placeholder follows them).
+func (r HistoryRange) predicate(col string, args ...any) (string, []any) {
+	var bound string
+	if r.Since.IsZero() {
+		bound, args = tsSince(col, r.Window, args...)
+	} else {
+		args = append(args, r.Since)
+		bound = fmt.Sprintf("%s >= $%d", col, len(args))
+	}
+	if !r.Until.IsZero() {
+		args = append(args, r.Until)
+		bound += fmt.Sprintf(" and %s <= $%d", col, len(args))
+	}
+	return bound, args
+}

@@ -45,7 +45,7 @@ func TestInsertLogLines(t *testing.T) {
 		t.Fatalf("insert log lines: %v", err)
 	}
 
-	got, err := gw.ListComponentLogs(ctx, "disp-1", time.Hour, 10, storage.LogFilter{})
+	got, err := gw.ListComponentLogs(ctx, "disp-1", storage.Trailing(time.Hour), 10, storage.LogFilter{})
 	if err != nil {
 		t.Fatalf("list logs: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestInsertLogLines(t *testing.T) {
 	// The window counts back over arrival (#1145): both lines arrived just
 	// now, so a one-minute window holds both, though one claims a time two
 	// minutes old, and the newer arrival reads first.
-	windowed, err := gw.ListComponentLogs(ctx, "disp-1", time.Minute, 10, storage.LogFilter{})
+	windowed, err := gw.ListComponentLogs(ctx, "disp-1", storage.Trailing(time.Minute), 10, storage.LogFilter{})
 	if err != nil {
 		t.Fatalf("list windowed logs: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestInsertOutpostLogs(t *testing.T) {
 		t.Fatalf("insert outpost logs: %v", err)
 	}
 
-	got, err := gw.ListOutpostLogs(ctx, "edge-1", time.Hour, 10)
+	got, err := gw.ListOutpostLogs(ctx, "edge-1", storage.Trailing(time.Hour), 10)
 	if err != nil {
 		t.Fatalf("list outpost logs: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestInsertOutpostLogs(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "disp-x"}, all, all, all, all, all); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
-	compLogs, err := gw.ListComponentLogs(ctx, "disp-x", time.Hour, 10, storage.LogFilter{})
+	compLogs, err := gw.ListComponentLogs(ctx, "disp-x", storage.Trailing(time.Hour), 10, storage.LogFilter{})
 	if err != nil {
 		t.Fatalf("list component logs: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestListSystemLogs(t *testing.T) {
 		t.Fatalf("insert logs: %v", err)
 	}
 
-	got, err := gw.ListSystemLogs(ctx, sys.ID, time.Hour, 10, storage.LogFilter{}, all)
+	got, err := gw.ListSystemLogs(ctx, sys.ID, storage.Trailing(time.Hour), 10, storage.LogFilter{}, all)
 	if err != nil {
 		t.Fatalf("list system logs: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestEveryLogLineWriteSharesTheTableTheCapsAndTheFilters(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
-	got, err := gw.ListComponentLogs(ctx, "panel-9", time.Hour, 10, storage.LogFilter{})
+	got, err := gw.ListComponentLogs(ctx, "panel-9", storage.Trailing(time.Hour), 10, storage.LogFilter{})
 	if err != nil || len(got) != 4 {
 		t.Fatalf("list = %d %v", len(got), err)
 	}
@@ -260,22 +260,22 @@ func TestEveryLogLineWriteSharesTheTableTheCapsAndTheFilters(t *testing.T) {
 		}
 	}
 
-	warnUp, err := gw.ListComponentLogs(ctx, "panel-9", time.Hour, 10, storage.LogFilter{Severity: "warning"})
+	warnUp, err := gw.ListComponentLogs(ctx, "panel-9", storage.Trailing(time.Hour), 10, storage.LogFilter{Severity: "warning"})
 	if err != nil || len(warnUp) != 2 {
 		t.Fatalf("warning and worse = %+v %v, want the warning and the critical line", warnUp, err)
 	}
-	nvp, err := gw.ListComponentLogs(ctx, "panel-9", time.Hour, 10, storage.LogFilter{Source: "nvp"})
+	nvp, err := gw.ListComponentLogs(ctx, "panel-9", storage.Trailing(time.Hour), 10, storage.LogFilter{Source: "nvp"})
 	if err != nil || len(nvp) != 2 {
 		t.Fatalf("source nvp = %d %v, want 2", len(nvp), err)
 	}
-	both, err := gw.ListComponentLogs(ctx, "panel-9", time.Hour, 10, storage.LogFilter{Severity: "error", Source: "syslog"})
+	both, err := gw.ListComponentLogs(ctx, "panel-9", storage.Trailing(time.Hour), 10, storage.LogFilter{Severity: "error", Source: "syslog"})
 	if err != nil || len(both) != 1 || both[0].Message != "fan stalled" {
 		t.Fatalf("error and worse from syslog = %+v %v", both, err)
 	}
-	if _, err := gw.ListComponentLogs(ctx, "panel-9", time.Hour, 10, storage.LogFilter{Severity: "warn"}); !errors.Is(err, storage.ErrUnknownSeverity) {
+	if _, err := gw.ListComponentLogs(ctx, "panel-9", storage.Trailing(time.Hour), 10, storage.LogFilter{Severity: "warn"}); !errors.Is(err, storage.ErrUnknownSeverity) {
 		t.Fatalf("an alias as a filter = %v, want ErrUnknownSeverity (the filter takes the canonical word)", err)
 	}
-	sources, err := gw.ListComponentLogSources(ctx, "panel-9", time.Hour)
+	sources, err := gw.ListComponentLogSources(ctx, "panel-9", storage.Trailing(time.Hour))
 	if err != nil || strings.Join(sources, ",") != "nvp,syslog" {
 		t.Fatalf("sources = %v %v", sources, err)
 	}
@@ -311,7 +311,7 @@ func TestALogLineWithANulOrAnOldClockStillLands(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("a line carrying NUL failed its insert: %v", err)
 	}
-	got, err := gw.ListComponentLogs(ctx, "panel-nul", 24*time.Hour, 10, storage.LogFilter{})
+	got, err := gw.ListComponentLogs(ctx, "panel-nul", storage.Trailing(24*time.Hour), 10, storage.LogFilter{})
 	if err != nil || len(got) != 1 {
 		t.Fatalf("a line from a reset clock in the 24h read = %d %v, want it there by its arrival", len(got), err)
 	}

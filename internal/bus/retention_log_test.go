@@ -268,7 +268,7 @@ func (f housekeepingFixture) standMarks(t *testing.T) {
 // serverLines is every retention line on the server component.
 func (f housekeepingFixture) serverLines(t *testing.T) []storage.LogLine {
 	t.Helper()
-	lines, err := f.gw.ListComponentLogs(f.ctx, f.comp, time.Hour, 200, storage.LogFilter{})
+	lines, err := f.gw.ListComponentLogs(f.ctx, f.comp, storage.Trailing(time.Hour), 200, storage.LogFilter{})
 	if err != nil {
 		t.Fatalf("read the server's log: %v", err)
 	}

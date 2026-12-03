@@ -63,15 +63,15 @@ func TestHistoryWindowsAreBoundedByTheDatabaseClock(t *testing.T) {
 			return err
 		}},
 		{"a component's events", func() error {
-			_, err := gw.ListComponentEvents(ctx, comp.ID, 24*time.Hour, 50, storage.EventFilter{})
+			_, err := gw.ListComponentEvents(ctx, comp.ID, storage.Trailing(24*time.Hour), 50, storage.EventFilter{})
 			return err
 		}},
 		{"a component's logs", func() error {
-			_, err := gw.ListComponentLogs(ctx, comp.ID, 24*time.Hour, 50, storage.LogFilter{})
+			_, err := gw.ListComponentLogs(ctx, comp.ID, storage.Trailing(24*time.Hour), 50, storage.LogFilter{})
 			return err
 		}},
 		{"an outpost's logs", func() error {
-			_, err := gw.ListOutpostLogs(ctx, "clock-outpost", 24*time.Hour, 50)
+			_, err := gw.ListOutpostLogs(ctx, "clock-outpost", storage.Trailing(24*time.Hour), 50)
 			return err
 		}},
 	}
@@ -123,7 +123,7 @@ func TestAZeroWindowBindsNoBoundary(t *testing.T) {
 	}
 
 	counter.Reset()
-	if _, err := gw.ListComponentEvents(ctx, comp.ID, 0, 50, storage.EventFilter{}); err != nil {
+	if _, err := gw.ListComponentEvents(ctx, comp.ID, storage.HistoryRange{}, 50, storage.EventFilter{}); err != nil {
 		t.Fatalf("unwindowed events read: %v", err)
 	}
 	for _, call := range counter.Calls() {
