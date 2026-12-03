@@ -93,10 +93,6 @@ func rejectUnknownVerbs(parent *cobra.Command) {
 // reference is always the real command surface, never a hand-maintained copy.
 func Root(version string) *cobra.Command { return newRoot(version, "") }
 
-// Execute runs the root command. version is the build-time-injected release
-// tag (or "dev" for local builds), surfaced via `omniglass --version`;
-// imageDigest is the release image's digest, injected beside it (empty for
-// any other build), which `lab run` pulls by.
 // reportError writes the one-line summary every failed command ends on, after
 // any body it already printed to stderr. The line starts with the literal
 // `error:`: the demo tapes cut stderr there with `sed '/^error:/,$d'` to leave
@@ -105,6 +101,10 @@ func reportError(w io.Writer, err error) {
 	fmt.Fprintln(w, "error:", err)
 }
 
+// Execute runs the root command. version is the build-time-injected release
+// tag (or "dev" for local builds), surfaced via `omniglass --version`;
+// imageDigest is the release image's digest, injected beside it (empty for
+// any other build), which `lab run` pulls by.
 func Execute(version, imageDigest string) {
 	// .env, then .env.local, from the working directory (#2223), under what
 	// the shell already set: a lab's Bedrock five live in .env.local and
