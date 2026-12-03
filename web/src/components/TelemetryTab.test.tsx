@@ -383,6 +383,8 @@ describe("TelemetryTab", () => {
     expect(await kind("key-row-link-speed")).toBe("trend-envelope");
     expect(await kind("key-row-link-state")).toBe("trend-share");
     expect(await kind("key-row-probe:snmp:icmp-reachable")).toBe("trend-strip");
+    // An envelope ends on its newest median, so a key read once still shows.
+    expect(within(screen.getByTestId("key-row-link-speed")).getByTestId("envelope-end-dot")).toBeInTheDocument();
     // Nothing in range, nothing drawn.
     expect(await kind("key-row-uptime")).toBe("trend-none");
     // One 16px box each.

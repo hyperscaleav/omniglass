@@ -217,6 +217,9 @@ function Envelope(p: { trend: Extract<RowTrend, { kind: "envelope" }>; window: T
         <path data-testid="envelope-min" d={line("min")} class="stroke-primary/45" stroke-width="0.75" fill="none" />
         <path data-testid="envelope-max" d={line("max")} class="stroke-primary/45" stroke-width="0.75" fill="none" />
         <path data-testid="envelope-median" d={line("med")} class="stroke-primary" stroke-width="1.75" fill="none" stroke-linejoin="round" />
+        {/* The newest point, as a sparkline ends on one: a key read once in
+            the range still shows where it stands. */}
+        <Show when={pts().at(-1)}>{(b) => <circle data-testid="envelope-end-dot" cx={x(b().t)} cy={y(b().med)} r="2" class="fill-primary" />}</Show>
         <Show when={at()}>{(b) => <circle data-testid="envelope-cursor-dot" cx={x(b().t)} cy={y(b().med)} r="2.5" class="fill-primary stroke-base-100" stroke-width="1" pointer-events="none" />}</Show>
       </svg>
     </span>
