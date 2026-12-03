@@ -195,12 +195,21 @@ test.describe("probe", () => {
       // replaces it (a goto step) or the walkthrough ends; the step is the one
       // that loaded it (0 for the ready page).
       let loadedBy = 0;
+      // A load is over when the page settles, not a beat after it started: the
+      // first input on a document waits for quiet, so a slow read growing the
+      // page is still the load's shift (the budget keeps detecting a real jump).
+      let loadSettled = false;
       for (const step of failed ? [] : w.steps) {
         try {
           if (step.kind === "goto") {
             await emitVitals(page, surface, loadedBy);
             loadedBy = step.n;
-          } else if (step.kind !== "wait") await markInput(page);
+            loadSettled = false;
+          } else if (step.kind !== "wait") {
+            if (!loadSettled) await quiet(page, { timeout: STEP_TIMEOUT }).catch(() => {});
+            loadSettled = true;
+            await markInput(page);
+          }
           await replay(page, step);
           if (step.kind !== "wait") await page.waitForTimeout(SETTLE_MS);
           // A replay keeps a still per step, so a passing script still shows
