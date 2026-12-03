@@ -69,7 +69,8 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
     out.push({
       id: `${key}@`, key, label: entityLabel({ name: key, label: p.label }), lane: "property", instance: "", value, presence: "live",
       observed: lastObserved({ kind: "property", property: p }), intervalMs: r.intervals.get(key),
-      isDefault: p.value_origin?.kind === "default", origin: p.value_origin,
+      // An only-observed property's origin is the reconciliation's.
+      isDefault: p.value_origin?.kind === "default", origin: p.value_origin ?? p.reconciliation?.is_origin,
     });
   }
   for (const m of r.metrics) {

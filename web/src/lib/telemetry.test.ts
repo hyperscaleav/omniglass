@@ -117,6 +117,14 @@ describe("a metric several endpoints collect (#1020)", () => {
   });
 });
 
+describe("an observed property's origin", () => {
+  it("is the reconciliation's when the property has no value of its own", () => {
+    const origin = { kind: "polled", label: "snmp", summary: "Read by the system poll." } as never;
+    const xs = telemetryItems({ properties: [prop("firmware", null, { reconciliation: { is: "2.4.1", is_instance: "", is_source: "snmp", drift: false, told: null, want: null, is_origin: origin } })], metrics: [], instances: [], probes: [], intervals: new Map() });
+    expect(xs[0]).toMatchObject({ value: "2.4.1", origin });
+  });
+});
+
 describe("driverIntervals", () => {
   it("reads each emitted key's fastest poll from the drivers this component runs", () => {
     const d = (name: string, polls: { every: string; emits: string[] }[]): Driver => ({

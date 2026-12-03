@@ -478,6 +478,10 @@ const CHIP = "inline-flex flex-none items-baseline gap-1 rounded-field border px
 function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActive: (x: TelemetryItem) => void }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const [overflow, setOverflow] = createSignal(false);
+  // Opened by pointing, the focus stays put (the panel takes it, quietly):
+  // no chip wears a focus ring the pointer did not ask for. Opened from the
+  // keyboard, the chosen chip (else the first) takes it, for the arrows.
+  let byPointer = false;
   let closeTimer: number | undefined;
   const hold = () => window.clearTimeout(closeTimer);
   const later = () => {
@@ -517,12 +521,14 @@ function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActi
       onOpenChange={setOpen}
       onMouseEnter={() => {
         hold();
+        if (!open()) byPointer = true;
         setOpen(true);
       }}
+      onKeyDown={() => (byPointer = false)}
       onMouseLeave={later}
       contentLabel={`${p.row.label}, every ${words().one}`}
       contentClass="z-50 w-[26rem] max-w-[calc(100vw-1rem)] rounded-box border border-base-300 bg-base-100 p-2 shadow-2xl focus:outline-none"
-      initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-active=true]") ?? panel.querySelector<HTMLElement>("button")}
+      initialFocus={(panel) => (byPointer ? panel : (panel.querySelector<HTMLElement>("[data-active=true]") ?? panel.querySelector<HTMLElement>("button")))}
       content={
         <div data-testid="chip-popover" class="flex flex-wrap gap-1" onMouseEnter={hold} onMouseLeave={later} onKeyDown={move}>
           <For each={p.row.instances}>

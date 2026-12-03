@@ -269,6 +269,18 @@ describe("TelemetryTab", () => {
     expect(within(row).getByTestId("row-menu")).toHaveAttribute("aria-label", "Actions for Link Speed, ge2");
   });
 
+  it("reaches the chips from the keyboard: Enter opens the panel on a chip, the arrows move", async () => {
+    mount();
+    const strip = within(await screen.findByTestId("key-row-link-speed")).getByTestId("chip-strip");
+    strip.focus();
+    fireEvent.keyDown(strip, { key: "Enter" });
+    fireEvent.click(strip);
+    const pop = await screen.findByTestId("chip-popover");
+    await waitFor(() => expect(document.activeElement).toBe(within(pop).getByTestId("chip-ge1")));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(within(pop).getByTestId("chip-ge2"));
+  });
+
   // The prototype's ⋯ remounted on every poll and dropped the focus (#3061
   // pass 15): a poll hands back fresh objects, and the open menu and its
   // row stay.
