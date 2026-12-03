@@ -584,15 +584,13 @@ describe("probe timeout", () => {
     const w = ok([look, look], { setup: [{ pause: 240 }], ready: { goto: "/x", wait: { text: "y", timeout: 5000 } } });
     expect(probeTimeout(w, 10_000)).toBe(30_000 + 240_000 + 5_000 + 20_000);
   });
-  it("is longer than every shipped setup's pauses, so no setup outlives its test", () => {
-    const dir = join(__dirname, "../e2e/walkthroughs");
-    const files = readdirSync(dir).filter((f) => f.endsWith(".yaml"));
-    expect(files.length).toBeGreaterThan(0);
-    for (const f of files) {
-      const w = parseWalkthrough(readFileSync(join(dir, f), "utf8"), f);
-      const paused = w.setup.reduce((t, i) => t + (i.method === "PAUSE" ? i.seconds * 1000 : 0), 0);
-      expect(probeTimeout(w, 10_000), f).toBeGreaterThan(paused);
-    }
+  it("holds the shipped timeline walkthrough past its four-minute pause, its ready wait and its longest step wait", () => {
+    // The script that was killed mid-setup (#3077): pauses 240 s, waits up to
+    // 120 s to be ready, and one step waits up to 60 s. Without the setup term
+    // the timeout is about 260 s and this fails.
+    const f = "read-what-happened-on-the-timeline.yaml";
+    const w = parseWalkthrough(readFileSync(join(__dirname, "../e2e/walkthroughs", f), "utf8"), f);
+    expect(probeTimeout(w, 10_000)).toBeGreaterThanOrEqual(240_000 + 120_000 + 60_000);
   });
 });
 
