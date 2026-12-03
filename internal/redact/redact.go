@@ -37,6 +37,16 @@ const Mask = "[redacted]"
 // form from it. An empty secret masks nothing. What it cannot catch is a form
 // it does not know (a hash, a partial echo); Keyed is the second line.
 func Secrets(text string, secrets ...string) string {
+	return SecretsKeeping(text, nil, secrets...)
+}
+
+// SecretsKeeping is Secrets that leaves each keep identifier (a driver's
+// name, a name the caller wrote and no component did) whole where a secret
+// would match only a part of it: a credential equal to a word of the
+// identifier masks every other echo of itself, never the name an operator
+// reads to tell what failed. A match that reaches past an identifier's edge
+// is masked, so a secret that contains or overlaps one stays masked.
+func SecretsKeeping(text string, keep []string, secrets ...string) string {
 	seen := map[string]bool{}
 	var forms []string
 	add := func(f string) {
@@ -76,7 +86,47 @@ func Secrets(text string, secrets ...string) string {
 	for i, f := range forms {
 		quoted[i] = regexp.QuoteMeta(f)
 	}
-	return regexp.MustCompile(`(?i)(?:`+strings.Join(quoted, "|")+`)`).ReplaceAllLiteralString(text, Mask)
+	re := regexp.MustCompile(`(?i)(?:` + strings.Join(quoted, "|") + `)`)
+	protected := keepSpans(text, keep)
+	if len(protected) == 0 {
+		return re.ReplaceAllLiteralString(text, Mask)
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range re.FindAllStringIndex(text, -1) {
+		if insideSpan(protected, m[0], m[1]) {
+			continue
+		}
+		b.WriteString(text[last:m[0]])
+		b.WriteString(Mask)
+		last = m[1]
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
+// keepSpans is every case-insensitive occurrence of a keep identifier in
+// text, as byte ranges.
+func keepSpans(text string, keep []string) [][2]int {
+	var spans [][2]int
+	for _, k := range keep {
+		if k == "" {
+			continue
+		}
+		for _, m := range regexp.MustCompile(`(?i)`+regexp.QuoteMeta(k)).FindAllStringIndex(text, -1) {
+			spans = append(spans, [2]int{m[0], m[1]})
+		}
+	}
+	return spans
+}
+
+func insideSpan(spans [][2]int, start, end int) bool {
+	for _, s := range spans {
+		if start >= s[0] && end <= s[1] {
+			return true
+		}
+	}
+	return false
 }
 
 // jsonEscaped is v as the inside of a JSON string, by Go's encoder.
