@@ -167,7 +167,7 @@ func (e Endpoint) emitting(key string) (polls, listeners []string) {
 // sample's instance (a probe key's is the endpoint probed), and class the key's
 // writer class.
 func (l Lookup) Observed(key, source, instance string, class writerclass.Class) Origin {
-	if slices.Contains(seedSources, source) {
+	if l.seeded(source) {
 		return Origin{Kind: KindSeeded}
 	}
 	switch class {
@@ -197,6 +197,18 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 		return Origin{Kind: KindCollected, Endpoint: source}
 	}
 	return Origin{Kind: KindPushed, Sender: source}
+}
+
+// seeded reports whether a source is a seeder's name. An endpoint of the owner
+// or a transport name that happens to match is that endpoint's, never the seed's.
+func (l Lookup) seeded(source string) bool {
+	if !slices.Contains(seedSources, source) {
+		return false
+	}
+	if _, ok := l.Endpoints[source]; ok {
+		return false
+	}
+	return !slices.Contains(l.Transports, source)
 }
 
 func (c Conduit) endpointOrigin(key, epName string) Origin {

@@ -214,3 +214,12 @@ func TestSeededProbeKeyReadsAsTheScene(t *testing.T) {
 		t.Fatalf("seeded probe key: %+v %q", o, o.Label())
 	}
 }
+
+// An endpoint of the owner that shares a seeder's name is that endpoint's.
+func TestEndpointNamedLikeASeedIsStillTheEndpoint(t *testing.T) {
+	l := lookup(t)
+	l.Endpoints["training-scene"] = valueorigin.Endpoint{Name: "training-scene", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRooms)}
+	if o := l.Observed("call-state", "training-scene", "", writerclass.Collected); o.Kind != valueorigin.KindPolled {
+		t.Fatalf("an owner's endpoint named like a seed: %+v", o)
+	}
+}

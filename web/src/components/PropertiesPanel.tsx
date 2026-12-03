@@ -170,7 +170,7 @@ export default function PropertiesPanel(
 
   // A row with no current value has no origin to show: where a value was only
   // observed, the origin sits beside it in Reconciliation (#2864).
-  const hasValue = (p: EffectiveProperty) => p.value !== null && p.value !== undefined && p.value !== "";
+  const hasValue = (p: EffectiveProperty) => p.value !== null && p.value !== undefined;
   const resolvedStr = (p: EffectiveProperty) => (p.value !== null && p.value !== undefined ? displayValue(p.value) : "");
   const hasDefault = (p: EffectiveProperty) => p.default_value !== null && p.default_value !== undefined;
   // A required property with no contract default is always overridden: there is
