@@ -36,7 +36,8 @@ export type UpdateCalcRule = UpdateCalcRuleInputBody;
 export type OwnerKind = CalcRule["owner_kind"];
 
 export const CALC_RULES_KEY = ["calc_rules"] as const;
-export const calcStateKey = (name: string, limit?: number) => ["calc_rules", name, "state", limit ?? 0] as const;
+// Keyed by the rule's namespace and name (ADR-0318), so og/x and local/x keep apart.
+export const calcStateKey = (ref: CatalogNameRef, limit?: number) => ["calc_rules", ref.namespace, ref.name, "state", limit ?? 0] as const;
 
 // calcRuleHref is where a calc rule opens: the Calc rules page, its blade open.
 // The ref is the rule's name or its uuid; the page resolves either.

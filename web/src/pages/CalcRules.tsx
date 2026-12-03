@@ -405,10 +405,11 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   const row = lookup.row;
   const [err, setErr] = createSignal<string | null>(null);
   const ruleName = () => row()?.name ?? p.name;
+  const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const [stateLimit, setStateLimit] = createSignal(STATE_ROWS);
   const state = useQuery(() => ({
-    queryKey: calcStateKey(ruleName(), stateLimit()),
-    queryFn: () => getCalcState({ namespace: row()?.namespace ?? "local", name: ruleName() }, stateLimit()),
+    queryKey: calcStateKey(stateRef(), stateLimit()),
+    queryFn: () => getCalcState(stateRef(), stateLimit()),
     refetchInterval: DETAIL_POLL_MS,
     enabled: !!row(),
     // Asking for more keeps the owners shown until the longer answer lands.

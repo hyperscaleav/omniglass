@@ -26,6 +26,7 @@ import { useMe, can } from "../lib/auth";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
 import { confirmAction } from "../lib/confirm";
+import CatalogKey from "./CatalogKey";
 
 // ContractEditor is the classifier detail-blade panel for curating a declared
 // contract: which catalog signals every owner of the classifier exposes, and
@@ -173,7 +174,7 @@ const LANES: Record<ContractLane, laneConfig> = {
 
 // contractRow is one line of the contract joined to its catalog entry, so the
 // row can show the label and data type alongside the declared default.
-type ContractRow = { name: string; line: contractLine; meta?: catalogRow };
+type ContractRow = { name: string; line: contractLine; key: string; ref: CatalogNameRef; meta?: catalogRow };
 
 // dataTypeOf falls back to string for an entry that is not in the catalog read
 // (a race, or one the caller cannot see): a text default still round-trips.
@@ -205,21 +206,25 @@ export default function ContractEditor(props: {
   // row by uuid, so it is read as that row (a shipped og row an operator's
   // local row of the same name shadows stays itself); a line not yet declared
   // (the picker's choice) is read as its bare name would be, local before og.
-  const lineRef = (name: string): CatalogNameRef => {
-    const rows = (catalog.data ?? []) as unknown as { id?: string; namespace: string; name: string }[];
-    const line = (q.data ?? []).find((l) => lane().nameOf(l) === name);
-    const id = line?.property_type_id ?? line?.metric_type_id;
-    const bound = id ? rows.find((r) => r.id === id) : undefined;
-    const row = bound ?? findCatalogRow(rows, name);
-    return { namespace: row?.namespace ?? "og", name };
-  };
+  const catalogRows = () => (catalog.data ?? []) as unknown as (catalogRow & { id?: string; namespace: string; name: string })[];
+  const lineId = (line: contractLine) => line.property_type_id ?? line.metric_type_id;
+  // The catalog row a line binds: by its uuid, else (a line not yet declared,
+  // the picker's choice) as its bare name reads, local before og.
+  const boundRow = (name: string, id?: string) => (id ? catalogRows().find((r) => r.id === id) : undefined) ?? findCatalogRow(catalogRows(), name);
+  const lineRef = (name: string, id?: string): CatalogNameRef => ({ namespace: boundRow(name, id)?.namespace ?? "og", name });
 
   const byName = createMemo(() => new Map((catalog.data ?? []).map((p) => [p.name, p])));
+  // A row is keyed by the catalog row it binds (its uuid), since a contract
+  // may declare both og/x and local/x: two lines of one name.
   const rows = createMemo<ContractRow[]>(() =>
     (q.data ?? [])
-      .map((line) => ({ name: lane().nameOf(line), line }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((r) => ({ ...r, meta: byName().get(r.name) })),
+      .map((line) => {
+        const name = lane().nameOf(line);
+        const id = lineId(line);
+        const bound = boundRow(name, id);
+        return { name, line, key: id ?? name, ref: lineRef(name, id), meta: bound as catalogRow | undefined };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name) || a.ref.namespace.localeCompare(b.ref.namespace)),
   );
 
   // The hosting blade's edit slot, read from the ambient context: the panel's
@@ -269,7 +274,7 @@ export default function ContractEditor(props: {
   });
 
   function openEdit(r: ContractRow) {
-    setEditing(r.name);
+    setEditing(r.key);
     setDraftDefault(displayValue(r.line.default_value));
     setDraftRequired(r.line.required);
     setErr(null);
@@ -295,11 +300,11 @@ export default function ContractEditor(props: {
     }
   }
 
-  async function write(name: string, body: SetClassifierProperty, after: () => void) {
+  async function write(ref: CatalogNameRef, body: SetClassifierProperty, after: () => void) {
     setBusy(true);
     setErr(null);
     try {
-      await lane().set(props.classifier, parentRef(), lineRef(name), body);
+      await lane().set(props.classifier, parentRef(), ref, body);
       await qc.invalidateQueries({ queryKey: key() });
       after();
     } catch (e) {
@@ -313,7 +318,7 @@ export default function ContractEditor(props: {
     setErr(null);
     const body = buildBody(dataTypeOf(r.meta), draftDefault(), draftRequired(), r.name);
     if (!body) return;
-    await write(r.name, body, () => setEditing(null));
+    await write(r.ref, body, () => setEditing(null));
   }
 
   async function declare() {
@@ -322,17 +327,17 @@ export default function ContractEditor(props: {
     setErr(null);
     const body = buildBody(dataTypeOf(byName().get(name)), addDefault(), addRequired(), name);
     if (!body) return;
-    await write(name, body, resetAdd);
+    await write(lineRef(name), body, resetAdd);
   }
 
-  async function withdraw(name: string) {
-    if (!(await confirmAction({ title: copy().confirm(name), confirmLabel: "Withdraw", tone: "danger" }))) return;
+  async function withdraw(r: ContractRow) {
+    if (!(await confirmAction({ title: copy().confirm(r.name), confirmLabel: "Withdraw", tone: "danger" }))) return;
     setBusy(true);
     setErr(null);
     try {
-      await lane().del(props.classifier, parentRef(), lineRef(name));
+      await lane().del(props.classifier, parentRef(), r.ref);
       await qc.invalidateQueries({ queryKey: key() });
-      if (editing() === name) setEditing(null);
+      if (editing() === r.key) setEditing(null);
     } catch (e) {
       setErr(describeError(e));
     } finally {
@@ -368,13 +373,13 @@ export default function ContractEditor(props: {
               <div class="flex flex-col gap-1 px-3 py-2">
                 <div class="flex items-center gap-2">
                   <span class="min-w-0 flex-1 truncate">
-                    <span class="font-data text-sm">{r.name}</span>
+                    <CatalogKey namespace={r.ref.namespace} name={r.name} class="text-sm" />
                     <Show when={r.meta?.label}>
                       <span class="ml-2 text-[11px] text-faint">{r.meta?.label}</span>
                     </Show>
                   </span>
                   <span class="badge badge-ghost badge-sm shrink-0 font-data">{r.meta?.data_type ?? "string"}</span>
-                  <Show when={canDeclare() && editing() !== r.name}>
+                  <Show when={canDeclare() && editing() !== r.key}>
                     <Button
                       square
                       size="xs"
@@ -392,7 +397,7 @@ export default function ContractEditor(props: {
                       label={`Withdraw ${r.name}`}
                       title="Withdraw"
                       disabled={busy()}
-                      onClick={() => withdraw(r.name)}
+                      onClick={() => withdraw(r)}
                     />
                   </Show>
                 </div>
@@ -401,7 +406,7 @@ export default function ContractEditor(props: {
                     the blade drops out of edit mode (Cancel resets nothing
                     here; the fact row is the only read-mode rendering). */}
                 <Show
-                  when={canDeclare() && editing() === r.name}
+                  when={canDeclare() && editing() === r.key}
                   fallback={
                     <div class="flex items-center gap-2 text-[11px]">
                       <span class="text-faint">default</span>

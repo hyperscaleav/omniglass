@@ -347,6 +347,45 @@ describe("ContractEditor's metric lane", () => {
     expect(del!.url).toContain("/products/local/meeting-room/metrics/og/room-temperature");
   });
 
+  // A contract may declare both og/x and local/x: two lines of one name, each
+  // listed under its namespace and each withdrawn as itself.
+  it("keeps two lines of one name apart, withdrawing the local one under local", async () => {
+    answerConfirms(true);
+    let del: Request | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "DELETE") {
+        del = req.clone();
+        return new Response(null, { status: 204 });
+      }
+      return json({ metrics: [] });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
+      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false },
+      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: true },
+    ]);
+    qc.setQueryData([...METRICS_KEY], [
+      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "og", official: true },
+      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
+    ]);
+    qc.setQueryData([...ME_KEY], owner);
+    const edit = createEditSlot();
+    edit.begin();
+    const { container, getAllByLabelText } = render(() => (
+      <QueryClientProvider client={qc}>
+        <BladeEditContext.Provider value={edit}>
+          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
+        </BladeEditContext.Provider>
+      </QueryClientProvider>
+    ));
+    const keys = [...container.querySelectorAll("[data-catalog-key]")].map((el) => el.getAttribute("data-catalog-key"));
+    expect(keys).toEqual(["local/room-temperature", "og/room-temperature"]);
+    fireEvent.click(getAllByLabelText("Withdraw room-temperature")[0]);
+    await waitFor(() => expect(del).toBeTruthy());
+    expect(del!.url).toContain("/products/local/meeting-room/metrics/local/room-temperature");
+  });
+
   it("renders an official classifier's metric contract read-only", () => {
     const { getByText, queryByLabelText } = mountMetric("product", { official: true });
     expect(getByText("icmp-rtt-avg")).toBeTruthy(); // the list still renders

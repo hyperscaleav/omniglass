@@ -154,8 +154,10 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
     setKind(r?.kind ?? "device");
     setComponentType(r?.component_type ?? "");
     setIcon(r?.icon ?? "");
-    setVendorId(r?.vendor ?? "");
-    setDriverId(r?.driver ?? "");
+    // By uuid, not name (#1434): a vendor or driver the operator's row of the
+    // same name shadows stays the one this product names.
+    setVendorId(r?.vendor_id ?? "");
+    setDriverId(r?.driver_id ?? "");
     setErr(null);
   };
 
@@ -184,7 +186,10 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
       await updateProduct(r, {
         label: label(),
         kind: kind(),
-        component_type: componentType(),
+        // The type rides only when the operator changed it: its picker names a
+        // type by name, which a shadowing local type of that name would take
+        // over on an unrelated save (#1434).
+        component_type: componentType() !== (r.component_type ?? "") ? componentType() : undefined,
         icon: icon(),
         vendor_id: vendorId(),
         driver_id: driverId(),
@@ -335,8 +340,9 @@ export function CreateProductForm(p: { onCreated: (r: Product) => void }): JSX.E
 }
 
 // VendorSelect: a vendor picker over the vendor catalog, with a "None" option
-// (a product need not name a vendor). Stores the vendor's name (the
-// write path resolves either form).
+// (a product need not name a vendor). Stores the vendor's uuid, which names
+// exactly one row where og and local both hold the name (#1434); the write path
+// takes either form.
 function VendorSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
   const vendors = useQuery(() => ({ queryKey: VENDORS_KEY, queryFn: listVendors }));
   const options = createMemo(() => vendors.data ?? []);
@@ -346,20 +352,27 @@ function VendorSelect(p: { value: string; onChange: (v: string) => void }): JSX.
   return (
     <select ref={bindSelectValue(() => p.value, options)} class="select select-bordered w-full" onChange={(e) => p.onChange(e.currentTarget.value)}>
       <option value="">None</option>
-      <For each={options()}>{(v) => <option value={v.name}>{v.label}</option>}</For>
+      <For each={options()}>{(v) => <option value={v.id}>{optionText(v, options())}</option>}</For>
     </select>
   );
 }
 
+// optionText is a picker option's words: its label, and its address where
+// another row of the catalog shares its name, so og/x and local/x read apart.
+function optionText(row: { label?: string; name: string; namespace: string }, rows: { name: string }[]): string {
+  const text = row.label || row.name;
+  return rows.filter((r) => r.name === row.name).length > 1 ? `${text} (${row.namespace}/${row.name})` : text;
+}
+
 // DriverSelect: a driver picker over the driver catalog, with a "None" option.
-// Stores the driver's name (the write path resolves either form).
+// Stores the driver's uuid, as VendorSelect does.
 function DriverSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
   const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
   const options = createMemo(() => drivers.data ?? []);
   return (
     <select ref={bindSelectValue(() => p.value, options)} class="select select-bordered w-full" onChange={(e) => p.onChange(e.currentTarget.value)}>
       <option value="">None</option>
-      <For each={options()}>{(d) => <option value={d.name}>{d.label}</option>}</For>
+      <For each={options()}>{(d) => <option value={d.id}>{optionText(d, options())}</option>}</For>
     </select>
   );
 }

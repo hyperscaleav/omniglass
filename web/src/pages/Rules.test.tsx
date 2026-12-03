@@ -116,8 +116,8 @@ function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: { state?
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...EVENT_RULES_KEY], rules);
   if (opts.state !== false) {
-    qc.setQueryData([...ruleStateKey("reachability-lost")], reachState);
-    for (const r of rules.filter((x) => x.name !== "reachability-lost")) qc.setQueryData([...ruleStateKey(r.name)], { firings: [], open: [], pending: [] });
+    qc.setQueryData([...ruleStateKey({ namespace: "og", name: "reachability-lost" })], reachState);
+    for (const r of rules.filter((x) => x.name !== "reachability-lost")) qc.setQueryData([...ruleStateKey(r)], { firings: [], open: [], pending: [] });
   }
   qc.setQueryData([...severityLevelsKey], levels);
   qc.setQueryData([...PROPERTIES_KEY], properties);
@@ -306,7 +306,7 @@ describe("Rules page", () => {
   it("caps a long live list at eight rows and counts the rest", async () => {
     const { qc } = mount();
     const open = Array.from({ length: 11 }, (_, i) => ({ ...reachState.open[0], alarm_id: uuidFor(`alarm-cap-${i}`) }));
-    qc.setQueryData([...ruleStateKey("reachability-lost")], { firings: [], open, pending: [] });
+    qc.setQueryData([...ruleStateKey({ namespace: "og", name: "reachability-lost" })], { firings: [], open, pending: [] });
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const region = within(b).getByRole("region", { name: "Open alarms" });

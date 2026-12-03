@@ -160,7 +160,7 @@ describe("Products page", () => {
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
     const vendor = within(blade).getByLabelText("Vendor") as HTMLSelectElement;
-    expect(vendor.value).toBe("acme-av");
+    expect(vendor.value).toBe(uuidFor("ven-acme-av"));
     fireEvent.change(vendor, { target: { value: "" } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
@@ -169,7 +169,7 @@ describe("Products page", () => {
     expect(sent).toMatchObject({ vendor_id: "", driver_id: "" });
   });
 
-  it("still sends a chosen vendor by its handle", async () => {
+  it("sends a chosen vendor by its uuid, the one row it names", async () => {
     let sent: unknown;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
@@ -187,10 +187,13 @@ describe("Products page", () => {
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
-    fireEvent.change(within(blade).getByLabelText("Vendor"), { target: { value: "crestron" } });
+    fireEvent.change(within(blade).getByLabelText("Vendor"), { target: { value: uuidFor("ven-crestron") } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toMatchObject({ vendor_id: "crestron" });
+    expect(sent).toMatchObject({ vendor_id: uuidFor("ven-crestron") });
+    // The type the operator did not touch does not ride, so a shadowing local
+    // type of its name cannot take it over on this save (#1434).
+    expect(sent).not.toHaveProperty("component_type");
   });
 
   it("shows the product's own vendor when the catalogs answer after edit opened", async () => {
@@ -215,7 +218,7 @@ describe("Products page", () => {
     qc.setQueryData([...COMPONENT_TYPES_KEY], componentTypes);
 
     await waitFor(() => expect(vendor().options.length).toBeGreaterThan(1));
-    expect(vendor().value).toBe("acme-av");
+    expect(vendor().value).toBe(uuidFor("ven-acme-av"));
   });
 
   // The blade model (#621): a blade opens read-only, and EVERY mutating control,

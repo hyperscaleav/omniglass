@@ -80,8 +80,8 @@ function json(body: unknown, status = 200) {
 function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: PropertyRow[] = properties) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...CALC_RULES_KEY], rules);
-  qc.setQueryData([...calcStateKey("room-mean", 12)], state);
-  qc.setQueryData([...calcStateKey("busy", 12)], { owners: [], total: 0, pending_depth: 0 });
+  qc.setQueryData([...calcStateKey({ namespace: "local", name: "room-mean" }, 12)], state);
+  qc.setQueryData([...calcStateKey({ namespace: "local", name: "busy" }, 12)], { owners: [], total: 0, pending_depth: 0 });
   qc.setQueryData([...PROPERTIES_KEY], props);
   qc.setQueryData([...METRICS_KEY], metrics);
   qc.setQueryData([...COMPONENT_TYPES_KEY], []);

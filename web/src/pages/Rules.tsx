@@ -447,9 +447,10 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   // No row, no state to read: a link naming a rule that is gone reads nothing.
   // The state reads by the rule's current name: the blade may be opened by uuid.
   const ruleName = () => row()?.name ?? p.name;
+  const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const state = useQuery(() => ({
-    queryKey: ruleStateKey(ruleName()),
-    queryFn: () => getRuleState({ namespace: row()?.namespace ?? "local", name: ruleName() }),
+    queryKey: ruleStateKey(stateRef()),
+    queryFn: () => getRuleState(stateRef()),
     refetchInterval: DETAIL_POLL_MS,
     enabled: !!row(),
   }));
