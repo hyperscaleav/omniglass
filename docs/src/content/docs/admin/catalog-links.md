@@ -29,7 +29,7 @@ that are that product takes two clicks and no search.
 
 A link opens the list page that owns the row with its drawer already open, at the row's address
 (`?open=<name>`), so the same address works as a bookmark, a pasted link, and a Back step. Every catalog
-row reads as its **namespace and name**, `og/<name>` for a row Omniglass ships and `local/<name>` for one
+row reads as its **namespace and name**, `builtin/<name>` for a row Omniglass ships and `local/<name>` for one
 you made, in the list's Name column and on its drawer
 ([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)). Opened from its
 list, a row's address is that full form, so a shipped row your own row of the same name shadows opens as

@@ -242,6 +242,19 @@ terms:
         origin: ADR-2035
         replacement: catalog (the rows the fleet is typed by)
         allow: '(?i)\btransport registr(?:y|ies)\b|\bregistry (?:transports?|entry|entries)\b|\bcode registry\b|\bregistry of diagnostics\b|\bgenerated registry\b|\bgenerated from the registry\b|\b(?:env|environment|namespace|simulator|blade|pages|skills?|container|npm|package|wire|permission) registry\b|\bto a registry\b|\bregistry credential\b|\basks the registry\b|\bregistry=\{\w*registry\}|\bregistry: \{|\bregistry: \w*[Rr]egistry\b'
+  - word: namespace
+    plural: namespaces
+    definition: Whose a catalog row is, written before its key as builtin/rtt for a row Omniglass ships or local/rtt for one an admin made; a bare key reads local first, then builtin.
+    audience: admin
+    retired:
+      # The platform's namespace was og until ADR-0318's amendment (2026-12-03).
+      # The proto package path (proto/og/v1) and the og.v1 subject family are
+      # other senses of the letters and stay.
+      - word: og
+        pattern: '`og`|(?:^|[^\w./-])og/[a-z][a-z0-9-]*|\bog (?:namespace|rows?|types?)\b'
+        origin: ADR-0318
+        replacement: builtin, the platform's catalog namespace (builtin/<key>)
+        allow: '(?:^|[^\w./-])og/v1\b'
   - word: metric type
     plural: metric types
     definition: A numeric signal in the catalog, the series a sample measures, with its unit and precision.

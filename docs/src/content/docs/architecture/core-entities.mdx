@@ -102,7 +102,7 @@ settles the model:
 ## The catalogs that classify the fleet
 
 A **catalog** row is something the fleet is typed by. Every catalog shares one pattern: shipped rows
-(`official`, namespace `og`) that the boot seed writes and a release may improve, beside an
+(`official`, namespace `builtin`) that the boot seed writes and a release may improve, beside an
 admin's own rows (namespace `local`). The classifiers are:
 
 | Classifies | Catalog | Nests | Admin page |
@@ -260,7 +260,7 @@ Shipped content comes in two kinds, never conflated:
 - **Canonical vocabulary** (the metric, property, event and command type catalogs, and the
   classification catalogs `vendor`, `driver`, `component_type`, `product`, `system_type` and
   `location_type`) is the shared namespace a driver maps onto, identical install to install. The
-  boot seed writes it with an authoritative upsert on every start, as `og` rows an operator never
+  boot seed writes it with an authoritative upsert on every start, as `builtin` rows an operator never
   writes
   ([ADR-0106](/architecture/decisions/#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)).
 

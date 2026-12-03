@@ -211,7 +211,7 @@ credential. `deploy` is the integrator's role, usually granted with the `subtree
 endpoints of the devices it puts there, so they collect. `admin` adds `platform:*` and the IAM directories but cannot
 grant a role above its own. `owner` is `>`, break-glass, and cannot be impersonated.
 
-A role row carries a namespace (`og` for the shipped five) and an `official` flag. Roles are
+A role row carries a namespace (`builtin` for the shipped five) and an `official` flag. Roles are
 read-only today: `GET /roles` (`role:read:admin`) lists them, and the console's role blade shows each
 against the permission universe, held versus missing.
 
@@ -351,7 +351,7 @@ named by its uuid, as that exact row with what it inherits, so a uuid is never a
 Users, roles and grants are governed only by all-scope grants: a scoped admin gets no IAM.
 
 A grant names its role exactly ([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)):
-a bare role name reaches the one row `local` or `og` holds, and a name both hold is refused with a
+a bare role name reaches the one row `local` or `builtin` holds, and a name both hold is refused with a
 409 that names both rows and their uuids, never a grant of either. Name the one you mean by its uuid.
 
 ## Enforcement: where each check lives
@@ -578,7 +578,7 @@ The users, their grants and the roles; the patterns behind them are on
 <SchemaTable
   table="role"
   notes={{
-    official: 'Shipped with the binary; the og namespace is always official',
+    official: 'Shipped with the binary; the builtin namespace is always official',
     permissions: 'The permission patterns the role grants',
   }}
 />
