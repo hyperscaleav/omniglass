@@ -207,7 +207,7 @@ the parent's alarm row says **+ 20 consequences**, and clicking it opens them in
 reading **consequence of switch-1** (a link to the switch). Nothing is lost: each consequence is its own
 alarm with its own timeline, acknowledgement and snooze. What the dependency changes is who is told: a
 consequence's raise is never sent on its own, so the switch pages once, and its timeline shows its
-notification as **suppressed**, a consequence of an upstream outage.
+notification as **held back** (written, never sent: a consequence of an upstream outage).
 
 Deal with the parent first. When the switch's alarm clears, a consequence whose device came back with it
 closes quietly. One still failing once its rule's own sustain has run since the switch came back is
