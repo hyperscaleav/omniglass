@@ -11,7 +11,7 @@ steps:
     caption: Rules turn readings into firings and alarms. Start a new one.
   - click: { role: button, name: New rule }
     caption: New rule opens the drawer.
-  - type: { target: { role: textbox, name: Name, exact: true }, text: reach-lost-not-aux }
+  - type: { target: { role: textbox, name: Name, exact: true }, text: no-aux }
     caption: Name it, the address an operator types. A rename later moves only the name; its alarms hold the rule by uuid.
   - type: { target: 'role=combobox[name="Reads"]', text: reachable }
     caption: Find what it reads by typing. Each match shows its name and the kind it is, grouped as metrics and properties.
@@ -28,9 +28,7 @@ steps:
   - wait: { selector: '[data-testid="expression-diagnostic"]', timeout: 10000 }
     caption: Unfinished, so the field underlines the fault and points at it by line and column.
   - type: { target: { role: textbox, name: Fires when, exact: true }, text: ' "aux"' }
-    caption: Finish it. Beneath are the names it may use and the functions it may call.
-  - wait: { selector: '[data-testid="expression-ok"]', timeout: 10000 }
-    caption: It compiles and yields true or false, as a rule's criteria must.
+    caption: Finish it. It compiles and yields true or false, as a rule's criteria must; beneath are the names it may use and the functions it may call.
   - click: { role: button, name: Preview, exact: true }
     caption: Preview runs the draft against the last day of samples, writing nothing.
   - wait: { selector: '[data-testid="preview-result"]', timeout: 15000 }

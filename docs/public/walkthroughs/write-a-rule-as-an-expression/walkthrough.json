@@ -66,51 +66,45 @@
     {
       "n": 11,
       "kind": "type",
-      "caption": "Finish it. Beneath are the names it may use and the functions it may call.",
+      "caption": "Finish it. It compiles and yields true or false, as a rule's criteria must; beneath are the names it may use and the functions it may call.",
       "still": "step-11.png"
     },
     {
       "n": 12,
-      "kind": "wait",
-      "caption": "It compiles and yields true or false, as a rule's criteria must.",
+      "kind": "click",
+      "caption": "Preview runs the draft against the last day of samples, writing nothing.",
       "still": "step-12.png"
     },
     {
       "n": 13,
-      "kind": "click",
-      "caption": "Preview runs the draft against the last day of samples, writing nothing.",
+      "kind": "wait",
+      "caption": "In words, what the rule would have done over the day, with the series it names. A sustain you typed is named as not applied.",
       "still": "step-13.png"
     },
     {
       "n": 14,
-      "kind": "wait",
-      "caption": "In words, what the rule would have done over the day, with the series it names. A sustain you typed is named as not applied.",
+      "kind": "click",
+      "caption": "Save it. The rule judges every sample from now on.",
       "still": "step-14.png"
     },
     {
       "n": 15,
       "kind": "click",
-      "caption": "Save it. The rule judges every sample from now on.",
+      "caption": "The drawer states the criteria in words first. Show expression opens the ones it judges by.",
       "still": "step-15.png"
     },
     {
       "n": 16,
-      "kind": "click",
-      "caption": "The drawer states the criteria in words first. Show expression opens the ones it judges by.",
-      "still": "step-16.png"
-    },
-    {
-      "n": 17,
       "kind": "wait",
       "caption": "The expressions it judges by, as written.",
-      "still": "step-17.png"
+      "still": "step-16.png"
     }
   ],
-  "poster": "step-14.png",
+  "poster": "step-13.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 57.8,
-    "bytes": 1050759,
-    "previewBytes": 703072
+    "seconds": 56.8,
+    "bytes": 1072093,
+    "previewBytes": 693582
   }
 }
