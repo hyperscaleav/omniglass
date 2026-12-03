@@ -1,5 +1,5 @@
-// A component's instances, key by key (#2889, ADR-2877): the read the
-// instance tables on its page draw. An instance is one value of a key on the
+// A component's instances, key by key (#2889, ADR-2877): the read its
+// Telemetry list draws a key's instances from (#3093). An instance is one value of a key on the
 // component (an outlet, a port, a channel: one row of a table its endpoint
 // reads); a row a complete read no longer sees is missing until it returns or
 // its table's expiry ends it. The server lists live and missing instances and
@@ -86,16 +86,16 @@ export function staleTables(k: Pick<ComponentKeyInstances, "tables">) {
   return (k.tables ?? []).filter((t) => !!t.stale_since);
 }
 
-// tableKeys are the keys a component's page draws as instance tables: those
+// tableKeys are the keys a component's page lists by a table's instances: those
 // read from a table or declared with static instances (the architect's
-// ruling of 2026-11-29 on #2889). A probe key's per-endpoint instances stay
-// in Vitals, spread by endpoint (#1020), whatever a read lists.
+// ruling of 2026-11-29 on #2889). A probe key's per-endpoint instances are
+// spread by endpoint from the metrics read (#1020), whatever this read lists.
 export function tableKeys(keys: ComponentKeyInstances[] | undefined): ComponentKeyInstances[] {
   return (keys ?? []).filter((k) => k.table || k.static);
 }
 
-// instanceTableKeys is every key the component's page draws as an instance
-// table, so its vitals and its facts do not show the key a second time.
+// instanceTableKeys is every key the component's page lists by a table's
+// instances, so its facts and its charts do not show the key a second time.
 export function instanceTableKeys(keys: ComponentKeyInstances[] | undefined): Set<string> {
   return new Set(tableKeys(keys).map((k) => k.key));
 }

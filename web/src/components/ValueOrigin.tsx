@@ -19,8 +19,8 @@ import Tooltip from "./ui/Tooltip";
 // metric card, a property row, an event row): `quiet` draws a small source mark
 // instead of the line, so a row stays as scannable as it was and a card's title
 // never gives width to origin text. The mark is a button, so it is a tab stop;
-// the sentence is its accessible name and its tooltip. The instance table's
-// "Read by" column, the reconciliation and the detail lines state it in full.
+// the sentence is its accessible name and its tooltip. The Telemetry list's
+// Source, the reconciliation and the detail lines state it in full.
 //
 // The sentence is also the trigger's accessible name, not only the hover: a
 // tooltip has no keyboard or touch equivalent for a reader who cannot hover,

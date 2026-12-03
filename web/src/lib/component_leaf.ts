@@ -19,7 +19,7 @@ import { entityLabel } from "./entities";
 import { isLifecycleDate } from "./lifecycle";
 
 // The leaf's poll (#934): a monitoring console's component view moves as
-// collection arrives. The component's own reads (reachability, vitals, and
+// collection arrives. The component's own reads (reachability, values, and
 // its alarms with the health they make) poll at the cadence of the sibling
 // live surfaces (a rule's detail, the Simulation section); the outpost behind
 // each endpoint (usually one) at a slower cadence, its heartbeat moving no

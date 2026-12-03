@@ -134,7 +134,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-  // The property types' own labels name the probe rows in Vitals (#1729); a
+  // The property types' own labels name the probe rows on Telemetry (#1729); a
   // caller who cannot read the catalog sees the check's name.
   const propertyTypes = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, enabled: can(me.data, "property", "read") }));
   const component = createMemo<FleetComponent | undefined>(() => (components.data ?? []).find((c) => c.id === id()));
@@ -160,7 +160,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     enabled: !!component(),
     refetchInterval: LEAF_POLL_MS,
   }));
-  // Polled like the vitals beside it: a property a poll or a command moves
+  // Polled like the metrics beside it: a property a poll or a command moves
   // (an input switched, firmware updated) lands without a reload.
   const propsQ = useQuery(() => ({
     queryKey: effectivePropertiesKey(id()),
@@ -426,8 +426,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
               <section data-testid="leaf-identity" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
                 <Eyebrow label="What it is" />
-                {/* Rows align on their first baseline (#1379), as the
-                    Vitals below do: a monospace driver or model number
+                {/* Rows align on their first baseline (#1379): a
+                    monospace driver or model number
                     beside the card's text label. */}
                 <dl class="mt-2 grid grid-cols-[6rem_1fr] items-baseline gap-x-3 gap-y-1">
                   <dt class="text-faint">Product</dt>

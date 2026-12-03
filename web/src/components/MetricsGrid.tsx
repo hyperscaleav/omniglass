@@ -40,7 +40,7 @@ export default function MetricsGrid(props: { kind: "components" | "systems"; id:
   const metrics = createMemo(() => (metricsQ.data ?? []).filter((m) => (m.from_contract || m.is_sampled) && !props.omit?.has(m.metric_type_name)));
   // Cards are kept by metric name, never by the objects a poll hands back
   // (each poll is fresh): a card, its chart and a focused chart's focus
-  // survive the next poll, as the leaf's vitals rows do (#1059).
+  // survive the next poll, as the Telemetry list's rows do (#1059).
   const names = createMemo(() => metrics().map((m) => m.metric_type_name), [], {
     equals: (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
   });
